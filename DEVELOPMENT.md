@@ -36,7 +36,7 @@ node desktop/tests/data.js
 node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
 ~~~
 
-На Windows с .NET Framework 4.8 Developer Pack дополнительно проверьте редактор маршрутов.
+На Windows с .NET Framework 4.8 Developer Pack дополнительно проверьте редактор маршрутов и фильтры журнала.
 Тесты работают с настоящей формой, заменяя диалоги подтверждения и запись в реестр объектами в памяти.
 
 ~~~powershell
@@ -53,6 +53,12 @@ bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/an
 ~~~
 
 [Проверка передачи данных между Windows и Android](android/docs/build.md#тесты) использует демонстрационные профили. Для проверки с телефона нужен ПК и Android-устройство в одной частной сети.
+
+После подготовки конфигураций Android можно проверить оба клиента с локальным sing-box, Python и OpenSSL. Передайте путь к сетевому модулю для текущей системы и к каталогу с `config0.json` … `config4.json`.
+
+~~~powershell
+python desktop/tests/split_loopback.py desktop/engine/sing-box.exe --android-configs android/.cache
+~~~
 
 ## Форматирование
 
