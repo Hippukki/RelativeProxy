@@ -45,7 +45,7 @@ namespace RelativeProxy
         }
         void SelectProfile(ProfileSlot slot)
         {
-            if (working || !Enabled)
+            if (isBusy || !Enabled)
                 return;
             var old = selected;
             try
@@ -57,7 +57,7 @@ namespace RelativeProxy
                     UserSettings.Last = slot.Id;
                 }
                 catch { journal.Add(EventId.SettingsUnavailable); }
-                if (!recover)
+                if (!needsRecovery)
                     SetStatus("OFF", "Профиль выбран", slot.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
             }
             catch (Exception e)
@@ -69,12 +69,12 @@ namespace RelativeProxy
         }
         void ShowProfiles()
         {
-            if (working)
+            if (isBusy)
                 return;
             try
             {
                 Profile draft = null;
-                if (!usingSaved)
+                if (!usingSavedLogin)
                     try
                     {
                         draft = ReadInput();
@@ -107,7 +107,7 @@ namespace RelativeProxy
                 {
                     var option = new ToolStripMenuItem(entry.Name.Replace("&", "&&"))
                     {
-                        Checked = usingSaved && entry.Id == selected?.Id,
+                        Checked = usingSavedLogin && entry.Id == selected?.Id,
                         BackColor = Theme.Box,
                         ForeColor = Theme.Text
                     };
@@ -144,24 +144,24 @@ namespace RelativeProxy
         }
         void ShowRoutes()
         {
-            using (var dialog = new RoutesWindow(plan, working))
-                if (dialog.ShowDialog(this) == DialogResult.OK && !working)
+            using (var dialog = new RoutesWindow(plan, isBusy))
+                if (dialog.ShowDialog(this) == DialogResult.OK && !isBusy)
                 {
                     plan = dialog.Result;
                     routesUnavailable = false;
-                    if (!recover)
+                    if (!needsRecovery)
                         SetStatus("OFF", "Маршруты сохранены", plan.Label + ". Правила применятся при подключении.");
                     RefreshButtons();
                 }
         }
         void RefreshNavigation()
         {
-            profiles.Enabled = trayProfiles.Enabled = !working;
+            profiles.Enabled = trayProfiles.Enabled = !isBusy;
             string label = selected == null ? "Профили прокси" : "Профили  ·  " + selected.Name;
             profiles.Text = label.Length > 30 ? label.Substring(0, 29) + "…" : label;
-            Hint(profiles, working ? "Для смены профиля отключите туннель" : label + "  ·  Добавить или выбрать сервер");
+            Hint(profiles, isBusy ? "Для смены профиля отключите туннель" : label + "  ·  Добавить или выбрать сервер");
             routes.Text = routesUnavailable ? "Маршруты  ·  Проверьте настройки" : "Маршруты  ·  " + plan.Label;
-            Hint(routes, working ? "Посмотреть активные правила" : "Списки приложений и сайтов для прокси и прямого доступа");
+            Hint(routes, isBusy ? "Посмотреть активные правила" : "Списки приложений и сайтов для прокси и прямого доступа");
             region.Plan = plan;
         }
     }

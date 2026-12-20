@@ -9,17 +9,17 @@ namespace RelativeProxy
 {
     internal sealed class RoutesWindow : AppWindow
     {
-        const int PerPage = 5;
+        const int RowsPerPage = 5;
         readonly List<RouteEntry> items;
-        readonly bool locked;
+        readonly bool isReadOnly;
         readonly int[] pages = { 0, 0 };
-        readonly AppButton useProxy, direct, website, application, file;
-        readonly ServerField domainField, appField;
-        readonly AppButton[,] move = new AppButton[2, PerPage], remove = new AppButton[2, PerPage];
-        readonly AppButton[] prev = new AppButton[2], next = new AppButton[2];
+        readonly AppButton proxyButton, directButton, websiteButton, applicationButton, browseButton;
+        readonly ServerField domainField, applicationField;
+        readonly AppButton[,] moveButtons = new AppButton[2, RowsPerPage], removeButtons = new AppButton[2, RowsPerPage];
+        readonly AppButton[] previousPage = new AppButton[2], nextPage = new AppButton[2];
         readonly ToolTip hints = new ToolTip { InitialDelay = 280 };
-        readonly RouteEntry[][] lists = new RouteEntry[2][];
-        bool app, defaultProxy;
+        readonly RouteEntry[][] columnEntries = new RouteEntry[2][];
+        bool isApplicationRule, defaultProxy;
         public TrafficPlan Result
         {
             get; private set;
@@ -28,7 +28,7 @@ namespace RelativeProxy
         {
             get
             {
-                return app ? appField.Input : domainField.Input;
+                return isApplicationRule ? applicationField.Input : domainField.Input;
             }
         }
         public RoutesWindow(TrafficPlan plan, bool readOnly = false) : base(808, 654)
@@ -36,84 +36,84 @@ namespace RelativeProxy
             Text = "Маршруты";
             StartPosition = FormStartPosition.CenterParent;
             items = plan.Items.ToList();
-            locked = readOnly;
+            isReadOnly = readOnly;
             CancelButton = ButtonAt("", 752, 15, 38, 38, Close, Surface.Close, Glyph.Close);
-            useProxy = ButtonAt("Через прокси", 439, 75, 171, 38, () => Default(true), Surface.ChoiceOn, Glyph.Shield, 14);
-            direct = ButtonAt("Напрямую", 614, 75, 161, 38, () => Default(false), Surface.Choice, Glyph.Right, 14);
-            useProxy.BackColor = direct.BackColor = Theme.Box;
-            website = ButtonAt("Сайт", 28, 134, 94, 34, () => Switch(false), Surface.ChoiceOn, Glyph.Globe, 14);
-            application = ButtonAt("Программа", 127, 134, 138, 34, () => Switch(true), Surface.Choice, Glyph.Apps, 14);
+            proxyButton = ButtonAt("Через прокси", 439, 75, 171, 38, () => SetDefaultRoute(true), Surface.ChoiceOn, Glyph.Shield, 14);
+            directButton = ButtonAt("Напрямую", 614, 75, 161, 38, () => SetDefaultRoute(false), Surface.Choice, Glyph.Right, 14);
+            proxyButton.BackColor = directButton.BackColor = Theme.Box;
+            websiteButton = ButtonAt("Сайт", 28, 134, 94, 34, () => SelectRuleType(false), Surface.ChoiceOn, Glyph.Globe, 14);
+            applicationButton = ButtonAt("Программа", 127, 134, 138, 34, () => SelectRuleType(true), Surface.Choice, Glyph.Apps, 14);
             domainField = Place(new ServerField(scale, "Домен или ссылка", "example.org или ссылка на сайт", 2048, Glyph.Globe, 390), 28, 180, 381, 42);
-            appField = Place(new ServerField(scale, "Имя программы", "chrome.exe", 255, Glyph.Apps, 330), 28, 180, 327, 42);
-            file = ButtonAt("", 361, 180, 48, 42, Pick, Surface.Secondary, Glyph.Folder);
-            Hint(file, "Выбрать файл программы");
-            var addProxy = ButtonAt("Через прокси", 420, 180, 176, 42, () => Add(true), Surface.ChoiceOn, Glyph.Plus, 14);
-            var addDirect = ButtonAt("Напрямую", 607, 180, 173, 42, () => Add(false), Surface.Secondary, Glyph.Plus, 14);
-            foreach (var button in new[] { useProxy, direct, addProxy, addDirect, file })
-                button.Enabled = !locked;
-            domainField.Input.ReadOnly = appField.Input.ReadOnly = locked;
-            for (int col = 0; col < 2; col++)
+            applicationField = Place(new ServerField(scale, "Имя программы", "chrome.exe", 255, Glyph.Apps, 330), 28, 180, 327, 42);
+            browseButton = ButtonAt("", 361, 180, 48, 42, SelectExecutable, Surface.Secondary, Glyph.Folder);
+            SetHint(browseButton, "Выбрать файл программы");
+            var addProxy = ButtonAt("Через прокси", 420, 180, 176, 42, () => AddRule(true), Surface.ChoiceOn, Glyph.Plus, 14);
+            var addDirect = ButtonAt("Напрямую", 607, 180, 173, 42, () => AddRule(false), Surface.Secondary, Glyph.Plus, 14);
+            foreach (var button in new[] { proxyButton, directButton, addProxy, addDirect, browseButton })
+                button.Enabled = !isReadOnly;
+            domainField.Input.ReadOnly = applicationField.Input.ReadOnly = isReadOnly;
+            for (int columnIndex = 0; columnIndex < 2; columnIndex++)
             {
-                int c = col, x = 28 + c * 386;
-                for (int row = 0; row < PerPage; row++)
+                int column = columnIndex, x = 28 + column * 386;
+                for (int row = 0; row < RowsPerPage; row++)
                 {
-                    int r = row, y = 282 + 38 * r;
-                    var arrow = move[c, r] = ButtonAt("", x + 287, y, 33, 32, () => MoveEntry(c, r), Surface.Bare, c == 0 ? Glyph.Right : Glyph.Left);
-                    var trash = remove[c, r] = ButtonAt("", x + 322, y, 33, 32, () => RemoveEntry(c, r), Surface.Bare, Glyph.Remove);
-                    Hint(arrow, c == 0 ? "Перенести в «Напрямую»" : "Перенести в «Через прокси»");
-                    Hint(trash, "Убрать правило");
+                    int rowIndex = row, y = 282 + 38 * rowIndex;
+                    var arrow = moveButtons[column, rowIndex] = ButtonAt("", x + 287, y, 33, 32, () => MoveEntry(column, rowIndex), Surface.Bare, column == 0 ? Glyph.Right : Glyph.Left);
+                    var trash = removeButtons[column, rowIndex] = ButtonAt("", x + 322, y, 33, 32, () => RemoveEntry(column, rowIndex), Surface.Bare, Glyph.Remove);
+                    SetHint(arrow, column == 0 ? "Перенести в «Напрямую»" : "Перенести в «Через прокси»");
+                    SetHint(trash, "Убрать правило");
                     trash.ForeColor = Theme.Rose;
                     arrow.BackColor = trash.BackColor = Theme.Box;
                 }
-                prev[c] = ButtonAt("", x + 9, 478, 42, 30, () => { pages[c]--; RefreshLists(); }, Surface.Bare, Glyph.Left);
-                next[c] = ButtonAt("", x + 315, 478, 42, 30, () => { pages[c]++; RefreshLists(); }, Surface.Bare, Glyph.Right);
-                prev[c].BackColor = next[c].BackColor = Theme.Box;
-                Hint(prev[c], "Предыдущая страница");
-                Hint(next[c], "Следующая страница");
+                previousPage[column] = ButtonAt("", x + 9, 478, 42, 30, () => { pages[column]--; RefreshLists(); }, Surface.Bare, Glyph.Left);
+                nextPage[column] = ButtonAt("", x + 315, 478, 42, 30, () => { pages[column]++; RefreshLists(); }, Surface.Bare, Glyph.Right);
+                previousPage[column].BackColor = nextPage[column].BackColor = Theme.Box;
+                SetHint(previousPage[column], "Предыдущая страница");
+                SetHint(nextPage[column], "Следующая страница");
             }
             ButtonAt("Проверить правило", 28, 581, 218, 46, Preview, Surface.Secondary, Glyph.Pulse, 14);
-            if (!locked)
+            if (!isReadOnly)
                 ButtonAt("Отмена", 406, 581, 138, 46, Close, Surface.Bare);
-            ButtonAt(locked ? "Закрыть" : "Сохранить", 556, 581, 224, 46, () => { if (locked) Close(); else Save(); }, Surface.Main, Glyph.Done, 15);
-            Default(plan.DefaultProxy);
-            Switch(false);
+            ButtonAt(isReadOnly ? "Закрыть" : "Сохранить", 556, 581, 224, 46, () => { if (isReadOnly) Close(); else SavePlan(); }, Surface.Main, Glyph.Done, 15);
+            SetDefaultRoute(plan.DefaultProxy);
+            SelectRuleType(false);
             RefreshLists();
-            if (!locked)
+            if (!isReadOnly)
                 ActiveControl = domainField.Input;
             MouseMove += (sender, e) =>
             {
                 string title = "";
-                int row = (e.Y - Px(282)) / Px(38), c = e.X < Px(405) ? 0 : 1;
-                if (e.Y >= Px(282) && e.Y < Px(472) && row < PerPage && e.X >= Px(28 + 386 * c) && e.X < Px(311 + 386 * c))
-                    title = lists[c].ElementAtOrDefault(pages[c] * PerPage + row)?.Name ?? "";
+                int row = (e.Y - Px(282)) / Px(38), column = e.X < Px(405) ? 0 : 1;
+                if (e.Y >= Px(282) && e.Y < Px(472) && row < RowsPerPage && e.X >= Px(28 + 386 * column) && e.X < Px(311 + 386 * column))
+                    title = columnEntries[column].ElementAtOrDefault(pages[column] * RowsPerPage + row)?.Name ?? "";
                 if ((hints.GetToolTip(this) ?? "") != title)
                     hints.SetToolTip(this, title);
             };
         }
-        void Hint(Control button, string text)
+        void SetHint(Control button, string text)
         {
             button.AccessibleName = text;
             hints.SetToolTip(button, text);
         }
-        void Default(bool proxy)
+        void SetDefaultRoute(bool proxy)
         {
             defaultProxy = proxy;
-            useProxy.Style = proxy ? Surface.ChoiceOn : Surface.Choice;
-            direct.Style = proxy ? Surface.Choice : Surface.ChoiceOn;
+            proxyButton.Style = proxy ? Surface.ChoiceOn : Surface.Choice;
+            directButton.Style = proxy ? Surface.Choice : Surface.ChoiceOn;
             Invalidate();
         }
-        void Switch(bool isApp)
+        void SelectRuleType(bool isApp)
         {
-            app = isApp;
-            website.Style = app ? Surface.Choice : Surface.ChoiceOn;
-            application.Style = app ? Surface.ChoiceOn : Surface.Choice;
-            domainField.Visible = !app;
-            appField.Visible = file.Visible = app;
-            if (!locked)
+            isApplicationRule = isApp;
+            websiteButton.Style = isApplicationRule ? Surface.Choice : Surface.ChoiceOn;
+            applicationButton.Style = isApplicationRule ? Surface.ChoiceOn : Surface.Choice;
+            domainField.Visible = !isApplicationRule;
+            applicationField.Visible = browseButton.Visible = isApplicationRule;
+            if (!isReadOnly)
                 Input.Focus();
             Invalidate();
         }
-        void Pick()
+        void SelectExecutable()
         {
             using (var open = new OpenFileDialog { Title = "Выберите программу", Filter = "Приложения Windows (*.exe)|*.exe", CheckFileExists = true, RestoreDirectory = true })
                 if (open.ShowDialog(this) == DialogResult.OK)
@@ -121,25 +121,25 @@ namespace RelativeProxy
         }
         void RefreshLists()
         {
-            for (int c = 0; c < 2; c++)
+            for (int column = 0; column < 2; column++)
             {
-                lists[c] = items.Where(x => x.Proxy == (c == 0)).ToArray();
-                var list = lists[c];
-                pages[c] = Math.Min(pages[c], Math.Max(0, (list.Length - 1) / PerPage));
-                prev[c].Enabled = pages[c] > 0;
-                next[c].Enabled = (pages[c] + 1) * PerPage < list.Length;
-                for (int r = 0; r < PerPage; r++)
-                    remove[c, r].Visible = move[c, r].Visible = !locked && pages[c] * PerPage + r < list.Length;
+                columnEntries[column] = items.Where(x => x.Proxy == (column == 0)).ToArray();
+                var list = columnEntries[column];
+                pages[column] = Math.Min(pages[column], Math.Max(0, (list.Length - 1) / RowsPerPage));
+                previousPage[column].Enabled = pages[column] > 0;
+                nextPage[column].Enabled = (pages[column] + 1) * RowsPerPage < list.Length;
+                for (int rowIndex = 0; rowIndex < RowsPerPage; rowIndex++)
+                    removeButtons[column, rowIndex].Visible = moveButtons[column, rowIndex].Visible = !isReadOnly && pages[column] * RowsPerPage + rowIndex < list.Length;
             }
             Invalidate();
         }
-        void Add(bool proxy)
+        void AddRule(bool proxy)
         {
-            if (locked)
+            if (isReadOnly)
                 return;
             try
             {
-                var rule = new RouteEntry(app, proxy, Input.Text);
+                var rule = new RouteEntry(isApplicationRule, proxy, Input.Text);
                 var existing = items.FirstOrDefault(x => x.Key == rule.Key);
                 if (existing != null)
                 {
@@ -159,21 +159,21 @@ namespace RelativeProxy
             }
             catch (DisplayError e) { Prompt.Tell(this, "Проверьте правило", e.Message, Notice.Caution); }
         }
-        void MoveEntry(int c, int r)
+        void MoveEntry(int column, int rowIndex)
         {
-            if (locked)
+            if (isReadOnly)
                 return;
-            var entry = lists[c][pages[c] * PerPage + r];
+            var entry = columnEntries[column][pages[column] * RowsPerPage + rowIndex];
             items.Remove(entry);
             items.Insert(0, entry.Move());
-            pages[1 - c] = 0;
+            pages[1 - column] = 0;
             RefreshLists();
         }
-        void RemoveEntry(int c, int r)
+        void RemoveEntry(int column, int rowIndex)
         {
-            if (locked)
+            if (isReadOnly)
                 return;
-            items.Remove(lists[c][pages[c] * PerPage + r]);
+            items.Remove(columnEntries[column][pages[column] * RowsPerPage + rowIndex]);
             RefreshLists();
         }
         void Preview()
@@ -185,13 +185,13 @@ namespace RelativeProxy
             }
             catch (DisplayError e) { Prompt.Tell(this, "Проверьте списки", e.Message, Notice.Caution); }
         }
-        void Save()
+        void SavePlan()
         {
             try
             {
-                if (domainField.Input.Text.Trim().Length != 0 || appField.Input.Text.Trim().Length != 0)
+                if (domainField.Input.Text.Trim().Length != 0 || applicationField.Input.Text.Trim().Length != 0)
                 {
-                    Switch(domainField.Input.Text.Trim().Length == 0);
+                    SelectRuleType(domainField.Input.Text.Trim().Length == 0);
                     throw new DisplayError("Добавьте введённое правило в список или очистите поле.");
                 }
                 var plan = new TrafficPlan(defaultProxy, items);
@@ -206,46 +206,46 @@ namespace RelativeProxy
             }
             catch (Exception e) { Prompt.Tell(this, "Правила не сохранены", e is DisplayError ? e.Message : "Проверьте доступ к параметрам пользователя Windows.", Notice.Caution); }
         }
-        void DrawList(Graphics g, int c)
+        void DrawList(Graphics g, int column)
         {
-            int x = 28 + 386 * c;
-            var list = lists[c];
-            var accent = c == 0 ? Theme.Mint : Theme.Sky;
+            int x = 28 + 386 * column;
+            var list = columnEntries[column];
+            var accent = column == 0 ? Theme.Mint : Theme.Sky;
             Theme.Rect(g, Area(x, 239, 366, 276), 13 * scale, Theme.Box, Theme.Stroke, scale);
-            Theme.Symbol(g, c == 0 ? Glyph.Shield : Glyph.Right, Px(x + 24), Px(260), Px(18), accent);
-            Theme.Write(g, (c == 0 ? "Через прокси" : "Напрямую") + "   ·   " + list.Length, Area(x + 43, 245, 306, 30), accent, 15 * scale, true);
+            Theme.Symbol(g, column == 0 ? Glyph.Shield : Glyph.Right, Px(x + 24), Px(260), Px(18), accent);
+            Theme.Write(g, (column == 0 ? "Через прокси" : "Напрямую") + "   ·   " + list.Length, Area(x + 43, 245, 306, 30), accent, 15 * scale, true);
             Theme.Line(g, Theme.Stroke, Px(x + 14), Px(279), Px(x + 352), Px(279), Math.Max(1f, scale));
             if (list.Length == 0)
             {
-                Theme.Symbol(g, c == 0 ? Glyph.Shield : Glyph.Routes, Px(x + 183), Px(348), Px(29), Theme.Hint);
+                Theme.Symbol(g, column == 0 ? Glyph.Shield : Glyph.Routes, Px(x + 183), Px(348), Px(29), Theme.Hint);
                 Theme.Write(g, "Нет правил", Area(x + 14, 371, 338, 30), Theme.Soft, 15 * scale, true, Theme.Row | TextFormatFlags.HorizontalCenter);
                 Theme.Write(g, "Добавьте сайт или программу выше.", Area(x + 14, 401, 338, 22), Theme.Hint, 13 * scale, false, Theme.Row | TextFormatFlags.HorizontalCenter);
             }
-            for (int r = 0; r < PerPage; r++)
+            for (int rowIndex = 0; rowIndex < RowsPerPage; rowIndex++)
             {
-                int index = pages[c] * PerPage + r, y = 282 + 38 * r;
+                int index = pages[column] * RowsPerPage + rowIndex, y = 282 + 38 * rowIndex;
                 if (index >= list.Length)
                     break;
                 var entry = list[index];
                 Theme.Symbol(g, entry.App ? Glyph.Apps : Glyph.Globe, Px(x + 24), Px(y + 16), Px(16), Theme.Hint);
-                Theme.Write(g, entry.Name, Area(x + 43, y, locked ? 304 : 238, 32), Theme.Text, 14 * scale);
+                Theme.Write(g, entry.Name, Area(x + 43, y, isReadOnly ? 304 : 238, 32), Theme.Text, 14 * scale);
             }
             Theme.Line(g, Theme.Stroke, Px(x + 14), Px(474), Px(x + 352), Px(474), Math.Max(1f, scale));
-            Theme.Write(g, list.Length == 0 ? "—" : (pages[c] + 1) + " / " + ((list.Length + PerPage - 1) / PerPage),
+            Theme.Write(g, list.Length == 0 ? "—" : (pages[column] + 1) + " / " + ((list.Length + RowsPerPage - 1) / RowsPerPage),
                 Area(x + 58, 478, 250, 30), Theme.Hint, 13 * scale, false, Theme.Row | TextFormatFlags.HorizontalCenter);
         }
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (lists[1] == null)
+            if (columnEntries[1] == null)
                 return;
             var g = e.Graphics;
             Theme.Symbol(g, Glyph.Routes, Px(41), Px(36), Px(24), Theme.Mint);
             Theme.Write(g, Text, Area(64, 14, 290, 42), Theme.Text, 23 * scale, true);
-            Theme.Write(g, locked ? "Для изменений отключите туннель" : "Для всех профилей", Area(372, 17, 362, 36), locked ? Theme.Amber : Theme.Hint, 14 * scale, false, Theme.Row | TextFormatFlags.Right);
+            Theme.Write(g, isReadOnly ? "Для изменений отключите туннель" : "Для всех профилей", Area(372, 17, 362, 36), isReadOnly ? Theme.Amber : Theme.Hint, 14 * scale, false, Theme.Row | TextFormatFlags.Right);
             Theme.Rect(g, Area(28, 69, 752, 50), 12 * scale, Theme.Box, Theme.Stroke, scale);
             Theme.Write(g, "Остальной трафик", Area(44, 76, 290, 36), Theme.Text, 15 * scale, true);
-            Theme.Write(g, app ? "Имя файла .exe во всех папках компьютера." : "Правило охватывает поддомены. Путь в ссылке не учитывается.",
+            Theme.Write(g, isApplicationRule ? "Имя файла .exe во всех папках компьютера." : "Правило охватывает поддомены. Путь в ссылке не учитывается.",
                 Area(273, 134, 507, 34), Theme.Soft, 13 * scale, false, Theme.Row | TextFormatFlags.Right);
             DrawList(g, 0);
             DrawList(g, 1);
@@ -263,7 +263,7 @@ namespace RelativeProxy
     {
         readonly TextBox domain, program;
         readonly TrafficPlan plan;
-        string result = "Укажите домен, программу или оба значения.", reason = "Проверка выполняется без запросов к сети.";
+        string routeLabel = "Укажите домен, программу или оба значения.", explanation = "Проверка выполняется без запросов к сети.";
         Color accent = Theme.Soft;
         public RoutePreview(TrafficPlan draft) : base(524, 406)
         {
@@ -273,33 +273,33 @@ namespace RelativeProxy
             CancelButton = ButtonAt("", 467, 13, 38, 38, Close, Surface.Close, Glyph.Close);
             domain = Place(new ServerField(scale, "Сайт", "example.org", 2048, Glyph.Globe, 468), 28, 92, 468, 40).Input;
             program = Place(new ServerField(scale, "Программа", "chrome.exe", 255, Glyph.Apps, 468), 28, 172, 468, 40).Input;
-            AcceptButton = ButtonAt("Проверить", 28, 329, 468, 48, Check, Surface.Main, Glyph.Pulse, 15);
-            domain.TextChanged += Clear;
-            program.TextChanged += Clear;
+            AcceptButton = ButtonAt("Проверить", 28, 329, 468, 48, CheckRule, Surface.Main, Glyph.Pulse, 15);
+            domain.TextChanged += ClearResult;
+            program.TextChanged += ClearResult;
             ActiveControl = domain;
         }
-        void Clear(object sender, EventArgs e)
+        void ClearResult(object sender, EventArgs e)
         {
             accent = Theme.Soft;
-            result = "Нажмите «Проверить»";
-            reason = "Проверка выполняется без запросов к сети.";
+            routeLabel = "Нажмите «Проверить»";
+            explanation = "Проверка выполняется без запросов к сети.";
             Invalidate();
         }
-        void Check()
+        void CheckRule()
         {
             try
             {
-                string app = program.Text.Trim().Length == 0 ? null : RouteEntry.AppName(program.Text);
-                string host = domain.Text.Trim().Length == 0 ? null : RouteEntry.Domain(domain.Text);
-                if (app == null && host == null)
+                string applicationName = program.Text.Trim().Length == 0 ? null : RouteEntry.AppName(program.Text);
+                string domainName = domain.Text.Trim().Length == 0 ? null : RouteEntry.Domain(domain.Text);
+                if (applicationName == null && domainName == null)
                     throw new DisplayError("Введите домен или имя программы.");
-                var match = plan.Match(app, host);
+                var match = plan.Match(applicationName, domainName);
                 bool proxy = match?.Proxy ?? plan.DefaultProxy;
-                result = proxy ? "Через прокси" : "Напрямую";
+                routeLabel = proxy ? "Через прокси" : "Напрямую";
                 accent = proxy ? Theme.Mint : Theme.Sky;
-                reason = match == null ? "Маршрут по умолчанию" : (match.App ? "Программа  ·  " : "Сайт  ·  ") + match.Name;
+                explanation = match == null ? "Маршрут по умолчанию" : (match.App ? "Программа  ·  " : "Сайт  ·  ") + match.Name;
             }
-            catch (DisplayError ex) { accent = Theme.Amber; result = "Проверьте ввод"; reason = ex.Message; }
+            catch (DisplayError ex) { accent = Theme.Amber; routeLabel = "Проверьте ввод"; explanation = ex.Message; }
             Invalidate();
         }
         protected override void OnPaint(PaintEventArgs e)
@@ -310,8 +310,8 @@ namespace RelativeProxy
             Theme.Write(g, "Сайт", Area(28, 60, 468, 26), Theme.Soft, 14 * scale);
             Theme.Write(g, "Программа", Area(28, 140, 468, 26), Theme.Soft, 14 * scale);
             Theme.Rect(g, Area(28, 228, 468, 83), 11 * scale, Theme.Box, Theme.Stroke, scale);
-            Theme.Write(g, result, Area(43, 236, 438, 31), accent, 16 * scale, true);
-            Theme.Write(g, reason, Area(43, 265, 438, 40), Theme.Soft, 13 * scale, false, Theme.Wrap);
+            Theme.Write(g, routeLabel, Area(43, 236, 438, 31), accent, 16 * scale, true);
+            Theme.Write(g, explanation, Area(43, 265, 438, 40), Theme.Soft, 13 * scale, false, Theme.Wrap);
         }
     }
 }

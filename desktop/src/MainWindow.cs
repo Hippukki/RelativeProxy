@@ -24,10 +24,10 @@ namespace RelativeProxy
         TrayNotice notice;
         readonly Journal journal;
         JournalWindow journalWindow;
-        bool tls = true, usingSaved, working, connected, stopping, quitting, recover, canRemember;
+        bool tls = true, usingSavedLogin, isBusy, hasBeenOnline, isDisconnecting, exitRequested, needsRecovery, saveLoginOnSuccess;
         Profile saved;
         Session session;
-        string mode = "OFF";
+        string statusCode = "OFF";
         protected override void Hint(Control c, string text)
         {
             c.AccessibleName = text;
@@ -77,7 +77,7 @@ namespace RelativeProxy
             hints.SetToolTip(remember, "Хранить данные в диспетчере учётных данных Windows");
             edit = ActionButton("", () =>
             {
-                if (usingSaved)
+                if (usingSavedLogin)
                     EditProfile();
                 else if (saved != null)
                     UseSaved();
@@ -155,7 +155,7 @@ namespace RelativeProxy
             wakeTimer.Start();
             FormClosing += (s, e) =>
             {
-                if (e.CloseReason == CloseReason.UserClosing && !quitting)
+                if (e.CloseReason == CloseReason.UserClosing && !exitRequested)
                 {
                     e.Cancel = true;
                     Hide();
@@ -171,13 +171,13 @@ namespace RelativeProxy
                 if (Guard.Installed())
                 {
                     journal.Add(EventId.ExistingBlock);
-                    recover = true;
+                    needsRecovery = true;
                     SetStatus("RECOVER", "Обнаружена блокировка", "Если туннель запущен в другом сеансе, отключите его там. После сбоя нажмите «Восстановить сеть».");
                 }
             }
             catch { /* The worker verifies WFP again with admin rights. */ }
             RefreshButtons();
-            ActiveControl = usingSaved || recover ? (Control)connect : host;
+            ActiveControl = usingSavedLogin || needsRecovery ? (Control)connect : host;
             if (minimized)
                 Shown += (s, e) => BeginInvoke(new Action(Hide));
             built = true;
@@ -268,8 +268,8 @@ namespace RelativeProxy
             secret.Bounds = Area(right, second, end - right, fieldHeight);
 
             int optionHeight = Math.Min(40, row(263) - row(225)), optionY = row(244) - optionHeight / 2;
-            int editWidth = usingSaved ? 110 : optionHeight;
-            int actionOffset = Math.Min(col - editWidth - optionHeight - 6, usingSaved ? 150 : 192);
+            int editWidth = usingSavedLogin ? 110 : optionHeight;
+            int actionOffset = Math.Min(col - editWidth - optionHeight - 6, usingSavedLogin ? 150 : 192);
             edit.Bounds = Area(x + actionOffset, optionY, editWidth, optionHeight);
             forget.Bounds = Area(x + actionOffset + editWidth + 5, optionY, optionHeight, optionHeight);
             profileLabel = Area(x, optionY, actionOffset - 4, optionHeight);
@@ -304,7 +304,7 @@ namespace RelativeProxy
             Theme.Write(g, "Параметры прокси", section, Theme.Text,
                 Theme.FittedSize(g, "Параметры прокси", section.Width, 18 * scale, 16 * scale), true);
             if (protocolTip.Length > 0)
-                Theme.Write(g, protocolTip, protocolNote, working ? Theme.Hint : Theme.Soft,
+                Theme.Write(g, protocolTip, protocolNote, isBusy ? Theme.Hint : Theme.Soft,
                     Theme.FittedSize(g, protocolTip, protocolNote.Width, 13 * scale, 11 * scale, false));
             Theme.Rect(g, schemeArea, 12 * scale, Theme.Box, Theme.Stroke, scale);
             FieldLabel(g, host.Parent, "Адрес сервера");
@@ -312,7 +312,7 @@ namespace RelativeProxy
             FieldLabel(g, user.Parent, "Логин");
             FieldLabel(g, secret, "Пароль");
             Theme.Line(g, Theme.Raised, contentLeft, ruleY, contentRight, ruleY, Math.Max(1f, scale));
-            if (usingSaved)
+            if (usingSavedLogin)
             {
                 Theme.Symbol(g, Glyph.Lock, profileLabel.Left + Px(11), profileLabel.Top + profileLabel.Height / 2, Px(19), Theme.Mint);
                 var caption = profileLabel;
@@ -384,16 +384,16 @@ namespace RelativeProxy
         }
         void ChooseProtocol(bool secure)
         {
-            if (working || tls == secure)
+            if (isBusy || tls == secure)
                 return;
-            if (usingSaved)
+            if (usingSavedLogin)
             {
                 string name = secure ? "HTTPS" : "HTTP";
                 var before = saved;
                 if (!Prompt.Ask(this, "Перейти на " + name + "?",
                     "Профиль хранит протокол вместе с данными входа. Для перехода на " + name +
                     " введите логин и пароль заново.\n\nЧтобы сохранить изменения, включите «Заменить вход» и подключитесь. До успешного входа текущие данные сохранятся.",
-                    "Изменить", Notice.Information) || working || !usingSaved || saved != before)
+                    "Изменить", Notice.Information) || isBusy || !usingSavedLogin || saved != before)
                     return;
                 EditProfile();
             }
@@ -410,9 +410,9 @@ namespace RelativeProxy
         void SetStatus(string tag, string title, string text)
         {
             region.SetTunnel(tag == "ONLINE");
-            if (tag != "ONLINE" || mode != "ONLINE")
+            if (tag != "ONLINE" || statusCode != "ONLINE")
                 readings.Reset(tag == "ONLINE");
-            mode = tag;
+            statusCode = tag;
             bool warning = tag == "ERROR" || tag == "HELD" || tag == "UNSAFE" || tag == "RECOVER" || tag == "DEGRADED";
             bool armed = tag == "GUARD" || tag == "AUTH" || tag == "STARTING" || tag == "ONLINE" || tag == "HELD";
             banner.Set(tag, title, text, warning);
@@ -428,35 +428,35 @@ namespace RelativeProxy
         void RefreshButtons()
         {
             RefreshNavigation();
-            bool locked = working || usingSaved;
+            bool locked = isBusy || usingSavedLogin;
             foreach (var input in new[] { host, port, user, pass })
                 input.ReadOnly = locked;
             remember.Enabled = !locked;
-            http.Enabled = https.Enabled = !working;
-            protocolTip = working
+            http.Enabled = https.Enabled = !isBusy;
+            protocolTip = isBusy
                 ? (session == null ? "Смена протокола доступна после завершения операции." :
-                   stopping ? "Дождитесь отключения туннеля." : "Для смены протокола отключите туннель.")
-                : usingSaved ? "Для смены протокола нажмите «Изменить»."
+                   isDisconnecting ? "Дождитесь отключения туннеля." : "Для смены протокола отключите туннель.")
+                : usingSavedLogin ? "Для смены протокола нажмите «Изменить»."
                 : saved != null ? "Введите логин и пароль. Стрелка отменяет изменения." : "";
-            string tip = usingSaved ? "Для смены протокола понадобятся логин и пароль." : "";
+            string tip = usingSavedLogin ? "Для смены протокола понадобятся логин и пароль." : "";
             hints.SetToolTip(http, tip.Length > 0 ? tip : "До HTTP-прокси пароль передаётся без шифрования");
             hints.SetToolTip(https, tip.Length > 0 ? tip : "Для прокси с поддержкой TLS");
             Hint(help, (protocolTip.Length == 0 ? "" : protocolTip + " ") + "Как выбрать протокол прокси");
-            remember.Visible = !usingSaved;
+            remember.Visible = !usingSavedLogin;
             remember.Text = saved != null ? "Заменить вход" : "Запомнить вход";
             edit.Visible = forget.Visible = saved != null;
-            edit.IconGlyph = usingSaved ? Glyph.Edit : Glyph.Undo;
-            edit.Text = usingSaved ? "Изменить" : "";
-            edit.ForeColor = usingSaved ? Theme.Mint : Theme.Soft;
-            Hint(edit, usingSaved ? "Изменить HTTP/HTTPS, адрес, порт или данные входа" : "Вернуть сохранённый вход");
-            edit.Enabled = forget.Enabled = !working;
-            restore.Enabled = !working;
-            test.Enabled = !working && !recover;
+            edit.IconGlyph = usingSavedLogin ? Glyph.Edit : Glyph.Undo;
+            edit.Text = usingSavedLogin ? "Изменить" : "";
+            edit.ForeColor = usingSavedLogin ? Theme.Mint : Theme.Soft;
+            Hint(edit, usingSavedLogin ? "Изменить HTTP/HTTPS, адрес, порт или данные входа" : "Вернуть сохранённый вход");
+            edit.Enabled = forget.Enabled = !isBusy;
+            restore.Enabled = !isBusy;
+            test.Enabled = !isBusy && !needsRecovery;
             bool active = session != null;
-            connect.Enabled = !stopping && (!working || active);
-            connect.Text = stopping ? "Отключаем…" : active ? "Отключить и вернуть сеть" : recover ? "Восстановить сеть" : "Подключить";
-            connect.Style = recover ? Surface.Caution : Surface.Main;
-            connect.IconGlyph = recover ? Glyph.Undo : Glyph.Power;
+            connect.Enabled = !isDisconnecting && (!isBusy || active);
+            connect.Text = isDisconnecting ? "Отключаем…" : active ? "Отключить и вернуть сеть" : needsRecovery ? "Восстановить сеть" : "Подключить";
+            connect.Style = needsRecovery ? Surface.Caution : Surface.Main;
+            connect.IconGlyph = needsRecovery ? Glyph.Undo : Glyph.Power;
             trayAction.Enabled = connect.Enabled;
             trayAction.Text = connect.Text;
             PerformLayout();
@@ -464,7 +464,7 @@ namespace RelativeProxy
         }
         void UseSaved()
         {
-            usingSaved = true;
+            usingSavedLogin = true;
             SetScheme(saved.Scheme == "https");
             host.Text = saved.Host;
             port.Text = saved.Port.ToString();
@@ -476,7 +476,7 @@ namespace RelativeProxy
         }
         void EditProfile()
         {
-            usingSaved = false;
+            usingSavedLogin = false;
             user.Clear();
             pass.Clear();
             remember.Checked = false;
@@ -486,7 +486,7 @@ namespace RelativeProxy
         }
         void Forget()
         {
-            if (working || saved == null)
+            if (isBusy || saved == null)
                 return;
             if (!Prompt.Ask(this, "Удалить сохранённый вход?", "Адрес, логин и пароль будут удалены из диспетчера учётных данных Windows. Для следующего входа понадобятся данные прокси.", "Удалить", Notice.Error))
                 return;
@@ -504,7 +504,7 @@ namespace RelativeProxy
         }
         Profile ReadInput()
         {
-            if (usingSaved)
+            if (usingSavedLogin)
                 return saved;
             return new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
         }
@@ -515,14 +515,14 @@ namespace RelativeProxy
         }
         async void CheckClicked()
         {
-            if (working)
+            if (isBusy)
                 return;
             try
             {
                 var p = ReadInput();
                 if (!Confirm(p))
                     return;
-                working = true;
+                isBusy = true;
                 RefreshButtons();
                 SetStatus("STAGE", "Проверяем прокси", "Проверяем CONNECT к 1.1.1.1:443. Настройки сети не меняются.");
                 journal.Add(p.Scheme == "https" ? EventId.TestHttps : EventId.TestHttp);
@@ -532,7 +532,7 @@ namespace RelativeProxy
                 SetStatus("TEST", "Прокси отвечает", "Прокси принял запрос CONNECT. Туннель отключён.");
             }
             catch (Exception ex) { journal.Error(ex); SetStatus("ERROR", "Проверка не пройдена", Session.SafeMessage(ex)); }
-            finally { working = false; RefreshButtons(); }
+            finally { isBusy = false; RefreshButtons(); }
         }
         void UpdateSession(string kind, string msg, Profile p)
         {
@@ -543,12 +543,12 @@ namespace RelativeProxy
                     journal.Add(trace);
                 return;
             }
-            if (stopping && kind != "STOPPED" && kind != "ERROR" && kind != "RECOVER")
+            if (isDisconnecting && kind != "STOPPED" && kind != "ERROR" && kind != "RECOVER")
                 return;
             switch (kind)
             {
                 case "EXIT_IP":
-                    if (mode == "ONLINE")
+                    if (statusCode == "ONLINE")
                     {
                         var info = ExitInfo.Decode(msg);
                         readings.SetExit(info);
@@ -556,7 +556,7 @@ namespace RelativeProxy
                     }
                     break;
                 case "PING":
-                    if (mode == "ONLINE")
+                    if (statusCode == "ONLINE")
                         readings.SetLatency(msg);
                     break;
                 case "STAGE":
@@ -569,25 +569,25 @@ namespace RelativeProxy
                     break;
                 case "AUTH":
                     journal.Add(EventId.ProxyAccepted);
-                    if (canRemember)
+                    if (saveLoginOnSuccess)
                     {
                         try
                         {
                             SaveLogin(p);
                         }
                         catch { journal.Add(EventId.CredentialSaveFailed); Warn("Вход выполнен. Windows не удалось сохранить данные."); }
-                        canRemember = false;
+                        saveLoginOnSuccess = false;
                     }
                     SetStatus(kind, "Вход выполнен", msg);
                     break;
                 case "STARTING":
-                    if (mode != "STARTING")
+                    if (statusCode != "STARTING")
                         journal.Add(EventId.TunnelReady);
                     SetStatus(kind, "Подключение", msg);
                     break;
                 case "ONLINE":
                     journal.Add(EventId.Online);
-                    connected = true;
+                    hasBeenOnline = true;
                     SetStatus(kind, "Подключено", msg);
                     break;
                 case "DEGRADED":
@@ -605,11 +605,11 @@ namespace RelativeProxy
                 case "STOPPED":
                     journal.Add(EventId.Stopped);
                     SetStatus("OFF", "Отключено", msg);
-                    recover = false;
+                    needsRecovery = false;
                     break;
                 case "RECOVER":
                     journal.Add(EventId.RecoveryRequired);
-                    recover = true;
+                    needsRecovery = true;
                     SetStatus(kind, "Проверьте блокировку", msg);
                     break;
                 case "ERROR":
@@ -624,18 +624,18 @@ namespace RelativeProxy
                 return;
             if (session != null)
             {
-                if (stopping)
+                if (isDisconnecting)
                     return;
                 journal.Add(EventId.UserDisconnect);
-                stopping = true;
+                isDisconnecting = true;
                 RefreshButtons();
                 SetStatus("STAGE", "Отключение", "Завершаем сетевой процесс и снимаем блокировку.");
                 session.Disconnect();
                 return;
             }
-            if (working)
+            if (isBusy)
                 return;
-            if (recover)
+            if (needsRecovery)
             {
                 RestoreClicked();
                 return;
@@ -655,10 +655,10 @@ namespace RelativeProxy
             catch (Exception ex) { journal.Error(ex); SetStatus("ERROR", "Проверьте поля", Session.SafeMessage(ex)); return; }
             if (!Confirm(p))
                 return;
-            working = true;
-            stopping = false;
-            connected = false;
-            canRemember = !usingSaved && remember.Checked;
+            isBusy = true;
+            isDisconnecting = false;
+            hasBeenOnline = false;
+            saveLoginOnSuccess = !usingSavedLogin && remember.Checked;
             journal.Add(p.Scheme == "https" ? EventId.StartHttps : EventId.StartHttp);
             var current = new Session();
             session = current;
@@ -676,28 +676,28 @@ namespace RelativeProxy
             catch (Exception ex)
             {
                 journal.Error(ex);
-                recover = !(ex is DisplayError) || connected || mode == "GUARD" || mode == "AUTH" || mode == "STARTING" || mode == "DEGRADED";
-                SetStatus(recover ? "RECOVER" : "ERROR", recover ? "Проверьте блокировку" : "Не удалось подключиться",
-                    recover ? "Связь с сетевым процессом потеряна. Для прямого доступа нажмите «Восстановить сеть»." : Session.SafeMessage(ex));
+                needsRecovery = !(ex is DisplayError) || hasBeenOnline || statusCode == "GUARD" || statusCode == "AUTH" || statusCode == "STARTING" || statusCode == "DEGRADED";
+                SetStatus(needsRecovery ? "RECOVER" : "ERROR", needsRecovery ? "Проверьте блокировку" : "Не удалось подключиться",
+                    needsRecovery ? "Связь с сетевым процессом потеряна. Для прямого доступа нажмите «Восстановить сеть»." : Session.SafeMessage(ex));
             }
             finally
             {
                 session = null;
-                stopping = working = false;
-                if (!usingSaved && connected)
+                isDisconnecting = isBusy = false;
+                if (!usingSavedLogin && hasBeenOnline)
                     pass.Clear();
                 RefreshButtons();
-                if (quitting && !recover)
+                if (exitRequested && !needsRecovery)
                     Close();
                 else
-                    quitting = false;
+                    exitRequested = false;
             }
         }
         async void RestoreClicked()
         {
-            if (working)
+            if (isBusy)
                 return;
-            working = true;
+            isBusy = true;
             RefreshButtons();
             try
             {
@@ -706,7 +706,7 @@ namespace RelativeProxy
                 journal.Add(code == 0 ? EventId.RestoreOk : code == 2 ? EventId.RestoreCancelled : EventId.RestoreFailed);
                 if (code == 0)
                 {
-                    recover = false;
+                    needsRecovery = false;
                     SetStatus("OFF", "Блокировка снята", "Действуют обычные сетевые настройки Windows.");
                 }
                 else if (code != 2)
@@ -714,13 +714,13 @@ namespace RelativeProxy
             }
             catch (Win32Exception w) when (w.NativeErrorCode == 1223) { journal.Add(EventId.ElevationCancelled); }
             catch (Exception ex) { journal.Error(ex); Warn(Session.SafeMessage(ex)); }
-            finally { working = false; RefreshButtons(); }
+            finally { isBusy = false; RefreshButtons(); }
         }
         void ExitClicked()
         {
-            if (!Enabled || stopping)
+            if (!Enabled || isDisconnecting)
                 return;
-            if (working && session == null)
+            if (isBusy && session == null)
             {
                 ShowWindow();
                 return;
@@ -731,13 +731,13 @@ namespace RelativeProxy
                 var closing = session;
                 if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. Windows снова сможет подключаться к интернету напрямую.", "Отключить и выйти"))
                     return;
-                if (session != closing || stopping)
+                if (session != closing || isDisconnecting)
                     return;
-                quitting = true;
+                exitRequested = true;
                 ConnectClicked();
                 return;
             }
-            quitting = true;
+            exitRequested = true;
             Close();
         }
         protected override void Dispose(bool disposing)
