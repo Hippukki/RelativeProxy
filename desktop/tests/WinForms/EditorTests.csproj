@@ -10,6 +10,7 @@
     <Reference Include="System.Runtime.Serialization" />
     <!-- Compile the real editor with in-memory dialogs and settings. -->
     <Compile Include="../../src/RoutesWindow.cs" />
+    <Compile Include="../../src/RouteEditor.cs" />
     <Compile Include="../../src/Routes.cs" />
     <Compile Include="../../src/Theme.cs" />
     <Compile Include="../../src/Controls.cs" />

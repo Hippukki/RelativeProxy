@@ -392,6 +392,7 @@ internal partial class Runner
             return 0;
         }
         CheckRouting();
+        CheckRouteEditor();
         CheckRegion();
         CheckReadings();
         if (args.Length == 1 && args[0] == "--pair-local")

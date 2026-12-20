@@ -1,41 +1,36 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Windows.Forms;
 
 namespace RelativeProxy
 {
     internal sealed class RoutesWindow : AppWindow
     {
-        const int RowsPerPage = 5;
-        readonly List<RouteEntry> items;
+        const int RowsPerPage = RoutePage.Size;
+        const int FirstColumnX = 28;
+        const int ColumnSpacing = 386;
+        const int FirstRowY = 282;
+        const int RowHeight = 38;
+
+        readonly RouteEditor editor;
         readonly bool isReadOnly;
-        readonly int[] pages = { 0, 0 };
         readonly AppButton proxyButton, directButton, websiteButton, applicationButton, browseButton;
         readonly ServerField domainField, applicationField;
         readonly AppButton[,] moveButtons = new AppButton[2, RowsPerPage], removeButtons = new AppButton[2, RowsPerPage];
         readonly AppButton[] previousPage = new AppButton[2], nextPage = new AppButton[2];
         readonly ToolTip hints = new ToolTip { InitialDelay = 280 };
-        readonly RouteEntry[][] columnEntries = new RouteEntry[2][];
-        bool isApplicationRule, defaultProxy;
-        public TrafficPlan Result
-        {
-            get; private set;
-        }
-        TextBox Input
-        {
-            get
-            {
-                return isApplicationRule ? applicationField.Input : domainField.Input;
-            }
-        }
+        bool isApplicationRule;
+
+        public TrafficPlan Result { get; private set; }
+
+        TextBox Input => isApplicationRule ? applicationField.Input : domainField.Input;
+
         public RoutesWindow(TrafficPlan plan, bool readOnly = false) : base(808, 654)
         {
             Text = "Маршруты";
             StartPosition = FormStartPosition.CenterParent;
-            items = plan.Items.ToList();
+            editor = new RouteEditor(plan);
             isReadOnly = readOnly;
             CancelButton = ButtonAt("", 752, 15, 38, 38, Close, Surface.Close, Glyph.Close);
             proxyButton = ButtonAt("Через прокси", 439, 75, 171, 38, () => SetDefaultRoute(true), Surface.ChoiceOn, Glyph.Shield, 14);
@@ -52,56 +47,94 @@ namespace RelativeProxy
             foreach (var button in new[] { proxyButton, directButton, addProxy, addDirect, browseButton })
                 button.Enabled = !isReadOnly;
             domainField.Input.ReadOnly = applicationField.Input.ReadOnly = isReadOnly;
-            for (int columnIndex = 0; columnIndex < 2; columnIndex++)
-            {
-                int column = columnIndex, x = 28 + column * 386;
-                for (int row = 0; row < RowsPerPage; row++)
-                {
-                    int rowIndex = row, y = 282 + 38 * rowIndex;
-                    var arrow = moveButtons[column, rowIndex] = ButtonAt("", x + 287, y, 33, 32, () => MoveEntry(column, rowIndex), Surface.Bare, column == 0 ? Glyph.Right : Glyph.Left);
-                    var trash = removeButtons[column, rowIndex] = ButtonAt("", x + 322, y, 33, 32, () => RemoveEntry(column, rowIndex), Surface.Bare, Glyph.Remove);
-                    SetHint(arrow, column == 0 ? "Перенести в «Напрямую»" : "Перенести в «Через прокси»");
-                    SetHint(trash, "Убрать правило");
-                    trash.ForeColor = Theme.Rose;
-                    arrow.BackColor = trash.BackColor = Theme.Box;
-                }
-                previousPage[column] = ButtonAt("", x + 9, 478, 42, 30, () => { pages[column]--; RefreshLists(); }, Surface.Bare, Glyph.Left);
-                nextPage[column] = ButtonAt("", x + 315, 478, 42, 30, () => { pages[column]++; RefreshLists(); }, Surface.Bare, Glyph.Right);
-                previousPage[column].BackColor = nextPage[column].BackColor = Theme.Box;
-                SetHint(previousPage[column], "Предыдущая страница");
-                SetHint(nextPage[column], "Следующая страница");
-            }
+
+            CreateColumn(0);
+            CreateColumn(1);
+
             ButtonAt("Проверить правило", 28, 581, 218, 46, Preview, Surface.Secondary, Glyph.Pulse, 14);
             if (!isReadOnly)
                 ButtonAt("Отмена", 406, 581, 138, 46, Close, Surface.Bare);
-            ButtonAt(isReadOnly ? "Закрыть" : "Сохранить", 556, 581, 224, 46, () => { if (isReadOnly) Close(); else SavePlan(); }, Surface.Main, Glyph.Done, 15);
+            ButtonAt(isReadOnly ? "Закрыть" : "Сохранить", 556, 581, 224, 46,
+                isReadOnly ? (Action)Close : SavePlan, Surface.Main, Glyph.Done, 15);
+
             SetDefaultRoute(plan.DefaultProxy);
             SelectRuleType(false);
             RefreshLists();
             if (!isReadOnly)
                 ActiveControl = domainField.Input;
-            MouseMove += (sender, e) =>
-            {
-                string title = "";
-                int row = (e.Y - Px(282)) / Px(38), column = e.X < Px(405) ? 0 : 1;
-                if (e.Y >= Px(282) && e.Y < Px(472) && row < RowsPerPage && e.X >= Px(28 + 386 * column) && e.X < Px(311 + 386 * column))
-                    title = columnEntries[column].ElementAtOrDefault(pages[column] * RowsPerPage + row)?.Name ?? "";
-                if ((hints.GetToolTip(this) ?? "") != title)
-                    hints.SetToolTip(this, title);
-            };
+            MouseMove += ShowRuleHint;
         }
+
+        RoutePage PageFor(int column) => column == 0 ? editor.Proxy : editor.Direct;
+
+        static int ColumnLeft(int column) => FirstColumnX + column * ColumnSpacing;
+
+        void CreateColumn(int column)
+        {
+            int x = ColumnLeft(column);
+            for (int row = 0; row < RowsPerPage; row++)
+            {
+                int rowIndex = row;
+                int y = FirstRowY + RowHeight * row;
+                var arrow = ButtonAt("", x + 287, y, 33, 32, () => MoveEntry(column, rowIndex),
+                    Surface.Bare, column == 0 ? Glyph.Right : Glyph.Left);
+                var trash = ButtonAt("", x + 322, y, 33, 32, () => RemoveEntry(column, rowIndex),
+                    Surface.Bare, Glyph.Remove);
+
+                SetHint(arrow, column == 0 ? "Перенести в «Напрямую»" : "Перенести в «Через прокси»");
+                SetHint(trash, "Убрать правило");
+                trash.ForeColor = Theme.Rose;
+                arrow.BackColor = trash.BackColor = Theme.Box;
+                moveButtons[column, row] = arrow;
+                removeButtons[column, row] = trash;
+            }
+
+            previousPage[column] = ButtonAt("", x + 9, 478, 42, 30,
+                () => ChangePage(column, -1), Surface.Bare, Glyph.Left);
+            nextPage[column] = ButtonAt("", x + 315, 478, 42, 30,
+                () => ChangePage(column, 1), Surface.Bare, Glyph.Right);
+            previousPage[column].BackColor = nextPage[column].BackColor = Theme.Box;
+            SetHint(previousPage[column], "Предыдущая страница");
+            SetHint(nextPage[column], "Следующая страница");
+        }
+
+        void ChangePage(int column, int offset)
+        {
+            var page = PageFor(column);
+            page.SelectPage(page.PageIndex + offset);
+            RefreshLists();
+        }
+
+        void ShowRuleHint(object sender, MouseEventArgs e)
+        {
+            int column = e.X < Px(405) ? 0 : 1;
+            int left = ColumnLeft(column);
+            string title = "";
+            if (e.Y >= Px(FirstRowY) && e.Y < Px(FirstRowY + RowsPerPage * RowHeight) &&
+                e.X >= Px(left) && e.X < Px(left + 283))
+            {
+                int row = (e.Y - Px(FirstRowY)) / Px(RowHeight);
+                title = PageFor(column).EntryAt(row)?.Name ?? "";
+            }
+
+            if ((hints.GetToolTip(this) ?? "") != title)
+                hints.SetToolTip(this, title);
+        }
+
         void SetHint(Control button, string text)
         {
             button.AccessibleName = text;
             hints.SetToolTip(button, text);
         }
+
         void SetDefaultRoute(bool proxy)
         {
-            defaultProxy = proxy;
+            editor.DefaultProxy = proxy;
             proxyButton.Style = proxy ? Surface.ChoiceOn : Surface.Choice;
             directButton.Style = proxy ? Surface.Choice : Surface.ChoiceOn;
             Invalidate();
         }
+
         void SelectRuleType(bool isApp)
         {
             isApplicationRule = isApp;
@@ -113,26 +146,37 @@ namespace RelativeProxy
                 Input.Focus();
             Invalidate();
         }
+
         void SelectExecutable()
         {
-            using (var open = new OpenFileDialog { Title = "Выберите программу", Filter = "Приложения Windows (*.exe)|*.exe", CheckFileExists = true, RestoreDirectory = true })
+            using (var open = new OpenFileDialog
+            {
+                Title = "Выберите программу",
+                Filter = "Приложения Windows (*.exe)|*.exe",
+                CheckFileExists = true,
+                RestoreDirectory = true
+            })
                 if (open.ShowDialog(this) == DialogResult.OK)
                     Input.Text = Path.GetFileName(open.FileName);
         }
+
         void RefreshLists()
         {
             for (int column = 0; column < 2; column++)
             {
-                columnEntries[column] = items.Where(x => x.Proxy == (column == 0)).ToArray();
-                var list = columnEntries[column];
-                pages[column] = Math.Min(pages[column], Math.Max(0, (list.Length - 1) / RowsPerPage));
-                previousPage[column].Enabled = pages[column] > 0;
-                nextPage[column].Enabled = (pages[column] + 1) * RowsPerPage < list.Length;
-                for (int rowIndex = 0; rowIndex < RowsPerPage; rowIndex++)
-                    removeButtons[column, rowIndex].Visible = moveButtons[column, rowIndex].Visible = !isReadOnly && pages[column] * RowsPerPage + rowIndex < list.Length;
+                var page = PageFor(column);
+                previousPage[column].Enabled = page.HasPrevious;
+                nextPage[column].Enabled = page.HasNext;
+                for (int row = 0; row < RowsPerPage; row++)
+                {
+                    bool canEdit = !isReadOnly && page.EntryAt(row) != null;
+                    removeButtons[column, row].Visible = canEdit;
+                    moveButtons[column, row].Visible = canEdit;
+                }
             }
             Invalidate();
         }
+
         void AddRule(bool proxy)
         {
             if (isReadOnly)
@@ -140,63 +184,70 @@ namespace RelativeProxy
             try
             {
                 var rule = new RouteEntry(isApplicationRule, proxy, Input.Text);
-                var existing = items.FirstOrDefault(x => x.Key == rule.Key);
-                if (existing != null)
-                {
-                    if (existing.Proxy == proxy)
-                        throw new DisplayError("Правило уже есть в этом списке.");
-                    if (!Prompt.Ask(this, "Перенести правило?", "Сайт или приложение уже есть в другом списке. После переноса маршрут изменится.", "Перенести", Notice.Information))
-                        return;
-                    items.Remove(existing);
-                }
-                if (items.Count >= TrafficPlan.Limit)
-                    throw new DisplayError("Для обоих списков действует общий лимит в 128 правил.");
-                items.Insert(0, rule);
-                pages[proxy ? 0 : 1] = 0;
+                if (!editor.TryAdd(rule, ConfirmMove))
+                    return;
+
                 Input.Clear();
                 Input.Focus();
                 RefreshLists();
             }
-            catch (DisplayError e) { Prompt.Tell(this, "Проверьте правило", e.Message, Notice.Caution); }
+            catch (DisplayError e)
+            {
+                Prompt.Tell(this, "Проверьте правило", e.Message, Notice.Caution);
+            }
         }
-        void MoveEntry(int column, int rowIndex)
+
+        bool ConfirmMove()
+        {
+            return Prompt.Ask(this, "Перенести правило?",
+                "Сайт или приложение уже есть в другом списке. После переноса маршрут изменится.",
+                "Перенести", Notice.Information);
+        }
+
+        void MoveEntry(int column, int row)
         {
             if (isReadOnly)
                 return;
-            var entry = columnEntries[column][pages[column] * RowsPerPage + rowIndex];
-            items.Remove(entry);
-            items.Insert(0, entry.Move());
-            pages[1 - column] = 0;
+
+            editor.Move(PageFor(column).EntryAt(row));
             RefreshLists();
         }
-        void RemoveEntry(int column, int rowIndex)
+
+        void RemoveEntry(int column, int row)
         {
             if (isReadOnly)
                 return;
-            items.Remove(columnEntries[column][pages[column] * RowsPerPage + rowIndex]);
+
+            editor.Remove(PageFor(column).EntryAt(row));
             RefreshLists();
         }
+
         void Preview()
         {
             try
             {
-                using (var preview = new RoutePreview(new TrafficPlan(defaultProxy, items)))
+                using (var preview = new RoutePreview(editor.BuildPlan()))
                     preview.ShowDialog(this);
             }
-            catch (DisplayError e) { Prompt.Tell(this, "Проверьте списки", e.Message, Notice.Caution); }
+            catch (DisplayError e)
+            {
+                Prompt.Tell(this, "Проверьте списки", e.Message, Notice.Caution);
+            }
         }
+
         void SavePlan()
         {
             try
             {
-                if (domainField.Input.Text.Trim().Length != 0 || applicationField.Input.Text.Trim().Length != 0)
+                bool hasDomain = !string.IsNullOrWhiteSpace(domainField.Input.Text);
+                if (hasDomain || !string.IsNullOrWhiteSpace(applicationField.Input.Text))
                 {
-                    SelectRuleType(domainField.Input.Text.Trim().Length == 0);
+                    SelectRuleType(!hasDomain);
                     throw new DisplayError("Добавьте введённое правило в список или очистите поле.");
                 }
-                var plan = new TrafficPlan(defaultProxy, items);
+                var plan = editor.BuildPlan();
                 if (plan.Split && !Prompt.Ask(this, "Разрешить прямой выход?",
-                    (defaultProxy ? "Трафик из списка «Напрямую»" : "Весь трафик вне правил прокси") +
+                    (plan.DefaultProxy ? "Трафик из списка «Напрямую»" : "Весь трафик вне правил прокси") +
                     " будет использовать IP вашей сети. Если домен неизвестен, действует правило приложения или маршрут по умолчанию.\n\nСистемный DNS идёт через прокси. Правила общие для всех профилей. Если включена связь с Chrome, расширение получит домены из правил.",
                     "Сохранить правила"))
                     return;
@@ -204,18 +255,22 @@ namespace RelativeProxy
                 Result = plan;
                 DialogResult = DialogResult.OK;
             }
-            catch (Exception e) { Prompt.Tell(this, "Правила не сохранены", e is DisplayError ? e.Message : "Проверьте доступ к параметрам пользователя Windows.", Notice.Caution); }
+            catch (Exception e)
+            {
+                Prompt.Tell(this, "Правила не сохранены", e is DisplayError ? e.Message : "Проверьте доступ к параметрам пользователя Windows.", Notice.Caution);
+            }
         }
+
         void DrawList(Graphics g, int column)
         {
-            int x = 28 + 386 * column;
-            var list = columnEntries[column];
+            int x = ColumnLeft(column);
+            var page = PageFor(column);
             var accent = column == 0 ? Theme.Mint : Theme.Sky;
             Theme.Rect(g, Area(x, 239, 366, 276), 13 * scale, Theme.Box, Theme.Stroke, scale);
             Theme.Symbol(g, column == 0 ? Glyph.Shield : Glyph.Right, Px(x + 24), Px(260), Px(18), accent);
-            Theme.Write(g, (column == 0 ? "Через прокси" : "Напрямую") + "   ·   " + list.Length, Area(x + 43, 245, 306, 30), accent, 15 * scale, true);
+            Theme.Write(g, (column == 0 ? "Через прокси" : "Напрямую") + "   ·   " + page.Count, Area(x + 43, 245, 306, 30), accent, 15 * scale, true);
             Theme.Line(g, Theme.Stroke, Px(x + 14), Px(279), Px(x + 352), Px(279), Math.Max(1f, scale));
-            if (list.Length == 0)
+            if (page.Count == 0)
             {
                 Theme.Symbol(g, column == 0 ? Glyph.Shield : Glyph.Routes, Px(x + 183), Px(348), Px(29), Theme.Hint);
                 Theme.Write(g, "Нет правил", Area(x + 14, 371, 338, 30), Theme.Soft, 15 * scale, true, Theme.Row | TextFormatFlags.HorizontalCenter);
@@ -223,21 +278,23 @@ namespace RelativeProxy
             }
             for (int rowIndex = 0; rowIndex < RowsPerPage; rowIndex++)
             {
-                int index = pages[column] * RowsPerPage + rowIndex, y = 282 + 38 * rowIndex;
-                if (index >= list.Length)
+                var entry = page.EntryAt(rowIndex);
+                if (entry == null)
                     break;
-                var entry = list[index];
+
+                int y = FirstRowY + RowHeight * rowIndex;
                 Theme.Symbol(g, entry.App ? Glyph.Apps : Glyph.Globe, Px(x + 24), Px(y + 16), Px(16), Theme.Hint);
                 Theme.Write(g, entry.Name, Area(x + 43, y, isReadOnly ? 304 : 238, 32), Theme.Text, 14 * scale);
             }
             Theme.Line(g, Theme.Stroke, Px(x + 14), Px(474), Px(x + 352), Px(474), Math.Max(1f, scale));
-            Theme.Write(g, list.Length == 0 ? "—" : (pages[column] + 1) + " / " + ((list.Length + RowsPerPage - 1) / RowsPerPage),
+            Theme.Write(g, page.Count == 0 ? "—" : (page.PageIndex + 1) + " / " + page.PageCount,
                 Area(x + 58, 478, 250, 30), Theme.Hint, 13 * scale, false, Theme.Row | TextFormatFlags.HorizontalCenter);
         }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            if (columnEntries[1] == null)
+            if (editor == null)
                 return;
             var g = e.Graphics;
             Theme.Symbol(g, Glyph.Routes, Px(41), Px(36), Px(24), Theme.Mint);
@@ -251,6 +308,7 @@ namespace RelativeProxy
             DrawList(g, 1);
             Theme.Write(g, "Сначала учитывается самый точный домен, затем программа. DNS идёт через прокси.", Area(28, 529, 752, 31), Theme.Soft, 14 * scale);
         }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing)
@@ -278,6 +336,7 @@ namespace RelativeProxy
             program.TextChanged += ClearResult;
             ActiveControl = domain;
         }
+
         void ClearResult(object sender, EventArgs e)
         {
             accent = Theme.Soft;
@@ -285,6 +344,7 @@ namespace RelativeProxy
             explanation = "Проверка выполняется без запросов к сети.";
             Invalidate();
         }
+
         void CheckRule()
         {
             try
@@ -302,6 +362,7 @@ namespace RelativeProxy
             catch (DisplayError ex) { accent = Theme.Amber; routeLabel = "Проверьте ввод"; explanation = ex.Message; }
             Invalidate();
         }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
