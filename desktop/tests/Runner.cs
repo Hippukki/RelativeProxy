@@ -23,6 +23,30 @@ internal partial class Runner
         return new Profile(scheme, host, port, user, password);
     }
 
+    static void CheckSessionStatus()
+    {
+        var status = new SessionStatus();
+        var failure = new DisplayError("test");
+        status.SetCode("STAGE");
+        Check(!status.RequiresRecovery(failure), "Normal failure before arming");
+        Check(status.RequiresRecovery(new IOException()), "Unknown worker failure requires recovery");
+        foreach (var code in new[] { "GUARD", "AUTH", "STARTING", "DEGRADED" })
+        {
+            status.SetCode(code);
+            Check(status.RequiresRecovery(failure), "Recover after " + code);
+        }
+        status.SetCode("ONLINE");
+        status.SetCode("HELD");
+        Check(status.IsWarning && status.GuardActive, "Blocked state is both a warning and protected");
+        status.SetCode("OFF");
+        Check(status.HasBeenOnline && status.RequiresRecovery(failure), "Remember successful connection until restart");
+        status.BeginSession();
+        Check(!status.HasBeenOnline && !status.RequiresRecovery(failure), "Fresh session");
+        foreach (var code in new[] { "STOPPED", "RECOVER", "ERROR" })
+            Check(SessionStatus.IsTerminal(code), "Terminal worker message " + code);
+        Check(!SessionStatus.IsTerminal("HELD"), "Blocked worker still awaits an explicit stop");
+    }
+
     static void CheckHealth()
     {
         const ulong tun = 0x100000026UL;
@@ -399,6 +423,7 @@ internal partial class Runner
             return LocalPair();
         CheckPair();
         CheckHealth();
+        CheckSessionStatus();
         CheckJournal();
         Guard.ValidateLayout();
         Check(true, "x64 layouts");

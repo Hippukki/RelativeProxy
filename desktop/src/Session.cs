@@ -135,7 +135,7 @@ namespace RelativeProxy
                                     continue;
                                 string kind = s.Substring(0, i);
                                 report(kind, s.Substring(i + 1));
-                                if (kind == "STOPPED" || kind == "ERROR" || kind == "RECOVER")
+                                if (SessionStatus.IsTerminal(kind))
                                     ended = true;
                             }
                         }

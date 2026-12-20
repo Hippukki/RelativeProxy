@@ -35,6 +35,7 @@ namespace RelativeProxy
                 SetStatus("ERROR", "Проверьте маршруты", "Не удалось прочитать правила. Откройте «Маршруты» и сохраните их заново.");
             }
         }
+
         void LoadSelected()
         {
             var current = Credentials.Load(selected);
@@ -43,6 +44,7 @@ namespace RelativeProxy
             saved = current;
             UseSaved();
         }
+
         void SelectProfile(ProfileSlot slot)
         {
             if (isBusy || !Enabled)
@@ -67,6 +69,7 @@ namespace RelativeProxy
                 Warn(Session.SafeMessage(e));
             }
         }
+
         void ShowProfiles()
         {
             if (isBusy)
@@ -93,6 +96,7 @@ namespace RelativeProxy
             }
             catch (Exception ex) { journal.Add(EventId.CredentialReadFailed); Warn(Session.SafeMessage(ex)); }
         }
+
         void FillProfiles()
         {
             while (trayProfiles.DropDownItems.Count > 0)
@@ -120,6 +124,7 @@ namespace RelativeProxy
             manage.Click += (s, e) => { ShowWindow(); if (Enabled) ShowProfiles(); };
             trayProfiles.DropDownItems.Add(manage);
         }
+
         void SaveLogin(Profile p)
         {
             var slot = selected;
@@ -142,6 +147,57 @@ namespace RelativeProxy
             saved = p;
             UseSaved();
         }
+
+        void UseSaved()
+        {
+            usingSavedLogin = true;
+            SetScheme(saved.Scheme == "https");
+            host.Text = saved.Host;
+            port.Text = saved.Port.ToString();
+            user.Text = saved.User;
+            pass.UseSystemPasswordChar = true;
+            pass.Text = "••••••••";
+            remember.Checked = true;
+            RefreshButtons();
+        }
+
+        void EditProfile()
+        {
+            usingSavedLogin = false;
+            user.Clear();
+            pass.Clear();
+            remember.Checked = false;
+            secret.Reveal(false);
+            RefreshButtons();
+            user.Focus();
+        }
+
+        void Forget()
+        {
+            if (isBusy || saved == null)
+                return;
+            if (!Prompt.Ask(this, "Удалить сохранённый вход?", "Адрес, логин и пароль будут удалены из диспетчера учётных данных Windows. Для следующего входа понадобятся данные прокси.", "Удалить", Notice.Error))
+                return;
+            try
+            {
+                Credentials.Forget(selected);
+                selected = null;
+                saved = null;
+                EditProfile();
+                host.Clear();
+                port.Clear();
+                SetStatus("OFF", "Запись удалена", "Вход удалён из диспетчера учётных данных Windows.");
+            }
+            catch { journal.Add(EventId.CredentialDeleteFailed); Warn("Не удалось удалить сохранённый вход."); }
+        }
+
+        Profile ReadInput()
+        {
+            if (usingSavedLogin)
+                return saved;
+            return new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
+        }
+
         void ShowRoutes()
         {
             using (var dialog = new RoutesWindow(plan, isBusy))
@@ -154,6 +210,7 @@ namespace RelativeProxy
                     RefreshButtons();
                 }
         }
+
         void RefreshNavigation()
         {
             profiles.Enabled = trayProfiles.Enabled = !isBusy;

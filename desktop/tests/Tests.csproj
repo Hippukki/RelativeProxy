@@ -15,6 +15,7 @@
     <Compile Include="../src/SplitGuard.cs" />
     <Compile Include="../src/Guard.cs" />
     <Compile Include="../src/ConnectionHealth.cs" />
+    <Compile Include="../src/SessionStatus.cs" />
     <Compile Include="../src/Journal.cs" />
     <Compile Include="../src/ConnectionInfo.cs" />
     <Compile Include="../src/Countries.cs" />
