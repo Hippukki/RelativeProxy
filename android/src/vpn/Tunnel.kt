@@ -7,26 +7,16 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.VpnService
-import android.os.Build
 import android.os.ParcelFileDescriptor
-import android.os.SystemClock
-import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import io.nekohasekai.libbox.*
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.Proxy
-import java.net.Socket
-import java.net.URL
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.HttpsURLConnection
 
 data class Status(
     val running: Boolean = false,
@@ -52,9 +42,10 @@ class Tunnel : VpnService() {
         private val serial = Executors.newSingleThreadScheduledExecutor()
         private var initialized = false
 
-        fun toggle(c: Context) {
-            val i = Intent(c, Tunnel::class.java)
-            if (state.running) c.startService(i.setAction(STOP)) else c.startForegroundService(i)
+        fun toggle(context: Context) {
+            val intent = Intent(context, Tunnel::class.java)
+            if (state.running) context.startService(intent.setAction(STOP))
+            else context.startForegroundService(intent)
         }
     }
 
@@ -94,11 +85,11 @@ class Tunnel : VpnService() {
             .build()
     }
 
-    private fun publish(s: Status) {
-        if (closing && s.running) return
-        state = s
-        if (s.running)
-            getSystemService(NotificationManager::class.java).notify(7, notification(s.title))
+    private fun publish(status: Status) {
+        if (closing && status.running) return
+        state = status
+        if (status.running)
+            getSystemService(NotificationManager::class.java).notify(7, notification(status.title))
         TileService.requestListeningState(this, ComponentName(this, Quick::class.java))
     }
 
@@ -119,69 +110,79 @@ class Tunnel : VpnService() {
     }
 
     private fun connect() {
-        var reason = "Проверьте сохранённый профиль."
+        var failureMessage = "Проверьте сохранённый профиль."
         try {
             val data = Vault.load(this)
-            val p = data.profiles[data.active]
+            val profile = data.profiles[data.active]
             require(prepare(this) == null)
-            reason = "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
+            failureMessage = "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
             val ip =
-                InetAddress.getAllByName(p.host).filter(::legalIp).minByOrNull { it.address.size }
-                    ?: error("DNS")
-            target = InetSocketAddress(ip, p.port)
-            reason = "Не удалось запустить сетевой модуль."
-            if (!initialized) {
-                // libbox 1.14.10 tries to persist its full configuration for crash reports.
-                // Reserve its snapshot path as a directory before any profile is handed to the
-                // engine.
-                val reserved = java.io.File(filesDir, "configuration.json")
-                if (reserved.isFile) check(reserved.delete())
-                check(reserved.isDirectory || reserved.mkdir())
-                go.Seq.setContext(applicationContext)
-                Libbox.setup(
-                    SetupOptions().apply {
-                        basePath = filesDir.absolutePath
-                        workingPath = cacheDir.absolutePath
-                        tempPath = cacheDir.absolutePath
-                        fixAndroidStack = true
-                        logMaxLines = 10
-                        crashReportSource = "engine"
-                    }
-                )
-                initialized = true
-            }
+                InetAddress.getAllByName(profile.host).filter(::legalIp).minByOrNull {
+                    it.address.size
+                } ?: error("DNS")
+            target = InetSocketAddress(ip, profile.port)
+            failureMessage = "Не удалось запустить сетевой модуль."
+            initializeEngine()
             if (closing) return
-            val text = config(p, ip, data.rules ?: Rules())
-            Libbox.checkConfig(text)
+            val configuration = config(profile, ip, data.rules ?: Rules())
+            Libbox.checkConfig(configuration)
             val handler = Platform(this)
             platform = handler
             val box = Libbox.newCommandServer(handler, handler)
             server = box
-            reason = "Не удалось открыть VPN. Проверьте разрешение и другие VPN на устройстве."
+            failureMessage =
+                "Не удалось открыть VPN. Проверьте разрешение и другие VPN на устройстве."
             box.start()
-            box.startOrReloadService(text, OverrideOptions())
+            box.startOrReloadService(configuration, OverrideOptions())
             check(java.io.File(filesDir, "configuration.json").isDirectory)
             check(tunnel != null)
             if (closing) return
-            runCatching {
-                val m = Meter()
-                stats =
-                    Libbox.newCommandClient(
-                        m,
-                        CommandClientOptions().apply {
-                            addCommand(Libbox.CommandStatus)
-                            statusInterval = 1000000000L
-                        },
-                    )
-                stats!!.connect()
-                meter = m
-            }
+            startTrafficMeter()
             publish(Status(true, "Проверка выхода…"))
             schedule(1)
         } catch (e: Exception) {
-            finishVpn(reason)
+            finishVpn(failureMessage)
         } catch (e: LinkageError) {
             finishVpn("Сетевой модуль несовместим с этим устройством.")
+        }
+    }
+
+    private fun initializeEngine() {
+        if (initialized) return
+        // libbox 1.14.10 tries to persist its full configuration for crash reports.
+        // Reserve its snapshot path as a directory before any profile is handed to the
+        // engine.
+        val reserved = java.io.File(filesDir, "configuration.json")
+        if (reserved.isFile) check(reserved.delete())
+        check(reserved.isDirectory || reserved.mkdir())
+        go.Seq.setContext(applicationContext)
+        Libbox.setup(
+            SetupOptions().apply {
+                basePath = filesDir.absolutePath
+                workingPath = cacheDir.absolutePath
+                tempPath = cacheDir.absolutePath
+                fixAndroidStack = true
+                logMaxLines = 10
+                crashReportSource = "engine"
+            }
+        )
+        initialized = true
+    }
+
+    private fun startTrafficMeter() {
+        runCatching {
+            val trafficMeter = Meter()
+            val client =
+                Libbox.newCommandClient(
+                    trafficMeter,
+                    CommandClientOptions().apply {
+                        addCommand(Libbox.CommandStatus)
+                        statusInterval = 1_000_000_000L
+                    },
+                )
+            stats = client
+            client.connect()
+            meter = trafficMeter
         }
     }
 
@@ -211,12 +212,12 @@ class Tunnel : VpnService() {
         return descriptor.fd
     }
 
-    internal fun networkChanged(n: Network?) {
-        underlying = n
+    internal fun networkChanged(network: Network?) {
+        underlying = network
         serial.execute {
             if (closing || tunnel == null) return@execute
-            runCatching { setUnderlyingNetworks(n?.let { arrayOf(it) }) }
-            publish(Status(true, if (n == null) "Нет сети" else "Проверка выхода…"))
+            runCatching { setUnderlyingNetworks(network?.let { arrayOf(it) }) }
+            publish(Status(true, if (network == null) "Нет сети" else "Проверка выхода…"))
             schedule(2)
         }
     }
@@ -228,48 +229,9 @@ class Tunnel : VpnService() {
 
     private fun probe() {
         if (closing || tunnel == null) return
-        val latency =
-            runCatching {
-                    Socket().use { s ->
-                        // Android creates a socket descriptor lazily. Bind before protect().
-                        s.bind(InetSocketAddress(0))
-                        check(protect(s))
-                        val before = SystemClock.elapsedRealtime()
-                        s.connect(target, 4000)
-                        (SystemClock.elapsedRealtime() - before).coerceAtLeast(1).toString() + " мс"
-                    }
-                }
-                .getOrDefault("—")
+        val latency = measureProxyLatency(target)
         try {
-            val cm = getSystemService(ConnectivityManager::class.java)
-            val network = cm.activeNetwork ?: error("offline")
-            require(
-                cm.getNetworkCapabilities(network)
-                    ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-            )
-            val c =
-                network.openConnection(URL("https://1.1.1.1/cdn-cgi/trace"), Proxy.NO_PROXY)
-                    as HttpsURLConnection
-            val map =
-                try {
-                    c.connectTimeout = 6000
-                    c.readTimeout = 6000
-                    c.useCaches = false
-                    c.instanceFollowRedirects = false
-                    require(c.responseCode == 200)
-                    c.inputStream.bufferedReader().use { r ->
-                        r.lineSequence().take(48).associate {
-                            it.substringBefore('=') to it.substringAfter('=')
-                        }
-                    }
-                } finally {
-                    c.disconnect()
-                }
-            val ip = map["ip"] ?: error("ip")
-            require(ip.matches(Regex("[a-fA-F0-9:.]{1,45}")) && legalIp(InetAddress.getByName(ip)))
-            val loc = map["loc"]?.takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty()
-            val country = Locale("", loc).getDisplayCountry(Locale("ru")).ifBlank { "—" }
-            publish(Status(true, "Подключено", ip, country, latency))
+            publish(readExitStatus(latency))
             schedule(60)
         } catch (e: Exception) {
             publish(
@@ -316,40 +278,5 @@ class Tunnel : VpnService() {
     override fun onDestroy() {
         disconnect()
         super.onDestroy()
-    }
-}
-
-class Quick : TileService() {
-    override fun onStartListening() {
-        val s = Tunnel.state
-        qsTile?.apply {
-            label = "Relative Proxy"
-            subtitle = s.title
-            state = if (s.running) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-            updateTile()
-        }
-    }
-
-    override fun onClick() {
-        if (isLocked) {
-            unlockAndRun { tap() }
-        } else tap()
-    }
-
-    private fun tap() {
-        if (
-            Tunnel.state.running ||
-                VpnService.prepare(this) == null &&
-                    runCatching { Vault.load(this).profiles.isNotEmpty() }.getOrDefault(false)
-        ) {
-            Tunnel.toggle(this)
-        } else {
-            val i = Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (Build.VERSION.SDK_INT >= 34)
-                startActivityAndCollapse(
-                    PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE)
-                )
-            else startActivityAndCollapse(i)
-        }
     }
 }
