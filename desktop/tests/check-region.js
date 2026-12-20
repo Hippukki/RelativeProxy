@@ -4,12 +4,14 @@
 const http = require("node:http");
 
 function readWorker() {
-  const {locale, timeZone} = Intl.DateTimeFormat().resolvedOptions();
-  self.postMessage({languages:navigator.languages.join(", "), locale, timeZone});
+  const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  self.postMessage({ languages: navigator.languages.join(", "), locale, timeZone });
 }
 
 function readPage() {
-  const write = (id, value) => { document.getElementById(id).textContent = value; };
+  const write = (id, value) => {
+    document.getElementById(id).textContent = value;
+  };
   const options = Intl.DateTimeFormat().resolvedOptions();
   write("language", navigator.languages.join(", "));
   write("locale", options.locale);
@@ -21,40 +23,57 @@ function readPage() {
   };
   try {
     const worker = new Worker("/worker.js");
-    worker.onmessage = ({data}) => {
+    worker.onmessage = ({ data }) => {
       write("workerLanguage", data.languages);
       write("workerLocale", data.locale);
       write("workerZone", data.timeZone);
       worker.terminate();
     };
-    worker.onerror = () => { unavailable(); worker.terminate(); };
-  } catch { unavailable(); }
+    worker.onerror = () => {
+      unavailable();
+      worker.terminate();
+    };
+  } catch {
+    unavailable();
+  }
   document.getElementById("button").onclick = () => {
     write("geo", "Запрашиваю разрешение…");
     if (!navigator.geolocation) return write("geo", "В этой вкладке нет доступа к геолокации.");
-    navigator.geolocation.getCurrentPosition(({coords}) => {
-      write("geo", [coords.latitude.toFixed(4), coords.longitude.toFixed(4)].join(", ") +
-        " · ±" + Math.round(coords.accuracy) + " м");
-    }, () => write("geo", "Позиция недоступна или разрешение отклонено."),
-    {maximumAge:0, timeout:10000});
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        write(
+          "geo",
+          [coords.latitude.toFixed(4), coords.longitude.toFixed(4)].join(", ") +
+            " · ±" +
+            Math.round(coords.accuracy) +
+            " м",
+        );
+      },
+      () => write("geo", "Позиция недоступна или разрешение отклонено."),
+      { maximumAge: 0, timeout: 10000 },
+    );
   };
 }
 
 function checkServer() {
   const server = http.createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
-    if (req.method !== "GET" || req.headers.host !== "127.0.0.1:"+server.address().port) {
-      res.writeHead(403).end(); return;
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+    );
+    if (req.method !== "GET" || req.headers.host !== "127.0.0.1:" + server.address().port) {
+      res.writeHead(403).end();
+      return;
     }
     if (req.url === "/check.js") {
-      res.writeHead(200, {"Content-Type":"text/javascript; charset=utf-8"});
-      res.end("("+readPage.toString()+")()");
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+      res.end("(" + readPage.toString() + ")()");
     } else if (req.url === "/worker.js") {
-      res.writeHead(200, {"Content-Type":"text/javascript; charset=utf-8"});
-      res.end("("+readWorker.toString()+")()");
+      res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8" });
+      res.end("(" + readWorker.toString() + ")()");
     } else if (req.url === "/check.css") {
-      res.writeHead(200, {"Content-Type":"text/css; charset=utf-8"});
+      res.writeHead(200, { "Content-Type": "text/css; charset=utf-8" });
       res.end(`body{max-width:740px;margin:4vh auto;padding:16px;font:16px/1.5 system-ui;color:#172541}
         h1{font-size:26px;letter-spacing:-.4px}p{color:#52647e}
         dl{display:grid;grid-template-columns:40% 60%;margin:18px 0;background:#f4f7fc;border-radius:12px;padding:12px}
@@ -65,8 +84,8 @@ function checkServer() {
         tbody tr+tr>*{border-top:1px solid #dfe5f1}
         button{background:#2045bd;color:#fff;padding:12px 16px;border:0;border-radius:8px;cursor:pointer;font:inherit}`);
     } else if (req.url === "/") {
-      const language = (req.headers["accept-language"] || "—").replace(/[^a-zA-Z0-9.,;= *-]/g,"");
-      res.writeHead(200, {"Content-Type":"text/html; charset=utf-8"});
+      const language = (req.headers["accept-language"] || "—").replace(/[^a-zA-Z0-9.,;= *-]/g, "");
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(`<!doctype html><html lang="ru"><head><meta charset="utf-8">
         <title>Relative Proxy · Проверка региона</title><link rel="stylesheet" href="/check.css">
         <script defer src="/check.js"></script></head><body>
@@ -91,9 +110,13 @@ function checkServer() {
 }
 
 if (require.main === module) {
-  const server=checkServer();
-  server.listen(0,"127.0.0.1",() => console.log(
-    "Откройте в профиле с расширением http://127.0.0.1:"+server.address().port+"/\nДля завершения нажмите Ctrl+C."
-  ));
+  const server = checkServer();
+  server.listen(0, "127.0.0.1", () =>
+    console.log(
+      "Откройте в профиле с расширением http://127.0.0.1:" +
+        server.address().port +
+        "/\nДля завершения нажмите Ctrl+C.",
+    ),
+  );
 }
-module.exports=checkServer;
+module.exports = checkServer;

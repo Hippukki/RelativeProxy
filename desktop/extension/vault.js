@@ -32,20 +32,36 @@ const vault = (() => {
   }
 
   async function save(bundle) {
-    const key = await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
+      "encrypt",
+      "decrypt",
+    ]);
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const plain = encoder.encode(JSON.stringify(bundle));
     try {
-      const data = await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plain);
-      await access("readwrite",store=>store.put({key,iv,data},slot));
-    } finally {plain.fill(0);}
+      const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
+      await access("readwrite", (store) => store.put({ key, iv, data }, slot));
+    } finally {
+      plain.fill(0);
+    }
   }
   async function read() {
-    const entry = await access("readonly",store=>store.get(slot));
-    if(!entry)return {version:1,profiles:[],active:0,rules:{defaultProxy:true,items:[]},rtc:"udp",autoRegion:false};
-    const bytes=await crypto.subtle.decrypt({name:"AES-GCM",iv:entry.iv},entry.key,entry.data);
-    try {return JSON.parse(new TextDecoder().decode(bytes));}
-    finally {new Uint8Array(bytes).fill(0);}
+    const entry = await access("readonly", (store) => store.get(slot));
+    if (!entry)
+      return {
+        version: 1,
+        profiles: [],
+        active: 0,
+        rules: { defaultProxy: true, items: [] },
+        rtc: "udp",
+        autoRegion: false,
+      };
+    const bytes = await crypto.subtle.decrypt({ name: "AES-GCM", iv: entry.iv }, entry.key, entry.data);
+    try {
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } finally {
+      new Uint8Array(bytes).fill(0);
+    }
   }
-  return {save,read};
+  return { save, read };
 })();

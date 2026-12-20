@@ -5,7 +5,9 @@
     if (!(key in globalThis)) continue;
     try {
       Object.defineProperty(globalThis, key, {
-        value: undefined, configurable: false, writable: false
+        value: undefined,
+        configurable: false,
+        writable: false,
       });
     } catch {
       // Свойство может быть защищено браузером или другим расширением.

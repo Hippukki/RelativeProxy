@@ -1,0 +1,51 @@
+name: Client checks
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: dotnet build desktop/RelativeProxy.csproj -c Release
+      - run: dotnet build desktop/bridge/RegionHost.csproj -c Release
+      - run: dotnet run --project desktop/tests/Tests.csproj -c Release
+      - run: dotnet run --project desktop/tests/WinForms/EditorTests.csproj -c Release
+      - run: node desktop/tests/data.js
+      - name: Chrome and native messaging
+        shell: pwsh
+        run: |
+          $env:REGION_TEST_DLL = (Resolve-Path desktop/tests/bin/Release/net10.0/Tests.dll).Path
+          node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: python3 android/prepare.py --tests-only
+      - name: Compile Android resources and Kotlin
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
+      - run: dotnet build desktop/tests/Tests.csproj -c Release
+      - name: Local HTTP and HTTPS probes
+        run: python3 desktop/tests/loopback.py --client-only
+      - name: JVM model and Desktop QR transfer
+        run: bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/android/tests/test-qr.png"

@@ -1,0 +1,264 @@
+using System;
+using System.ComponentModel;
+using System.Threading.Tasks;
+
+namespace RelativeProxy
+{
+    internal sealed partial class MainWindow
+    {
+        bool Confirm(Profile profile)
+        {
+            return profile.Scheme != "http" || Prompt.Ask(this, "Подключение по HTTP",
+                "Логин и пароль прокси передаются без шифрования. Их могут прочитать при перехвате трафика между компьютером и сервером.", "Продолжить по HTTP");
+        }
+
+        async void CheckClicked()
+        {
+            if (isBusy)
+                return;
+            try
+            {
+                var profile = ReadInput();
+                if (!Confirm(profile))
+                    return;
+                isBusy = true;
+                RefreshButtons();
+                SetStatus("STAGE", "Проверяем прокси", "Проверяем CONNECT к 1.1.1.1:443. Настройки сети не меняются.");
+                journal.Add(profile.Scheme == "https" ? EventId.TestHttps : EventId.TestHttp);
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                await Task.Run(() => Probe.CheckProxy(profile, profile.Resolve()));
+                journal.Add(new Diagnostic(EventId.TestOk, 0, timer.ElapsedMilliseconds));
+                SetStatus("TEST", "Прокси отвечает", "Прокси принял запрос CONNECT. Туннель отключён.");
+            }
+            catch (Exception ex) { journal.Error(ex); SetStatus("ERROR", "Проверка не пройдена", Session.SafeMessage(ex)); }
+            finally
+            {
+                isBusy = false;
+                RefreshButtons();
+            }
+        }
+
+        void UpdateSession(string kind, string message, Profile profile)
+        {
+            if (kind == "TRACE")
+            {
+                Diagnostic trace;
+                if (Diagnostic.TryDecode(message, out trace))
+                    journal.Add(trace);
+                return;
+            }
+            if (isDisconnecting && !SessionStatus.IsTerminal(kind))
+                return;
+            switch (kind)
+            {
+                case "EXIT_IP":
+                    if (connection.Code == "ONLINE")
+                    {
+                        var info = ExitInfo.Decode(message);
+                        readings.SetExit(info);
+                        region.SetExit(info);
+                    }
+                    break;
+                case "PING":
+                    if (connection.Code == "ONLINE")
+                        readings.SetLatency(message);
+                    break;
+                case "STAGE":
+                    journal.Add(EventId.WorkerConnected);
+                    SetStatus(kind, "Подготовка", message);
+                    break;
+                case "GUARD":
+                    journal.Add(EventId.WfpArmed);
+                    SetStatus(kind, "Прямой выход закрыт", message);
+                    break;
+                case "AUTH":
+                    journal.Add(EventId.ProxyAccepted);
+                    if (saveLoginOnSuccess)
+                    {
+                        try
+                        {
+                            SaveLogin(profile);
+                        }
+                        catch { journal.Add(EventId.CredentialSaveFailed); Warn("Вход выполнен. Windows не удалось сохранить данные."); }
+                        saveLoginOnSuccess = false;
+                    }
+                    SetStatus(kind, "Вход выполнен", message);
+                    break;
+                case "STARTING":
+                    if (connection.Code != "STARTING")
+                        journal.Add(EventId.TunnelReady);
+                    SetStatus(kind, "Подключение", message);
+                    break;
+                case "ONLINE":
+                    journal.Add(EventId.Online);
+                    SetStatus(kind, "Подключено", message);
+                    break;
+                case "DEGRADED":
+                    journal.Add(EventId.Degraded);
+                    SetStatus(kind, "Связь не подтверждена", message);
+                    break;
+                case "HELD":
+                    journal.Add(EventId.AccessBlocked);
+                    SetStatus(kind, "Выход заблокирован", message);
+                    break;
+                case "UNSAFE":
+                    journal.Add(EventId.ProtectionUnverified);
+                    SetStatus(kind, "Защита не подтверждена", message);
+                    break;
+                case "STOPPED":
+                    journal.Add(EventId.Stopped);
+                    SetStatus("OFF", "Отключено", message);
+                    needsRecovery = false;
+                    break;
+                case "RECOVER":
+                    journal.Add(EventId.RecoveryRequired);
+                    needsRecovery = true;
+                    SetStatus(kind, "Проверьте блокировку", message);
+                    break;
+                case "ERROR":
+                    journal.Add(EventId.SessionFailed);
+                    SetStatus(kind, "Ошибка подключения", message);
+                    break;
+            }
+        }
+
+        async void ConnectClicked()
+        {
+            if (!Enabled)
+                return;
+            if (session != null)
+            {
+                if (isDisconnecting)
+                    return;
+                journal.Add(EventId.UserDisconnect);
+                isDisconnecting = true;
+                RefreshButtons();
+                SetStatus("STAGE", "Отключение", "Завершаем сетевой процесс и снимаем блокировку.");
+                session.Disconnect();
+                return;
+            }
+            if (isBusy)
+                return;
+            if (needsRecovery)
+            {
+                RestoreClicked();
+                return;
+            }
+            if (routesUnavailable)
+            {
+                ShowWindow();
+                ShowRoutes();
+                return;
+            }
+            ShowWindow();
+            Profile profile;
+            try
+            {
+                profile = ReadInput();
+            }
+            catch (Exception ex)
+            {
+                journal.Error(ex);
+                SetStatus("ERROR", "Проверьте поля", Session.SafeMessage(ex));
+                return;
+            }
+            if (!Confirm(profile))
+                return;
+            isBusy = true;
+            isDisconnecting = false;
+            connection.BeginSession();
+            saveLoginOnSuccess = !usingSavedLogin && remember.Checked;
+            journal.Add(profile.Scheme == "https" ? EventId.StartHttps : EventId.StartHttp);
+            var current = new Session();
+            session = current;
+            RefreshButtons();
+            SetStatus("STAGE", "Ожидаем разрешения", "Windows запросит права для TUN и блокировки прямого выхода.");
+            try
+            {
+                void Report(string code, string message)
+                {
+                    Invoke(new Action(() => UpdateSession(code, message, profile)));
+                }
+
+                await Task.Run(() => current.Run(profile, plan, Report));
+            }
+            catch (Win32Exception w) when (w.NativeErrorCode == 1223)
+            {
+                journal.Add(EventId.ElevationCancelled);
+                SetStatus("OFF", "Подключение отменено", "Права не предоставлены. Сеть не менялась.");
+            }
+            catch (Exception ex)
+            {
+                journal.Error(ex);
+                needsRecovery = connection.RequiresRecovery(ex);
+                SetStatus(needsRecovery ? "RECOVER" : "ERROR", needsRecovery ? "Проверьте блокировку" : "Не удалось подключиться",
+                    needsRecovery ? "Связь с сетевым процессом потеряна. Для прямого доступа нажмите «Восстановить сеть»." : Session.SafeMessage(ex));
+            }
+            finally
+            {
+                session = null;
+                isDisconnecting = isBusy = false;
+                if (!usingSavedLogin && connection.HasBeenOnline)
+                    pass.Clear();
+                RefreshButtons();
+                if (exitRequested && !needsRecovery)
+                    Close();
+                else
+                    exitRequested = false;
+            }
+        }
+
+        async void RestoreClicked()
+        {
+            if (isBusy)
+                return;
+            isBusy = true;
+            RefreshButtons();
+            try
+            {
+                journal.Add(EventId.RestoreRequested);
+                int code = Program.Admin() ? Program.Recover() : await Task.Run(() => Program.Recover());
+                journal.Add(code == 0 ? EventId.RestoreOk : code == 2 ? EventId.RestoreCancelled : EventId.RestoreFailed);
+                if (code == 0)
+                {
+                    needsRecovery = false;
+                    SetStatus("OFF", "Блокировка снята", "Действуют обычные сетевые настройки Windows.");
+                }
+                else if (code != 2)
+                    SetStatus("RECOVER", "Не удалось восстановить сеть", "Завершите активный туннель или перезагрузите Windows.");
+            }
+            catch (Win32Exception w) when (w.NativeErrorCode == 1223) { journal.Add(EventId.ElevationCancelled); }
+            catch (Exception ex) { journal.Error(ex); Warn(Session.SafeMessage(ex)); }
+            finally
+            {
+                isBusy = false;
+                RefreshButtons();
+            }
+        }
+
+        void ExitClicked()
+        {
+            if (!Enabled || isDisconnecting)
+                return;
+            if (isBusy && session == null)
+            {
+                ShowWindow();
+                return;
+            }
+            if (session != null)
+            {
+                ShowWindow();
+                var closing = session;
+                if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. Windows снова сможет подключаться к интернету напрямую.", "Отключить и выйти"))
+                    return;
+                if (session != closing || isDisconnecting)
+                    return;
+                exitRequested = true;
+                ConnectClicked();
+                return;
+            }
+            exitRequested = true;
+            Close();
+        }
+    }
+}
