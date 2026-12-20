@@ -424,6 +424,7 @@ internal partial class Runner
         CheckPair();
         CheckHealth();
         CheckSessionStatus();
+        CheckSessionProtocol();
         CheckJournal();
         Guard.ValidateLayout();
         Check(true, "x64 layouts");

@@ -20,6 +20,7 @@ namespace RelativeProxy
             public IntPtr Sid, Username;
             public int Kernel;
         }
+
         [DllImport("fwpuclnt.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
         static extern uint FwpmGetAppIdFromFileName0(string path, out IntPtr blob);
 
@@ -55,6 +56,7 @@ namespace RelativeProxy
                 handle = IntPtr.Zero;
             }
         }
+
         static void EngineRules(IntPtr h, string path)
         {
             IntPtr id;
@@ -70,10 +72,12 @@ namespace RelativeProxy
                 int index = 13;
                 foreach (var layer in new[] { Connect4, Connect6 })
                     foreach (byte proto in new byte[] { 6, 17 })
-                        Add(h, R(index++, layer, "Split routing engine", C(AppId, byteBlob, (ulong)id.ToInt64()), C(Protocol, U8, proto)));
+                        Add(h, CreateRule(index++, layer, "Split routing engine",
+                            MatchField(AppId, byteBlob, (ulong)id.ToInt64()), MatchField(Protocol, U8, proto)));
             }
             finally { FwpmFreeMemory0(ref id); }
         }
+
         internal static Rule[] SplitPolicy(IPAddress ip, int port, ulong luid)
         {
             var rules = new Rule[12];
@@ -83,6 +87,7 @@ namespace RelativeProxy
                 r.Layer = r.Layer == Layer4 ? Connect4 : Connect6;
             return rules;
         }
+
         public static IDisposable AllowSplit(ulong luid, IPAddress ip, int port, string engine)
         {
             var rules = SplitPolicy(ip, port, luid);
@@ -110,6 +115,7 @@ namespace RelativeProxy
             }
             catch { lease.Dispose(); throw; }
         }
+
         public static void CheckSplit(ulong luid, string path)
         {
             var h = Open();

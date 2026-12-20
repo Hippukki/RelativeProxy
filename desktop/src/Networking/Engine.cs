@@ -23,6 +23,7 @@ namespace RelativeProxy
                 return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "engine", "sing-box.exe");
             }
         }
+
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attrs, string name);
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int type, IntPtr info, uint size);
         [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
@@ -38,6 +39,7 @@ namespace RelativeProxy
                 return failure ?? "Ядро остановилось. Проверьте поддержку Wintun и права администратора.";
             }
         }
+
         public bool Running
         {
             get
@@ -70,31 +72,8 @@ namespace RelativeProxy
             byte[] data = TunnelConfig.Build(profile, ip, plan);
             try
             {
-                job = CreateJobObject(IntPtr.Zero, null);
-                if (job == IntPtr.Zero)
-                    throw new Win32Exception();
-                // JOBOBJECT_EXTENDED_LIMIT_INFORMATION on x64, LimitFlags at offset 16.
-                var info = Marshal.AllocHGlobal(144);
-                try
-                {
-                    Marshal.Copy(new byte[144], 0, info, 144);
-                    Marshal.WriteInt32(info, 16, 0x2000); // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-                    if (!SetInformationJobObject(job, 9, info, 144))
-                        throw new Win32Exception();
-                }
-                finally { Marshal.FreeHGlobal(info); }
-                var si = new ProcessStartInfo(PathToExe, (check ? "check" : "run") + " --disable-color -c stdin")
-                {
-                    WorkingDirectory = Environment.SystemDirectory,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardInput = true,
-                    RedirectStandardError = true,
-                    RedirectStandardOutput = true
-                };
-                si.EnvironmentVariables["PATH"] = Environment.SystemDirectory + ";" + Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                si.EnvironmentVariables["NO_COLOR"] = "1";
-                var child = new Process { StartInfo = si };
+                CreateWorkerJob();
+                var child = new Process { StartInfo = StartInfo(check) };
                 child.ErrorDataReceived += OnLine;
                 child.OutputDataReceived += OnLine;
                 using (OpenVerified())
@@ -115,9 +94,47 @@ namespace RelativeProxy
                 if (check && (!child.WaitForExit(15000) || child.ExitCode != 0))
                     throw new DisplayError("Ядро отклонило конфигурацию.", EventId.EngineConfigFailed);
             }
-            catch { Dispose(); throw; }
+            catch
+            {
+                Dispose();
+                throw;
+            }
             finally { Array.Clear(data, 0, data.Length); }
         }
+
+        void CreateWorkerJob()
+        {
+            job = CreateJobObject(IntPtr.Zero, null);
+            if (job == IntPtr.Zero)
+                throw new Win32Exception();
+            // JOBOBJECT_EXTENDED_LIMIT_INFORMATION on x64, LimitFlags at offset 16.
+            var info = Marshal.AllocHGlobal(144);
+            try
+            {
+                Marshal.Copy(new byte[144], 0, info, 144);
+                Marshal.WriteInt32(info, 16, 0x2000); // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                if (!SetInformationJobObject(job, 9, info, 144))
+                    throw new Win32Exception();
+            }
+            finally { Marshal.FreeHGlobal(info); }
+        }
+
+        static ProcessStartInfo StartInfo(bool check)
+        {
+            var startInfo = new ProcessStartInfo(PathToExe, (check ? "check" : "run") + " --disable-color -c stdin")
+            {
+                WorkingDirectory = Environment.SystemDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+            startInfo.EnvironmentVariables["PATH"] = Environment.SystemDirectory + ";" + Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            startInfo.EnvironmentVariables["NO_COLOR"] = "1";
+            return startInfo;
+        }
+
         void OnLine(object sender, DataReceivedEventArgs e)
         {
             // No traffic destinations, raw log text or credential material leave this process.
@@ -134,10 +151,12 @@ namespace RelativeProxy
             else if (text.Contains("decode config"))
                 failure = "Ошибка формата настроек ядра.";
         }
+
         public static bool AdapterExists()
         {
             return NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name.Equals(TunnelConfig.Adapter, StringComparison.OrdinalIgnoreCase));
         }
+
         public static ulong AdapterLuid()
         {
             var n = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Name == TunnelConfig.Adapter && x.OperationalStatus == OperationalStatus.Up);
@@ -149,6 +168,7 @@ namespace RelativeProxy
             ulong luid;
             return Guard.ConvertInterfaceAliasToLuid(TunnelConfig.Adapter, out luid) == 0 ? luid : 0;
         }
+
         public ulong WaitAdapter(Func<bool> cancelled)
         {
             var start = Stopwatch.StartNew();
@@ -169,6 +189,7 @@ namespace RelativeProxy
             }
             throw new DisplayError("Интерфейс TUN не появился. Проверьте Wintun и поддержку IPv6.", EventId.AdapterTimedOut);
         }
+
         public void Dispose()
         {
             if (job != IntPtr.Zero)
@@ -187,7 +208,11 @@ namespace RelativeProxy
                         throw new DisplayError("Не удалось остановить ядро. Перезагрузите Windows.", EventId.EngineStopFailed);
                 }
             }
-            finally { process.Dispose(); process = null; }
+            finally
+            {
+                process.Dispose();
+                process = null;
+            }
         }
     }
 }

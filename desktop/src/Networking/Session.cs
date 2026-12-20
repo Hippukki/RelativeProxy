@@ -28,6 +28,7 @@ namespace RelativeProxy
             }
             catch (AbandonedMutexException) { }
         }
+
         public void Dispose()
         {
             gate.ReleaseMutex();
@@ -41,10 +42,9 @@ namespace RelativeProxy
     {
         internal static readonly string Exe = Assembly.GetExecutingAssembly().Location;
         const string Prefix = "RelativeProxy-";
-        const byte Stop = 0x44;
         readonly object sync = new object();
         NamedPipeServerStream channel;
-        bool requested;
+        bool stopRequested;
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle, out uint pid);
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -59,18 +59,20 @@ namespace RelativeProxy
                 WorkingDirectory = Environment.SystemDirectory
             });
         }
+
         static void SendStop(Stream channel)
         {
-            channel.WriteByte(Stop);
+            channel.WriteByte(SessionProtocol.Stop);
             channel.Flush();
         }
+
         public void Disconnect()
         {
             lock (sync)
             {
-                if (requested)
+                if (stopRequested)
                     return;
-                requested = true;
+                stopRequested = true;
                 if (channel != null)
                     try
                     {
@@ -79,7 +81,8 @@ namespace RelativeProxy
                     catch (IOException) { }
             }
         }
-        public void Run(Profile p, TrafficPlan plan, Action<string, string> report)
+
+        public void Run(Profile profile, TrafficPlan plan, Action<string, string> report)
         {
             string token = Guid.NewGuid().ToString("N");
             var acl = new PipeSecurity();
@@ -90,58 +93,29 @@ namespace RelativeProxy
                 PipeOptions.Asynchronous, 8192, 8192, acl))
             {
                 var ready = pipe.BeginWaitForConnection(null, null);
-                using (var proc = Elevate("--worker " + Process.GetCurrentProcess().Id + " " + token))
+                using (var worker = Elevate("--worker " + Process.GetCurrentProcess().Id + " " + token))
                 {
-                    if (proc == null)
+                    if (worker == null)
                         throw new DisplayError("Windows не запустила сетевой процесс.", EventId.WorkerStartFailed);
-                    var sw = Stopwatch.StartNew();
+                    var timeout = Stopwatch.StartNew();
                     while (!ready.AsyncWaitHandle.WaitOne(100))
-                        if (proc.HasExited || sw.ElapsedMilliseconds > 18000)
+                        if (worker.HasExited || timeout.ElapsedMilliseconds > 18000)
                             throw new DisplayError("Сетевой процесс не вышел на связь.", EventId.WorkerNotReady);
                     pipe.EndWaitForConnection(ready);
                     uint peer;
-                    if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out peer) || peer != proc.Id || proc.HasExited)
+                    if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out peer) || peer != worker.Id || worker.HasExited)
                         throw new DisplayError("Не удалось подтвердить процесс. Пароль не передан.", EventId.WorkerUnverified);
-                    var packet = p.Encode();
-                    try
-                    {
-                        using (var writer = new BinaryWriter(pipe, Encoding.UTF8, true))
-                        {
-                            writer.Write(packet.Length);
-                            writer.Write(packet);
-                            byte[] routes = plan.Encode();
-                            writer.Write(routes.Length);
-                            writer.Write(routes);
-                            writer.Flush();
-                        }
-                    }
-                    finally { Array.Clear(packet, 0, packet.Length); }
+                    SessionProtocol.WriteSettings(pipe, profile, plan);
                     lock (sync)
                     {
                         channel = pipe;
-                        if (requested)
+                        if (stopRequested)
                             SendStop(pipe);
                     }
                     try
                     {
-                        bool ended = false;
-                        using (var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 2048, true))
-                        {
-                            string s;
-                            while ((s = reader.ReadLine()) != null)
-                            {
-                                int i = s.IndexOf('|');
-                                if (i < 0)
-                                    continue;
-                                string kind = s.Substring(0, i);
-                                report(kind, s.Substring(i + 1));
-                                if (SessionStatus.IsTerminal(kind))
-                                    ended = true;
-                            }
-                        }
-                        if (!ended)
-                            throw new IOException("Worker stopped");
-                        proc.WaitForExit(3000);
+                        SessionProtocol.ReadReports(pipe, report);
+                        worker.WaitForExit(3000);
                     }
                     finally { lock (sync) { channel = null; } }
                 }
@@ -162,127 +136,125 @@ namespace RelativeProxy
                 using (var parent = Process.GetProcessById(pid))
                     if (!string.Equals(parent.MainModule.FileName, Exe, StringComparison.OrdinalIgnoreCase))
                         return 4;
-                Profile p;
-                TrafficPlan plan;
-                using (var input = new BinaryReader(pipe, Encoding.UTF8, true))
-                {
-                    int length = input.ReadInt32();
-                    if (length < 1 || length > 6000)
-                        return 5;
-                    byte[] data = input.ReadBytes(length);
-                    try
-                    {
-                        if (data.Length != length)
-                            return 5;
-                        p = Profile.Decode(data);
-                    }
-                    finally { Array.Clear(data, 0, data.Length); }
-                    int rulesLength = input.ReadInt32();
-                    if (rulesLength < 6 || rulesLength > TrafficPlan.MaxBytes)
-                        return 5;
-                    var routes = input.ReadBytes(rulesLength);
-                    if (routes.Length != rulesLength)
-                        return 5;
-                    plan = TrafficPlan.Decode(routes);
-                }
+                if (!SessionProtocol.TryReadSettings(pipe, out var profile, out var plan))
+                    return 5;
+
                 using (var output = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
                 {
                     Action<string, string> say = (code, msg) => output.WriteLine(code + "|" + msg);
-                    var stop = Task.Run(() => { try { return pipe.ReadByte(); } catch { return -1; } });
-                    bool armed = false;
+                    var stop = Task.Run(() => SessionProtocol.ReadStop(pipe));
+                    return RunWorker(profile, plan, stop, say);
+                }
+            }
+        }
+
+        static int RunWorker(Profile profile, TrafficPlan plan, Task<int> stop, Action<string, string> report)
+        {
+            bool armed = false;
+            try
+            {
+                using (new Exclusive())
+                {
+                    if (Guard.Installed())
+                    {
+                        report("RECOVER", "Действует блокировка. Нажмите «Восстановить сеть».");
+                        return 6;
+                    }
+                    var ip = CheckConfiguration(profile, plan, report);
+                    if (stop.IsCompleted)
+                    {
+                        report("STOPPED", "Подключение отменено.");
+                        return 0;
+                    }
+                    Guard.Arm(ip, profile.Port);
+                    armed = true;
                     try
                     {
-                        using (new Exclusive())
+                        report("GUARD", "Прямой выход закрыт. Проверяем вход на прокси…");
+                        var timing = stop.IsCompleted ? null : Probe.CheckProxy(profile, ip);
+                        if (!stop.IsCompleted)
                         {
-                            if (Guard.Installed())
-                            {
-                                say("RECOVER", "Действует блокировка. Нажмите «Восстановить сеть».");
-                                return 6;
-                            }
-                            if (Engine.AdapterExists())
-                                throw new DisplayError("Имя RelativeProxy занято сетевым адаптером. Проверьте другие запущенные копии.", EventId.AdapterBusy);
-                            say("STAGE", "Определяем адрес прокси и проверяем ядро…");
-                            var clock = Stopwatch.StartNew();
-                            var ip = p.Resolve();
-                            say("TRACE", new Diagnostic(EventId.ProxyResolved, 0, clock.ElapsedMilliseconds).Encode());
-                            clock.Restart();
-                            using (var check = new Engine())
-                                check.Start(p, ip, true, plan);
-                            say("TRACE", new Diagnostic(EventId.ConfigChecked, 0, clock.ElapsedMilliseconds).Encode());
-                            if (stop.IsCompleted)
-                            {
-                                say("STOPPED", "Подключение отменено.");
-                                return 0;
-                            }
-                            Guard.Arm(ip, p.Port);
-                            armed = true;
-                            try
-                            {
-                                say("GUARD", "Прямой выход закрыт. Проверяем вход на прокси…");
-                                var timing = stop.IsCompleted ? null : Probe.CheckProxy(p, ip);
-                                if (!stop.IsCompleted)
-                                {
-                                    say("AUTH", "Вход выполнен. Запускаем виртуальный адаптер…");
-                                    Forward(p, ip, plan, timing, stop, say);
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                if (!stop.IsCompleted)
-                                {
-                                    // Never use a crash or a failed login as permission to unlock.
-                                    say("TRACE", Diagnostic.FromException(ex).Encode());
-                                    bool? last = null;
-                                    do
-                                    {
-                                        bool verified;
-                                        try
-                                        {
-                                            verified = Guard.Protected();
-                                        }
-                                        catch { verified = false; }
-                                        if (verified != last)
-                                            say(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(ex) : "Нельзя подтвердить блокировку. Проверьте службу BFE и восстановите сеть.");
-                                        last = verified;
-                                    }
-                                    while (!stop.Wait(5000));
-                                }
-                            }
-                            if (stop.Result != Stop)
-                                return 7;
-                            Guard.Remove();
-                            armed = false;
-                            say("STOPPED", "Туннель отключён. Действуют обычные маршруты Windows.");
-                            return 0;
+                            report("AUTH", "Вход выполнен. Запускаем виртуальный адаптер…");
+                            Forward(profile, ip, plan, timing, stop, report);
                         }
                     }
                     catch (Exception ex)
                     {
-                        say("TRACE", Diagnostic.FromException(ex).Encode());
-                        say(armed ? "RECOVER" : "ERROR", SafeMessage(ex));
-                        return 8;
+                        if (!stop.IsCompleted)
+                        {
+                            HoldProtectionUntilStop(ex, stop, report);
+                        }
                     }
+                    if (stop.Result != SessionProtocol.Stop)
+                        return 7;
+                    Guard.Remove();
+                    armed = false;
+                    report("STOPPED", "Туннель отключён. Действуют обычные маршруты Windows.");
+                    return 0;
                 }
             }
+            catch (Exception ex)
+            {
+                report("TRACE", Diagnostic.FromException(ex).Encode());
+                report(armed ? "RECOVER" : "ERROR", SafeMessage(ex));
+                return 8;
+            }
         }
-        static void Forward(Profile p, IPAddress ip, TrafficPlan plan, ProxyTiming timing, Task<int> stop, Action<string, string> say)
+
+        static IPAddress CheckConfiguration(Profile profile, TrafficPlan plan, Action<string, string> report)
+        {
+            if (Engine.AdapterExists())
+                throw new DisplayError("Имя RelativeProxy занято сетевым адаптером. Проверьте другие запущенные копии.", EventId.AdapterBusy);
+            report("STAGE", "Определяем адрес прокси и проверяем ядро…");
+            var clock = Stopwatch.StartNew();
+            var ip = profile.Resolve();
+            report("TRACE", new Diagnostic(EventId.ProxyResolved, 0, clock.ElapsedMilliseconds).Encode());
+            clock.Restart();
+            using (var check = new Engine())
+                check.Start(profile, ip, true, plan);
+            report("TRACE", new Diagnostic(EventId.ConfigChecked, 0, clock.ElapsedMilliseconds).Encode());
+            return ip;
+        }
+
+        static void HoldProtectionUntilStop(Exception error, Task<int> stop, Action<string, string> report)
+        {
+            // Never use a crash or a failed login as permission to unlock.
+            report("TRACE", Diagnostic.FromException(error).Encode());
+            bool? previous = null;
+            do
+            {
+                bool verified;
+                try
+                {
+                    verified = Guard.Protected();
+                }
+                catch { verified = false; }
+                if (verified != previous)
+                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. Проверьте службу BFE и восстановите сеть.");
+                previous = verified;
+            }
+            while (!stop.Wait(5000));
+        }
+
+        static void Forward(Profile profile, IPAddress ip, TrafficPlan plan, ProxyTiming timing, Task<int> stop, Action<string, string> report)
         {
             using (var verified = plan.Split ? Engine.OpenVerified() : null)
             using (var engine = new Engine())
             {
-                engine.Start(p, ip, false, plan);
+                engine.Start(profile, ip, false, plan);
                 ulong luid = engine.WaitAdapter(() => stop.IsCompleted);
                 if (stop.IsCompleted)
                     return;
                 if (!plan.Split)
                     Guard.AllowTunnel(luid);
-                using (var lease = plan.Split ? Guard.AllowSplit(luid, ip, p.Port, Engine.PathToExe) : null)
-                    MonitorTunnel(engine, p, ip, timing, stop, say, luid);
+                using (var lease = plan.Split ? Guard.AllowSplit(luid, ip, profile.Port, Engine.PathToExe) : null)
+                    MonitorTunnel(engine, profile, ip, timing, stop, report, luid);
             }
         }
-        static void MonitorTunnel(Engine engine, Profile p, IPAddress ip, ProxyTiming timing, Task<int> stop, Action<string, string> say, ulong luid)
+
+        static void MonitorTunnel(Engine engine, Profile profile, IPAddress ip, ProxyTiming timing, Task<int> stop, Action<string, string> report, ulong luid)
         {
-            say("STARTING", "Проверяем маршруты Windows, DNS и TLS через туннель…");
+            report("STARTING", "Проверяем маршруты Windows, DNS и TLS через туннель…");
             var watch = Stopwatch.StartNew();
             var status = new ConnectionHealth();
             long probeStarted = 0;
@@ -292,7 +264,7 @@ namespace RelativeProxy
             {
                 var token = cancel.Token;
                 var readings = new ConnectionReadings(timing.Milliseconds,
-                    ct => ExitLookup.Run(luid, ct), ct => timing.Measure(ip, p.Port, ct), token);
+                    ct => ExitLookup.Run(luid, ct), ct => timing.Measure(ip, profile.Port, ct), token);
                 try
                 {
                     while (!stop.Wait(200))
@@ -300,8 +272,8 @@ namespace RelativeProxy
                         if (!engine.Running)
                             throw new DisplayError(engine.Error, EventId.EngineExited);
                         long now = watch.ElapsedMilliseconds;
-                        if (engine.Failures.TryRead(now, out var report))
-                            say("TRACE", report.Encode());
+                        if (engine.Failures.TryRead(now, out var failure))
+                            report("TRACE", failure.Encode());
                         if (now >= nextGuard || (health != null && health.IsCompleted))
                         {
                             nextGuard = now + 2500;
@@ -316,15 +288,15 @@ namespace RelativeProxy
                             if (!stop.IsCompleted)
                             {
                                 bool changed = status.Record(result, now);
-                                say("TRACE", Diagnostic.Probe(result, now - probeStarted, status.NextMs - now).Encode());
+                                report("TRACE", Diagnostic.Probe(result, now - probeStarted, status.NextMs - now).Encode());
                                 if (changed)
-                                    say(status.Code, status.Message);
+                                    report(status.Code, status.Message);
                                 readings.Checked(result == RouteResult.Ready);
                             }
                             health = null;
                         }
                         if (!stop.IsCompleted)
-                            readings.Publish(say);
+                            readings.Publish(report);
                         if (health == null && now >= status.NextMs && !stop.IsCompleted)
                         {
                             probeStarted = now;
@@ -335,6 +307,7 @@ namespace RelativeProxy
                 finally { cancel.Cancel(); }
             }
         }
+
         internal static string SafeMessage(Exception ex)
         {
             if (ex is DisplayError)

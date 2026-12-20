@@ -19,8 +19,11 @@
     <Compile Include="../src/Models/Profile.cs" />
     <Compile Include="../src/Security/SplitGuard.cs" />
     <Compile Include="../src/Security/Guard.cs" />
+    <Compile Include="../src/Security/GuardPolicy.cs" />
     <Compile Include="../src/Networking/ConnectionHealth.cs" />
     <Compile Include="../src/Application/SessionStatus.cs" />
+    <Compile Include="../src/Networking/SessionProtocol.cs" />
+    <Compile Include="SessionTests.cs" />
     <Compile Include="../src/Diagnostics/Journal.cs" />
     <Compile Include="../src/Networking/ConnectionInfo.cs" />
     <Compile Include="../src/Chrome/Countries.cs" />

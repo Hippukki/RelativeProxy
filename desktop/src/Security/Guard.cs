@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
 namespace RelativeProxy
@@ -36,21 +35,25 @@ namespace RelativeProxy
         {
             public IntPtr Name, Detail;
         }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Blob
         {
             public uint Size; public IntPtr Data;
         }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Value
         {
             public uint Type; public ulong Bits;
         }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct ActionValue
         {
             public uint Type; public Guid Key;
         }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Condition
         {
@@ -58,6 +61,7 @@ namespace RelativeProxy
             public uint Match;
             public Value Val;
         }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Sublayer
         {
@@ -68,6 +72,7 @@ namespace RelativeProxy
             public Blob Blob;
             public ushort Weight;
         }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Filter
         {
@@ -114,6 +119,7 @@ namespace RelativeProxy
             if (result != 0)
                 throw new DisplayError("Ошибка Windows Filtering Platform 0x" + result.ToString("X8") + ".", EventId.WfpError, result);
         }
+
         static IntPtr Open()
         {
             ValidateLayout();
@@ -121,6 +127,7 @@ namespace RelativeProxy
             Check(FwpmEngineOpen0(IntPtr.Zero, 10, IntPtr.Zero, IntPtr.Zero, out h));
             return h;
         }
+
         static void Transaction(Action<IntPtr> operation)
         {
             var h = Open();
@@ -136,6 +143,7 @@ namespace RelativeProxy
             }
             finally { FwpmEngineClose0(h); }
         }
+
         static bool HasLayer(IntPtr h)
         {
             Guid key = Sub;
@@ -147,6 +155,7 @@ namespace RelativeProxy
             FwpmFreeMemory0(ref tmp);
             return true;
         }
+
         static bool HasFilter(IntPtr h, int index, uint expected = 0)
         {
             Guid key = Key(index);
@@ -164,6 +173,7 @@ namespace RelativeProxy
             }
             finally { FwpmFreeMemory0(ref tmp); }
         }
+
         public static bool Installed()
         {
             var h = Open();
@@ -173,6 +183,7 @@ namespace RelativeProxy
             }
             finally { FwpmEngineClose0(h); }
         }
+
         public static bool Protected()
         {
             var h = Open();
@@ -193,48 +204,7 @@ namespace RelativeProxy
             // Pointers are allocated for each native call and never retained.
             public byte[] Indirect;
         }
-        static Condition C(Guid field, uint type, ulong value, uint match = Equal)
-        {
-            return new Condition { Field = field, Match = match, Val = new Value { Type = type, Bits = value } };
-        }
-        static Rule R(int n, Guid layer, string purpose, params Condition[] conditions)
-        {
-            return new Rule { Number = n, Layer = layer, Name = purpose, Allow = conditions.Length > 0, Conditions = conditions };
-        }
-        internal static Rule[] Policy(IPAddress address, int port)
-        {
-            if (!Profile.Allowed(address) || port < 1 || port > 65535)
-                throw new InvalidDataException();
-            byte[] b = address.GetAddressBytes();
-            bool v4 = address.AddressFamily == AddressFamily.InterNetwork;
-            uint ip = v4 ? ((uint)b[0] << 24) | ((uint)b[1] << 16) | ((uint)b[2] << 8) | b[3] : 0;
-            var upstream = R(5, v4 ? Layer4 : Layer6, "Proxy endpoint",
-                C(Peer, v4 ? U32 : Array16, ip), C(Protocol, U8, 6), C(RemotePort, U16, (ushort)port));
-            if (!v4)
-                upstream.Indirect = b;
-            return new[] {
-                R(1, Layer4, "Block physical IPv4"),
-                R(2, Layer6, "Block physical IPv6"),
-                R(3, Layer4, "Local loopback", C(Flags,U32,1,FlagsAll)),
-                R(4, Layer6, "Local loopback", C(Flags,U32,1,FlagsAll)),
-                upstream,
-                R(6,Layer4,"DHCPv4",C(Protocol,U8,17),C(LocalPort,U16,68),C(RemotePort,U16,67)),
-                R(7,Layer6,"DHCPv6",C(Protocol,U8,17),C(LocalPort,U16,546),C(RemotePort,U16,547)),
-                // At the transport layer ICMP type/code use the local/remote port keys.
-                R(8,Layer6,"Router solicitation",C(Protocol,U8,58),C(LocalPort,U16,133),C(RemotePort,U16,0)),
-                R(9,Layer6,"Neighbor solicitation",C(Protocol,U8,58),C(LocalPort,U16,135),C(RemotePort,U16,0)),
-                R(10,Layer6,"Neighbor advertisement",C(Protocol,U8,58),C(LocalPort,U16,136),C(RemotePort,U16,0))
-            };
-        }
-        internal static Rule[] TunnelRules(ulong luid)
-        {
-            if (luid == 0)
-                throw new InvalidDataException();
-            var a = R(11, Layer4, "TUN IPv4", C(LocalInterface, U64, 0));
-            var b = R(12, Layer6, "TUN IPv6", C(LocalInterface, U64, 0));
-            a.Indirect = b.Indirect = BitConverter.GetBytes(luid);
-            return new[] { a, b };
-        }
+
         static void Add(IntPtr h, Rule r)
         {
             IntPtr desc = IntPtr.Zero, list = IntPtr.Zero, indirect = IntPtr.Zero;
@@ -277,6 +247,7 @@ namespace RelativeProxy
                 Marshal.FreeHGlobal(desc);
             }
         }
+
         static void Install(IntPtr h, Rule[] rules)
         {
             if (HasLayer(h))
@@ -291,11 +262,13 @@ namespace RelativeProxy
             foreach (var r in rules)
                 Add(h, r);
         }
+
         public static void Arm(IPAddress ip, int port)
         {
             var rules = Policy(ip, port);
             Transaction(h => Install(h, rules));
         }
+
         // Diagnostic only. No commit path: the rules never become active.
         public static void CheckRules(ulong testLuid)
         {
@@ -316,6 +289,7 @@ namespace RelativeProxy
                 finally { FwpmEngineClose0(h); }
             }
         }
+
         public static void AllowTunnel(ulong luid)
         {
             Transaction(h =>
@@ -326,6 +300,7 @@ namespace RelativeProxy
                     Add(h, r);
             });
         }
+
         public static void Remove()
         {
             Transaction(h =>
