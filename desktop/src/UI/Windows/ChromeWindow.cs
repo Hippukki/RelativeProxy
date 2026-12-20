@@ -11,7 +11,7 @@ namespace RelativeProxy
         readonly Timer timer = new Timer { Interval = 500 };
         int feedback;
         string lastTitle, lastDetail;
-        public ChromeWindow(ChromeRegion link) : base(536, 498, Theme.Scale(620, 584))
+        public ChromeWindow(ChromeRegion link) : base(536, 620, Theme.Scale(620, 620))
         {
             region = link;
             Text = "Регион Chrome · " + Program.Title;
@@ -24,6 +24,8 @@ namespace RelativeProxy
             copyAddress.AccessibleName = "Скопировать адрес chrome://extensions";
             copyPath.AccessibleName = "Скопировать путь к папке extension";
             toggle = ButtonAt("", 26, 424, 484, 49, Change, Surface.Main, Glyph.Globe, 15);
+            ButtonAt("Запустить Chrome без QUIC", 26, 550, 484, 44, LaunchChrome,
+                Surface.Secondary, Glyph.Globe, 14);
             ActiveControl = toggle;
             RefreshState();
             timer.Tick += (s, e) =>
@@ -60,6 +62,20 @@ namespace RelativeProxy
             }
             catch { Prompt.Tell(this, "Буфер обмена занят", "Повторите копирование или откройте папку extension вручную.", Notice.Caution); }
         }
+        void LaunchChrome()
+        {
+            try
+            {
+                ChromeLauncher.StartWithoutQuic();
+            }
+            catch (Exception error)
+            {
+                Prompt.Tell(this, "Не удалось запустить Chrome",
+                    error is DisplayError ? error.Message : "Проверьте установку Chrome и повторите запуск.",
+                    Notice.Caution);
+            }
+        }
+
         void Change()
         {
             bool add = !region.Enabled;
@@ -97,6 +113,8 @@ namespace RelativeProxy
             Step(g, 296, 2, "Загрузите расширение из папки", "Выберите папку extension рядом с клиентом.");
             Theme.Write(g, "Выберите «С Desktop» в расширении. Подключите прокси на ПК и обновите вкладки.",
                 Area(26, 360, 484, 52), Theme.Soft, 14 * scale, false, Theme.Wrap);
+            Theme.Write(g, "При ошибках HTTP/3 полностью закройте Chrome. Кнопка ниже отключает QUIC для всех сайтов до выхода из браузера.",
+                Area(26, 486, 484, 58), Theme.Soft, 14 * scale, false, Theme.Wrap);
         }
         protected override void Dispose(bool disposing)
         {
