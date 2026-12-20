@@ -169,6 +169,7 @@ namespace RelativeProxy
             connection.BeginSession();
             saveLoginOnSuccess = !usingSavedLogin && remember.Checked;
             journal.Add(profile.Scheme == "https" ? EventId.StartHttps : EventId.StartHttp);
+            journal.Add(Diagnostic.Routing(plan));
             var current = new Session();
             session = current;
             RefreshButtons();

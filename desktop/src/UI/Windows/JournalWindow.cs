@@ -12,7 +12,7 @@ namespace RelativeProxy
         readonly TextBox records;
         readonly AppButton showFile, copy;
         readonly Timer timer = new Timer { Interval = 800 };
-        bool failed;
+        bool failed, gatewayFailure;
         int feedback;
         string view = "";
         public JournalWindow(Journal source) : base(680, 534, Theme.Scale(680, 584))
@@ -79,9 +79,10 @@ namespace RelativeProxy
                 copy.Text = "Скопировать";
                 copy.IconGlyph = Glyph.Copy;
             }
-            if (failed != journal.Failed)
+            if (failed != journal.Failed || gatewayFailure != journal.HasGatewayFailure)
             {
                 failed = journal.Failed;
+                gatewayFailure = journal.HasGatewayFailure;
                 Invalidate();
             }
             var tail = journal.Snapshot();
@@ -103,8 +104,9 @@ namespace RelativeProxy
             Theme.Write(g, "До 100 событий текущего сеанса. Время указано в UTC.", Area(26, 56, 628, 24), Theme.Soft, 14 * scale);
             Theme.Rect(g, Area(26, 95, 628, 318), 11 * scale, Theme.Box, Theme.Stroke, scale);
             Theme.Write(g, failed ? "Не все события записаны на диск. Можно скопировать их из окна." :
+                gatewayFailure ? "502 — прокси отклонил отдельный CONNECT. ProbeOk относится к проверке туннеля." :
                 "Журнал хранится только на этом компьютере.",
-                Area(26, 414, 628, 42), failed ? Theme.Amber : Theme.Hint, 13 * scale);
+                Area(26, 414, 628, 42), failed || gatewayFailure ? Theme.Amber : Theme.Hint, 13 * scale, false, Theme.Wrap);
         }
         protected override void Dispose(bool disposing)
         {

@@ -124,8 +124,8 @@ internal partial class Runner
             Check(!failures.TryRead(0, out parsed), "Only real proxy errors");
         }
         failures.Observe(prefix + "unexpected status: 403 Forbidden user:pw@secret.example");
-        Check(failures.TryRead(1, out parsed) && parsed.Id == EventId.ConnectRejected && parsed.Number == 403 &&
-            parsed.Format(DateTime.UnixEpoch).EndsWith("ConnectRejected code=403") &&
+        Check(failures.TryRead(1, out parsed) && parsed.Id == EventId.ConnectRejectedName && parsed.Number == 403 &&
+            parsed.Format(DateTime.UnixEpoch).EndsWith("ConnectRejected code=403 target=name") &&
             !parsed.Format(DateTime.UnixEpoch).Contains("secret"), "No target or raw upstream response in journal");
         failures.Observe(prefix + "unexpected status: 403 Forbidden");
         Check(!failures.TryRead(5000, out parsed) && !failures.TryRead(5002, out parsed), "Throttle burst without stale rejection");
@@ -135,6 +135,21 @@ internal partial class Runner
         Check(failures.TryRead(11000, out parsed) && parsed.Id == EventId.ConnectClosed && parsed.Number == 0, "Early proxy close");
         failures.Observe(prefix + "dial tcp 192.0.2.1:8080: i/o timeout");
         Check(failures.TryRead(16000, out parsed) && parsed.Id == EventId.ConnectTimeout, "Proxy timeout");
+        foreach (var target in new[] { ("192.0.2.9", "ipv4"), ("[2001:db8::1]", "ipv6"), ("mail.example", "name") })
+        {
+            var gateway = new ConnectFailures();
+            gateway.Observe(prefix.Replace("secret.example", target.Item1) + "unexpected status: 502 secret");
+            Check(gateway.TryRead(1, out var failure) && Diagnostic.TryDecode(failure.Encode(), out parsed) &&
+                parsed.Format(DateTime.UnixEpoch) == "1970-01-01 00:00:00.000Z ConnectRejected code=502 target=" + target.Item2,
+                "Preserve only target kind and HTTP code");
+        }
+        Check(Diagnostic.Routing(TrafficPlan.All).Format(DateTime.UnixEpoch).EndsWith("RoutesFull rules=0"),
+            "Log full routing without names");
+        Check(Diagnostic.Routing(TrafficPlan.Sample()).Format(DateTime.UnixEpoch).EndsWith("RoutesSplitDirect rules=6"),
+            "Log split routing without names");
+        var oneDirect = new TrafficPlan(true, new[] { new RouteEntry(false, false, "direct.example") });
+        Check(Diagnostic.Routing(oneDirect).Format(DateTime.UnixEpoch).EndsWith("RoutesSplitProxy rules=1"),
+            "Log proxy default with a direct exception");
         var probe = Diagnostic.Probe(RouteResult.Dns, 6137, 1000);
         Check(Diagnostic.TryDecode(probe.Encode(), out parsed) && parsed.Id == EventId.DnsFailed &&
             parsed.ElapsedMs == 6137 && parsed.NextMs == 1000, "Probe metadata roundtrip");
