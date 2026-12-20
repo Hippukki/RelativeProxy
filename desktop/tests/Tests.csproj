@@ -7,6 +7,11 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/Routes.cs" />
+    <Compile Include="../src/RouteEntry.cs" />
+    <Compile Include="../src/TrafficPlanCodec.cs" />
+    <Compile Include="../src/TunnelConfig.cs" />
+    <Compile Include="../src/SplitRoutes.cs" />
+    <Compile Include="../src/Probe.cs" />
     <Compile Include="../src/RouteEditor.cs" />
     <Compile Include="RouteEditorTests.cs" />
     <Compile Include="../src/PairServer.cs" />

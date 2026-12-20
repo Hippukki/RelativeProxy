@@ -91,6 +91,18 @@ internal partial class Runner
         foreach (string value in new[] { null, "", ".exe", "c:\\app.exe", "*program.exe", "../a.exe", "file", "a.ps1", "a/b.exe", "RelativeProxy.exe", "sing-box.exe", "a\u0001b.exe" })
             Check(Rejected(() => RouteEntry.AppName(value)), "Bad program " + value);
         var plan = TrafficPlan.Sample();
+        // Version, default mode, little-endian count, then flags and length-prefixed UTF-8 names.
+        var savedV1 = new byte[]
+        {
+            1, 0, 2, 0, 0, 0,
+            3, 5, 97, 46, 101, 120, 101, // a.exe via proxy
+            0, 4, 97, 46, 99, 111       // a.co directly
+        };
+        var restored = TrafficPlan.Decode(savedV1);
+        Check(!restored.DefaultProxy && restored.Match("a.exe", null).Proxy, "Read v1 application rule");
+        Check(!restored.Match("a.exe", "a.co").Proxy, "Read v1 domain override");
+        Check(restored.Encode().SequenceEqual(savedV1), "Write the existing v1 format");
+
         var copy = TrafficPlan.Decode(plan.Encode());
         Check(!copy.DefaultProxy && copy.Items.Count == 6 && copy.Split, "Policy round trip");
         Check(!TrafficPlan.Decode(TrafficPlan.All.Encode()).Split, "No implicit direct route");
