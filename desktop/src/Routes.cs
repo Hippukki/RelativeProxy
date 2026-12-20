@@ -152,18 +152,7 @@ namespace RelativeProxy
                 return BrowserDefault || Items.Any(x => !x.App && x.Proxy);
             }
         }
-        public string BrowserMessage(string json)
-        {
-            if (!Split || !Items.Any(x => !x.App))
-                return BrowserUsed ? json : BrowserOff;
-            if (!BrowserUsed)
-                return BrowserOff;
-            // Domain() allows only ASCII DNS tokens. Never publish paths, executable names or credentials.
-            var domains = Items.Where(x => !x.App).Select(x => "\"" + (x.Proxy ? "+" : "-") + x.Name + "\"");
-            return json.Replace("\"state\":\"ready\"", "\"state\":\"scoped\",\"defaultProxy\":" +
-                (BrowserDefault ? "true" : "false") + ",\"domains\":[" + string.Join(",", domains) + "]");
-        }
-        public const string BrowserOff = "{\"state\":\"direct\"}";
+
         public byte[] Encode()
         {
             using (var buffer = new MemoryStream())

@@ -18,6 +18,7 @@ namespace RelativeProxy
         public const string RegistryKey = @"Software\Google\Chrome\NativeMessagingHosts\" + HostName;
         public const string RelayName = "RelativeProxy.RegionHost.exe";
         public const string Waiting = "{\"state\":\"desktop_off\"}";
+        public const string Direct = "{\"state\":\"direct\"}";
         public const string Offline = "{\"state\":\"offline\"}";
         public const string Pending = "{\"state\":\"pending\"}";
         public const string Failed = "{\"state\":\"unavailable\"}";

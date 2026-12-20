@@ -186,7 +186,7 @@ namespace RelativeProxy
             {
                 if (request != null || data != null)
                     Reset();
-                publisher.Payload = TrafficPlan.BrowserOff;
+                publisher.Payload = RegionWire.Direct;
                 return;
             }
             if (!Connected || !online || exit == null)
@@ -221,7 +221,7 @@ namespace RelativeProxy
                 request = null;
                 cancellation.Dispose();
                 cancellation = null;
-                publisher.Payload = data.Ready ? Plan.BrowserMessage(data.Packet) : data.Packet;
+                publisher.Payload = data.PacketFor(Plan);
                 age.Restart();
             }
         }

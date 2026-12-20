@@ -411,7 +411,7 @@ internal partial class Runner
         }
         if (args.Length == 1 && args[0] == "--scoped-frame")
         {
-            var frame = RegionWire.Frame(TrafficPlan.Sample().BrowserMessage(SampleRegion().Packet));
+            var frame = RegionWire.Frame(SampleRegion().PacketFor(TrafficPlan.Sample()));
             Console.OpenStandardOutput().Write(frame, 0, frame.Length);
             return 0;
         }

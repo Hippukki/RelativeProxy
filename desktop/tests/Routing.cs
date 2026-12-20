@@ -113,12 +113,23 @@ internal partial class Runner
         }
         var p = Sample();
         Check(Profile.Decode(p.Encode()).Address == p.Address && !Encoding.UTF8.GetString(bytes).Contains(p.Password), "No password in policy");
-        var mixed = plan.BrowserMessage(SampleRegion().Packet);
+        var mixed = SampleRegion().PacketFor(plan);
         Check(!mixed.Contains(".exe") && !mixed.Contains("203.0.") && mixed.Contains("scoped"), "Only domains sent to Chrome");
+        using (var scoped = JsonDocument.Parse(mixed))
+        {
+            var packet = scoped.RootElement;
+            Check(packet.GetProperty("state").GetString() == "scoped", "Scoped state");
+            Check(packet.GetProperty("defaultProxy").GetBoolean(), "Browser application rule overrides default");
+            Check(packet.GetProperty("domains").EnumerateArray().Select(item => item.GetString())
+                .SequenceEqual(new[] { "+example.test", "-files.example.test", "+secure.files.example.test", "-local.test" }),
+                "Only signed domains in plan order");
+        }
+        Check(RegionData.Failed.PacketFor(plan) == RegionWire.Failed, "Do not attach a scope to a failed lookup");
+        Check(RegionData.Mismatch.PacketFor(plan) == RegionWire.Mismatch, "Do not attach a scope to an IP mismatch");
         var noChrome = new TrafficPlan(true, new[] { new RouteEntry(true, false, "chrome.exe") });
-        Check(!noChrome.BrowserUsed && noChrome.BrowserMessage(mixed) == TrafficPlan.BrowserOff, "Direct browser receives no region");
+        Check(!noChrome.BrowserUsed && SampleRegion().PacketFor(noChrome) == RegionWire.Direct, "Direct browser receives no region");
         var many = new TrafficPlan(false, Enumerable.Range(0, 128).Select(i => new RouteEntry(false, true, i + "." + new string('a', 60) + "." + new string('b', 60) + "." + new string('c', 60) + "." + new string('d', 60) + ".org")));
-        Check(RegionWire.Frame(many.BrowserMessage(SampleRegion().Packet)).Length <= RegionWire.Limit + 4, "Max policy within native limit");
+        Check(RegionWire.Frame(SampleRegion().PacketFor(many)).Length <= RegionWire.Limit + 4, "Max policy within native limit");
         var app = new RouteEntry(true, true, "a+(test).exe");
         var pattern = RouteEntry.ProcessPattern(app.Name);
         Check(Regex.IsMatch(@"C:\Program Files\App\A+(test).EXE", pattern) && !Regex.IsMatch(@"C:\App\aaaTest.exe", pattern) && !Regex.IsMatch(@"C:\App\za+(test).exe", pattern), "Literal path matching");
@@ -189,7 +200,7 @@ internal partial class Runner
             bool preserve = plan.DefaultProxy && plan.Items.All(x => !x.App || x.Proxy);
             Check(names.Contains("chatgpt.com") == (preserve || plan.Match(null, "chatgpt.com") != null), "Scope of name retention");
             Check(!names.Contains("2ip.ru") && !names.Contains("com"), "Unrelated sites keep normal DNS");
-            Check(!plan.BrowserMessage(SampleRegion().Packet).Contains("oaistatic.com"), "Do not export compatibility names as user rules");
+            Check(!SampleRegion().PacketFor(plan).Contains("oaistatic.com"), "Do not export compatibility names as user rules");
             foreach (var host in new[]{"twitch.tv","video.twitch.tv","chatgpt.com","ws.chatgpt.com","auth.openai.com",
                 "cdn.oaistatic.com","files.oaiusercontent.com","2ip.ru","notchatgpt.com","chatgpt.com.example",
                 "nottwitch.tv","twitch.tv.example","private.example","files.private.example"})

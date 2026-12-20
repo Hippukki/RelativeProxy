@@ -1,11 +1,11 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -48,21 +48,52 @@ namespace RelativeProxy
             }
         }
 
-        public readonly string Packet, Country, Zone;
-        public bool Ready
-        {
-            get
-            {
-                return Zone != null;
-            }
-        }
         public static readonly RegionData Failed = new RegionData(RegionWire.Failed);
         public static readonly RegionData Mismatch = new RegionData(RegionWire.Mismatch);
-        RegionData(string packet, string country = null, string zone = null)
+
+        public readonly string Country, Zone;
+        readonly string failurePacket;
+        readonly double latitude, longitude;
+        readonly int accuracyMetres;
+
+        public bool Ready => Zone != null;
+        public string Packet => PacketFor(TrafficPlan.All);
+
+        RegionData(string failurePacket)
         {
-            Packet = packet;
-            Country = country;
-            Zone = zone;
+            this.failurePacket = failurePacket;
+        }
+
+        RegionData(Reply data, double latitude, double longitude, int accuracyMetres)
+        {
+            Country = data.Country;
+            Zone = data.Zone;
+            this.latitude = latitude;
+            this.longitude = longitude;
+            this.accuracyMetres = accuracyMetres;
+        }
+
+        public string PacketFor(TrafficPlan plan)
+        {
+            if (!Ready)
+                return failurePacket;
+            if (!plan.BrowserUsed)
+                return RegionWire.Direct;
+
+            // Emit the scope and the validated region in one pass. No IP, app or profile fields.
+            string scope = "\"state\":\"ready\"";
+            if (plan.Split && plan.Items.Any(rule => !rule.App))
+            {
+                // RouteEntry.Domain accepts only normalized ASCII DNS labels.
+                var domains = plan.Items.Where(rule => !rule.App)
+                    .Select(rule => "\"" + (rule.Proxy ? "+" : "-") + rule.Name + "\"");
+                scope = "\"state\":\"scoped\",\"defaultProxy\":" + (plan.BrowserDefault ? "true" : "false") +
+                    ",\"domains\":[" + string.Join(",", domains) + "]";
+            }
+
+            return string.Format(CultureInfo.InvariantCulture,
+                "{{{0},\"country\":\"{1}\",\"zone\":\"{2}\",\"latitude\":{3:R},\"longitude\":{4:R},\"accuracy\":{5}}}",
+                scope, Country, Zone, latitude, longitude, accuracyMetres);
         }
 
         static bool Coordinate(string raw, double max, out double value)
@@ -92,14 +123,11 @@ namespace RelativeProxy
                     return Failed;
                 double accuracy = data.Accuracy.GetValueOrDefault();
                 int metres = accuracy > 0 && accuracy <= 20038 ? Math.Max(1, (int)Math.Round(accuracy * 1000)) : 50000;
-                // The only strings in this payload are an allowlisted country and an IANA token.
-                string packet = string.Format(CultureInfo.InvariantCulture,
-                    "{{\"state\":\"ready\",\"country\":\"{0}\",\"zone\":\"{1}\",\"latitude\":{2:R},\"longitude\":{3:R},\"accuracy\":{4}}}",
-                    data.Country, data.Zone, lat, lon, metres);
-                return new RegionData(packet, data.Country, data.Zone);
+                return new RegionData(data, lat, lon, metres);
             }
             catch (Exception) { return Failed; }
         }
+
         public static RegionData Fetch(ExitInfo expected, ulong tunnel, CancellationToken cancel)
         {
             var url = new Uri("https://get.geojs.io/v1/ip/geo.json");
