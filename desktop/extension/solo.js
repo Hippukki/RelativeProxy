@@ -149,37 +149,37 @@ const solo = (() => {
     await chrome.storage.session.remove(["attempts", "authError"]);
     if (standalone) select("standby");
   }
-  async function activate(b) {
+  async function activate(bundle) {
     if (isTunnel()) fail("Сначала отключите туннель в Desktop или выберите «С Desktop».");
     const setting = await chrome.proxy.settings.get({});
     if (setting.levelOfControl !== "controllable_by_this_extension")
       fail("Настройками прокси управляет другое расширение или политика Chrome.");
-    if (!b.rules.defaultProxy && !b.rules.items.some((x) => x.proxy))
+    if (!bundle.rules.defaultProxy && !bundle.rules.items.some((x) => x.proxy))
       fail("Добавьте сайт в список «Через прокси».");
-    const script = pac(b);
+    const script = pac(bundle);
     try {
-      await rtc(b.rtc);
+      await rtc(bundle.rtc);
       await chrome.storage.session.set({ attempts: [], authError: false });
       await chrome.proxy.settings.set({
         scope,
         value: { mode: "pac_script", pacScript: { mandatory: true, data: script } },
       });
-      if (!(await controlled(b))) fail("Chrome не применил правила. Проверьте разрешения.");
+      if (!(await controlled(bundle))) fail("Chrome не применил правила. Проверьте разрешения.");
       await chrome.storage.local.set({ soloActive: true });
       if (isTunnel()) fail("Включён Desktop. Выберите «С Desktop».");
-      lookup(b);
+      lookup(bundle);
     } catch (e) {
       await clear();
       throw e;
     }
   }
-  function lookup(b) {
+  function lookup(bundle) {
     stopLookup();
-    if (!b.autoRegion) {
+    if (!bundle.autoRegion) {
       select("proxy");
       return;
     }
-    const ver = geoVersion;
+    const lookupVersion = geoVersion;
     select("pending");
     abort = new AbortController();
     const waiting = abort;
@@ -187,7 +187,7 @@ const solo = (() => {
     Promise.resolve(chrome.alarms.create(retry, { periodInMinutes: 10 })).catch(() => {});
     // Never hold the authentication queue while the proxy may issue a 407 challenge.
     (async () => {
-      if (!(await controlled(b)) || ver !== geoVersion) return;
+      if (!(await controlled(bundle)) || lookupVersion !== geoVersion) return;
       const response = await fetch("https://get.geojs.io/v1/ip/geo.json", {
         signal: waiting.signal,
         credentials: "omit",
@@ -196,60 +196,60 @@ const solo = (() => {
         referrerPolicy: "no-referrer",
       });
       if (!response.ok) throw Error();
-      const d = await response.json();
-      const domains = b.rules.items
+      const location = await response.json();
+      const domains = bundle.rules.items
         .filter((r) => r.kind === "domain")
         .map((r) => (r.proxy ? "+" : "-") + r.name);
-      const n = (v) => (typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN);
+      const number = (v) => (typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN);
       const geo = validate({
         state: domains.length ? "scoped" : "ready",
-        defaultProxy: b.rules.defaultProxy,
+        defaultProxy: bundle.rules.defaultProxy,
         domains,
-        country: d.country_code,
-        zone: d.timezone,
-        latitude: n(d.latitude),
-        longitude: n(d.longitude),
-        accuracy: n(d.accuracy) > 0 ? Math.min(n(d.accuracy), 20038) * 1000 : 50000,
+        country: location.country_code,
+        zone: location.timezone,
+        latitude: number(location.latitude),
+        longitude: number(location.longitude),
+        accuracy: number(location.accuracy) > 0 ? Math.min(number(location.accuracy), 20038) * 1000 : 50000,
       });
-      if ((await controlled(b)) && ver === geoVersion && standalone) select("ready", geo);
+      if ((await controlled(bundle)) && lookupVersion === geoVersion && standalone) select("ready", geo);
     })()
       .catch(() => {
-        if (ver === geoVersion && standalone) select("unavailable");
+        if (lookupVersion === geoVersion && standalone) select("unavailable");
       })
       .finally(() => clearTimeout(timer));
   }
-  async function auth(d) {
+  async function handleAuthChallenge(details) {
     if (
       !standalone ||
       isTunnel() ||
-      !d.challenger ||
+      !details.challenger ||
       !(await chrome.storage.local.get("soloActive")).soloActive
     )
       return {};
-    const b = await vault.read(),
-      p = b.profiles[b.active];
+    const bundle = await vault.read(),
+      activeProfile = bundle.profiles[bundle.active];
     if (
-      !p ||
-      d.challenger.port !== p.port ||
-      hostname(d.challenger.host) !== p.host ||
-      !(await controlled(b))
+      !activeProfile ||
+      details.challenger.port !== activeProfile.port ||
+      hostname(details.challenger.host) !== activeProfile.host ||
+      !(await controlled(bundle))
     )
       return {};
     const { attempts = [], authError } = await chrome.storage.session.get(["attempts", "authError"]);
     if (authError) return { cancel: true };
-    if (attempts.includes(d.requestId)) {
+    if (attempts.includes(details.requestId)) {
       await chrome.storage.session.set({ authError: true, attempts: [] });
       stopLookup();
       select("badLogin");
       return { cancel: true };
     }
-    await chrome.storage.session.set({ attempts: [...attempts.slice(-127), d.requestId] });
-    if (!standalone || isTunnel() || !(await controlled(b))) return { cancel: true };
-    return { authCredentials: { username: p.username, password: p.password } };
+    await chrome.storage.session.set({ attempts: [...attempts.slice(-127), details.requestId] });
+    if (!standalone || isTunnel() || !(await controlled(bundle))) return { cancel: true };
+    return { authCredentials: { username: activeProfile.username, password: activeProfile.password } };
   }
-  function authListener(d, done) {
-    if (d.isProxy !== true || d.incognito) return done({});
-    run(() => auth(d)).then(done, () => done({ cancel: true }));
+  function authListener(details, done) {
+    if (details.isProxy !== true || details.incognito) return done({});
+    run(() => handleAuthChallenge(details)).then(done, () => done({ cancel: true }));
   }
   function attach() {
     if (!chrome.webRequest?.onAuthRequired || authAttached) return;
@@ -285,10 +285,10 @@ const solo = (() => {
       return;
     }
     attach();
-    const b = await vault.read();
-    if (soloActive && (await controlled(b))) {
+    const bundle = await vault.read();
+    if (soloActive && (await controlled(bundle))) {
       if ((await chrome.storage.session.get("authError")).authError) select("badLogin");
-      else lookup(b);
+      else lookup(bundle);
     } else {
       await clear();
     }
@@ -306,94 +306,110 @@ const solo = (() => {
     });
     run(load).catch(() => select("error"));
   }
-  function request(m) {
+  async function enableStandalone() {
+    if (isTunnel()) fail("Desktop уже подключён. Для самостоятельного режима отключите туннель на ПК.");
+    if (!(await granted()))
+      fail("Для самостоятельного режима разрешите авторизацию на прокси и управление WebRTC.");
+    attach();
+    if (!authAttached) fail("Авторизация на прокси недоступна. Проверьте разрешения расширения в Chrome.");
+    await chrome.storage.local.set({ mode: "solo" });
+    standalone = true;
+    select("standby");
+  }
+
+  function editProfile(bundle, message) {
+    const { index, command } = message;
+    const { profiles } = bundle;
+    const exists = Number.isInteger(index) && index >= 0 && index < profiles.length;
+    if (command === "save") {
+      if (!exists && (index !== -1 || profiles.length >= 64)) fail("Можно создать до 64 профилей.");
+      const value = profile(message.value, profiles[index]);
+      if (profiles.some((item, i) => i !== index && item.name.toLowerCase() === value.name.toLowerCase()))
+        fail("Название уже занято.");
+
+      bundle.active = exists ? index : profiles.length;
+      profiles[bundle.active] = value;
+      return;
+    }
+
+    if (!exists) fail("Профиль не найден.");
+    if (command === "remove") {
+      profiles.splice(index, 1);
+      bundle.active = 0;
+    } else {
+      bundle.active = index;
+    }
+  }
+
+  function editDomain(rules, message) {
+    const name = hostname(message.name, true);
+    if (!name) fail("Введите домен или ссылку на сайт.");
+    const items = rules.items.filter((item) => item.name !== name);
+    if (!message.remove) items.push({ kind: "domain", name, proxy: message.proxy === true });
+    if (items.length > 128) fail("Можно добавить до 128 сайтов.");
+    rules.items = items;
+  }
+
+  function editSettings(bundle, message) {
+    switch (message.command) {
+      case "save":
+      case "remove":
+      case "choose":
+        return editProfile(bundle, message);
+      case "settings":
+        if (!["off", "udp", "block"].includes(message.rtc)) fail("Проверьте настройки WebRTC.");
+        bundle.autoRegion = message.autoRegion === true;
+        bundle.rtc = message.rtc;
+        return;
+      case "default":
+        bundle.rules.defaultProxy = message.proxy === true;
+        return;
+      case "domain":
+        return editDomain(bundle.rules, message);
+      default:
+        fail("Неизвестная команда.");
+    }
+  }
+
+  // Explicit allowlist. The popup never receives credentials from the vault.
+  function popupState(bundle, enabled) {
+    const profiles = bundle.profiles.map(({ name, host, scheme, port }) => ({ name, host, scheme, port }));
+    const { active, rules, autoRegion, rtc } = bundle;
+    return { mode: "solo", enabled, profiles, active, rules, autoRegion, rtc };
+  }
+
+  function request(message) {
+    // All changes and proxy authentication share this queue.
     return run(async () => {
-      if (m.command === "mode") {
-        if (m.mode === "desktop") await modeDesktop();
-        else {
-          if (isTunnel()) fail("Desktop уже подключён. Для самостоятельного режима отключите туннель на ПК.");
-          if (!(await granted()))
-            fail("Для самостоятельного режима разрешите авторизацию на прокси и управление WebRTC.");
-          attach();
-          if (!authAttached)
-            fail("Авторизация на прокси недоступна. Проверьте разрешения расширения в Chrome.");
-          await chrome.storage.local.set({ mode: "solo" });
-          standalone = true;
-          select("standby");
-        }
+      const { command } = message;
+      if (command === "mode") {
+        if (message.mode === "desktop") await modeDesktop();
+        else await enableStandalone();
       }
       if (!standalone) return { mode: "desktop" };
       if (!(await granted())) {
         await modeDesktop();
         return { mode: "desktop" };
       }
-      const b = await vault.read();
-      const on = !!(await chrome.storage.local.get("soloActive")).soloActive;
-      if (m.command === "stop") await clear();
-      else if (m.command === "start" && !on) await activate(b);
-      else if (!["info", "mode", "start"].includes(m.command)) {
-        if (on) fail("Сначала отключите прокси в Chrome.");
-        const i = m.index;
-        const exists = Number.isInteger(i) && i >= 0 && i < b.profiles.length;
-        switch (m.command) {
-          case "save": {
-            if (!exists && (i !== -1 || b.profiles.length >= 64)) fail("Можно создать до 64 профилей.");
-            const value = profile(m.value, b.profiles[i]);
-            if (b.profiles.some((p, j) => j !== i && p.name.toLowerCase() === value.name.toLowerCase()))
-              fail("Название уже занято.");
-            if (exists) {
-              b.profiles[i] = value;
-              b.active = i;
-            } else b.active = b.profiles.push(value) - 1;
-            break;
-          }
-          case "remove":
-            if (!exists) fail("Профиль не найден.");
-            b.profiles.splice(i, 1);
-            b.active = 0;
-            break;
-          case "choose":
-            if (!exists) fail("Профиль не найден.");
-            b.active = i;
-            break;
-          case "settings":
-            if (!["off", "udp", "block"].includes(m.rtc)) fail("Проверьте настройки WebRTC.");
-            b.autoRegion = m.autoRegion === true;
-            b.rtc = m.rtc;
-            break;
-          case "default":
-            b.rules.defaultProxy = m.proxy === true;
-            break;
-          case "domain": {
-            const name = hostname(m.name, true);
-            if (!name) fail("Введите домен или ссылку на сайт.");
-            const list = b.rules.items.filter((x) => x.name !== name);
-            if (!m.remove) list.push({ kind: "domain", name, proxy: m.proxy === true });
-            if (list.length > 128) fail("Можно добавить до 128 сайтов.");
-            b.rules.items = list;
-            break;
-          }
-          default:
-            fail("Неизвестная команда.");
-        }
-        await vault.save(b);
+
+      const bundle = await vault.read();
+      const { soloActive } = await chrome.storage.local.get("soloActive");
+      if (command === "stop") await clear();
+      else if (command === "start" && !soloActive) await activate(bundle);
+      else if (!["info", "mode", "start"].includes(command)) {
+        if (soloActive) fail("Сначала отключите прокси в Chrome.");
+        editSettings(bundle, message);
+        await vault.save(bundle);
       }
+
       const enabled = !!(await chrome.storage.local.get("soloActive")).soloActive;
-      if (enabled && !(await controlled(b))) {
+      if (enabled && !(await controlled(bundle))) {
         await clear();
         fail("Chrome сменил настройки прокси. Проверьте другие расширения.");
       }
-      const profiles = b.profiles.map(({ name, host, scheme, port }) => ({ name, host, scheme, port }));
-      return {
-        mode: "solo",
-        enabled,
-        profiles,
-        active: b.active,
-        rules: b.rules,
-        autoRegion: b.autoRegion,
-        rtc: b.rtc,
-      };
+      return popupState(bundle, enabled);
     });
   }
+
   return { init, request, desktopStarted };
 })();

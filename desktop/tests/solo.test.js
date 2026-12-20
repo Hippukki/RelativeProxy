@@ -302,3 +302,40 @@ test("Opt-in region and direct site exceptions, WebRTC, release standalone proxy
   assert.ok(!e.scripts.has("block-rtc"));
   assert.ok((await e.api("mode", { mode: "solo" })).error);
 });
+
+test("Profile edits stay ordered and popup snapshots never expose login fields", async () => {
+  const client = env();
+  await client.create();
+  const second = { ...profile, name: "Home", host: "second.test" };
+  const [saved, selected] = await Promise.all([
+    client.api("save", { index: -1, value: second }),
+    client.api("choose", { index: 0 }),
+  ]);
+  assert.equal(saved.active, 1);
+  assert.equal(selected.active, 0);
+  assert.deepEqual(Object.keys(selected.profiles[1]).sort(), ["host", "name", "port", "scheme"]);
+  assert.ok((await client.api("choose", { index: 2 })).error);
+  assert.ok((await client.api("settings", { rtc: "invalid" })).error);
+  const remaining = await client.api("remove", { index: 0 });
+  assert.equal(remaining.active, 0);
+  assert.deepEqual(
+    remaining.profiles.map((item) => item.name),
+    ["Home"],
+  );
+});
+
+test("Replacing and removing a normalized domain preserves the standalone activation gate", async () => {
+  const client = env();
+  await client.create();
+  await client.api("default", { proxy: false });
+  await client.api("domain", { name: "*.Example.org", proxy: false });
+  assert.ok((await client.api("start")).error);
+  const result = await client.api("domain", { name: "https://example.org/a", proxy: true });
+  assert.deepEqual(result.rules.items, [{ kind: "domain", name: "example.org", proxy: true }]);
+  assert.equal((await client.api("start")).enabled, true);
+  assert.ok((await client.api("domain", { name: "example.org", remove: true })).error);
+  await client.api("stop");
+  const empty = await client.api("domain", { name: "example.org", remove: true });
+  assert.deepEqual(empty.rules.items, []);
+  assert.ok((await client.api("start")).error);
+});

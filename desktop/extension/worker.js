@@ -294,6 +294,19 @@ function desktopEvent(next, geo = null) {
   else if (isTunnel()) solo.desktopStarted();
 }
 const isTunnel = () => ["pending", "ready", "mismatch", "unavailable", "direct"].includes(desktopState[0]);
+function receiveDesktopPacket(packet) {
+  if (packet?.state === "ready" || packet?.state === "scoped") {
+    try {
+      desktopEvent("ready", validate(packet));
+    } catch {
+      desktopEvent("error");
+    }
+  } else {
+    const known = ["direct", "desktop_off", "offline", "pending", "unavailable", "mismatch"];
+    desktopEvent(known.includes(packet?.state) ? packet.state : "error");
+  }
+}
+
 function connect() {
   if (port) return;
   let channel;
@@ -304,7 +317,7 @@ function connect() {
     return;
   }
   port = channel;
-  const arm = () => {
+  const restartWatchdog = () => {
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
       if (port !== channel) return;
@@ -314,7 +327,7 @@ function connect() {
       connect();
     }, 16000);
   };
-  arm();
+  restartWatchdog();
   channel.onDisconnect.addListener(() => {
     void chrome.runtime.lastError;
     if (port !== channel) return;
@@ -325,42 +338,31 @@ function connect() {
   // The host sends snapshots automatically. It does not accept commands from Chrome.
   channel.onMessage.addListener((packet) => {
     if (port !== channel) return;
-    arm();
-    if (packet?.state === "ready" || packet?.state === "scoped") {
-      try {
-        desktopEvent("ready", validate(packet));
-      } catch {
-        desktopEvent("error");
-      }
-    } else {
-      const known = ["direct", "desktop_off", "offline", "pending", "unavailable", "mismatch"];
-      desktopEvent(known.includes(packet?.state) ? packet.state : "error");
-    }
+    restartWatchdog();
+    receiveDesktopPacket(packet);
   });
+}
+
+function positionFor(url) {
+  const secure = /^https:\/\/|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(url || "");
+  return active && secure && usesRegion(active, url)
+    ? { latitude: active.latitude, longitude: active.longitude, accuracy: active.accuracy }
+    : null;
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   if (message?.type === "position" && eligible(sender.tab)) {
-    const secure = /^https:\/\/|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(
-      sender.url || "",
-    );
-    reply(
-      active && secure && usesRegion(active, sender.url)
-        ? { latitude: active.latitude, longitude: active.longitude, accuracy: active.accuracy }
-        : null,
-    );
+    reply(positionFor(sender.url));
     return;
   }
   if (sender.url !== chrome.runtime.getURL("popup.html")) return;
   if (message?.type === "solo") {
-    solo
-      .request(message)
-      .then(reply, (e) =>
-        reply({
-          error: e?.userMessage || "Не удалось выполнить действие. Проверьте разрешения и повторите.",
-        }),
-      );
+    solo.request(message).then(reply, (e) =>
+      reply({
+        error: e?.userMessage || "Не удалось выполнить действие. Проверьте разрешения и повторите.",
+      }),
+    );
     return true;
   }
   if (message?.type === "retry") connect();
