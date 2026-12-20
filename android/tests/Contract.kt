@@ -10,12 +10,45 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketAddress
 import javax.imageio.ImageIO
+import org.json.JSONObject
 
 private class LocalSocket : Socket() {
     override fun connect(endpoint: SocketAddress, timeout: Int) {
         require((endpoint as InetSocketAddress).address.hostAddress == "10.0.2.2")
         super.connect(InetSocketAddress("127.0.0.1", endpoint.port), timeout)
     }
+}
+
+private fun checkRoutes(profile: Profile, plan: Rules) {
+    val endpoint = InetAddress.getByName("192.0.2.3")
+    fun routeFor(rules: Rules) = JSONObject(config(profile, endpoint, rules)).getJSONObject("route")
+
+    val route = routeFor(plan)
+    val raw = route.getJSONArray("rules")
+    val rules = List(raw.length()) { raw.getJSONObject(it) }
+    val suffixes = rules.filter { it.has("domain_suffix") && it.has("outbound") }
+    val expected = listOf("x.example.org" to "direct", "example.org" to "upstream")
+    check(
+        suffixes.map {
+            it.getJSONArray("domain_suffix").getString(0) to it.getString("outbound")
+        } == expected + expected
+    )
+    val sniffers = rules.indices.filter { rules[it].getString("action") == "sniff" }
+    check(
+        rules.indexOf(suffixes[1]) < sniffers.first() &&
+            sniffers.last() < rules.indexOf(suffixes[2])
+    )
+    check(rules.indexOf(suffixes.last()) < rules.indexOfFirst { it.has("package_name") })
+    check(
+        rules.any {
+            it.optString("package_name_regex") == ".+" && it.optString("outbound") == "direct"
+        }
+    )
+    check(route.getString("final") == "upstream")
+    check(
+        routeFor(plan.copy(items = plan.items.filter { it.kind == "domain" })).getString("final") ==
+            "direct"
+    )
 }
 
 fun main(args: Array<String>) {
@@ -33,6 +66,7 @@ fun main(args: Array<String>) {
                 ),
             ),
         )
+    checkRoutes(profile, checkNotNull(data.rules))
     check(BundleV1.read(data.json().toString()) == data)
     check(data.merge(data) == data)
     val office = profile.copy(name = "Work")
@@ -68,7 +102,7 @@ fun main(args: Array<String>) {
             .isFailure
     )
     for ((i, plan) in
-        listOf(data.rules!!, Rules(), Rules(false, listOf(Rule("domain", "example.test", true))))
+        listOf(data.rules, Rules(), Rules(false, listOf(Rule("domain", "example.test", true))))
             .withIndex()) {
         File("config$i.json").writeText(config(profile, InetAddress.getByName("192.0.2.3"), plan))
     }
