@@ -178,6 +178,11 @@ namespace RelativeProxy
             {
                 void Report(string code, string message)
                 {
+                    if (code == "NET")
+                    {
+                        journal.AddNetwork(message);
+                        return;
+                    }
                     Invoke(new Action(() => UpdateSession(code, message, profile)));
                 }
 

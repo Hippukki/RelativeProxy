@@ -22,6 +22,7 @@
     <Compile Include="../../src/UI/Controls/Controls.cs" />
     <Compile Include="../../src/Models/Profile.cs" />
     <Compile Include="../../src/Diagnostics/Journal.cs" />
+    <Compile Include="../../src/Diagnostics/NetworkTrace.cs" />
     <Compile Include="../../src/Networking/ConnectionInfo.cs" />
     <Compile Include="../../src/Networking/ConnectionHealth.cs" />
     <Compile Include="../../src/Chrome/Countries.cs" />

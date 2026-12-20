@@ -11,7 +11,7 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    // This is the entire vocabulary of the log. No free text, URLs, credentials or exception strings.
+    // Compact journal only. NetworkTrace produces a separate, local diagnostic stream.
     internal enum EventId
     {
         AppStart = 1, AppExit, TestHttp, TestHttps, TestOk, StartHttp, StartHttps, UserDisconnect,
@@ -231,23 +231,15 @@ namespace RelativeProxy
     {
         public const int LimitBytes = 256 * 1024;
         const int DisplayCount = 100;
-        static readonly Encoding Utf8 = new UTF8Encoding(false);
-        readonly string directory;
-        public readonly string FilePath;
-        readonly string previous;
-        readonly int limit;
+        const int NetworkLimitBytes = 4 * 1024 * 1024;
         readonly Queue<string> recent = new Queue<string>();
-        readonly BlockingCollection<string> pending = new BlockingCollection<string>(256);
-        readonly Thread writer;
-        volatile bool failed, dropped;
+        readonly RotatingLog summary;
+        readonly RotatingLog network;
         int disposed;
-        public bool Failed
-        {
-            get
-            {
-                return failed || dropped;
-            }
-        }
+
+        public string FilePath => summary.FilePath;
+        public string NetworkFilePath => network.FilePath;
+        public bool Failed => summary.Failed || network.Failed;
         public bool HasGatewayFailure { get; private set; }
 
         public static string DefaultDirectory()
@@ -259,24 +251,18 @@ namespace RelativeProxy
             }
             catch { return null; }
         }
-        public Journal(string folder, int bytes = LimitBytes)
+        public Journal(string folder, int bytes = LimitBytes, int networkBytes = NetworkLimitBytes)
         {
-            directory = folder;
-            limit = bytes;
-            try
-            {
-                if (string.IsNullOrEmpty(directory) || !Path.IsPathRooted(directory))
-                {
-                    failed = true;
-                    return;
-                }
-                FilePath = Path.Combine(directory, "relative-proxy.log");
-                previous = Path.Combine(directory, "relative-proxy.previous.log");
-                writer = new Thread(WriteLoop) { Name = "Relative Proxy local events", IsBackground = true };
-                writer.Start();
-            }
-            catch { failed = true; }
+            summary = new RotatingLog(folder, "relative-proxy", bytes, 256);
+            network = new RotatingLog(folder, "relative-proxy-network", networkBytes, 8192);
         }
+
+        public void AddNetwork(string record)
+        {
+            if (Volatile.Read(ref disposed) == 0 && NetworkTrace.IsRecord(record))
+                network.Append(record);
+        }
+
         public void Add(EventId id)
         {
             Add(new Diagnostic(id));
@@ -305,20 +291,77 @@ namespace RelativeProxy
                     recent.Dequeue();
                 recent.Enqueue(line);
             }
-            if (writer == null)
-                return;
-            try
-            {
-                if (!pending.TryAdd(line))
-                    dropped = true;
-            }
-            catch (InvalidOperationException) { dropped = true; }
+            summary.Append(line);
+            // These throttled entries are already present in the detailed stream.
+            if (item.Id != EventId.ConnectRejected && item.Id != EventId.ConnectRejectedName &&
+                item.Id != EventId.ConnectRejectedIPv4 && item.Id != EventId.ConnectRejectedIPv6 &&
+                item.Id != EventId.ConnectClosed && item.Id != EventId.ConnectTimeout)
+                network.Append(line);
         }
+
         public string Snapshot()
         {
             lock (recent)
                 return string.Join("\r\n", recent.ToArray());
         }
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+                return;
+            summary.Dispose();
+            network.Dispose();
+        }
+    }
+
+    internal sealed class RotatingLog : IDisposable
+    {
+        static readonly Encoding Utf8 = new UTF8Encoding(false);
+        readonly string directory;
+        public readonly string FilePath;
+        readonly string previous;
+        readonly int limit;
+        readonly BlockingCollection<string> pending;
+        readonly Thread writer;
+        volatile bool failed;
+        int disposed, dropped;
+
+        public bool Failed => failed;
+
+        public RotatingLog(string folder, string name, int bytes, int capacity)
+        {
+            directory = folder;
+            limit = bytes;
+            pending = new BlockingCollection<string>(capacity);
+            try
+            {
+                if (string.IsNullOrEmpty(directory) || !Path.IsPathRooted(directory))
+                {
+                    failed = true;
+                    return;
+                }
+                FilePath = Path.Combine(directory, name + ".log");
+                previous = Path.Combine(directory, name + ".previous.log");
+                writer = new Thread(WriteLoop) { Name = name, IsBackground = true };
+                writer.Start();
+            }
+            catch { failed = true; }
+        }
+
+        public void Append(string line)
+        {
+            if (writer == null || Volatile.Read(ref disposed) != 0)
+                return;
+            try
+            {
+                if (!pending.TryAdd(line))
+                {
+                    failed = true;
+                    Interlocked.Increment(ref dropped);
+                }
+            }
+            catch (InvalidOperationException) { failed = true; }
+        }
+
         static void DenyLink(string path)
         {
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
@@ -337,7 +380,10 @@ namespace RelativeProxy
                     var parent = Directory.GetParent(directory);
                     if (parent != null)
                         DenyLink(parent.FullName);
-                    var bytes = Utf8.GetBytes(line + "\r\n");
+                    int lost = Interlocked.Exchange(ref dropped, 0);
+                    var overflow = lost == 0 ? "" : DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff'Z' ", CultureInfo.InvariantCulture)
+                        + "LogOverflow count=" + lost.ToString(CultureInfo.InvariantCulture) + "\r\n";
+                    var bytes = Utf8.GetBytes(overflow + line + "\r\n");
                     if (File.Exists(FilePath))
                     {
                         DenyLink(FilePath);
@@ -362,7 +408,7 @@ namespace RelativeProxy
             if (Interlocked.Exchange(ref disposed, 1) != 0)
                 return;
             pending.CompleteAdding();
-            if (writer == null || !writer.IsAlive || writer.Join(500))
+            if (writer == null || !writer.IsAlive || writer.Join(1500))
                 pending.Dispose();
         }
     }

@@ -32,6 +32,21 @@ namespace RelativeProxy
         Process process;
         volatile string failure;
         internal readonly ConnectFailures Failures = new ConnectFailures();
+        readonly NetworkTrace trace;
+        readonly Action<string, string> report;
+
+        public Engine(Action<string, string> report = null)
+        {
+            this.report = report;
+            if (report != null)
+                trace = new NetworkTrace();
+        }
+
+        public void FlushDiagnostics()
+        {
+            trace?.Flush(report);
+        }
+
         public string Error
         {
             get
@@ -137,8 +152,11 @@ namespace RelativeProxy
 
         void OnLine(object sender, DataReceivedEventArgs e)
         {
-            // No traffic destinations, raw log text or credential material leave this process.
             if (string.IsNullOrEmpty(e.Data))
+                return;
+            // Only parsed error records leave this process. Never forward the source line.
+            trace?.Observe(e.Data);
+            if (e.Data.StartsWith("DEBUG[", StringComparison.Ordinal) || e.Data.StartsWith("INFO[", StringComparison.Ordinal))
                 return;
             Failures.Observe(e.Data);
             var text = e.Data.ToLowerInvariant();
@@ -207,11 +225,14 @@ namespace RelativeProxy
                     if (!process.WaitForExit(3500))
                         throw new DisplayError("Не удалось остановить ядро. Перезагрузите Windows.", EventId.EngineStopFailed);
                 }
+                // Drain asynchronous stdout/stderr callbacks after the child has exited.
+                process.WaitForExit();
             }
             finally
             {
                 process.Dispose();
                 process = null;
+                FlushDiagnostics();
             }
         }
     }

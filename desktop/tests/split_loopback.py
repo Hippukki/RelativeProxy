@@ -191,10 +191,14 @@ def check(scenario, server, client):
         proxy["tag"] = "upstream"
         config["inbounds"] = [dict(type="mixed", tag="tun-in", listen=HOST, listen_port=port)]
         config["route"]["auto_detect_interface"] = False
-        config["log"] = {"disabled": True}  # The negative control intentionally returns 502.
         config["outbounds"] = [proxy, direct] if scenario else [proxy]
         config["dns"]["servers"][0] = dns
-        process = subprocess.Popen([str(ENGINE), "run", "--disable-color", "-c", "stdin"], stdin=subprocess.PIPE)
+        # Feed real engine output through the production parser. No raw lines reach CI or disk.
+        process = subprocess.Popen([str(ENGINE), "run", "--disable-color", "-c", "stdin"],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        output = []
+        reader = threading.Thread(target=output.extend, args=(process.stdout,), daemon=True)
+        reader.start()
         try:
             process.stdin.write(json.dumps(config).encode())
             process.stdin.close()
@@ -238,9 +242,30 @@ def check(scenario, server, client):
                 # No observed DNS or exact rule: do not guess a host from a shared address
                 # or silently retry through the direct outbound after a 502.
                 assert probe(port, "unknown.example", shared, calls) == ("proxy", authority, False)
+            if scenario:
+                # The connection closes before sing-box necessarily emits its error line.
+                for _ in range(100):
+                    if sum(b"unexpected status: 502" in line for line in output) >= 2:
+                        break
+                    time.sleep(0.01)
         finally:
             process.terminate()
             process.wait(timeout=5)
+            reader.join(timeout=5)
+            assert not reader.is_alive()
+
+        records = subprocess.check_output(["dotnet", str(TESTS), "--read-network-trace"], input=b"".join(output))
+        assert b"DnsNameError" in records
+        assert PAGE_HOST.encode() not in records, "Do not retain successful sites"
+        assert b"process path:" not in records and b"gateway_mac" not in records
+        errors = [line for line in records.decode("ascii").splitlines() if "code=502" in line]
+        if not scenario:
+            assert not errors, "The full-tunnel fixture only sends connections by name"
+            return
+        assert len(errors) == 2, "Both gateway errors must be recorded even within five seconds"
+        assert all("domain=unknown.example source=sniff" in line and "route=proxy" in line for line in errors)
+        assert any("target=192.0.2.9:443" in line for line in errors)
+        assert any("target=[2001:db8::9]:443" in line for line in errors)
 
 
 if __name__ == "__main__":

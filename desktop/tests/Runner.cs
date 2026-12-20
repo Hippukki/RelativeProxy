@@ -194,7 +194,7 @@ internal partial class Runner
                 Check(log.Snapshot().Split('\n').Length == 100 && !log.Snapshot().Contains("ms=17 ") &&
                     log.Snapshot().Contains("ms=18 "), "Last 100 only");
             }
-            var files = Directory.GetFiles(dir);
+            var files = Directory.GetFiles(dir, "relative-proxy.*");
             Check(files.Length == 2 && files.All(f => new FileInfo(f).Length <= 600), "Rolling files bounded");
             Check(File.ReadAllText(target).Contains("ms=117 "), "Latest event in current file");
             var unavailable = new Journal(target);
@@ -393,6 +393,8 @@ internal partial class Runner
 
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--read-network-trace")
+            return ReadNetworkTrace();
         if (args.Length > 0 && args[0] == "--emit")
         {
             var profile = Sample(args[1]);
@@ -441,6 +443,7 @@ internal partial class Runner
         CheckSessionStatus();
         CheckSessionProtocol();
         CheckJournal();
+        CheckNetworkTrace();
         Guard.ValidateLayout();
         Check(true, "x64 layouts");
         foreach (var bad in new[] {"", "127.0.0.1", "localhost", "::1","0.0.0.0","::", "127.1", "127.0.0.01",
