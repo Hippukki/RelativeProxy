@@ -9,7 +9,11 @@ namespace RelativeProxy
     {
         // A numeric CONNECT can be refused even when the corresponding host is accepted.
         // This list controls name retention only. It never selects an outbound.
-        static readonly string[] PreserveNames = { "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com" };
+        static readonly string[] PreserveNames =
+        {
+            "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com",
+            "mail.google.com", "accounts.google.com"
+        };
         static readonly string[] CachedTlsHosts =
         {
             "ws.chatgpt.com", "auth.openai.com", "auth0.openai.com",
