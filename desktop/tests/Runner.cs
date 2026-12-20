@@ -493,6 +493,13 @@ internal partial class Runner
                 Check(dns.GetProperty("type").GetString() == "https" && dns.GetProperty("detour").GetString() == "upstream", "DoH via proxy");
                 Check(rules[0].GetProperty("action").GetString() == "hijack-dns" && rules[0].GetProperty("port").GetInt32() == 53, "DNS before UDP");
                 Check(rules[1].GetProperty("action").GetString() == "reject" && rules[1].GetProperty("network")[0].GetString() == "udp", "UDP rejected");
+                Check(rules[1].GetProperty("no_drop").GetBoolean(), "Reject UDP even in a burst");
+                Check(j.GetProperty("dns").GetProperty("rules").EnumerateArray().All(rule =>
+                    rule.GetProperty("inbound").GetString() == "tun-in" &&
+                    rule.GetProperty("query_type").EnumerateArray().Select(value => value.GetString())
+                        .SequenceEqual(new[] { "A", "AAAA" }) &&
+                    !rule.TryGetProperty("domain_suffix", out _) && !rule.TryGetProperty("domain", out _)),
+                    "Unscoped DNS rules are address-only and contain no built-in sites");
                 Check(j.GetProperty("route").GetProperty("final").GetString() == "upstream", "No fallback");
             }
         }

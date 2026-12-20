@@ -38,14 +38,15 @@ namespace RelativeProxy
             var rules = new[]
             {
                 Obj("network", new[] { "udp", "tcp" }, "port", 53, "action", "hijack-dns"),
-                Obj("network", new[] { "udp", "icmp" }, "action", "reject", "method", "default")
+                Obj("network", new[] { "udp", "icmp" }, "action", "reject", "method", "default", "no_drop", true)
             };
             var config = Obj("log", Obj("level", "warn", "timestamp", false),
                 "inbounds", new[] { inbound }, "outbounds", new[] { upstream },
-                "dns", Obj("servers", new[] { resolver }, "final", "remote"),
                 "route", Obj("auto_detect_interface", true, "rules", rules, "final", "upstream"));
             if (plan != null && plan.Split)
                 ConfigureSplit(config, upstream, resolver, plan);
+            else
+                config["dns"] = BuildDns(resolver, Array.Empty<RouteEntry>(), allAppsProxied: true);
             return Encoding.UTF8.GetBytes(Json(config));
         }
 
