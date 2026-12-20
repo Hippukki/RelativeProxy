@@ -5,7 +5,7 @@ namespace RelativeProxy
     // ISO codes with Russian labels (CLDR, with short local display names).
     internal static class Countries
     {
-        static readonly Dictionary<string,string> Names=new Dictionary<string,string>
+        static readonly Dictionary<string, string> Names = new Dictionary<string, string>
         {
             {"AD","Андорра"}, {"AE","ОАЭ"}, {"AF","Афганистан"}, {"AG","Антигуа и Барбуда"},
             {"AI","Ангилья"}, {"AL","Албания"}, {"AM","Армения"}, {"AO","Ангола"},
@@ -74,7 +74,7 @@ namespace RelativeProxy
         public static string Name(string code)
         {
             string name;
-            return code!=null && Names.TryGetValue(code,out name) ? name : null;
+            return code != null && Names.TryGetValue(code, out name) ? name : null;
         }
     }
 }

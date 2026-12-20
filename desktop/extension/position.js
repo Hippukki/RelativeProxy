@@ -10,17 +10,24 @@
   async function handle(event) {
     if (!active || typeof event.detail !== "string" || !/^-?\d{1,10}$/.test(event.detail)) return;
     const id = Number(event.detail);
-    let response = {id,denied:true};
+    let response = { id, denied: true };
     try {
-      const status = await navigator.permissions.query({name:"geolocation"});
+      const status = await navigator.permissions.query({ name: "geolocation" });
       if (active && status.state === "granted" && globalThis.isSecureContext) {
-        const coords = await chrome.runtime.sendMessage({type:"position"});
+        const coords = await chrome.runtime.sendMessage({ type: "position" });
         if (status.state === "granted") {
-          response = coords ? {id,latitude:coords.latitude,longitude:coords.longitude,accuracy:coords.accuracy} : {id};
+          response = coords
+            ? { id, latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }
+            : { id };
         }
       }
-    } catch { /* Нет разрешения или расширение остановлено. */ }
-    if (active) document.dispatchEvent(new CustomEvent("relative.browser-position-result",{detail:JSON.stringify(response)}));
+    } catch {
+      /* Нет разрешения или расширение остановлено. */
+    }
+    if (active)
+      document.dispatchEvent(
+        new CustomEvent("relative.browser-position-result", { detail: JSON.stringify(response) }),
+      );
   }
   document.addEventListener(eventName, handle);
   globalThis[remove] = () => {

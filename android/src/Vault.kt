@@ -12,43 +12,75 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 object Vault {
-    private const val ALIAS="relative.profiles.v1"
-    private fun file(c:Context)=AtomicFile(File(c.noBackupFilesDir,"profiles.v1"))
-    private fun key(create:Boolean):SecretKey {
-        val ks=KeyStore.getInstance("AndroidKeyStore").apply {load(null)}
-        (ks.getKey(ALIAS,null) as? SecretKey)?.let{return it}
+    private const val ALIAS = "relative.profiles.v1"
+
+    private fun file(c: Context) = AtomicFile(File(c.noBackupFilesDir, "profiles.v1"))
+
+    private fun key(create: Boolean): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let {
+            return it
+        }
         check(create)
-        val generator=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore")
-        generator.init(KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setKeySize(256)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                    ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setKeySize(256)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
         return generator.generateKey()
     }
-    @Synchronized fun load(c:Context):BundleV1 {
-        val f=file(c)
-        if(!f.baseFile.exists())return BundleV1()
-        val data=f.readFully()
-        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE,key(false),GCMParameterSpec(128,data,0,12))
-        val plain=cipher.doFinal(data,12,data.size-12)
-        try{return BundleV1.read(plain.toString(Charsets.UTF_8))}finally{plain.fill(0)}
+
+    @Synchronized
+    fun load(c: Context): BundleV1 {
+        val f = file(c)
+        if (!f.baseFile.exists()) return BundleV1()
+        val data = f.readFully()
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, data, 0, 12))
+        val plain = cipher.doFinal(data, 12, data.size - 12)
+        try {
+            return BundleV1.read(plain.toString(Charsets.UTF_8))
+        } finally {
+            plain.fill(0)
+        }
     }
-    @Synchronized fun save(c:Context,data:BundleV1) {
-        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE,key(true))
-        val plain=data.json().toString().toByteArray()
-        val encrypted=try {cipher.doFinal(plain)} finally {plain.fill(0)}
-        check(cipher.iv.size==12)
-        val f=file(c)
-        val stream=f.startWrite()
+
+    @Synchronized
+    fun save(c: Context, data: BundleV1) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(true))
+        val plain = data.json().toString().toByteArray()
+        val encrypted =
+            try {
+                cipher.doFinal(plain)
+            } finally {
+                plain.fill(0)
+            }
+        check(cipher.iv.size == 12)
+        val f = file(c)
+        val stream = f.startWrite()
         try {
             stream.write(cipher.iv)
             stream.write(encrypted)
             f.finishWrite(stream)
-        }catch(e:Exception){f.failWrite(stream);throw e}
+        } catch (e: Exception) {
+            f.failWrite(stream)
+            throw e
+        }
     }
-    @Synchronized fun reset(c:Context){
+
+    @Synchronized
+    fun reset(c: Context) {
         file(c).delete()
-        KeyStore.getInstance("AndroidKeyStore").apply {load(null);deleteEntry(ALIAS)}
+        KeyStore.getInstance("AndroidKeyStore").apply {
+            load(null)
+            deleteEntry(ALIAS)
+        }
     }
 }

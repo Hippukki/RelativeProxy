@@ -1,5 +1,9 @@
 * text=auto
 *.cmd text eol=crlf
+*.cs text eol=lf
+*.csproj text eol=lf
+*.yml text eol=lf
+.editorconfig text eol=lf
 *.sh text eol=lf
 *.js text eol=lf
 *.md text eol=lf

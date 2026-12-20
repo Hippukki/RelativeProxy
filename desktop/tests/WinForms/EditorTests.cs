@@ -8,7 +8,10 @@ namespace RelativeProxy
     // Test doubles keep the registry and modal dialogs out of the test process.
     internal static class UserSettings
     {
-        public static TrafficPlan Saved { get; private set; }
+        public static TrafficPlan Saved
+        {
+            get; private set;
+        }
 
         public static void Save(TrafficPlan plan)
         {
@@ -16,7 +19,10 @@ namespace RelativeProxy
         }
     }
 
-    internal enum Notice { Information, Caution }
+    internal enum Notice
+    {
+        Information, Caution
+    }
 
     internal static class Prompt
     {

@@ -6,127 +6,163 @@ namespace RelativeProxy
 {
     internal sealed partial class MainWindow
     {
-        TrafficPlan plan=TrafficPlan.All;
+        TrafficPlan plan = TrafficPlan.All;
         ProfileSlot selected;
         bool routesUnavailable;
-        readonly AppButton profiles,routes;
+        readonly AppButton profiles, routes;
         readonly ToolStripMenuItem trayProfiles;
         void LoadSettings()
         {
             try
             {
-                var entries=Credentials.List();
-                if(entries.Length>0)
+                var entries = Credentials.List();
+                if (entries.Length > 0)
                 {
-                    var id=UserSettings.Last;
-                    selected=entries.FirstOrDefault(x=>x.Id==id)??entries.First();
+                    var id = UserSettings.Last;
+                    selected = entries.FirstOrDefault(x => x.Id == id) ?? entries.First();
                     LoadSelected();
                 }
             }
-            catch {journal.Add(EventId.CredentialReadFailed);SetStatus("ERROR","Вход недоступен","Windows не вернула сохранённые данные. Можно ввести их вручную.");}
-            try{plan=UserSettings.Read();}
+            catch { journal.Add(EventId.CredentialReadFailed); SetStatus("ERROR", "Вход недоступен", "Windows не вернула сохранённые данные. Можно ввести их вручную."); }
+            try
+            {
+                plan = UserSettings.Read();
+            }
             catch
             {
-                routesUnavailable=true;journal.Add(EventId.SettingsUnavailable);
-                SetStatus("ERROR","Проверьте маршруты","Не удалось прочитать правила. Откройте «Маршруты» и сохраните их заново.");
+                routesUnavailable = true;
+                journal.Add(EventId.SettingsUnavailable);
+                SetStatus("ERROR", "Проверьте маршруты", "Не удалось прочитать правила. Откройте «Маршруты» и сохраните их заново.");
             }
         }
         void LoadSelected()
         {
-            var current=Credentials.Load(selected);
-            if(current==null)throw new DisplayError("Выбранный профиль удалён.");
-            saved=current;
+            var current = Credentials.Load(selected);
+            if (current == null)
+                throw new DisplayError("Выбранный профиль удалён.");
+            saved = current;
             UseSaved();
         }
         void SelectProfile(ProfileSlot slot)
         {
-            if(working || !Enabled)return;
-            var old=selected;
+            if (working || !Enabled)
+                return;
+            var old = selected;
             try
             {
-                selected=slot;LoadSelected();
-                try{UserSettings.Last=slot.Id;}catch{journal.Add(EventId.SettingsUnavailable);}
-                if(!recover)SetStatus("OFF","Профиль выбран",slot.Name+"  ·  Нажмите «Подключить» для запуска туннеля.");
+                selected = slot;
+                LoadSelected();
+                try
+                {
+                    UserSettings.Last = slot.Id;
+                }
+                catch { journal.Add(EventId.SettingsUnavailable); }
+                if (!recover)
+                    SetStatus("OFF", "Профиль выбран", slot.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
             }
-            catch(Exception e)
+            catch (Exception e)
             {
-                selected=old;ShowWindow();Warn(Session.SafeMessage(e));
+                selected = old;
+                ShowWindow();
+                Warn(Session.SafeMessage(e));
             }
         }
         void ShowProfiles()
         {
-            if(working)return;
+            if (working)
+                return;
             try
             {
-                Profile draft=null;
-                if(!usingSaved)try{draft=ReadInput();}catch(DisplayError){}
-                var entries=Credentials.List();
-                using(var dialog=new ProfilesWindow(entries,selected,draft,routesUnavailable?null:plan))
+                Profile draft = null;
+                if (!usingSaved)
+                    try
+                    {
+                        draft = ReadInput();
+                    }
+                    catch (DisplayError) { }
+                var entries = Credentials.List();
+                using (var dialog = new ProfilesWindow(entries, selected, draft, routesUnavailable ? null : plan))
                 {
-                    var choice=dialog.ShowDialog(this);
-                    if(selected!=null)selected=entries.FirstOrDefault(x=>x.Id==selected.Id)??selected;
-                    if(choice==DialogResult.OK)SelectProfile(dialog.Selected);
+                    var choice = dialog.ShowDialog(this);
+                    if (selected != null)
+                        selected = entries.FirstOrDefault(x => x.Id == selected.Id) ?? selected;
+                    if (choice == DialogResult.OK)
+                        SelectProfile(dialog.Selected);
                 }
                 RefreshButtons();
             }
-            catch(Exception ex){journal.Add(EventId.CredentialReadFailed);Warn(Session.SafeMessage(ex));}
+            catch (Exception ex) { journal.Add(EventId.CredentialReadFailed); Warn(Session.SafeMessage(ex)); }
         }
         void FillProfiles()
         {
-            while(trayProfiles.DropDownItems.Count>0)
+            while (trayProfiles.DropDownItems.Count > 0)
             {
-                var old=trayProfiles.DropDownItems[0];trayProfiles.DropDownItems.RemoveAt(0);old.Dispose();
+                var old = trayProfiles.DropDownItems[0];
+                trayProfiles.DropDownItems.RemoveAt(0);
+                old.Dispose();
             }
             try
             {
-                foreach(var entry in Credentials.List())
+                foreach (var entry in Credentials.List())
                 {
-                    var option=new ToolStripMenuItem(entry.Name.Replace("&","&&")){Checked=usingSaved && entry.Id==selected?.Id,
-                        BackColor=Theme.Box,ForeColor=Theme.Text};
-                    option.Click+=(s,e)=>SelectProfile(entry);
+                    var option = new ToolStripMenuItem(entry.Name.Replace("&", "&&"))
+                    {
+                        Checked = usingSaved && entry.Id == selected?.Id,
+                        BackColor = Theme.Box,
+                        ForeColor = Theme.Text
+                    };
+                    option.Click += (s, e) => SelectProfile(entry);
                     trayProfiles.DropDownItems.Add(option);
                 }
             }
-            catch{journal.Add(EventId.CredentialReadFailed);}
-            var manage=new ToolStripMenuItem("Управление профилями…"){BackColor=Theme.Box,ForeColor=Theme.Mint};
-            manage.Click+=(s,e)=>{ShowWindow();if(Enabled)ShowProfiles();};
+            catch { journal.Add(EventId.CredentialReadFailed); }
+            var manage = new ToolStripMenuItem("Управление профилями…") { BackColor = Theme.Box, ForeColor = Theme.Mint };
+            manage.Click += (s, e) => { ShowWindow(); if (Enabled) ShowProfiles(); };
             trayProfiles.DropDownItems.Add(manage);
         }
         void SaveLogin(Profile p)
         {
-            var slot=selected;
-            if(slot==null)
+            var slot = selected;
+            if (slot == null)
             {
-                var profiles=Credentials.List();
-                var label=profiles.Length==0?"Основной":p.Host.Length<=28?p.Host:"Прокси";
-                int index=2;
-                while(profiles.Any(x=>x.Name.Equals(label,StringComparison.OrdinalIgnoreCase)))label="Профиль "+index++;
-                slot=ProfileSlot.Create(profiles,label);
+                var profiles = Credentials.List();
+                var label = profiles.Length == 0 ? "Основной" : p.Host.Length <= 28 ? p.Host : "Прокси";
+                int index = 2;
+                while (profiles.Any(x => x.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))
+                    label = "Профиль " + index++;
+                slot = ProfileSlot.Create(profiles, label);
             }
-            Credentials.Save(p,slot);
-            selected=slot;
-            try{UserSettings.Last=slot.Id;}catch{journal.Add(EventId.SettingsUnavailable);}
-            saved=p;UseSaved();
+            Credentials.Save(p, slot);
+            selected = slot;
+            try
+            {
+                UserSettings.Last = slot.Id;
+            }
+            catch { journal.Add(EventId.SettingsUnavailable); }
+            saved = p;
+            UseSaved();
         }
         void ShowRoutes()
         {
-            using(var dialog=new RoutesWindow(plan,working))
-                if(dialog.ShowDialog(this)==DialogResult.OK && !working)
+            using (var dialog = new RoutesWindow(plan, working))
+                if (dialog.ShowDialog(this) == DialogResult.OK && !working)
                 {
-                    plan=dialog.Result;routesUnavailable=false;
-                    if(!recover) SetStatus("OFF","Маршруты сохранены",plan.Label+". Правила применятся при подключении.");
+                    plan = dialog.Result;
+                    routesUnavailable = false;
+                    if (!recover)
+                        SetStatus("OFF", "Маршруты сохранены", plan.Label + ". Правила применятся при подключении.");
                     RefreshButtons();
                 }
         }
         void RefreshNavigation()
         {
-            profiles.Enabled=trayProfiles.Enabled=!working;
-            string label=selected==null?"Профили прокси":"Профили  ·  "+selected.Name;
-            profiles.Text=label.Length>30?label.Substring(0,29)+"…":label;
-            Hint(profiles,working?"Для смены профиля отключите туннель":label+"  ·  Добавить или выбрать сервер");
-            routes.Text=routesUnavailable?"Маршруты  ·  Проверьте настройки":"Маршруты  ·  "+plan.Label;
-            Hint(routes,working?"Посмотреть активные правила":"Списки приложений и сайтов для прокси и прямого доступа");
-            region.Plan=plan;
+            profiles.Enabled = trayProfiles.Enabled = !working;
+            string label = selected == null ? "Профили прокси" : "Профили  ·  " + selected.Name;
+            profiles.Text = label.Length > 30 ? label.Substring(0, 29) + "…" : label;
+            Hint(profiles, working ? "Для смены профиля отключите туннель" : label + "  ·  Добавить или выбрать сервер");
+            routes.Text = routesUnavailable ? "Маршруты  ·  Проверьте настройки" : "Маршруты  ·  " + plan.Label;
+            Hint(routes, working ? "Посмотреть активные правила" : "Списки приложений и сайтов для прокси и прямого доступа");
+            region.Plan = plan;
         }
     }
 }
