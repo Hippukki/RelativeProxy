@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>7.3</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Runtime.Serialization" />
+    <!-- Compile the real editor with in-memory dialogs and settings. -->
+    <Compile Include="../../src/RoutesWindow.cs" />
+    <Compile Include="../../src/Routes.cs" />
+    <Compile Include="../../src/Theme.cs" />
+    <Compile Include="../../src/Controls.cs" />
+    <Compile Include="../../src/Core.cs" />
+    <Compile Include="../../src/Journal.cs" />
+    <Compile Include="../../src/ConnectionInfo.cs" />
+    <Compile Include="../../src/ConnectionHealth.cs" />
+    <Compile Include="../../src/Countries.cs" />
+  </ItemGroup>
+</Project>

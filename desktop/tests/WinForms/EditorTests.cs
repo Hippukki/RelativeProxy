@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace RelativeProxy
+{
+    // Test doubles keep the registry and modal dialogs out of the test process.
+    internal static class UserSettings
+    {
+        public static TrafficPlan Saved { get; private set; }
+
+        public static void Save(TrafficPlan plan)
+        {
+            Saved = plan;
+        }
+    }
+
+    internal enum Notice { Information, Caution }
+
+    internal static class Prompt
+    {
+        public static bool Confirm = true;
+        public static string LastMessage;
+
+        public static bool Ask(Form owner, string title, string text, string action, Notice type = Notice.Caution)
+        {
+            LastMessage = title;
+            return Confirm;
+        }
+
+        public static void Tell(Form owner, string title, string text, Notice type)
+        {
+            LastMessage = text;
+        }
+    }
+
+    internal static class Program
+    {
+        public const string Title = "Editor tests";
+        private static int checks;
+
+        private static void Check(bool condition, string message)
+        {
+            if (!condition)
+                throw new InvalidOperationException(message);
+
+            checks++;
+        }
+
+        private static RoutesWindow Open(TrafficPlan plan, bool readOnly = false)
+        {
+            var window = new RoutesWindow(plan, readOnly) { Opacity = 0 };
+            window.Show();
+            return window;
+        }
+
+        private static IEnumerable<AppButton> Buttons(Form window)
+        {
+            return window.Controls.OfType<AppButton>().Where(button => button.Visible);
+        }
+
+        private static AppButton Button(Form window, string label)
+        {
+            return Buttons(window).Single(button => button.Text == label && button.IconGlyph != Glyph.Plus);
+        }
+
+        private static TextBox Input(Form window)
+        {
+            return window.Controls.OfType<ServerField>().Single(field => field.Visible).Input;
+        }
+
+        private static void Add(Form window, string text, string target)
+        {
+            Input(window).Text = text;
+            Prompt.LastMessage = null;
+            Buttons(window).Single(button => button.IconGlyph == Glyph.Plus && button.Text == target).PerformClick();
+        }
+
+        private static void CheckEditing()
+        {
+            using (var window = Open(TrafficPlan.All))
+            {
+                Add(window, "https://Example.org/path", "Через прокси");
+                Check(Input(window).Text == "", "Adding a rule clears the active field");
+                Add(window, "example.org", "Через прокси");
+                Check(Prompt.LastMessage == "Правило уже есть в этом списке.", "Normalized duplicate");
+
+                Prompt.Confirm = false;
+                Add(window, "example.org", "Напрямую");
+                Check(Prompt.LastMessage == "Перенести правило?" && Input(window).Text == "example.org",
+                    "Declining a move preserves the pending input");
+                Button(window, "Программа").PerformClick();
+                Button(window, "Сохранить").PerformClick();
+                Check(Input(window).Text == "example.org" && window.Result == null, "Pending field blocks save");
+
+                Prompt.Confirm = true;
+                Add(window, "example.org", "Напрямую");
+                Button(window, "Программа").PerformClick();
+                Add(window, "BROWSER.EXE", "Через прокси");
+                Button(window, "Напрямую").PerformClick();
+                Prompt.Confirm = false;
+                Button(window, "Сохранить").PerformClick();
+                Check(Prompt.LastMessage == "Разрешить прямой выход?" && UserSettings.Saved == null,
+                    "Declining direct access leaves settings untouched");
+
+                Prompt.Confirm = true;
+                Button(window, "Сохранить").PerformClick();
+                var result = window.Result;
+                Check(window.DialogResult == DialogResult.OK && result == UserSettings.Saved, "Save returns the persisted plan");
+                Check(!result.DefaultProxy && result.Items.Count == 2, "Both columns share one plan");
+                Check(result.Items[0].Name == "browser.exe" && result.Items[0].App && result.Items[0].Proxy, "App first");
+                Check(result.Items[1].Name == "example.org" && !result.Items[1].Proxy, "Moved domain");
+            }
+        }
+
+        private static void CheckPaging(TrafficPlan original)
+        {
+            using (var window = Open(original))
+            {
+                var next = Buttons(window).Single(button => button.AccessibleName == "Следующая страница" && button.Enabled);
+                next.PerformClick();
+                Check(!next.Enabled, "Last page");
+                Buttons(window).Single(button => button.AccessibleName == "Перенести в «Напрямую»").PerformClick();
+                Check(!next.Enabled, "Moving the last row clamps the source page");
+                var remove = Buttons(window).Where(button => button.IconGlyph == Glyph.Remove).OrderBy(button => button.Top);
+                remove.First(button => button.Left > window.Width / 2).PerformClick();
+                Button(window, "Сохранить").PerformClick();
+                Check(window.Result.Items.Select(item => item.Name).SequenceEqual(original.Items.Take(5).Select(item => item.Name)),
+                    "Move inserts at the top and delete preserves order");
+                Check(original.Items.Count == 6, "The original plan stays immutable");
+            }
+        }
+
+        private static void CheckReadOnly(TrafficPlan plan)
+        {
+            using (var window = Open(plan, readOnly: true))
+            {
+                Check(Input(window).ReadOnly && !Button(window, "Напрямую").Enabled, "Read-only input and default route");
+                Check(Buttons(window).All(button => button.IconGlyph != Glyph.Remove &&
+                    !(button.AccessibleName ?? "").StartsWith("Перенести") &&
+                    (button.IconGlyph != Glyph.Plus || !button.Enabled)), "No writable actions");
+                Check(Buttons(window).Any(button => button.AccessibleName == "Следующая страница" && button.Enabled),
+                    "Paging stays available");
+                Check(Button(window, "Проверить правило").Enabled, "Read-only preview stays available");
+                Button(window, "Закрыть").PerformClick();
+                Check(window.Result == null, "Closing read-only mode returns no changes");
+            }
+        }
+
+        private static void CheckLimit()
+        {
+            var rules = Enumerable.Range(0, TrafficPlan.Limit).Select(i => new RouteEntry(false, true, i + ".example"));
+            using (var window = Open(new TrafficPlan(true, rules)))
+            {
+                Add(window, "extra.example", "Напрямую");
+                Check(Prompt.LastMessage.Contains("128"), "Shared limit");
+                Add(window, "0.example", "Напрямую");
+                Button(window, "Сохранить").PerformClick();
+                Check(window.Result.Items.Count == TrafficPlan.Limit && !window.Result.Items[0].Proxy,
+                    "Moving an existing rule at capacity is legal");
+            }
+        }
+
+        [STAThread]
+        public static void Main()
+        {
+            Application.EnableVisualStyles();
+            CheckEditing();
+            var rules = Enumerable.Range(0, 6).Select(i => new RouteEntry(false, true, i + ".example"));
+            var plan = new TrafficPlan(true, rules);
+            CheckPaging(plan);
+            CheckReadOnly(plan);
+            CheckLimit();
+            Console.WriteLine(checks + " editor checks passed. Settings were kept in memory.");
+        }
+    }
+}
