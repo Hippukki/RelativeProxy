@@ -38,8 +38,8 @@ def ensure(item):
 if tests_only:
     files = [item for item in files if item[0] in ('kotlin.zip', 'zxing.jar', 'json.jar')]
 with ThreadPoolExecutor(4) as pool:list(pool.map(ensure,files))
+verify(ROOT/'libs/box.jar','50605d124e5c3e670da55da7bbed1fab45e451bae672a64a28f164a62a37a547')
 if tests_only:
     sys.exit(0)
-verify(ROOT/'libs/box.jar','50605d124e5c3e670da55da7bbed1fab45e451bae672a64a28f164a62a37a547')
 with zipfile.ZipFile(archive) as source:
     pathlib.Path('libbox.so').write_bytes(source.read('lib/'+abi+'/libbox.so'))

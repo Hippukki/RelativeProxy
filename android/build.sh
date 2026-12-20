@@ -8,12 +8,8 @@ python3 prepare.py "$abi"
 cd .cache
 export PATH="$PWD/android-15:$PATH"
 sdk="$PWD/android-35/android.jar"
-mkdir -p gen out dex "$root/build"
-aapt2 compile --dir "$root/res" -o out/compiled.zip
-aapt2 link -I "$sdk" --manifest "$root/AndroidManifest.xml" -o out/base.apk --java gen out/compiled.zip
-javac --release 8 -d out gen/app/relativeproxy/R.java
-kotlinc/bin/kotlinc "$root"/src/*/*.kt -cp "$sdk:$root/libs/box.jar:zxing.jar:out" -jvm-target 1.8 -d main.jar
-jar uf main.jar -C out app/relativeproxy/R.class -C out 'app/relativeproxy/R$drawable.class' -C out 'app/relativeproxy/R$style.class'
+mkdir -p dex "$root/build"
+bash "$root/compile.sh" "$sdk"
 java -cp r8.jar com.android.tools.r8.D8 --min-api 29 --lib "$sdk" --output dex main.jar kotlinc/lib/kotlin-stdlib.jar annotations.jar zxing.jar "$root/libs/box.jar"
 python3 - "$abi" <<'PY'
 import sys,zipfile,glob,shutil
