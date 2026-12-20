@@ -1,0 +1,54 @@
+# Разработка Relative Proxy
+
+[Обзор проекта](README.md) · [Сборка Windows](desktop/docs/build.md) · [Расширение](desktop/extension/README.md) · [Сборка Android](android/docs/build.md)
+
+## Структура репозитория
+
+| Каталог | Содержимое |
+| --- | --- |
+| [desktop/src](desktop/src/) | Клиент WinForms, управление туннелем и правила Windows |
+| [desktop/extension](desktop/extension/) | Расширение Chrome для обоих режимов, Manifest V3 |
+| [desktop/bridge](desktop/bridge/) | Native Messaging между Windows и Chrome |
+| [desktop/engine](desktop/engine/) | Версия, источник и контрольная сумма sing-box для Windows x64 |
+| [desktop/tests](desktop/tests/) | Тесты на C#, JavaScript и Python |
+| [android/src](android/src/) | Android-клиент на Kotlin, VpnService и импорт с ПК |
+| [android/tests](android/tests/) | Проверки формата пакета, тестовый QR-код и локальный обмен |
+
+## Сборка
+
+| Компонент | Рабочая папка | Команда |
+| --- | --- | --- |
+| Desktop | `desktop/` на Windows x64 с .NET SDK 10 и .NET Framework 4.8 Developer Pack | `.\Build.cmd` |
+| Chrome | `desktop/extension/` | Загрузите папку в `chrome://extensions` в режиме разработчика. Сборка не требуется. |
+| Android ARM64 | `android/` в Linux x86_64 или WSL2 с JDK 21 | `bash build.sh` |
+| Android x86_64 | `android/` в том же окружении | `bash build.sh x86_64` |
+
+Локальный архив содержит `desktop/engine/sing-box.exe` и `desktop/zxing.dll`. Исполняемый файл sing-box исключён из Git. После клонирования [подготовьте сетевой модуль](desktop/engine/README.md) перед первым запуском Desktop. Для Android включены привязки `libs/box.jar`. Исходники и лицензии сторонних компонентов находятся в каталогах `licenses/` соответствующих клиентов. Подробности и контрольные суммы указаны в [THIRD_PARTY.txt](desktop/THIRD_PARTY.txt) и [описании сборки Android](android/docs/build.md).
+
+## Быстрые проверки
+
+Из корня репозитория в PowerShell с .NET SDK 10 и Node.js 24
+
+~~~powershell
+dotnet run --project desktop/tests/Tests.csproj -c Release
+$env:REGION_TEST_DLL = (Resolve-Path .\desktop\tests\bin\Release\net10.0\Tests.dll).Path
+node desktop/tests/data.js
+node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
+~~~
+
+После подготовки зависимостей Android выполните из корня репозитория в Bash
+
+~~~bash
+bash android/test.sh
+~~~
+
+[Проверка передачи данных между Windows и Android](android/docs/build.md#тесты) использует демонстрационные профили. Для проверки с телефона нужен ПК и Android-устройство в одной частной сети.
+
+## Что проверять при изменениях
+
+- **Маршруты.** Более точный домен имеет приоритет над родительским и приложением. Проверьте оба варианта маршрута по умолчанию, кешированные IP, общий адрес у нескольких доменов и явные прямые исключения.
+- **Windows.** Проверьте, как интерфейс выглядит при масштабах 100%, 125%, 150% и 200%. Проверьте блокировку при обрыве, выход из трея и [восстановление сети](desktop/README.md#восстановление-сети) на машине с локальным доступом.
+- **Chrome.** При переходе из самостоятельного режима в «С Desktop» расширение освобождает настройки прокси. В режиме «С Desktop» сохранённые в Windows пароли не передаются браузеру. Идентификатор расширения должен совпадать с разрешённым источником в `bridge/host.json`.
+- **Android.** Проверьте импорт с правилами и без них, отказ от сохранения, смену сети и остановку VPN. Схема данных описана в [протоколе RP1](android/docs/transfer.md).
+
+Для отчёта об ошибке достаточно указать ОС, клиент, версию, последовательность действий и ожидаемый результат. Удалите из вложений адреса реальных серверов, логины, пароли и QR-коды. Не добавляйте в репозиторий файлы подписи, личные профили и журналы.

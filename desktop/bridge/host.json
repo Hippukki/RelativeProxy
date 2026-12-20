@@ -1,0 +1,9 @@
+{
+  "name": "com.relativeproxy.region",
+  "description": "Передача настроек региона из Relative Proxy Desktop в Chrome",
+  "path": "RelativeProxy.RegionHost.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://nlfajapgibkhmnfaagjphhkiblkjmcld/"
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "manifest_version": 3,
+  "name": "Relative Proxy",
+  "version": "0.6.2",
+  "minimum_chrome_version": "119",
+  "description": "HTTP- и HTTPS-прокси с авторизацией и правилами для сайтов. Язык, часовой пояс и геолокация по IP прокси.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApfO+3EL/vei64N8azN3MwrSBvf4bpLGNEqNJlyqlrtidV+WT40EYjkow175Mb67VYKSvfyT2gu1MNqyk7MUZ1pfBp595zkLgmIk0oh0PPZX0fugUB21Xt4esjsqOVUPGZTPfakTdgE1+7OzXFD1Fwn+Ie4GgYVQe8ZcQixfB8ZZOJ4lQnR61QOoJVt2nN+Ybf8XIHoRQOr97zTYMEuzfcWofDxZxif1bRQjptsnazE5GgukFOR6+A8FRAIyYwHrGm1mFPkXC9fgWbeWFjKS25rNV6SwV2DuChA2+eC+oMd3YicsUU8s+4/31jbPza2RFM8o/Yx8mcjTrUDW2UKeY6wIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": [
+    "nativeMessaging",
+    "scripting",
+    "declarativeNetRequestWithHostAccess",
+    "alarms",
+    "storage",
+    "proxy"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Relative Proxy",
+    "default_icon": {
+      "16": "icon16.png",
+      "32": "icon32.png",
+      "48": "icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; connect-src https://get.geojs.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  },
+  "optional_permissions": [
+    "privacy",
+    "webRequest",
+    "webRequestAuthProvider"
+  ]
+}

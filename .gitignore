@@ -1,0 +1,38 @@
+# Local build products
+**/bin/
+**/obj/
+**/.cache/
+**/build/
+**/__pycache__/
+node_modules/
+desktop/RelativeProxy.exe
+desktop/RelativeProxy.exe.config
+desktop/bridge/RelativeProxy.RegionHost.exe
+desktop/bridge/RelativeProxy.RegionHost.exe.config
+desktop/SHA256SUMS.txt
+
+# Verified prebuilt runtime, see desktop/engine/README.md
+desktop/engine/sing-box.exe
+
+# Local settings, signing material and logs
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.key
+*.pem
+*.apk
+*.idsig
+*.log
+*.user
+*.suo
+local.properties
+local-pass
+signpass
+.env
+.env.*
+.vs/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

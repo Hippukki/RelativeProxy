@@ -1,0 +1,33 @@
+Relative Proxy Desktop 0.6.2, Windows x64
+Сетевой модуль sing-box 1.14.10 от SagerNet
+Desktop запускает оригинальный исполняемый файл отдельным процессом.
+Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
+Лицензия — engine/LICENSE, licenses/GPL-3.txt (GPL-3.0-or-later)
+Выпуск — https://github.com/SagerNet/sing-box/releases/tag/v1.14.10
+Архив Windows x64 — https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-windows-amd64.zip
+SHA-256 архива — d7511909646e200c4e37ca518755d9c111d890eb41db7314e88c92c5f8005a77
+SHA-256 файла sing-box.exe — 60b7336156e510111d69ebe58a82d3cef4f96450ee1c4aa65927bd2c4bf4f663
+Исходники — https://github.com/SagerNet/sing-box/tree/b6687472371b340a3eb800beeba34d899c5df659
+Копия исходников и файлов сборки — licenses/sing-box-1.14.10-source.tar.gz
+Версии и контрольные суммы зависимостей Go указаны в go.mod и go.sum.
+Ревизия sing-tun — https://github.com/SagerNet/sing-tun/tree/72d5a0b1f096
+
+Wintun 0.14.1 от WireGuard LLC входит в состав sing-box.
+Лицензия — licenses/Wintun.txt
+https://www.wintun.net/builds/wintun-0.14.1.zip
+
+Данные региона
+Названия стран основаны на данных Unicode CLDR, полученных через ICU.
+Лицензия — licenses/Unicode.txt (Unicode-3.0)
+
+Расширение Chrome использует локальные идентификаторы стран и часовых поясов
+из IANA tzdata 2026c и Intl. Исполняемый код входит в поставку расширения.
+https://www.iana.org/time-zones
+Сервис определения региона GeoJS — https://www.geojs.io/docs/v1/endpoints/geo/
+Связь с Chrome через Native Messaging — https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
+
+ZXing.Net 0.16.11 для генерации QR-кодов
+https://www.nuget.org/packages/ZXing.Net/0.16.11
+Лицензия — licenses/ZXing.Net.txt
+SHA-256 архива NuGet — 7d39234d668e558b3d374d18116ed57021d7c0df482801f1e1db4f1db9314ec3
+SHA-256 файла lib/net48/zxing.dll — 52f00a43f9574a411009899a6236f3efb5b597fbae0f3163dfec9cbb0c1f4d38

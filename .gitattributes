@@ -1,0 +1,13 @@
+* text=auto
+*.cmd text eol=crlf
+*.sh text eol=lf
+*.js text eol=lf
+*.md text eol=lf
+*.kt text eol=lf
+*.py text eol=lf
+*.png binary
+*.ico binary
+*.dll binary
+*.jar binary
+*.gz binary
+*.exe binary
