@@ -291,7 +291,7 @@ namespace RelativeProxy
                 return;
             var line = item.Format(DateTime.UtcNow);
             if (item.Id == EventId.AppStart)
-                line += " app=0.6.2 engine=1.14.10";
+                line += " app=" + typeof(Journal).Assembly.GetName().Version.ToString(3) + " engine=1.14.10";
             lock (recent)
             {
                 if (item.Id == EventId.StartHttp || item.Id == EventId.StartHttps)
