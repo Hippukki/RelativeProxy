@@ -145,6 +145,19 @@ data class BundleV1(
         obj("version" to 1, "profiles" to JSONArray(profiles.map { it.json() }), "active" to active)
             .apply { rules?.let { put("rules", it.json()) } }
 
+    fun removeProfile(index: Int): BundleV1 {
+        val nextActive =
+            when {
+                active > index -> active - 1
+                active == index -> 0
+                else -> active
+            }
+        return copy(
+            profiles = profiles.filterIndexed { position, _ -> position != index },
+            active = nextActive,
+        )
+    }
+
     fun merge(incoming: BundleV1): BundleV1 {
         val all = profiles.toMutableList()
         for (p in incoming.profiles) {

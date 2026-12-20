@@ -1,0 +1,81 @@
+package app.relativeproxy
+
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+
+internal fun Main.renderHome(body: LinearLayout): TextView? =
+    with(body) {
+        var counter: TextView? = null
+        val status = Tunnel.state
+        val profile = data.profiles.getOrNull(data.active)
+        val hero = add(FrameLayout(this@renderHome), top = 17)
+        hero.addView(Orbit(this@renderHome), FrameLayout.LayoutParams(Full, Full))
+        val box = column()
+        box.setPadding(dp(18), dp(18), dp(16), dp(19))
+        hero.addView(box)
+        box.add(label("●   РЕЖИМ  VPN", 12, if (status.running) Mint else Soft, true))
+        box.add(label(status.title, 25, Text, true), top = 7)
+        box.add(
+            label(
+                if (status.running) "Выход через прокси"
+                else if (profile == null) "Добавьте профиль\nили сканируйте QR-код."
+                else "Обычное подключение\nк интернету",
+                14,
+                Soft,
+            ),
+            top = 8,
+        )
+        if (status.detail.isNotEmpty()) add(label(status.detail, 14, Rose), top = 12)
+        val metrics = add(column(), top = 12)
+        metrics.setPadding(dp(16), dp(11), dp(16), dp(12))
+        metrics.background = shape()
+        val metricsRow = metrics.add(row())
+        fun metric(title: String, value: String, weight: Float) {
+            val metricColumn = metricsRow.add(column(), 0, weight = weight)
+            metricColumn.add(label(title, 12, Hint))
+            metricColumn.add(label(value, 14, Text, true), top = 4)
+        }
+        metric("Внешний IP", status.ip, 1.42f)
+        metric("Страна", status.country, 1.15f)
+        metric("Пинг", status.delay, .72f)
+        if (status.running) counter = metrics.add(label("↓  —       ↑  —", 13, Mint, true), top = 7)
+        if (profile != null) {
+            item(
+                profile.name,
+                profile.scheme.uppercase() + "   ·   " + profile.host + ":" + profile.port,
+                true,
+            ) {
+                navigate(PROFILES_PAGE)
+            }
+            add(
+                button(if (status.running) "Отключить" else "Подключить", true) {
+                    if (status.running) Tunnel.toggle(this@renderHome) else beginConnection()
+                },
+                top = 14,
+            )
+            section("Управление")
+            item("Профили", "Сохранено  ·  " + data.profiles.size) { navigate(PROFILES_PAGE) }
+        } else {
+            section("Первое подключение")
+            add(button("Сканировать QR", true) { scan() }, top = 12)
+            add(button("Добавить вручную") { editProfile(-1) }, top = 10)
+        }
+        val unresolved = plan.items.count { it.kind == "windows" }
+        item(
+            "Маршруты",
+            (if (plan.defaultProxy) "Через прокси" else "Напрямую") +
+                " по умолчанию  ·  " +
+                plan.items.size +
+                if (unresolved > 0) "\nБез приложения  ·  " + unresolved else "",
+        ) {
+            navigate(ROUTES_PAGE)
+        }
+        if (profile != null) item("Сканировать QR", "Получить профили и правила с ПК") { scan() }
+        if (profile == null)
+            note(
+                "Для переноса по Wi-Fi откройте в Desktop «Профили прокси» → «Связать устройство». Телефон и ПК должны быть в одной сети."
+            )
+        if (status.running) note("Профили и маршруты можно изменить после отключения VPN.")
+        counter
+    }

@@ -1,0 +1,98 @@
+package app.relativeproxy
+
+import android.app.AlertDialog
+import android.text.InputFilter
+import android.text.InputType
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+internal fun LinearLayout.item(
+    title: String,
+    subtitle: String,
+    accent: Boolean = false,
+    click: () -> Unit,
+) =
+    with(context) {
+        val container = add(row(), top = 10)
+        container.setPadding(dp(16), dp(13), dp(16), dp(13))
+        pressable(
+            container,
+            if (accent) Selected else Panel,
+            if (accent) 0xff28685f.toInt() else Border,
+            click,
+        )
+        val labels = container.add(column(), 0, weight = 1f)
+        labels.add(label(title, 16, if (accent) Mint else Text, true))
+        if (subtitle.isNotEmpty()) labels.add(label(subtitle, 13, Soft), top = 3)
+        container.add(label("›", 25, if (accent) Mint else Hint), Auto, left = 12)
+    }
+
+internal fun LinearLayout.section(text: String) =
+    with(context) { add(label(text, 18, Text, true), top = 21) }
+
+internal fun LinearLayout.note(text: String) =
+    with(context) { add(label(text, 13, Hint), top = 10) }
+
+internal fun LinearLayout.field(
+    title: String,
+    hint: String,
+    value: String,
+    max: Int,
+    mode: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+): EditText =
+    with(context) {
+        add(label(title, 13, Soft), top = 10)
+        add(
+            EditText(context).apply {
+                setSingleLine(true)
+                inputType = mode
+                setText(value)
+                setTextColor(Text)
+                setHintTextColor(Hint)
+                this.hint = hint
+                textSize = 16f
+                background = shape(Ink, 11)
+                isSaveEnabled = false
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+                filters = arrayOf(InputFilter.LengthFilter(max))
+                setPadding(dp(13), dp(12), dp(13), dp(12))
+            },
+            top = 5,
+        )
+    }
+
+internal fun Main.form(
+    title: String,
+    body: LinearLayout,
+    saveText: String = "Сохранить",
+    submit: () -> Unit,
+) {
+    body.setPadding(dp(20), dp(6), dp(20), dp(8))
+    val errorLabel = body.add(label("", 14, Rose), top = 6)
+    val dialog =
+        secureDialog(
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(ScrollView(this).apply { addView(body) })
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton(saveText, null)
+        )
+    dialog.getButton(-1).setOnClickListener {
+        try {
+            submit()
+            dialog.dismiss()
+        } catch (e: Exception) {
+            errorLabel.text =
+                if (e is DisplayIssue) e.message else "Проверьте значения и длину полей."
+            errorLabel.post {
+                errorLabel.requestRectangleOnScreen(
+                    android.graphics.Rect(0, 0, errorLabel.width, errorLabel.height)
+                )
+            }
+        }
+    }
+}
+
+internal class DisplayIssue(message: String) : Exception(message)

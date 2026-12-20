@@ -35,6 +35,15 @@ fun main(args: Array<String>) {
         )
     check(BundleV1.read(data.json().toString()) == data)
     check(data.merge(data) == data)
+    val office = profile.copy(name = "Work")
+    val home = profile.copy(name = "Home")
+    val three = data.copy(profiles = listOf(home, office, profile), active = 1)
+    check(three.removeProfile(0) == data.copy(profiles = listOf(office, profile)))
+    check(three.removeProfile(1) == data.copy(profiles = listOf(home, profile)))
+    check(three.removeProfile(2) == data.copy(profiles = listOf(home, office), active = 1))
+    check(data.removeProfile(0) == data.copy(profiles = emptyList()))
+    check(data.merge(BundleV1(listOf(home))).rules == data.rules)
+    check(data.merge(BundleV1(rules = Rules())).rules == Rules())
     check(
         data.merge(BundleV1(listOf(profile.copy(host = "x.test")))).profiles.last().name ==
             "Офис (2)"

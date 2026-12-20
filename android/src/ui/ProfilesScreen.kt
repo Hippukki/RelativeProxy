@@ -1,0 +1,33 @@
+package app.relativeproxy
+
+import android.app.AlertDialog
+import android.widget.LinearLayout
+
+internal fun Main.renderProfiles(body: LinearLayout) =
+    with(body) {
+        note("Выберите профиль для подключения или редактирования.")
+        for ((index, profile) in data.profiles.withIndex()) {
+            val active = index == data.active
+            val title = (if (active) "✓   " else "") + profile.name
+            val address = profile.scheme.uppercase() + "  ·  " + profile.host + ":" + profile.port
+            item(title, address, active) { if (editable()) showProfileActions(index, profile) }
+        }
+        add(button("Новый профиль", true) { editProfile(-1) }, top = 18)
+        add(button("Сканировать QR") { scan() }, top = 10)
+    }
+
+private fun Main.showProfileActions(index: Int, profile: Profile) {
+    val actions = arrayOf("Выбрать", "Изменить", "Удалить")
+    secureDialog(
+        AlertDialog.Builder(this).setTitle(profile.name).setItems(actions) { _, action ->
+            when (action) {
+                0 -> if (save(data.copy(active = index))) navigate(HOME_PAGE)
+                1 -> editProfile(index)
+                else ->
+                    confirm("Удалить профиль?", profile.name, "Удалить") {
+                        save(data.removeProfile(index))
+                    }
+            }
+        }
+    )
+}
