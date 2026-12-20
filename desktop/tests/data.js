@@ -7,11 +7,15 @@ const path = require("node:path");
 const assert = require("node:assert/strict");
 const dir = path.join(__dirname, "../extension/data");
 function source(key, value) {
-  return 'globalThis[Symbol.for("relative.browser.' + key + '")] = ' + JSON.stringify(value) + ';\n';
+  return 'globalThis[Symbol.for("relative.browser.' + key + '")] = ' + JSON.stringify(value) + ";\n";
 }
 function generate() {
-  const read = name => fs.readFileSync("/usr/share/zoneinfo/" + name, "utf8").split("\n");
-  const countries = new Set(read("iso3166.tab").filter(x => /^[A-Z]{2}\s/.test(x)).map(x => x.slice(0,2)));
+  const read = (name) => fs.readFileSync("/usr/share/zoneinfo/" + name, "utf8").split("\n");
+  const countries = new Set(
+    read("iso3166.tab")
+      .filter((x) => /^[A-Z]{2}\s/.test(x))
+      .map((x) => x.slice(0, 2)),
+  );
   countries.add("XK");
   const zones = new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
   for (const line of read("tzdata.zi")) {
@@ -19,28 +23,34 @@ function generate() {
     const zone = type === "Z" ? name : type === "L" ? alias : "";
     if (/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+)+$/.test(zone)) zones.add(zone);
   }
-  for (const [key, values] of [["country",countries],["zone",zones]]) {
-    fs.mkdirSync(path.join(dir,key),{recursive:true});
+  for (const [key, values] of [
+    ["country", countries],
+    ["zone", zones],
+  ]) {
+    fs.mkdirSync(path.join(dir, key), { recursive: true });
     for (const value of values) {
-      fs.writeFileSync(path.join(dir,key,value.replaceAll("/", "~")+".js"),source(key,value));
+      fs.writeFileSync(path.join(dir, key, value.replaceAll("/", "~") + ".js"), source(key, value));
     }
   }
 }
 
 function verify() {
-  assert.deepEqual(fs.readdirSync(dir).sort(), ["country","zone"]);
-  for (const key of ["country","zone"]) {
-    const files = fs.readdirSync(path.join(dir,key));
+  assert.deepEqual(fs.readdirSync(dir).sort(), ["country", "zone"]);
+  for (const key of ["country", "zone"]) {
+    const files = fs.readdirSync(path.join(dir, key));
     assert.ok(files.length > 200);
     for (const file of files) {
-      assert.match(file, key==="country" ? /^[A-Z]{2}\.js$/ : /^(UTC|[A-Za-z_]+(?:~[A-Za-z0-9_+-]+)+)\.js$/);
-      const value = file.slice(0,-3).replaceAll("~","/");
-      assert.equal(fs.readFileSync(path.join(dir,key,file),"utf8"),source(key,value),file);
+      assert.match(
+        file,
+        key === "country" ? /^[A-Z]{2}\.js$/ : /^(UTC|[A-Za-z_]+(?:~[A-Za-z0-9_+-]+)+)\.js$/,
+      );
+      const value = file.slice(0, -3).replaceAll("~", "/");
+      assert.equal(fs.readFileSync(path.join(dir, key, file), "utf8"), source(key, value), file);
     }
   }
 }
-if (require.main===module) {
-  if (process.argv[2]==="--generate") generate();
+if (require.main === module) {
+  if (process.argv[2] === "--generate") generate();
   verify();
 }
-module.exports=verify;
+module.exports = verify;

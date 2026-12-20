@@ -15,6 +15,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="RegionHost.cs" />
-    <Compile Include="../src/RegionWire.cs" />
+    <Compile Include="../src/Chrome/RegionWire.cs" />
   </ItemGroup>
 </Project>

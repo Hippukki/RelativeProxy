@@ -1,6 +1,7 @@
 """Integration test. All sockets are local. Neither a real proxy nor administrator rights are needed.
 Build tests/Tests.csproj first. Run with Python 3 and a matching native sing-box 1.14.10 binary.
-Only the child test processes trust the disposable certificate below.
+Use --client-only to run just the .NET probes without sing-box on Linux.
+Only the child test processes receive the disposable certificate via SSL_CERT_FILE.
 """
 import base64, json, os, socket, socketserver, ssl, struct, subprocess, sys
 import tempfile, threading, time
@@ -123,7 +124,7 @@ def tunnel(inport, host):
     check(b' 200 ' in headers(s),'inbound CONNECT')
     return s
 
-def run(scheme):
+def check_configs(scheme):
     config=json.loads(subprocess.check_output(dotnet+['--emit',scheme]))
     subprocess.run([engine,'check','-c','stdin'],input=json.dumps(config).encode(),timeout=15,check=True)
     check(config['inbounds'][0]['type']=='tun','production format')
@@ -131,6 +132,11 @@ def run(scheme):
         plan=subprocess.check_output(dotnet+['--emit',scheme,scenario])
         subprocess.run([engine,'check','-c','stdin'],input=plan,timeout=15,check=True)
         check(json.loads(plan)['outbounds'][1]['type']=='direct',scenario+' production format')
+    return config
+
+def run(scheme):
+    client_only = '--client-only' in sys.argv
+    config = None if client_only else check_configs(scheme)
     with Gateway(('127.0.0.1',0),Proxy) as proxy:
         proxy.calls=[];proxy.errors=[];proxy.secure=scheme=='https';proxy.deny=False
         threading.Thread(target=proxy.serve_forever,daemon=True).start()
@@ -149,6 +155,9 @@ def run(scheme):
             check(b'ProxyRejected code=407' in denied.stdout and b'demo' not in denied.stdout and b'proxy.test' not in denied.stdout and auth not in denied.stdout, 'sanitized denial')
             proxy.deny=False
             proxy.calls.clear()
+            if client_only:
+                print(scheme.upper(), 'C# probe passed')
+                return
             if '--probes' in sys.argv:
                 print(scheme.upper(),'C# probe and production sing-box check passed'); return
             inport=port()
