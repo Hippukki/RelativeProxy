@@ -16,7 +16,7 @@
     <AppConfig>src/App.config</AppConfig>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="src/*.cs" />
+    <Compile Include="src/**/*.cs" />
     <EmbeddedResource Include="src/mark.png" LogicalName="RelativeProxy.mark.png" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Windows.Forms" />

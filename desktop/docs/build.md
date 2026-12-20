@@ -14,23 +14,24 @@
 
 Сценарий собирает `RelativeProxy.exe` и `bridge\RelativeProxy.RegionHost.exe` в режиме Release и копирует их вместе с конфигурацией в рабочую папку. Для запуска нужны `zxing.dll`, `engine\sing-box.exe`, каталог `extension` и файлы из `bridge`. При работе с исходниками используйте отдельную копию проекта.
 
-При запуске клиент сверяет SHA-256 сетевого модуля с ожидаемым значением из `src/Engine.cs`. Контрольные суммы внешних компонентов приведены в [THIRD_PARTY.txt](../THIRD_PARTY.txt). В готовой сборке файл `SHA256SUMS.txt` относится к поставляемым файлам до локальной пересборки.
+При запуске клиент сверяет SHA-256 сетевого модуля с ожидаемым значением из `src/Networking/Engine.cs`. Контрольные суммы внешних компонентов приведены в [THIRD_PARTY.txt](../THIRD_PARTY.txt). В готовой сборке файл `SHA256SUMS.txt` относится к поставляемым файлам до локальной пересборки.
 
 ## Карта проекта
 
 | Исходники | Назначение |
 | --- | --- |
-| `src/Program.cs`, `MainWindow.cs`, `MainSettings.cs` | Запуск, основное окно и выбор профиля |
-| `src/Theme.cs`, `Controls.cs`, `Dialogs.cs` | Отрисовка элементов и диалогов |
-| `src/Core.cs`, `Routes.cs`, `RoutesWindow.cs` | Проверка параметров, построение конфигурации и редактор маршрутов |
-| `src/Engine.cs`, `Session.cs`, `Guard.cs`, `SplitGuard.cs` | Управление процессом, TUN и WFP |
-| `src/ConnectionHealth.cs`, `ConnectionInfo.cs`, `Journal.cs` | Контроль соединения, показатели и журнал |
-| `src/Credentials.cs`, `ProfileSlot.cs`, `UserSettings.cs` | Данные входа, имена профилей и маршруты |
-| `src/ChromeRegion.cs`, `RegionPublisher.cs`, `RegionWire.cs`, `bridge/` | Регион и локальный обмен с браузером |
-| `src/PairServer.cs`, `PairWindow.cs` | Формирование пакета и подтверждение передачи на Android |
-| `extension/` | Расширение Chrome для обоих режимов |
-
-Имена файлов без каталога в таблице относятся к `src/`.
+| [src/Application](../src/Application/) | Точка входа и состояния сеанса |
+| [src/UI/Windows](../src/UI/Windows/) | Окна, раскладка и управление подключением из WinForms |
+| [src/UI/Controls](../src/UI/Controls/) | Отрисовка элементов и тема |
+| [src/Models](../src/Models/) | Профиль прокси и его идентификатор |
+| [src/Routing](../src/Routing/) | Правила, черновик редактора и конфигурация sing-box |
+| [src/Networking](../src/Networking/) | Сеанс, сетевой процесс, проверки подключения и показателей |
+| [src/Security](../src/Security/) | Фильтры Windows и блокировка при обрыве |
+| [src/Storage](../src/Storage/) | Учётные данные, параметры Windows и бинарная запись маршрутов |
+| [src/Diagnostics](../src/Diagnostics/) | События журнала |
+| [src/Chrome](../src/Chrome/), [bridge](../bridge/) | Регион и локальный обмен с браузером |
+| [src/Pairing](../src/Pairing/) | Подготовка пакета и подтверждение передачи на Android |
+| [extension](../extension/) | Расширение Chrome для обоих режимов |
 
 ## Автоматические проверки
 

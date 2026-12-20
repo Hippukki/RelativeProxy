@@ -6,27 +6,27 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../src/Routes.cs" />
-    <Compile Include="../src/RouteEntry.cs" />
-    <Compile Include="../src/TrafficPlanCodec.cs" />
-    <Compile Include="../src/TunnelConfig.cs" />
-    <Compile Include="../src/SplitRoutes.cs" />
-    <Compile Include="../src/Probe.cs" />
-    <Compile Include="../src/RouteEditor.cs" />
+    <Compile Include="../src/Routing/TrafficPlan.cs" />
+    <Compile Include="../src/Routing/RouteEntry.cs" />
+    <Compile Include="../src/Storage/TrafficPlanCodec.cs" />
+    <Compile Include="../src/Routing/TunnelConfig.cs" />
+    <Compile Include="../src/Routing/SplitRoutes.cs" />
+    <Compile Include="../src/Networking/Probe.cs" />
+    <Compile Include="../src/Routing/RouteEditor.cs" />
     <Compile Include="RouteEditorTests.cs" />
-    <Compile Include="../src/PairServer.cs" />
+    <Compile Include="../src/Pairing/PairServer.cs" />
     <Compile Include="PairTests.cs" />
-    <Compile Include="../src/Core.cs" />
-    <Compile Include="../src/SplitGuard.cs" />
-    <Compile Include="../src/Guard.cs" />
-    <Compile Include="../src/ConnectionHealth.cs" />
-    <Compile Include="../src/SessionStatus.cs" />
-    <Compile Include="../src/Journal.cs" />
-    <Compile Include="../src/ConnectionInfo.cs" />
-    <Compile Include="../src/Countries.cs" />
-    <Compile Include="../src/RegionData.cs" />
-    <Compile Include="../src/RegionWire.cs" />
-    <Compile Include="../src/ProfileSlot.cs" />
+    <Compile Include="../src/Models/Profile.cs" />
+    <Compile Include="../src/Security/SplitGuard.cs" />
+    <Compile Include="../src/Security/Guard.cs" />
+    <Compile Include="../src/Networking/ConnectionHealth.cs" />
+    <Compile Include="../src/Application/SessionStatus.cs" />
+    <Compile Include="../src/Diagnostics/Journal.cs" />
+    <Compile Include="../src/Networking/ConnectionInfo.cs" />
+    <Compile Include="../src/Chrome/Countries.cs" />
+    <Compile Include="../src/Chrome/RegionData.cs" />
+    <Compile Include="../src/Chrome/RegionWire.cs" />
+    <Compile Include="../src/Models/ProfileSlot.cs" />
     <Compile Include="Routing.cs" />
     <Compile Include="Runner.cs" />
   </ItemGroup>

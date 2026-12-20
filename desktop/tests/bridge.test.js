@@ -172,8 +172,8 @@ function worker(stale = false) {
 
 test("Manifest, host, relay and compiled extension origin agree. Required proxy permission and optional standalone controls are separated", () => {
   assert.deepEqual(host.allowed_origins, [base]);
-  assert.ok(read("src/RegionWire.cs").includes(base));
-  assert.ok(read("src/RegionWire.cs").includes(host.name));
+  assert.ok(read("src/Chrome/RegionWire.cs").includes(base));
+  assert.ok(read("src/Chrome/RegionWire.cs").includes(host.name));
   assert.equal(host.type, "stdio");
   assert.equal(host.path, "RelativeProxy.RegionHost.exe");
   assert.deepEqual(manifest.permissions, [

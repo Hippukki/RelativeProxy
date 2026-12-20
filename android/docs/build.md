@@ -38,11 +38,11 @@ bash test.sh "$PWD/../desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/tests/t
 
 | Путь | Назначение |
 | --- | --- |
-| `src/Main.kt`, `src/Design.kt` | Интерфейс, редакторы профилей и правил, подтверждение импорта |
-| `src/Scanner.kt`, `src/PairClient.kt` | Камера, распознавание QR-кода и получение пакета по TLS |
-| `src/Model.kt`, `src/Vault.kt` | Валидация, сопоставление приложений, хранение профилей |
-| `src/Config.kt` | Конфигурация DNS и маршрутов для sing-box |
-| `src/Tunnel.kt`, `src/Platform.kt` | VpnService, выбор сетевого интерфейса, определение приложения и плитка быстрых настроек |
+| `src/ui/Main.kt`, `src/ui/Design.kt` | Интерфейс, редакторы профилей и правил, подтверждение импорта |
+| `src/pairing/Scanner.kt`, `src/pairing/PairClient.kt` | Камера, распознавание QR-кода и получение пакета по TLS |
+| `src/model/Model.kt`, `src/storage/Vault.kt` | Валидация, сопоставление приложений, хранение профилей |
+| `src/routing/Config.kt` | Конфигурация DNS и маршрутов для sing-box |
+| `src/vpn/Tunnel.kt`, `src/vpn/Platform.kt` | VpnService, выбор сетевого интерфейса, определение приложения и плитка быстрых настроек |
 | `tests/Contract.kt` | Тесты модели и протокола обмена |
 
 ## Зависимости и лицензии

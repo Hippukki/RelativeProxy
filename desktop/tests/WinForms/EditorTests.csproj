@@ -9,20 +9,20 @@
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
     <!-- Compile the real editor with in-memory dialogs and settings. -->
-    <Compile Include="../../src/RoutesWindow.cs" />
-    <Compile Include="../../src/RouteEditor.cs" />
-    <Compile Include="../../src/Routes.cs" />
-    <Compile Include="../../src/RouteEntry.cs" />
-    <Compile Include="../../src/TrafficPlanCodec.cs" />
-    <Compile Include="../../src/TunnelConfig.cs" />
-    <Compile Include="../../src/SplitRoutes.cs" />
-    <Compile Include="../../src/Probe.cs" />
-    <Compile Include="../../src/Theme.cs" />
-    <Compile Include="../../src/Controls.cs" />
-    <Compile Include="../../src/Core.cs" />
-    <Compile Include="../../src/Journal.cs" />
-    <Compile Include="../../src/ConnectionInfo.cs" />
-    <Compile Include="../../src/ConnectionHealth.cs" />
-    <Compile Include="../../src/Countries.cs" />
+    <Compile Include="../../src/UI/Windows/RoutesWindow.cs" />
+    <Compile Include="../../src/Routing/RouteEditor.cs" />
+    <Compile Include="../../src/Routing/TrafficPlan.cs" />
+    <Compile Include="../../src/Routing/RouteEntry.cs" />
+    <Compile Include="../../src/Storage/TrafficPlanCodec.cs" />
+    <Compile Include="../../src/Routing/TunnelConfig.cs" />
+    <Compile Include="../../src/Routing/SplitRoutes.cs" />
+    <Compile Include="../../src/Networking/Probe.cs" />
+    <Compile Include="../../src/UI/Controls/Theme.cs" />
+    <Compile Include="../../src/UI/Controls/Controls.cs" />
+    <Compile Include="../../src/Models/Profile.cs" />
+    <Compile Include="../../src/Diagnostics/Journal.cs" />
+    <Compile Include="../../src/Networking/ConnectionInfo.cs" />
+    <Compile Include="../../src/Networking/ConnectionHealth.cs" />
+    <Compile Include="../../src/Chrome/Countries.cs" />
   </ItemGroup>
 </Project>
