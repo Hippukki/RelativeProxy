@@ -17,7 +17,8 @@ files=[
     ('annotations.jar',maven+'org/jetbrains/annotations/24.1.0/annotations-24.1.0.jar','27a770dc7ce50500918bb8c3c0660c98290630ec796b5e3cf6b90f403b3033c6'),
     ('json.jar',maven+'org/json/json/20250517/json-20250517.jar','3ea61b2a06e31edf1c91134fe9106b0ebb16628be169f3db75bc7a2b06b45796'),
 ]
-abi=sys.argv[1] if len(sys.argv)>1 else 'arm64-v8a'
+tests_only = sys.argv[1:] == ['--tests-only']
+abi=sys.argv[1] if len(sys.argv)>1 and not tests_only else 'arm64-v8a'
 if abi not in ('arm64-v8a','x86_64'):raise ValueError('ABI')
 archive='SFA-1.14.10-'+abi+'.apk'
 files.append((archive,'https://github.com/SagerNet/sing-box/releases/download/v1.14.10/'+archive,
@@ -34,7 +35,11 @@ def ensure(item):
     verify(path,h)
     if path.endswith('.zip'):
         subprocess.run(['unzip','-qo',path],check=True)
+if tests_only:
+    files = [item for item in files if item[0] in ('kotlin.zip', 'zxing.jar', 'json.jar')]
 with ThreadPoolExecutor(4) as pool:list(pool.map(ensure,files))
+if tests_only:
+    sys.exit(0)
 verify(ROOT/'libs/box.jar','50605d124e5c3e670da55da7bbed1fab45e451bae672a64a28f164a62a37a547')
 with zipfile.ZipFile(archive) as source:
     pathlib.Path('libbox.so').write_bytes(source.read('lib/'+abi+'/libbox.so'))

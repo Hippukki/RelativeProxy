@@ -36,10 +36,20 @@ node desktop/tests/data.js
 node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
 ~~~
 
-После подготовки зависимостей Android выполните из корня репозитория в Bash
+На Windows с .NET Framework 4.8 Developer Pack дополнительно проверьте редактор маршрутов.
+Тесты работают с настоящей формой, заменяя диалоги подтверждения и запись в реестр объектами в памяти.
+
+~~~powershell
+dotnet run --project desktop/tests/WinForms/EditorTests.csproj -c Release
+~~~
+
+Для проверки модели Android и совместимости QR в Linux или WSL2 нужны JDK 21, .NET SDK 10,
+Python 3, curl и unzip. Из корня репозитория в Bash выполните
 
 ~~~bash
-bash android/test.sh
+python3 android/prepare.py --tests-only
+dotnet build desktop/tests/Tests.csproj -c Release
+bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/android/tests/test-qr.png"
 ~~~
 
 [Проверка передачи данных между Windows и Android](android/docs/build.md#тесты) использует демонстрационные профили. Для проверки с телефона нужен ПК и Android-устройство в одной частной сети.
