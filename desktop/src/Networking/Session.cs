@@ -272,9 +272,7 @@ namespace RelativeProxy
                         if (!engine.Running)
                             throw new DisplayError(engine.Error, EventId.EngineExited);
                         long now = watch.ElapsedMilliseconds;
-                        if (engine.Failures.TryRead(now, out var failure))
-                            report("TRACE", failure.Encode());
-                        engine.FlushDiagnostics();
+                        engine.FlushDiagnostics(includeTotals: health != null && health.IsCompleted);
                         if (now >= nextGuard || (health != null && health.IsCompleted))
                         {
                             nextGuard = now + 2500;

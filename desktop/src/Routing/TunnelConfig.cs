@@ -40,8 +40,7 @@ namespace RelativeProxy
                 Obj("network", new[] { "udp", "tcp" }, "port", 53, "action", "hijack-dns"),
                 Obj("network", new[] { "udp", "icmp" }, "action", "reject", "method", "default", "no_drop", true)
             };
-            // Temporary diagnostics build: correlate route decisions with failures in memory.
-            var config = Obj("log", Obj("level", "debug", "timestamp", false),
+            var config = Obj("log", Obj("level", "info", "timestamp", false),
                 "inbounds", new[] { inbound }, "outbounds", new[] { upstream },
                 "route", Obj("auto_detect_interface", true, "rules", rules, "final", "upstream"));
             if (plan != null && plan.Split)

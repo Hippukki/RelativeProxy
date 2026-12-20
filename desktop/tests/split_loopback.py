@@ -181,8 +181,9 @@ def fetch_page(port, target, client, calls):
         assert calls.get(timeout=5) == ("proxy", PAGE_HOST + ":443")
 
 
-def check(scenario, server, client):
-    config = json.loads(subprocess.check_output(["dotnet", str(TESTS), "--emit", "http", *scenario]))
+def check(scenario, server, client, config=None):
+    if config is None:
+        config = json.loads(subprocess.check_output(["dotnet", str(TESTS), "--emit", "http", *scenario]))
     with socket.socket() as test_socket:
         test_socket.bind((HOST, 0))
         port = test_socket.getsockname()[1]
@@ -255,7 +256,7 @@ def check(scenario, server, client):
             assert not reader.is_alive()
 
         records = subprocess.check_output(["dotnet", str(TESTS), "--read-network-trace"], input=b"".join(output))
-        assert b"DnsNameError" in records
+        assert b"DEBUG" not in records
         assert PAGE_HOST.encode() not in records, "Do not retain successful sites"
         assert b"process path:" not in records and b"gateway_mac" not in records
         errors = [line for line in records.decode("ascii").splitlines() if "code=502" in line]
@@ -263,7 +264,7 @@ def check(scenario, server, client):
             assert not errors, "The full-tunnel fixture only sends connections by name"
             return
         assert len(errors) == 2, "Both gateway errors must be recorded even within five seconds"
-        assert all("domain=unknown.example source=sniff" in line and "route=proxy" in line for line in errors)
+        assert all("ERROR event=HttpStatus" in line and "route=proxy" in line and "phase=open" in line for line in errors)
         assert any("target=192.0.2.9:443" in line for line in errors)
         assert any("target=[2001:db8::9]:443" in line for line in errors)
 
@@ -272,4 +273,10 @@ if __name__ == "__main__":
     contexts = tls_contexts()
     for scenario in ([], ["split"], ["twitch"], ["twitch-explicit"]):
         check(scenario, *contexts)
+    if "--android-configs" in sys.argv:
+        directory = Path(sys.argv[sys.argv.index("--android-configs") + 1])
+        for number, scenario in ((0, ["split"]), (1, []), (3, ["twitch"]), (4, ["twitch-explicit"])):
+            config = json.loads((directory / f"config{number}.json").read_text(encoding="utf-8"))
+            check(scenario, *contexts, config=config)
+        print("Android routing fixtures passed")
     print("IPv4/IPv6 DNS, cached TLS, HTTPS page and favicon, direct exceptions and 502 controls passed")

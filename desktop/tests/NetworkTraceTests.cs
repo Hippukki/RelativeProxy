@@ -34,10 +34,11 @@ internal partial class Runner
 
         trace.Observe("INFO[0001] [12 0ms] inbound/tun[tun-in]: inbound connection to [2001:db8::9]:443");
         trace.Observe(@"INFO[0001] [12 1ms] router: found process path: C:\Users\private-user\chrome.exe");
-        trace.Observe("DEBUG[0001] [12 1ms] router: sniffed protocol: tls, domain: one.example, client: chrome");
-        trace.Observe("DEBUG[0001] [13 2ms] router: found fakeip domain: two.example");
-        trace.Observe("DEBUG[0001] [14 3ms] router: found fakeip domain: successful.example");
+        trace.Observe("INFO[0001] [12 1ms] router: sniffed protocol: tls, domain: one.example, client: chrome");
+        trace.Observe("INFO[0001] [13 2ms] router: found fakeip domain: two.example");
+        trace.Observe("INFO[0001] [14 3ms] router: found fakeip domain: successful.example");
         trace.Observe("INFO[0001] [14 4ms] outbound/http[upstream]: outbound connection to successful.example:443");
+        trace.Observe("DEBUG[0001] [14 8ms] router: match[4] network=udp => reject");
         trace.Flush(Collect);
         Check(rows.Count == 0, "No browsing history for successes");
 
@@ -45,13 +46,13 @@ internal partial class Runner
         trace.Observe("ERROR[0001] [12 32ms] " + failure + " Proxy-Authorization: Basic secret");
         trace.Observe("ERROR[0001] [13 12ms] " + failure);
         trace.Observe("ERROR[0001] [15 20ms] " + failure);
-        trace.Observe("DEBUG[0001] [16 5ms] router: sniffed packet protocol: quic, domain: udp.example");
-        trace.Observe("DEBUG[0001] [16 6ms] router: pre-match[7] network=udp => reject");
+        trace.Observe("INFO[0001] [16 5ms] router: sniffed packet protocol: quic, domain: udp.example");
+        trace.Observe("INFO[0001] [16 6ms] router: pre-match[7] network=udp => reject");
         trace.Observe("ERROR[0001] [17 1s] dns: exchange failed for lookup.example. IN AAAA: timeout");
         trace.Observe("ERROR[0001] [18 1s] connection: open connection to user:pw@secret.example:443 using outbound/http[upstream]: i/o timeout");
         trace.Observe("WARN[0001] strange warning with cookie=secret https://secret.example/path");
         trace.Observe("FATAL[0001] startup: invalid config with private-user");
-        trace.Observe("DEBUG[0001] [19 1ms] dns: exchanged missing.example NXDOMAIN 0");
+        trace.Observe("INFO[0001] [19 1ms] dns: exchanged missing.example NXDOMAIN 0");
         trace.Flush(Collect);
         Check(rows.Count == 9, "Keep every warning, failure and policy rejection");
         Check(rows[0].Contains("code=502 id=12 age=32ms") && rows[0].Contains("domain=one.example source=sniff") &&
@@ -79,27 +80,50 @@ internal partial class Runner
         });
         Check(burst == 500, "No five-second sampling in the detailed stream");
 
+        trace.Flush(Collect, includeTotals: true);
+        Check(rows.Last().Contains("INFO event=Traffic proxyAttempts=1") && rows.Last().Contains("httpErrors=500") && rows.Last().Contains("affectedFlows=500"),
+            "Count attempts independently and group repeated failures by ID");
+        Check(rows[0].Contains("ERROR event=HttpStatus") && rows[0].Contains("phase=open"), "Classify HTTP errors");
+        Check(rows[3].Contains("INFO event=RouteRejected") && rows[8].Contains("WARNING event=DnsNameError"),
+            "Expected denials are not transport failures");
+        Check(rows.All(row => !row.Contains("DEBUG")), "Debug is never persisted");
+        trace.Observe("ERROR[0001] [499 2m7s] connection: connection download: read tcp: connection reset by peer");
+        trace.Flush(Collect);
+        Check(rows.Last().Contains("WARNING event=Reset") && rows.Last().Contains("phase=download"),
+            "Separate stream interruption from initial connect failure");
+
         var dir = Path.Combine(Path.GetTempPath(), "RelativeProxy-Trace-" + Guid.NewGuid().ToString("N"));
         try
         {
-            string file, summary;
+            string file;
             using (var journal = new Journal(dir))
             {
-                file = journal.NetworkFilePath;
-                summary = journal.FilePath;
+                file = journal.FilePath;
                 journal.Add(EventId.StartHttp);
                 foreach (string row in rows)
                     journal.AddNetwork(row);
                 journal.AddNetwork("untrusted data");
-                Check(!journal.Snapshot().Contains("one.example"), "Clipboard snapshot stays anonymous");
+                Check(journal.Entries().Length == 1 + rows.Count, "One stream for both kinds of event");
+                var export = journal.ExportAsync(Path.Combine(dir, "support.log")).GetAwaiter().GetResult();
+                Check(File.ReadAllLines(export).SequenceEqual(journal.Entries()), "Queued writes included in export");
+                Check(journal.Entries().Select(x => x.Split("session=")[1]).Distinct().Count() == 1, "Session ID stable");
+                journal.Add(EventId.StartHttps);
+                Check(journal.Entries().First().Split("session=")[1] != journal.Entries().Last().Split("session=")[1],
+                    "New connection changes session ID");
             }
-            Check(File.ReadAllLines(file).Length == 10 && !File.ReadAllText(summary).Contains("one.example"),
-                "Separate local network log");
-            using (var journal = new Journal(dir, networkBytes: 512))
+            Check(File.ReadAllLines(file).Length == 2 + rows.Count && Directory.GetFiles(dir, "relative-proxy*.log").Length == 1,
+                "No secondary diagnostic file");
+            using (var journal = new Journal(dir, 512))
                 foreach (string row in rows)
                     journal.AddNetwork(row);
-            var rotated = Directory.GetFiles(dir, "relative-proxy-network*.log");
-            Check(rotated.Length == 2 && rotated.All(name => new FileInfo(name).Length <= 512), "Bound network log size");
+            var rotated = Directory.GetFiles(dir, "relative-proxy*.log");
+            Check(rotated.Length == 2 && rotated.All(name => new FileInfo(name).Length <= 512), "Bound journal size");
+            using (var journal = new Journal(dir, 512))
+            {
+                var export = journal.ExportAsync(Path.Combine(dir, "combined.log")).GetAwaiter().GetResult();
+                var all = File.ReadAllText(Path.Combine(dir, "relative-proxy.previous.log")) + File.ReadAllText(file);
+                Check(File.ReadAllText(export) == all, "Both rotated parts in chronological order");
+            }
         }
         finally
         {

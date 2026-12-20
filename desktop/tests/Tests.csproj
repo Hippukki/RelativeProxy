@@ -25,7 +25,9 @@
     <Compile Include="../src/Application/SessionStatus.cs" />
     <Compile Include="../src/Networking/SessionProtocol.cs" />
     <Compile Include="SessionTests.cs" />
+    <Compile Include="../src/Diagnostics/Diagnostic.cs" />
     <Compile Include="../src/Diagnostics/Journal.cs" />
+    <Compile Include="../src/Diagnostics/RotatingLog.cs" />
     <Compile Include="../src/Diagnostics/NetworkTrace.cs" />
     <Compile Include="NetworkTraceTests.cs" />
     <Compile Include="../src/Networking/ConnectionInfo.cs" />

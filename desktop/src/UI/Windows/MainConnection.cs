@@ -168,8 +168,7 @@ namespace RelativeProxy
             isDisconnecting = false;
             connection.BeginSession();
             saveLoginOnSuccess = !usingSavedLogin && remember.Checked;
-            journal.Add(profile.Scheme == "https" ? EventId.StartHttps : EventId.StartHttp);
-            journal.Add(Diagnostic.Routing(plan));
+            journal.Begin(profile, plan);
             var current = new Session();
             session = current;
             RefreshButtons();

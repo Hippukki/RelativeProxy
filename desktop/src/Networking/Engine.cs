@@ -31,7 +31,6 @@ namespace RelativeProxy
         IntPtr job;
         Process process;
         volatile string failure;
-        internal readonly ConnectFailures Failures = new ConnectFailures();
         readonly NetworkTrace trace;
         readonly Action<string, string> report;
 
@@ -42,9 +41,9 @@ namespace RelativeProxy
                 trace = new NetworkTrace();
         }
 
-        public void FlushDiagnostics()
+        public void FlushDiagnostics(bool includeTotals = false)
         {
-            trace?.Flush(report);
+            trace?.Flush(report, includeTotals);
         }
 
         public string Error
@@ -158,7 +157,6 @@ namespace RelativeProxy
             trace?.Observe(e.Data);
             if (e.Data.StartsWith("DEBUG[", StringComparison.Ordinal) || e.Data.StartsWith("INFO[", StringComparison.Ordinal))
                 return;
-            Failures.Observe(e.Data);
             var text = e.Data.ToLowerInvariant();
             if (text.Contains("x509:"))
                 failure = "Проверьте сертификат и доменное имя HTTPS-прокси.";
@@ -232,7 +230,7 @@ namespace RelativeProxy
             {
                 process.Dispose();
                 process = null;
-                FlushDiagnostics();
+                FlushDiagnostics(includeTotals: true);
             }
         }
     }
