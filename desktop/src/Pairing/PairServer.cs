@@ -93,10 +93,7 @@ namespace RelativeProxy
         TcpClient pending;
         Timer timer;
         volatile bool cancelled;
-        public string Qr
-        {
-            get; private set;
-        }
+        public string Qr { get; private set; }
         public int Remaining => Math.Max(0, 120 - (int)clock.Elapsed.TotalSeconds);
         static byte[] RandomBytes(int count)
         {

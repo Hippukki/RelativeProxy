@@ -17,35 +17,17 @@ namespace RelativeProxy
         sealed class Reply
         {
             [DataMember(Name = "ip")]
-            public string Ip
-            {
-                get; set;
-            }
+            public string Ip { get; set; }
             [DataMember(Name = "country_code")]
-            public string Country
-            {
-                get; set;
-            }
+            public string Country { get; set; }
             [DataMember(Name = "timezone")]
-            public string Zone
-            {
-                get; set;
-            }
+            public string Zone { get; set; }
             [DataMember(Name = "latitude")]
-            public string Latitude
-            {
-                get; set;
-            }
+            public string Latitude { get; set; }
             [DataMember(Name = "longitude")]
-            public string Longitude
-            {
-                get; set;
-            }
+            public string Longitude { get; set; }
             [DataMember(Name = "accuracy")]
-            public double? Accuracy
-            {
-                get; set;
-            }
+            public double? Accuracy { get; set; }
         }
 
         public static readonly RegionData Failed = new RegionData(RegionWire.Failed);

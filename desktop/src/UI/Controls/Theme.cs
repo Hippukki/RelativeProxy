@@ -62,11 +62,11 @@ namespace RelativeProxy
             using (var path = Round(r, radius))
             {
                 if (fill.A > 0)
-                using (var b = new SolidBrush(fill))
-                    g.FillPath(b, path);
+                    using (var b = new SolidBrush(fill))
+                        g.FillPath(b, path);
                 if (border.A > 0)
-                using (var p = new Pen(border, stroke))
-                    g.DrawPath(p, path);
+                    using (var p = new Pen(border, stroke))
+                        g.DrawPath(p, path);
             }
         }
         public static void Circle(Graphics g, float x, float y, float radius, Color color)

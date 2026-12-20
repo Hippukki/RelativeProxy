@@ -15,10 +15,7 @@ namespace RelativeProxy
         readonly Profile draft;
         ProfileSlot current;
         int page;
-        public ProfileSlot Selected
-        {
-            get; private set;
-        }
+        public ProfileSlot Selected { get; private set; }
         public ProfilesWindow(ProfileSlot[] slots, ProfileSlot active, Profile input, TrafficPlan plan = null) : base(566, 564)
         {
             Text = "Профили прокси";
@@ -124,10 +121,7 @@ namespace RelativeProxy
         readonly TextBox name, host, port, user, pass;
         readonly AppButton http, https;
         bool tls;
-        public ProfileSlot CreatedSlot
-        {
-            get; private set;
-        }
+        public ProfileSlot CreatedSlot { get; private set; }
         public NewProfileWindow(ProfileSlot[] entries, Profile draft) : base(574, 488)
         {
             slots = entries;

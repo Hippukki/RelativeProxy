@@ -63,18 +63,9 @@ namespace RelativeProxy
         const int NormalMs = 60000, RetryMs = 15000;
         bool starting = true;
         int failures;
-        public long NextMs
-        {
-            get; private set;
-        }
-        public string Code
-        {
-            get; private set;
-        }
-        public string Message
-        {
-            get; private set;
-        }
+        public long NextMs { get; private set; }
+        public string Code { get; private set; }
+        public string Message { get; private set; }
 
         public bool Record(RouteResult result, long now)
         {
