@@ -1,0 +1,6 @@
+desktop/extension/data/
+**/licenses/
+**/bin/
+**/obj/
+**/.cache/
+**/build/
