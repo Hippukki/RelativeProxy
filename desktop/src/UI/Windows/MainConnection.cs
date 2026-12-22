@@ -168,7 +168,7 @@ namespace RelativeProxy
             isDisconnecting = false;
             connection.BeginSession();
             saveLoginOnSuccess = !usingSavedLogin && remember.Checked;
-            journal.Add(profile.Scheme == "https" ? EventId.StartHttps : EventId.StartHttp);
+            journal.Begin(profile, plan);
             var current = new Session();
             session = current;
             RefreshButtons();
@@ -177,6 +177,11 @@ namespace RelativeProxy
             {
                 void Report(string code, string message)
                 {
+                    if (code == "NET")
+                    {
+                        journal.AddNetwork(message);
+                        return;
+                    }
                     Invoke(new Action(() => UpdateSession(code, message, profile)));
                 }
 

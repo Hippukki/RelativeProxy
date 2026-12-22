@@ -23,6 +23,31 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
     val endpoint = InetAddress.getByName("192.0.2.3")
     fun routeFor(rules: Rules) = JSONObject(config(profile, endpoint, rules)).getJSONObject("route")
 
+    fun dnsRules(test: Rules): List<JSONObject> {
+        val dns = JSONObject(config(profile, endpoint, test)).getJSONObject("dns")
+        check(!dns.has("reverse_mapping"))
+        val list = dns.optJSONArray("rules") ?: return emptyList()
+        return List(list.length()) { list.getJSONObject(it) }
+    }
+    val managed = dnsRules(Rules())
+    check(
+        managed.map { it.getString("action") } == listOf("evaluate", "respond", "route", "respond")
+    )
+    check(
+        managed.all {
+            it.getString("inbound") == "tun-in" && it.getJSONArray("query_type").length() == 2
+        }
+    )
+    check(managed[1].getBoolean("ip_is_private") && managed[2].getBoolean("ip_accept_any"))
+    check(managed[2].getInt("rewrite_ttl") == 1)
+    check(dnsRules(plan).size == 1)
+    check(dnsRules(plan.copy(defaultProxy = true)).size == 1)
+    check(dnsRules(Rules(true, listOf(Rule("android", "app.other", false)))).isEmpty())
+    check(dnsRules(Rules(true, listOf(Rule("domain", "direct.test", false)))).size == 5)
+    check(
+        JSONObject(config(profile, endpoint, plan)).getJSONObject("log").getString("level") ==
+            "info"
+    )
     val route = routeFor(plan)
     val raw = route.getJSONArray("rules")
     val rules = List(raw.length()) { raw.getJSONObject(it) }
@@ -32,6 +57,23 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
         suffixes.map {
             it.getJSONArray("domain_suffix").getString(0) to it.getString("outbound")
         } == expected + expected
+    )
+    check(
+        rules.filter { it.has("override_address") }.map { it.getString("override_address") } ==
+            listOf("example.org")
+    )
+    check(
+        rules
+            .filter { it.optString("network") == "udp" && it.getString("action") == "reject" }
+            .all { it.getBoolean("no_drop") }
+    )
+    check(
+        rules
+            .filter { it.getString("action") == "sniff" }
+            .all {
+                it.getString("mode") == "and" &&
+                    it.getJSONArray("rules").getJSONObject(1).getBoolean("invert")
+            }
     )
     val sniffers = rules.indices.filter { rules[it].getString("action") == "sniff" }
     check(
@@ -52,6 +94,7 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
 }
 
 fun main(args: Array<String>) {
+    checkJournal()
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")
     val data =
         BundleV1(
@@ -102,7 +145,16 @@ fun main(args: Array<String>) {
             .isFailure
     )
     for ((i, plan) in
-        listOf(data.rules, Rules(), Rules(false, listOf(Rule("domain", "example.test", true))))
+        listOf(
+                data.rules,
+                Rules(),
+                Rules(false, listOf(Rule("domain", "example.test", true))),
+                Rules(true, listOf(Rule("domain", "twitch.tv", false))),
+                Rules(
+                    true,
+                    listOf(Rule("domain", "twitch.tv", false), Rule("domain", "chatgpt.com", true)),
+                ),
+            )
             .withIndex()) {
         File("config$i.json").writeText(config(profile, InetAddress.getByName("192.0.2.3"), plan))
     }

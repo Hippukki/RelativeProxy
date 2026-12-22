@@ -114,27 +114,18 @@ internal partial class Runner
     static void CheckJournal()
     {
         Diagnostic parsed;
-        var failures = new ConnectFailures();
-        const string prefix = "ERROR[0001] connection: open connection to secret.example:443 using outbound/http[upstream]: ";
-        foreach (var line in new[]{null,"unexpected status: 407",prefix+"unexpected status: 200 OK",prefix+"unexpected status: 4030",
-            prefix+"unexpected status: 123",prefix+"unexpected status: 700",prefix+"unexpected status: ---",
-            prefix+"unexpected status: +33",prefix.Replace("http[upstream]","direct[direct]")+"unexpected status: 403 Forbidden"})
-        {
-            failures.Observe(line);
-            Check(!failures.TryRead(0, out parsed), "Only real proxy errors");
-        }
-        failures.Observe(prefix + "unexpected status: 403 Forbidden user:pw@secret.example");
-        Check(failures.TryRead(1, out parsed) && parsed.Id == EventId.ConnectRejected && parsed.Number == 403 &&
-            parsed.Format(DateTime.UnixEpoch).EndsWith("ConnectRejected code=403") &&
-            !parsed.Format(DateTime.UnixEpoch).Contains("secret"), "No target or raw upstream response in journal");
-        failures.Observe(prefix + "unexpected status: 403 Forbidden");
-        Check(!failures.TryRead(5000, out parsed) && !failures.TryRead(5002, out parsed), "Throttle burst without stale rejection");
-        failures.Observe(prefix + "unexpected status: 502 Bad Gateway");
-        Check(failures.TryRead(6000, out parsed) && parsed.Number == 502, "Later failure still reported");
-        failures.Observe(prefix + "unexpected EOF");
-        Check(failures.TryRead(11000, out parsed) && parsed.Id == EventId.ConnectClosed && parsed.Number == 0, "Early proxy close");
-        failures.Observe(prefix + "dial tcp 192.0.2.1:8080: i/o timeout");
-        Check(failures.TryRead(16000, out parsed) && parsed.Id == EventId.ConnectTimeout, "Proxy timeout");
+        Check(new Diagnostic(EventId.Online).Level == "INFO", "Successful connection is information");
+        Check(new Diagnostic(EventId.Degraded).Level == "WARNING", "Temporary degradation is a warning");
+        Check(new Diagnostic(EventId.ProxyRejected).Level == "ERROR", "Authentication error");
+        Check(Enum.GetValues<EventId>().All(id => new Diagnostic(id).Level is "ERROR" or "WARNING" or "INFO"),
+            "No debug level");
+        Check(Diagnostic.Routing(TrafficPlan.All).Format(DateTime.UnixEpoch).EndsWith("RoutesFull rules=0"),
+            "Log full routing without names");
+        Check(Diagnostic.Routing(TrafficPlan.Sample()).Format(DateTime.UnixEpoch).EndsWith("RoutesSplitDirect rules=6"),
+            "Log split routing without names");
+        var oneDirect = new TrafficPlan(true, new[] { new RouteEntry(false, false, "direct.example") });
+        Check(Diagnostic.Routing(oneDirect).Format(DateTime.UnixEpoch).EndsWith("RoutesSplitProxy rules=1"),
+            "Log proxy default with a direct exception");
         var probe = Diagnostic.Probe(RouteResult.Dns, 6137, 1000);
         Check(Diagnostic.TryDecode(probe.Encode(), out parsed) && parsed.Id == EventId.DnsFailed &&
             parsed.ElapsedMs == 6137 && parsed.NextMs == 1000, "Probe metadata roundtrip");
@@ -162,8 +153,8 @@ internal partial class Runner
                 log.Add(new Diagnostic(EventId.WfpError, 0x80320009));
                 log.Add(probe);
                 log.Add(new Diagnostic((EventId)99999));
-                var current = log.Snapshot();
-                Check(current.Split('\n').Length == 7, "Reject unknown event");
+                var current = string.Join("\r\n", log.Entries());
+                Check(log.Entries().Length == 7, "Reject unknown event");
                 Check(current.Contains("ProxyRejected code=407") && current.Contains("WindowsError code=1223") &&
                     current.Contains("WfpError code=0x80320009") && current.Contains("DnsFailed ms=6137 next_ms=1000"), "Error codes preserved");
                 target = log.FilePath;
@@ -174,18 +165,18 @@ internal partial class Runner
                 Check(!disk.Contains(secret), "Sanitized journal");
             using (var log = new Journal(dir, 600))
             {
-                for (int i = 0; i < 118; i++)
+                for (int i = 0; i < 318; i++)
                     log.Add(new Diagnostic(EventId.TcpFailed, 0, i, 15000));
-                Check(log.Snapshot().Split('\n').Length == 100 && !log.Snapshot().Contains("ms=17 ") &&
-                    log.Snapshot().Contains("ms=18 "), "Last 100 only");
+                var entries = log.Entries();
+                Check(entries.Length == 300 && entries.First().Contains("ms=18 "), "Last 300 only");
             }
-            var files = Directory.GetFiles(dir);
+            var files = Directory.GetFiles(dir, "relative-proxy.*");
             Check(files.Length == 2 && files.All(f => new FileInfo(f).Length <= 600), "Rolling files bounded");
-            Check(File.ReadAllText(target).Contains("ms=117 "), "Latest event in current file");
+            Check(File.ReadAllText(target).Contains("ms=317 "), "Latest event in current file");
             var unavailable = new Journal(target);
             unavailable.Add(EventId.Online);
             unavailable.Dispose();
-            Check(unavailable.Failed && unavailable.Snapshot().Contains("Online"), "Non-fatal disk failure with in-memory view");
+            Check(unavailable.Failed && unavailable.Entries().Single().Contains("Online"), "Non-fatal disk failure with in-memory view");
             unavailable.Dispose();
             var tail = File.ReadAllText(target);
             using (var log = new Journal(dir))
@@ -378,6 +369,8 @@ internal partial class Runner
 
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--read-network-trace")
+            return ReadNetworkTrace();
         if (args.Length > 0 && args[0] == "--emit")
         {
             var profile = Sample(args[1]);
@@ -426,6 +419,7 @@ internal partial class Runner
         CheckSessionStatus();
         CheckSessionProtocol();
         CheckJournal();
+        CheckNetworkTrace();
         Guard.ValidateLayout();
         Check(true, "x64 layouts");
         foreach (var bad in new[] {"", "127.0.0.1", "localhost", "::1","0.0.0.0","::", "127.1", "127.0.0.01",
@@ -475,9 +469,17 @@ internal partial class Runner
                     Check(tls.GetProperty("server_name").GetString() == p.Host && !tls.TryGetProperty("insecure", out _), "Verify server");
                 Check(inbound.GetProperty("strict_route").GetBoolean() && inbound.GetProperty("auto_route").GetBoolean(), "Strict route");
                 Check(inbound.GetProperty("address").GetArrayLength() == 2, "Dual stack");
+                Check(j.GetProperty("log").GetProperty("level").GetString() == "info", "No debug logging");
                 Check(dns.GetProperty("type").GetString() == "https" && dns.GetProperty("detour").GetString() == "upstream", "DoH via proxy");
                 Check(rules[0].GetProperty("action").GetString() == "hijack-dns" && rules[0].GetProperty("port").GetInt32() == 53, "DNS before UDP");
                 Check(rules[1].GetProperty("action").GetString() == "reject" && rules[1].GetProperty("network")[0].GetString() == "udp", "UDP rejected");
+                Check(rules[1].GetProperty("no_drop").GetBoolean(), "Reject UDP even in a burst");
+                Check(j.GetProperty("dns").GetProperty("rules").EnumerateArray().All(rule =>
+                    rule.GetProperty("inbound").GetString() == "tun-in" &&
+                    rule.GetProperty("query_type").EnumerateArray().Select(value => value.GetString())
+                        .SequenceEqual(new[] { "A", "AAAA" }) &&
+                    !rule.TryGetProperty("domain_suffix", out _) && !rule.TryGetProperty("domain", out _)),
+                    "Unscoped DNS rules are address-only and contain no built-in sites");
                 Check(j.GetProperty("route").GetProperty("final").GetString() == "upstream", "No fallback");
             }
         }

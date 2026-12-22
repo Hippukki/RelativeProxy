@@ -10,17 +10,23 @@
     <Reference Include="System.Runtime.Serialization" />
     <!-- Compile the real editor with in-memory dialogs and settings. -->
     <Compile Include="../../src/UI/Windows/RoutesWindow.cs" />
+    <Compile Include="../../src/UI/Windows/JournalWindow.cs" />
+    <Compile Include="../../src/UI/Windows/JournalEntry.cs" />
     <Compile Include="../../src/Routing/RouteEditor.cs" />
     <Compile Include="../../src/Routing/TrafficPlan.cs" />
     <Compile Include="../../src/Routing/RouteEntry.cs" />
     <Compile Include="../../src/Storage/TrafficPlanCodec.cs" />
     <Compile Include="../../src/Routing/TunnelConfig.cs" />
+    <Compile Include="../../src/Routing/DnsConfig.cs" />
     <Compile Include="../../src/Routing/SplitRoutes.cs" />
     <Compile Include="../../src/Networking/Probe.cs" />
     <Compile Include="../../src/UI/Controls/Theme.cs" />
     <Compile Include="../../src/UI/Controls/Controls.cs" />
     <Compile Include="../../src/Models/Profile.cs" />
+    <Compile Include="../../src/Diagnostics/Diagnostic.cs" />
     <Compile Include="../../src/Diagnostics/Journal.cs" />
+    <Compile Include="../../src/Diagnostics/RotatingLog.cs" />
+    <Compile Include="../../src/Diagnostics/NetworkTrace.cs" />
     <Compile Include="../../src/Networking/ConnectionInfo.cs" />
     <Compile Include="../../src/Networking/ConnectionHealth.cs" />
     <Compile Include="../../src/Chrome/Countries.cs" />

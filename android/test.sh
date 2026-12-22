@@ -7,9 +7,12 @@ kotlinc/bin/kotlinc \
     "$root/src/model/Model.kt" \
     "$root/src/pairing/PairClient.kt" \
     "$root/src/routing/Config.kt" \
+    "$root/src/diagnostics/Events.kt" \
+    "$root/src/diagnostics/EngineEvents.kt" \
+    "$root/tests/JournalTests.kt" \
     "$root/tests/Contract.kt" \
     -cp json.jar:zxing.jar -include-runtime -d contract.jar
 java -cp contract.jar:json.jar:zxing.jar app.relativeproxy.ContractKt "$@"
 if command -v sing-box >/dev/null;then
- for file in config[012].json; do sing-box check -c "$file"; done
+ for file in config[0-4].json; do sing-box check -c "$file"; done
 fi

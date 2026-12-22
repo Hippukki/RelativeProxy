@@ -75,6 +75,7 @@ class Main : Activity() {
         try {
             data = Vault.load(this)
         } catch (e: Exception) {
+            journal.error("VaultReadFailed", e)
             vaultUnavailable = true
         }
         render()
@@ -134,6 +135,7 @@ class Main : Activity() {
         try {
             Vault.save(this, value)
         } catch (e: Exception) {
+            journal.error("VaultWriteFailed", e)
             say("Не удалось сохранить данные в защищённом хранилище.")
             return false
         }
@@ -207,12 +209,15 @@ class Main : Activity() {
         setContentView(root)
     }
 
+    internal fun openJournal() = startActivity(Intent(this, JournalActivity::class.java))
+
     private fun options() {
         val items =
             arrayOf(
                 "Блокировка при обрыве",
                 "Плитка быстрых настроек",
                 "Подключение и данные",
+                "Журнал подключений",
                 "О приложении",
             )
         secureDialog(
@@ -248,9 +253,11 @@ class Main : Activity() {
                             "Подключение и данные",
                             "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. Прямые подключения используют IP вашей сети. Системные DNS-запросы идут через прокси к Cloudflare по HTTPS.\n\nРаз в минуту приложение проверяет IP и страну выхода через 1.1.1.1. Пинг показывает время TCP-подключения к прокси. Счётчики учитывают весь туннель.\n\nПрофили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
                         )
+                    3 -> openJournal()
                     else ->
                         info(
-                            "Relative Proxy 0.1.1",
+                            "Relative Proxy " +
+                                packageManager.getPackageInfo(packageName, 0).versionName,
                             "Клиент HTTP- и HTTPS-прокси для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или переносите профили с ПК по QR-коду.\n\nСетевой модуль — sing-box 1.14.10 (GPLv3+).\nСканер QR-кодов — ZXing (Apache 2.0).\n\nЛицензии доступны в архиве исходного кода.",
                         )
                 }
@@ -330,7 +337,10 @@ class Main : Activity() {
 
     override fun onActivityResult(request: Int, result: Int, intent: Intent?) {
         super.onActivityResult(request, result, intent)
-        if (result != RESULT_OK) return
+        if (result != RESULT_OK) {
+            if (request == REQUEST_VPN) journal.warning("PermissionDenied")
+            return
+        }
         if (request == REQUEST_VPN && !Tunnel.state.running) Tunnel.toggle(this)
         if (request == REQUEST_SCAN) intent?.getStringExtra("qr")?.let(importer::receive)
     }

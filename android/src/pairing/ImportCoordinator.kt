@@ -34,6 +34,7 @@ internal class ImportCoordinator(private val activity: Main) {
                 if (pending !== client || activity.isDestroyed) return@runOnUiThread
                 pending = null
                 dialog.dismiss()
+                if (payload == null) journal.warning("ImportFailed")
                 if (payload == null)
                     activity.info(
                         "Передача прервана",
@@ -61,6 +62,7 @@ internal class ImportCoordinator(private val activity: Main) {
                 try {
                     data.merge(adjusted)
                 } catch (e: Exception) {
+                    journal.warning("ImportRejected")
                     say("После импорта будет превышен лимит в 64 профиля.")
                     return
                 }
@@ -87,6 +89,7 @@ internal class ImportCoordinator(private val activity: Main) {
             confirm("Импорт с ПК", lines.joinToString("\n"), "Сохранить") {
                 if (save(merged)) {
                     navigate(HOME_PAGE)
+                    journal.info("ImportComplete")
                     say("Импорт завершён.")
                 }
             }

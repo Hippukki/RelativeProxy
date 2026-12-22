@@ -10,6 +10,7 @@
     <Compile Include="../src/Routing/RouteEntry.cs" />
     <Compile Include="../src/Storage/TrafficPlanCodec.cs" />
     <Compile Include="../src/Routing/TunnelConfig.cs" />
+    <Compile Include="../src/Routing/DnsConfig.cs" />
     <Compile Include="../src/Routing/SplitRoutes.cs" />
     <Compile Include="../src/Networking/Probe.cs" />
     <Compile Include="../src/Routing/RouteEditor.cs" />
@@ -24,7 +25,11 @@
     <Compile Include="../src/Application/SessionStatus.cs" />
     <Compile Include="../src/Networking/SessionProtocol.cs" />
     <Compile Include="SessionTests.cs" />
+    <Compile Include="../src/Diagnostics/Diagnostic.cs" />
     <Compile Include="../src/Diagnostics/Journal.cs" />
+    <Compile Include="../src/Diagnostics/RotatingLog.cs" />
+    <Compile Include="../src/Diagnostics/NetworkTrace.cs" />
+    <Compile Include="NetworkTraceTests.cs" />
     <Compile Include="../src/Networking/ConnectionInfo.cs" />
     <Compile Include="../src/Chrome/Countries.cs" />
     <Compile Include="../src/Chrome/RegionData.cs" />

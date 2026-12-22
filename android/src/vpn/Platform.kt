@@ -235,6 +235,16 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
 }
 
 internal class Meter : CommandClientHandler {
+    private val events = EngineEvents(journal)
+    @Volatile private var closed = false
+
+    fun totals() = events.totals(up, down)
+
+    fun close() {
+        closed = true
+        totals()
+    }
+
     @Volatile var up = 0L
     @Volatile var down = 0L
 
@@ -245,7 +255,9 @@ internal class Meter : CommandClientHandler {
 
     override fun connected() = Unit
 
-    override fun disconnected(s: String?) = Unit
+    override fun disconnected(s: String?) {
+        if (!closed) journal.warning("MeterDisconnected")
+    }
 
     override fun clearLogs() = Unit
 
@@ -261,5 +273,16 @@ internal class Meter : CommandClientHandler {
 
     override fun writeOutbounds(o: OutboundGroupItemIterator?) = Unit
 
-    override fun writeLogs(l: LogIterator?) = Unit
+    override fun writeLogs(l: LogIterator?) {
+        if (closed || l == null) return
+        try {
+            while (l.hasNext() && !closed) {
+                val entry = l.next()
+                val level = entry.level
+                if (level in 0..4) events.observe(level, entry.message.orEmpty())
+            }
+        } catch (_: Exception) {
+            journal.warning("LogReadFailed")
+        }
+    }
 }

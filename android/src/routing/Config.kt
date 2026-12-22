@@ -35,8 +35,8 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
     return obj(
             "inbounds" to JSONArray().put(inbound),
             "outbounds" to JSONArray().put(upstream).put(direct),
-            "log" to obj("disabled" to true),
-            "dns" to buildDns(domains),
+            "log" to obj("level" to "info", "timestamp" to false),
+            "dns" to buildDns(domains, plan.defaultProxy && apps.all { it.proxy }),
             "route" to buildRoutes(plan.defaultProxy, domains, apps),
         )
         .toString()
@@ -44,7 +44,7 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
 
 private fun domainDepth(rule: Rule) = rule.name.count { it == '.' }
 
-private fun buildDns(domains: List<Rule>): JSONObject {
+private fun buildDns(domains: List<Rule>, allAppsProxied: Boolean): JSONObject {
     val remote =
         obj(
             "type" to "https",
@@ -57,7 +57,36 @@ private fun buildDns(domains: List<Rule>): JSONObject {
         )
     val servers = JSONArray().put(remote)
     val dns = obj("servers" to servers, "final" to "remote")
+    val rules = JSONArray()
+    val addressTypes = JSONArray(listOf("A", "AAAA"))
     if (domains.isNotEmpty()) {
+        rules.rule(
+            "query_type" to addressTypes,
+            "domain_suffix" to JSONArray(domains.map { it.name }),
+            "action" to "route",
+            "server" to "listed",
+            "rewrite_ttl" to 1,
+        )
+    }
+
+    // Only the application opening a connection knows its package. If a package
+    // can go direct, keep ordinary answers outside the user's domain rules.
+    if (allAppsProxied) {
+        fun addressRule(vararg fields: Pair<String, Any>) =
+            rules.rule("inbound" to "tun-in", "query_type" to addressTypes, *fields)
+        addressRule("action" to "evaluate", "server" to "remote")
+        addressRule("match_response" to true, "ip_is_private" to true, "action" to "respond")
+        addressRule(
+            "match_response" to true,
+            "ip_accept_any" to true,
+            "action" to "route",
+            "server" to "listed",
+            "rewrite_ttl" to 1,
+        )
+        addressRule("match_response" to true, "action" to "respond")
+    }
+
+    if (rules.length() > 0) {
         servers.put(
             obj(
                 "type" to "fakeip",
@@ -66,19 +95,7 @@ private fun buildDns(domains: List<Rule>): JSONObject {
                 "inet6_range" to "2001:2::/48",
             )
         )
-        dns.put(
-            "rules",
-            JSONArray()
-                .put(
-                    obj(
-                        "query_type" to JSONArray(listOf("A", "AAAA")),
-                        "domain_suffix" to JSONArray(domains.map { it.name }),
-                        "action" to "route",
-                        "server" to "listed",
-                        "rewrite_ttl" to 1,
-                    )
-                ),
-        )
+        dns.put("rules", rules)
     }
     return dns
 }
@@ -91,6 +108,16 @@ private fun buildRoutes(defaultProxy: Boolean, domains: List<Rule>, apps: List<R
         val levels = domains.groupBy(::domainDepth).values
         routes.addDomainRules(levels)
         routes.addSniffRules()
+        for (domain in domains.filter { it.proxy }) {
+            routes.rule(
+                "network" to "tcp",
+                "port" to 443,
+                "protocol" to "tls",
+                "domain" to domain.name,
+                "action" to "route-options",
+                "override_address" to domain.name,
+            )
+        }
         routes.addDomainRules(levels)
     }
     routes.addRoutes("package_name", apps)
@@ -100,7 +127,7 @@ private fun buildRoutes(defaultProxy: Boolean, domains: List<Rule>, apps: List<R
         // Unknown package names fall through to the proxy.
         routes.rule("package_name_regex" to ".+", "action" to "route", "outbound" to "direct")
     }
-    if (fallbackProxy) routes.rule("network" to "udp", "action" to "reject")
+    if (fallbackProxy) routes.rule("network" to "udp", "action" to "reject", "no_drop" to true)
 
     return obj(
         "auto_detect_interface" to true,
@@ -132,23 +159,25 @@ private fun JSONArray.addDomainRules(levels: Collection<List<Rule>>) {
 private fun JSONArray.addRoutes(key: String, group: List<Rule>) {
     for ((proxy, list) in group.groupBy { it.proxy }.toSortedMap(reverseOrder())) {
         val names = JSONArray(list.map { it.name })
-        if (proxy) rule(key to names, "network" to "udp", "action" to "reject")
+        if (proxy) rule(key to names, "network" to "udp", "action" to "reject", "no_drop" to true)
         rule(key to names, "action" to "route", "outbound" to if (proxy) "upstream" else "direct")
     }
 }
 
 private fun JSONArray.addSniffRules() {
-    rule(
-        "network" to "tcp",
-        "action" to "sniff",
-        "sniffer" to JSONArray(listOf("tls", "http")),
-        "timeout" to "600ms",
-    )
-    rule(
-        "network" to "udp",
-        "port" to 443,
-        "action" to "sniff",
-        "sniffer" to JSONArray(listOf("quic")),
-        "timeout" to "600ms",
-    )
+    // A cached IP may need inspection. An answer already mapped by DNS must
+    // never be replaced by a different TLS name.
+    val unknown = obj("domain_regex" to ".+", "invert" to true)
+    fun sniff(transport: JSONObject, vararg protocols: String) {
+        rule(
+            "type" to "logical",
+            "mode" to "and",
+            "rules" to JSONArray(listOf(transport, unknown)),
+            "action" to "sniff",
+            "sniffer" to JSONArray(protocols.toList()),
+            "timeout" to "600ms",
+        )
+    }
+    sniff(obj("network" to "tcp"), "tls", "http")
+    sniff(obj("network" to "udp", "port" to 443), "quic")
 }

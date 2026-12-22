@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using JsonObject = System.Collections.Generic.Dictionary<string, object>;
@@ -7,15 +6,6 @@ namespace RelativeProxy
 {
     internal static partial class TunnelConfig
     {
-        // A numeric CONNECT can be refused even when the corresponding host is accepted.
-        // This list controls name retention only. It never selects an outbound.
-        static readonly string[] PreserveNames = { "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com" };
-        static readonly string[] CachedTlsHosts =
-        {
-            "ws.chatgpt.com", "auth.openai.com", "auth0.openai.com",
-            "chat.openai.com", "cdn.oaistatic.com", "files.oaiusercontent.com"
-        };
-
         const string ProxyOutbound = "upstream";
         const string DirectOutbound = "direct";
 
@@ -25,16 +15,15 @@ namespace RelativeProxy
             var apps = plan.Items.Where(rule => rule.App).ToArray();
             var rules = new List<JsonObject>();
 
+            bool allAppsProxied = plan.DefaultProxy && apps.All(app => app.Proxy);
+            config["dns"] = BuildDns(resolver, domains, allAppsProxied);
             AddSystemRules(rules);
             if (domains.Length > 0)
             {
-                bool allAppsProxied = plan.DefaultProxy && apps.All(app => app.Proxy);
-                config["dns"] = SplitDns(resolver, domains, allAppsProxied);
-
                 // Known DNS names resolve immediately. Cached IPs get a second pass after sniffing.
                 AddDomainRules(rules, domains);
                 AddSniffRules(rules);
-                RestoreTlsNames(rules, domains, plan, allAppsProxied);
+                RestoreConfiguredTlsNames(rules, domains);
                 AddDomainRules(rules, domains);
             }
             AddApplicationRules(rules, apps);
@@ -63,20 +52,6 @@ namespace RelativeProxy
                 "action", "route", "outbound", ProxyOutbound));
             rules.Add(Obj("process_path_regex", RouteEntry.ProcessPattern("relativeproxy.exe"),
                 "action", "route", "outbound", ProxyOutbound));
-        }
-
-        static JsonObject SplitDns(JsonObject resolver, RouteEntry[] domains, bool allAppsProxied)
-        {
-            // Separate names even when they share a CDN IP. Leave unlisted names alone if an app can go direct.
-            var synthetic = Obj("type", "fakeip", "tag", "listed",
-                "inet4_range", "198.18.0.0/15", "inet6_range", "2001:2::/48");
-            var names = domains.Select(rule => rule.Name)
-                .Concat(allAppsProxied ? PreserveNames : Array.Empty<string>())
-                .Distinct().ToArray();
-            var select = Obj("query_type", new[] { "A", "AAAA" }, "domain_suffix", names,
-                "action", "route", "server", "listed", "rewrite_ttl", 1);
-
-            return Obj("servers", new[] { resolver, synthetic }, "rules", new[] { select }, "final", "remote");
         }
 
         static void AddRoute(List<JsonObject> rules, string field, string[] values, bool throughProxy)
@@ -116,14 +91,11 @@ namespace RelativeProxy
                 "action", "sniff", "sniffer", new[] { "quic" }, "timeout", "600ms"));
         }
 
-        static void RestoreTlsNames(List<JsonObject> rules, RouteEntry[] domains, TrafficPlan plan, bool allAppsProxied)
+        static void RestoreConfiguredTlsNames(List<JsonObject> rules, RouteEntry[] domains)
         {
-            // Sniffing alone leaves CONNECT pointed at a numeric address. Restore exact TLS hosts only.
-            var compatibleHosts = PreserveNames.Concat(CachedTlsHosts)
-                .Where(host => plan.Match(null, host)?.Proxy ?? allAppsProxied);
-            var names = domains.Where(rule => rule.Proxy).Select(rule => rule.Name).Concat(compatibleHosts);
-
-            foreach (string host in names.Distinct())
+            // With a cached address, only an exact user-supplied proxy rule can
+            // restore a TLS destination. Never substitute the parent suffix.
+            foreach (string host in domains.Where(rule => rule.Proxy).Select(rule => rule.Name))
                 rules.Add(Obj("network", "tcp", "port", 443, "protocol", "tls", "domain", host,
                     "action", "route-options", "override_address", host));
         }

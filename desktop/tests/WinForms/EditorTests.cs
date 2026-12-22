@@ -21,7 +21,7 @@ namespace RelativeProxy
 
     internal enum Notice
     {
-        Information, Caution
+        Information, Caution, Success
     }
 
     internal static class Prompt
@@ -168,17 +168,51 @@ namespace RelativeProxy
             }
         }
 
+        private static void CheckJournalWindow()
+        {
+            var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "JournalUI-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using (var journal = new Journal(directory))
+                using (var window = new JournalWindow(journal) { Opacity = 0 })
+                {
+                    journal.Add(EventId.AppStart);
+                    journal.Add(EventId.Degraded);
+                    journal.Add(new Diagnostic(EventId.ProxyRejected, 407));
+                    for (int i = 0; i < 6; i++)
+                        journal.Add(EventId.ProbeOk);
+                    window.Show();
+                    var buttons = window.Controls.OfType<Button>().ToArray();
+                    var next = buttons.Single(button => button.AccessibleName == "Предыдущие события");
+                    Check(next.Enabled, "Multiple pages of events");
+                    next.PerformClick();
+                    Check(!next.Enabled, "Last page of events");
+                    buttons.Single(b => b.Text.StartsWith("Ошибки")).PerformClick();
+                    Check(buttons.Count(b => b.Visible && (b.AccessibleName ?? "").Contains(" ERROR ")) == 1,
+                        "Journal filter selects errors");
+                    Check(buttons.Where(b => b.Visible).All(b => window.ClientRectangle.Contains(b.Bounds)),
+                        "Journal buttons fit the client area");
+                }
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(directory))
+                    System.IO.Directory.Delete(directory, true);
+            }
+        }
+
         [STAThread]
         public static void Main()
         {
             Application.EnableVisualStyles();
+            CheckJournalWindow();
             CheckEditing();
             var rules = Enumerable.Range(0, 6).Select(i => new RouteEntry(false, true, i + ".example"));
             var plan = new TrafficPlan(true, rules);
             CheckPaging(plan);
             CheckReadOnly(plan);
             CheckLimit();
-            Console.WriteLine(checks + " editor checks passed. Settings were kept in memory.");
+            Console.WriteLine(checks + " WinForms checks passed. Settings were kept in memory.");
         }
     }
 }

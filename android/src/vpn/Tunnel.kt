@@ -7,7 +7,9 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.service.quicksettings.TileService
@@ -55,6 +57,8 @@ class Tunnel : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
     private var monitor: ScheduledFuture<*>? = null
     private var target: InetSocketAddress? = null
+    private var checksPassed = 0
+    private var checksFailed = 0
     @Volatile private var closing = false
     @Volatile private var underlying: Network? = null
 
@@ -104,45 +108,58 @@ class Tunnel : VpnService() {
                 NotificationChannel(CHANNEL, "Подключение", NotificationManager.IMPORTANCE_LOW)
             )
         startForeground(7, notification("Подключение…"))
+        journal.startSession()
         publish(Status(true, "Подключение…"))
         serial.execute { connect() }
         return START_NOT_STICKY
     }
 
     private fun connect() {
+        val started = android.os.SystemClock.elapsedRealtime()
+        var phase = "profile"
         var failureMessage = "Проверьте сохранённый профиль."
         try {
             val data = Vault.load(this)
             val profile = data.profiles[data.active]
+            phase = "permission"
             require(prepare(this) == null)
             failureMessage = "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
+            phase = "resolve"
             val ip =
                 InetAddress.getAllByName(profile.host).filter(::legalIp).minByOrNull {
                     it.address.size
                 } ?: error("DNS")
             target = InetSocketAddress(ip, profile.port)
+            val rules = data.rules ?: Rules()
+            journal.routing(profile.scheme, rules, if (ip.address.size == 4) 4 else 6, profile.port)
+            phase = "engine"
             failureMessage = "Не удалось запустить сетевой модуль."
             initializeEngine()
             if (closing) return
-            val configuration = config(profile, ip, data.rules ?: Rules())
+            val configuration = config(profile, ip, rules)
             Libbox.checkConfig(configuration)
+            journal.info("ConfigChecked")
             val handler = Platform(this)
             platform = handler
             val box = Libbox.newCommandServer(handler, handler)
             server = box
             failureMessage =
                 "Не удалось открыть VPN. Проверьте разрешение и другие VPN на устройстве."
+            phase = "interface"
             box.start()
             box.startOrReloadService(configuration, OverrideOptions())
             check(java.io.File(filesDir, "configuration.json").isDirectory)
             check(tunnel != null)
             if (closing) return
+            journal.info("TunnelReady", "ms=${android.os.SystemClock.elapsedRealtime() - started}")
             startTrafficMeter()
             publish(Status(true, "Проверка выхода…"))
             schedule(1)
         } catch (e: Exception) {
+            journal.error("VpnStartFailed", e, "phase=$phase")
             finishVpn(failureMessage)
         } catch (e: LinkageError) {
+            journal.error("VpnStartFailed", e, "phase=$phase")
             finishVpn("Сетевой модуль несовместим с этим устройством.")
         }
     }
@@ -162,7 +179,7 @@ class Tunnel : VpnService() {
                 workingPath = cacheDir.absolutePath
                 tempPath = cacheDir.absolutePath
                 fixAndroidStack = true
-                logMaxLines = 10
+                logMaxLines = 256
                 crashReportSource = "engine"
             }
         )
@@ -171,19 +188,21 @@ class Tunnel : VpnService() {
 
     private fun startTrafficMeter() {
         runCatching {
-            val trafficMeter = Meter()
-            val client =
-                Libbox.newCommandClient(
-                    trafficMeter,
-                    CommandClientOptions().apply {
-                        addCommand(Libbox.CommandStatus)
-                        statusInterval = 1_000_000_000L
-                    },
-                )
-            stats = client
-            client.connect()
-            meter = trafficMeter
-        }
+                val trafficMeter = Meter()
+                val client =
+                    Libbox.newCommandClient(
+                        trafficMeter,
+                        CommandClientOptions().apply {
+                            addCommand(Libbox.CommandStatus)
+                            addCommand(Libbox.CommandLog)
+                            statusInterval = 1_000_000_000L
+                        },
+                    )
+                stats = client
+                client.connect()
+                meter = trafficMeter
+            }
+            .onFailure { journal.error("MeterStartFailed", it) }
     }
 
     internal fun openInterface(): Int {
@@ -216,7 +235,24 @@ class Tunnel : VpnService() {
         underlying = network
         serial.execute {
             if (closing || tunnel == null) return@execute
+            val capabilities =
+                network?.let {
+                    getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(it)
+                }
+            val type =
+                when {
+                    network == null -> "offline"
+                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "wifi"
+                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true ->
+                        "cellular"
+                    capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true ->
+                        "ethernet"
+                    else -> "other"
+                }
+            if (network == null) journal.warning("NetworkLost")
+            else journal.info("NetworkChanged", "type=$type")
             runCatching { setUnderlyingNetworks(network?.let { arrayOf(it) }) }
+                .onFailure { journal.error("NetworkUpdateFailed", it) }
             publish(Status(true, if (network == null) "Нет сети" else "Проверка выхода…"))
             schedule(2)
         }
@@ -229,11 +265,29 @@ class Tunnel : VpnService() {
 
     private fun probe() {
         if (closing || tunnel == null) return
+        val started = android.os.SystemClock.elapsedRealtime()
         val latency = measureProxyLatency(target)
+        if (latency == "—") journal.warning("LatencyUnavailable")
         try {
-            publish(readExitStatus(latency))
+            val result = readExitStatus(latency)
+            if (closing) return
+            checksPassed++
+            journal.info(
+                "ProbeOk",
+                "ms=${android.os.SystemClock.elapsedRealtime() - started} " +
+                    "probesOk=$checksPassed probesFailed=$checksFailed next_ms=60000",
+            )
+            publish(result)
             schedule(60)
         } catch (e: Exception) {
+            if (closing) return
+            checksFailed++
+            journal.error(
+                "ProbeFailed",
+                e,
+                "ms=${android.os.SystemClock.elapsedRealtime() - started} " +
+                    "probesOk=$checksPassed probesFailed=$checksFailed next_ms=15000",
+            )
             publish(
                 Status(
                     true,
@@ -245,6 +299,7 @@ class Tunnel : VpnService() {
             )
             schedule(15)
         }
+        meter?.totals()
     }
 
     fun disconnect() {
@@ -256,6 +311,7 @@ class Tunnel : VpnService() {
     private fun finishVpn(message: String) {
         closing = true
         monitor?.cancel(false)
+        meter?.close()
         runCatching { stats?.disconnect() }
         runCatching { server?.closeService() }
         runCatching { server?.close() }
@@ -266,12 +322,14 @@ class Tunnel : VpnService() {
         stats = null
         tunnel = null
         meter = null
+        journal.info("Stopped", "probesOk=$checksPassed probesFailed=$checksFailed")
         publish(Status(detail = message))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onRevoke() {
+        journal.warning("PermissionRevoked")
         disconnect()
     }
 
