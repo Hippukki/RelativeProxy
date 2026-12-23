@@ -25,7 +25,7 @@ body:
     id: version
     attributes:
       label: Версии клиента и системы
-      placeholder: Desktop 0.7.0, Windows 11 x64
+      placeholder: Desktop 0.7.1, Windows 11 x64
     validations:
       required: true
   - type: textarea
