@@ -8,7 +8,9 @@ namespace RelativeProxy
     /// <remarks>Условия разрешающих правил ограничивают подключения по протоколу, адресу, порту или интерфейсу.</remarks>
     internal static partial class Guard
     {
-        /// <summary>Сформировать условие фильтра.</summary>
+        /// <summary>
+        /// Сформировать условие фильтра.
+        /// </summary>
         /// <param name="field">Ключ проверяемого поля.</param>
         /// <param name="type">Тип значения WFP.</param>
         /// <param name="value">Число или адрес буфера.</param>
@@ -19,7 +21,9 @@ namespace RelativeProxy
             return new Condition { Field = field, Match = match, Val = new Value { Type = type, Bits = value } };
         }
 
-        /// <summary>Создать правило с заданными условиями.</summary>
+        /// <summary>
+        /// Создать правило с заданными условиями.
+        /// </summary>
         /// <param name="number">Номер правила.</param>
         /// <param name="layer">Слой WFP.</param>
         /// <param name="purpose">Назначение фильтра.</param>
@@ -37,7 +41,9 @@ namespace RelativeProxy
             };
         }
 
-        /// <summary>Подготовить начальную политику блокировки.</summary>
+        /// <summary>
+        /// Подготовить начальную политику блокировки.
+        /// </summary>
         /// <param name="address">Адрес прокси.</param>
         /// <param name="port">Порт прокси.</param>
         /// <returns>Запреты и исключения для обоих семейств адресов.</returns>
@@ -73,7 +79,9 @@ namespace RelativeProxy
             };
         }
 
-        /// <summary>Подготовить разрешения для виртуального адаптера.</summary>
+        /// <summary>
+        /// Подготовить разрешения для виртуального адаптера.
+        /// </summary>
         /// <param name="luid">Идентификатор интерфейса TUN.</param>
         /// <returns>Пара правил IPv4 и IPv6.</returns>
         /// <exception cref="System.IO.InvalidDataException">Передан нулевой идентификатор интерфейса.</exception>

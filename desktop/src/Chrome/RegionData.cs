@@ -10,47 +10,73 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Результат проверки региона по адресу выхода.</summary>
+    /// <summary>
+    /// Результат проверки региона по адресу выхода.
+    /// </summary>
     internal sealed class RegionData
     {
-        /// <summary>Результат при недоступных или некорректных данных.</summary>
+        /// <summary>
+        /// Результат при недоступных или некорректных данных.
+        /// </summary>
         public static readonly RegionData Failed = new RegionData(RegionWire.Failed);
 
-        /// <summary>Результат при расхождении адреса или страны.</summary>
+        /// <summary>
+        /// Результат при расхождении адреса или страны.
+        /// </summary>
         public static readonly RegionData Mismatch = new RegionData(RegionWire.Mismatch);
 
-        /// <summary>Проверенный код страны.</summary>
+        /// <summary>
+        /// Проверенный код страны.
+        /// </summary>
         public readonly string Country;
 
-        /// <summary>Проверенное имя часового пояса.</summary>
+        /// <summary>
+        /// Проверенное имя часового пояса.
+        /// </summary>
         public readonly string Zone;
 
-        /// <summary>Сообщение для Chrome при неудачной проверке.</summary>
+        /// <summary>
+        /// Сообщение для Chrome при неудачной проверке.
+        /// </summary>
         readonly string failurePacket;
 
-        /// <summary>Широта в градусах.</summary>
+        /// <summary>
+        /// Широта в градусах.
+        /// </summary>
         readonly double latitude;
 
-        /// <summary>Долгота в градусах.</summary>
+        /// <summary>
+        /// Долгота в градусах.
+        /// </summary>
         readonly double longitude;
 
-        /// <summary>Радиус точности в метрах.</summary>
+        /// <summary>
+        /// Радиус точности в метрах.
+        /// </summary>
         readonly int accuracyMetres;
 
-        /// <summary>Признак успешной проверки региона.</summary>
+        /// <summary>
+        /// Признак успешной проверки региона.
+        /// </summary>
         public bool Ready => Zone != null;
 
-        /// <summary>Сообщение региона для полного туннеля.</summary>
+        /// <summary>
+        /// Сообщение региона для полного туннеля.
+        /// </summary>
         public string Packet => PacketFor(TrafficPlan.All);
 
-        /// <summary>Создать результат неудачной проверки.</summary>
+        /// <summary>
+        /// Создать результат неудачной проверки.
+        /// </summary>
         /// <param name="failurePacket">Сообщение о причине ошибки.</param>
         RegionData(string failurePacket)
         {
             this.failurePacket = failurePacket;
         }
 
-        /// <summary>Сохранить проверенные параметры региона.</summary>
+        /// <summary>
+        /// Сохранить проверенные параметры региона.
+        /// </summary>
         /// <param name="data">Ответ GeoJS.</param>
         /// <param name="latitude">Широта в градусах.</param>
         /// <param name="longitude">Долгота в градусах.</param>
@@ -64,7 +90,9 @@ namespace RelativeProxy
             this.accuracyMetres = accuracyMetres;
         }
 
-        /// <summary>Подготовить сообщение региона с учётом правил Chrome.</summary>
+        /// <summary>
+        /// Подготовить сообщение региона с учётом правил Chrome.
+        /// </summary>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <returns>JSON с состоянием и областью применения региона без IP и данных профиля.</returns>
         public string PacketFor(TrafficPlan plan)
@@ -88,7 +116,9 @@ namespace RelativeProxy
                 scope, Country, Zone, latitude, longitude, accuracyMetres);
         }
 
-        /// <summary>Проверить формат и диапазон координаты.</summary>
+        /// <summary>
+        /// Проверить формат и диапазон координаты.
+        /// </summary>
         /// <param name="raw">Исходная строка.</param>
         /// <param name="max">Максимальный модуль координаты.</param>
         /// <param name="value">Результат разбора в градусах.</param>
@@ -99,7 +129,9 @@ namespace RelativeProxy
                 CultureInfo.InvariantCulture, out value) && Math.Abs(value) <= max;
         }
 
-        /// <summary>Сверить ответ GeoJS с подтверждённым выходом.</summary>
+        /// <summary>
+        /// Сверить ответ GeoJS с подтверждённым выходом.
+        /// </summary>
         /// <param name="body">Ответ сервиса в кодировке UTF-8.</param>
         /// <param name="expected">Ожидаемый выход.</param>
         /// <returns>Проверенный регион либо признак ошибки или расхождения.</returns>
@@ -117,7 +149,9 @@ namespace RelativeProxy
             catch (Exception) { return Failed; }
         }
 
-        /// <summary>Проверить поля региона и согласованность с адресом выхода.</summary>
+        /// <summary>
+        /// Проверить поля региона и согласованность с адресом выхода.
+        /// </summary>
         /// <param name="data">Разобранный ответ GeoJS.</param>
         /// <param name="expected">Подтверждённые сведения о выходе.</param>
         /// <returns>Регион, признак несовпадения или ошибка формата.</returns>
@@ -138,7 +172,9 @@ namespace RelativeProxy
             return new RegionData(data, lat, lon, metres);
         }
 
-        /// <summary>Запросить регион через проверенный интерфейс.</summary>
+        /// <summary>
+        /// Запросить регион через проверенный интерфейс.
+        /// </summary>
         /// <param name="expected">Ожидаемый выход.</param>
         /// <param name="tunnel">Идентификатор интерфейса TUN.</param>
         /// <param name="cancel">Сигнал отмены.</param>

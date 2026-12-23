@@ -5,25 +5,39 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Поле ввода с подсказкой, значком и режимом скрытия пароля.</summary>
+    /// <summary>
+    /// Поле ввода с подсказкой, значком и режимом скрытия пароля.
+    /// </summary>
     internal sealed class ServerField : Panel
     {
-        /// <summary>Масштаб поля.</summary>
+        /// <summary>
+        /// Масштаб поля.
+        /// </summary>
         readonly float scale;
 
-        /// <summary>Подсказка для пустого поля.</summary>
+        /// <summary>
+        /// Подсказка для пустого поля.
+        /// </summary>
         readonly Label cue;
 
-        /// <summary>Значок назначения поля.</summary>
+        /// <summary>
+        /// Значок назначения поля.
+        /// </summary>
         readonly Glyph glyph;
 
-        /// <summary>Редактор пользовательского значения.</summary>
+        /// <summary>
+        /// Редактор пользовательского значения.
+        /// </summary>
         public readonly TextBox Input;
 
-        /// <summary>Кнопка показа пароля.</summary>
+        /// <summary>
+        /// Кнопка показа пароля.
+        /// </summary>
         public readonly AppButton Eye;
 
-        /// <summary>Перевести размер макета в пиксели.</summary>
+        /// <summary>
+        /// Перевести размер макета в пиксели.
+        /// </summary>
         /// <param name="n">Размер в единицах макета.</param>
         /// <returns>Размер с учётом масштаба.</returns>
         int Px(float n)
@@ -31,7 +45,9 @@ namespace RelativeProxy
             return (int)Math.Round(n * scale);
         }
 
-        /// <summary>Создать поле ввода.</summary>
+        /// <summary>
+        /// Создать поле ввода.
+        /// </summary>
         /// <param name="s">Масштаб.</param>
         /// <param name="label">Доступное имя поля.</param>
         /// <param name="placeholder">Подсказка при отсутствии текста.</param>
@@ -101,7 +117,9 @@ namespace RelativeProxy
             PerformLayout();
         }
 
-        /// <summary>Расположить редактор и кнопку показа пароля.</summary>
+        /// <summary>
+        /// Расположить редактор и кнопку показа пароля.
+        /// </summary>
         /// <param name="e">Сведения об изменении компоновки.</param>
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -115,7 +133,9 @@ namespace RelativeProxy
                 Eye.SetBounds(Width - Px(41), (Height - Px(32)) / 2, Px(32), Px(32));
         }
 
-        /// <summary>Переключить видимость символов пароля.</summary>
+        /// <summary>
+        /// Переключить видимость символов пароля.
+        /// </summary>
         /// <param name="value">Признак показа открытого текста.</param>
         public void Reveal(bool value)
         {
@@ -128,7 +148,9 @@ namespace RelativeProxy
             Eye.AccessibleName = show ? "Скрыть пароль" : "Показать пароль";
         }
 
-        /// <summary>Обновить подсказку и оформление поля.</summary>
+        /// <summary>
+        /// Обновить подсказку и оформление поля.
+        /// </summary>
         void RefreshField()
         {
             cue.Visible = Input.TextLength == 0 && !Input.Focused && !Input.ReadOnly;
@@ -143,7 +165,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Передать фокус редактору при нажатии на поле.</summary>
+        /// <summary>
+        /// Передать фокус редактору при нажатии на поле.
+        /// </summary>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -152,7 +176,9 @@ namespace RelativeProxy
             base.OnMouseDown(e);
         }
 
-        /// <summary>Нарисовать фон, рамку и значок поля.</summary>
+        /// <summary>
+        /// Нарисовать фон, рамку и значок поля.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {

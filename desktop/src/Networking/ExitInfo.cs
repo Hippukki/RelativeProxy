@@ -3,16 +3,24 @@ using System.Net;
 
 namespace RelativeProxy
 {
-    /// <summary>Проверенные сведения о внешнем адресе и стране выхода.</summary>
+    /// <summary>
+    /// Проверенные сведения о внешнем адресе и стране выхода.
+    /// </summary>
     internal sealed class ExitInfo
     {
-        /// <summary>Нормализованный внешний IP-адрес.</summary>
+        /// <summary>
+        /// Нормализованный внешний IP-адрес.
+        /// </summary>
         public readonly string Address;
 
-        /// <summary>Распознанный код страны или <see langword="null"/>.</summary>
+        /// <summary>
+        /// Распознанный код страны или <see langword="null"/>.
+        /// </summary>
         public readonly string Country;
 
-        /// <summary>Сохранить сведения о выходе.</summary>
+        /// <summary>
+        /// Сохранить сведения о выходе.
+        /// </summary>
         /// <param name="address">Проверенный IP-адрес.</param>
         /// <param name="country">Код страны при наличии.</param>
         ExitInfo(string address, string country)
@@ -21,14 +29,18 @@ namespace RelativeProxy
             Country = country;
         }
 
-        /// <summary>Подготовить сведения для канала сеанса.</summary>
+        /// <summary>
+        /// Подготовить сведения для канала сеанса.
+        /// </summary>
         /// <returns>Адрес и код страны через запятую.</returns>
         public string Encode()
         {
             return Address + "," + Country;
         }
 
-        /// <summary>Прочитать сообщение сетевого процесса.</summary>
+        /// <summary>
+        /// Прочитать сообщение сетевого процесса.
+        /// </summary>
         /// <param name="payload">Поля адреса и страны.</param>
         /// <returns>Сведения о выходе или <see langword="null"/> при ошибке.</returns>
         public static ExitInfo Decode(string payload)
@@ -39,7 +51,9 @@ namespace RelativeProxy
             return parts.Length == 2 ? Create(parts[0], parts[1]) : null;
         }
 
-        /// <summary>Проверить допустимость адреса и кода страны.</summary>
+        /// <summary>
+        /// Проверить допустимость адреса и кода страны.
+        /// </summary>
         /// <param name="raw">Строка IP-адреса.</param>
         /// <param name="location">Код страны сервиса.</param>
         /// <returns>Проверенные данные или <see langword="null"/> для неподходящего адреса.</returns>
@@ -55,7 +69,9 @@ namespace RelativeProxy
             return new ExitInfo(ip.ToString(), Countries.Name(code) != null ? code : null);
         }
 
-        /// <summary>Отсеять локальные и общие адреса при чтении внешнего IP.</summary>
+        /// <summary>
+        /// Отсеять локальные и общие адреса при чтении внешнего IP.
+        /// </summary>
         /// <param name="ip">Проверенный IP-адрес.</param>
         /// <param name="raw">Исходная запись адреса в ответе.</param>
         /// <returns>Истина для допустимого адреса выхода.</returns>
@@ -72,7 +88,9 @@ namespace RelativeProxy
             return !privateNetwork && !carrierNetwork && ip.ToString() == raw;
         }
 
-        /// <summary>Разобрать ответ сервиса проверки IP.</summary>
+        /// <summary>
+        /// Разобрать ответ сервиса проверки IP.
+        /// </summary>
         /// <param name="body">Текст ответа с полями ip и loc.</param>
         /// <returns>Сведения о выходе либо <see langword="null"/> при неоднозначном ответе.</returns>
         internal static ExitInfo Parse(string body)

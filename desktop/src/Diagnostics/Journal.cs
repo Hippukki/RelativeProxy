@@ -7,49 +7,79 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Локальный журнал подключения с фоновой записью и ротацией.</summary>
+    /// <summary>
+    /// Локальный журнал подключения с фоновой записью и ротацией.
+    /// </summary>
     internal sealed class Journal : IDisposable
     {
-        /// <summary>Размер одной части журнала по умолчанию в байтах.</summary>
+        /// <summary>
+        /// Размер одной части журнала по умолчанию в байтах.
+        /// </summary>
         public const int LimitBytes = 256 * 1024;
 
-        /// <summary>Число последних событий для окна журнала.</summary>
+        /// <summary>
+        /// Число последних событий для окна журнала.
+        /// </summary>
         const int DisplayCount = 100;
 
-        /// <summary>Кодировка журнала без метки порядка байтов.</summary>
+        /// <summary>
+        /// Кодировка журнала без метки порядка байтов.
+        /// </summary>
         static readonly Encoding Utf8 = new UTF8Encoding(false);
 
-        /// <summary>Локальная папка журнала.</summary>
+        /// <summary>
+        /// Локальная папка журнала.
+        /// </summary>
         readonly string directory;
 
-        /// <summary>Путь к текущей части журнала.</summary>
+        /// <summary>
+        /// Путь к текущей части журнала.
+        /// </summary>
         public readonly string FilePath;
 
-        /// <summary>Путь к предыдущей части журнала.</summary>
+        /// <summary>
+        /// Путь к предыдущей части журнала.
+        /// </summary>
         readonly string previous;
 
-        /// <summary>Порог ротации в байтах.</summary>
+        /// <summary>
+        /// Порог ротации в байтах.
+        /// </summary>
         readonly int limit;
 
-        /// <summary>Строки для показа в окне.</summary>
+        /// <summary>
+        /// Строки для показа в окне.
+        /// </summary>
         readonly Queue<string> recent = new Queue<string>();
 
-        /// <summary>Ограниченная очередь записей для диска.</summary>
+        /// <summary>
+        /// Ограниченная очередь записей для диска.
+        /// </summary>
         readonly BlockingCollection<string> pending = new BlockingCollection<string>(256);
 
-        /// <summary>Поток последовательной записи событий.</summary>
+        /// <summary>
+        /// Поток последовательной записи событий.
+        /// </summary>
         readonly Thread writer;
 
-        /// <summary>Признак ошибки доступа к файлу.</summary>
+        /// <summary>
+        /// Признак ошибки доступа к файлу.
+        /// </summary>
         volatile bool failed;
 
-        /// <summary>Признак потери записей при переполнении очереди.</summary>
+        /// <summary>
+        /// Признак потери записей при переполнении очереди.
+        /// </summary>
         volatile bool dropped;
 
-        /// <summary>Признак прекращения приёма событий.</summary>
+        /// <summary>
+        /// Признак прекращения приёма событий.
+        /// </summary>
         int disposed;
 
-        /// <summary>Признак неполной записи журнала на диск.</summary>
+        /// <summary>
+        /// Признак неполной записи журнала на диск.
+        /// </summary>
         public bool Failed
         {
             get
@@ -58,7 +88,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Найти папку журналов текущего пользователя.</summary>
+        /// <summary>
+        /// Найти папку журналов текущего пользователя.
+        /// </summary>
         /// <returns>Локальный путь или <see langword="null"/> при недоступности профиля.</returns>
         public static string DefaultDirectory()
         {
@@ -70,7 +102,9 @@ namespace RelativeProxy
             catch { return null; }
         }
 
-        /// <summary>Подготовить очередь и запустить поток записи.</summary>
+        /// <summary>
+        /// Подготовить очередь и запустить поток записи.
+        /// </summary>
         /// <param name="folder">Папка журналов.</param>
         /// <param name="bytes">Порог ротации в байтах.</param>
         public Journal(string folder, int bytes = LimitBytes)
@@ -92,21 +126,27 @@ namespace RelativeProxy
             catch { failed = true; }
         }
 
-        /// <summary>Записать событие без дополнительных полей.</summary>
+        /// <summary>
+        /// Записать событие без дополнительных полей.
+        /// </summary>
         /// <param name="id">Код события.</param>
         public void Add(EventId id)
         {
             Add(new Diagnostic(id));
         }
 
-        /// <summary>Записать безопасную категорию ошибки.</summary>
+        /// <summary>
+        /// Записать безопасную категорию ошибки.
+        /// </summary>
         /// <param name="ex">Перехваченное исключение.</param>
         public void Error(Exception ex)
         {
             Add(Diagnostic.FromException(ex));
         }
 
-        /// <summary>Показать событие в журнале и поставить его в очередь записи.</summary>
+        /// <summary>
+        /// Показать событие в журнале и поставить его в очередь записи.
+        /// </summary>
         /// <param name="item">Событие с числовыми параметрами.</param>
         public void Add(Diagnostic item)
         {
@@ -131,7 +171,9 @@ namespace RelativeProxy
             catch (InvalidOperationException) { dropped = true; }
         }
 
-        /// <summary>Собрать последние события для просмотра.</summary>
+        /// <summary>
+        /// Собрать последние события для просмотра.
+        /// </summary>
         /// <returns>Строки в хронологическом порядке.</returns>
         public string Snapshot()
         {
@@ -139,7 +181,9 @@ namespace RelativeProxy
                 return string.Join("\r\n", recent.ToArray());
         }
 
-        /// <summary>Проверить отсутствие точек повторного анализа.</summary>
+        /// <summary>
+        /// Проверить отсутствие точек повторного анализа.
+        /// </summary>
         /// <param name="path">Проверяемый путь.</param>
         static void DenyLink(string path)
         {
@@ -147,7 +191,9 @@ namespace RelativeProxy
                 throw new IOException("Unexpected link");
         }
 
-        /// <summary>Записывать поступающие события и заменять предыдущую часть при ротации.</summary>
+        /// <summary>
+        /// Записывать поступающие события и заменять предыдущую часть при ротации.
+        /// </summary>
         void WriteLoop()
         {
             foreach (var line in pending.GetConsumingEnumerable())
@@ -182,7 +228,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Завершить очередь и ограничить время ожидания записи.</summary>
+        /// <summary>
+        /// Завершить очередь и ограничить время ожидания записи.
+        /// </summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0)

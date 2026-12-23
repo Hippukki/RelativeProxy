@@ -4,7 +4,9 @@ using System.Linq;
 /// <remarks>Проверки редактора охватывают черновик и независимую навигацию в списках.</remarks>
 internal partial class Runner
 {
-    /// <summary>Проверить изменение черновика и переходы между страницами.</summary>
+    /// <summary>
+    /// Проверить изменение черновика и переходы между страницами.
+    /// </summary>
     static void CheckRouteEditor()
     {
         var entries = Enumerable.Range(0, 12).Select(i => new RouteEntry(false, i % 2 == 0, i + ".example"));

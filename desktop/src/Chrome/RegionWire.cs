@@ -8,43 +8,69 @@ using Microsoft.Win32.SafeHandles;
 
 namespace RelativeProxy
 {
-    /// <summary>Протокол односторонней передачи региона в Chrome.</summary>
+    /// <summary>
+    /// Протокол односторонней передачи региона в Chrome.
+    /// </summary>
     internal static class RegionWire
     {
-        /// <summary>Максимальная длина данных пакета в байтах.</summary>
+        /// <summary>
+        /// Максимальная длина данных пакета в байтах.
+        /// </summary>
         public const int Limit = 49152;
 
-        /// <summary>Разрешённый источник запросов Native Messaging.</summary>
+        /// <summary>
+        /// Разрешённый источник запросов Native Messaging.
+        /// </summary>
         public const string Origin = "chrome-extension://nlfajapgibkhmnfaagjphhkiblkjmcld/";
 
-        /// <summary>Имя приложения Native Messaging.</summary>
+        /// <summary>
+        /// Имя приложения Native Messaging.
+        /// </summary>
         public const string HostName = "com.relativeproxy.region";
 
-        /// <summary>Раздел реестра с путём к манифесту.</summary>
+        /// <summary>
+        /// Раздел реестра с путём к манифесту.
+        /// </summary>
         public const string RegistryKey = @"Software\Google\Chrome\NativeMessagingHosts\" + HostName;
 
-        /// <summary>Имя исполняемого файла моста.</summary>
+        /// <summary>
+        /// Имя исполняемого файла моста.
+        /// </summary>
         public const string RelayName = "RelativeProxy.RegionHost.exe";
 
-        /// <summary>Сообщение об ожидании Desktop.</summary>
+        /// <summary>
+        /// Сообщение об ожидании Desktop.
+        /// </summary>
         public const string Waiting = "{\"state\":\"desktop_off\"}";
 
-        /// <summary>Сообщение о прямом подключении Chrome.</summary>
+        /// <summary>
+        /// Сообщение о прямом подключении Chrome.
+        /// </summary>
         public const string Direct = "{\"state\":\"direct\"}";
 
-        /// <summary>Сообщение об отключённом туннеле.</summary>
+        /// <summary>
+        /// Сообщение об отключённом туннеле.
+        /// </summary>
         public const string Offline = "{\"state\":\"offline\"}";
 
-        /// <summary>Сообщение об ожидании региона.</summary>
+        /// <summary>
+        /// Сообщение об ожидании региона.
+        /// </summary>
         public const string Pending = "{\"state\":\"pending\"}";
 
-        /// <summary>Сообщение о недоступности региона.</summary>
+        /// <summary>
+        /// Сообщение о недоступности региона.
+        /// </summary>
         public const string Failed = "{\"state\":\"unavailable\"}";
 
-        /// <summary>Сообщение о расхождении сведений о выходе.</summary>
+        /// <summary>
+        /// Сообщение о расхождении сведений о выходе.
+        /// </summary>
         public const string Mismatch = "{\"state\":\"mismatch\"}";
 
-        /// <summary>Имя канала для текущего пользователя и сеанса Windows.</summary>
+        /// <summary>
+        /// Имя канала для текущего пользователя и сеанса Windows.
+        /// </summary>
 #if NET5_0_OR_GREATER
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 #endif
@@ -58,21 +84,27 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Получить PID клиента канала.</summary>
+        /// <summary>
+        /// Получить PID клиента канала.
+        /// </summary>
         /// <param name="handle">Дескриптор сервера.</param>
         /// <param name="pid">Полученный PID клиента.</param>
         /// <returns>Истина при успешном запросе.</returns>
         [DllImport("kernel32.dll")]
         static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle, out uint pid);
 
-        /// <summary>Получить PID сервера канала.</summary>
+        /// <summary>
+        /// Получить PID сервера канала.
+        /// </summary>
         /// <param name="handle">Дескриптор клиента.</param>
         /// <param name="pid">Полученный PID сервера.</param>
         /// <returns>Истина при успешном запросе.</returns>
         [DllImport("kernel32.dll")]
         static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle, out uint pid);
 
-        /// <summary>Запросить путь к исполняемому файлу процесса.</summary>
+        /// <summary>
+        /// Запросить путь к исполняемому файлу процесса.
+        /// </summary>
         /// <param name="process">Дескриптор процесса.</param>
         /// <param name="flags">Флаги формата пути.</param>
         /// <param name="name">Буфер для пути.</param>
@@ -82,7 +114,9 @@ namespace RelativeProxy
         static extern bool QueryFullProcessImageName(
             SafeProcessHandle process, uint flags, StringBuilder name, ref int length);
 
-        /// <summary>Открыть процесс для проверки его пути.</summary>
+        /// <summary>
+        /// Открыть процесс для проверки его пути.
+        /// </summary>
         /// <param name="access">Маска прав доступа.</param>
         /// <param name="inherit">Признак наследования дескриптора.</param>
         /// <param name="pid">PID процесса.</param>
@@ -90,7 +124,9 @@ namespace RelativeProxy
         [DllImport("kernel32.dll")]
         static extern SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
 
-        /// <summary>Проверить путь процесса на другом конце канала.</summary>
+        /// <summary>
+        /// Проверить путь процесса на другом конце канала.
+        /// </summary>
         /// <param name="handle">Дескриптор канала.</param>
         /// <param name="server">Истина для проверки клиента со стороны сервера.</param>
         /// <param name="expected">Ожидаемый путь к программе.</param>
@@ -109,7 +145,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Добавить к JSON длину сообщения в байтах.</summary>
+        /// <summary>
+        /// Добавить к JSON длину сообщения в байтах.
+        /// </summary>
         /// <param name="json">Данные региона.</param>
         /// <returns>Пакет UTF-8 с четырёхбайтовым префиксом в порядке от младшего байта.</returns>
         /// <exception cref="System.IO.InvalidDataException">Длина сообщения вне допустимого диапазона.</exception>
@@ -124,7 +162,9 @@ namespace RelativeProxy
             return packet;
         }
 
-        /// <summary>Прочитать и проверить один пакет Native Messaging.</summary>
+        /// <summary>
+        /// Прочитать и проверить один пакет Native Messaging.
+        /// </summary>
         /// <param name="input">Входной поток канала.</param>
         /// <returns>Целый пакет с проверенной длиной и кодировкой.</returns>
         /// <exception cref="System.IO.InvalidDataException">Недопустимая длина сообщения.</exception>

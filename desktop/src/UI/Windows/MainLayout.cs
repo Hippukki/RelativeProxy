@@ -7,34 +7,54 @@ namespace RelativeProxy
     /// <remarks>Компоновка выбирается по доступной ширине и высоте окна.</remarks>
     internal sealed partial class MainWindow
     {
-        /// <summary>Признак готовности элементов к размещению.</summary>
+        /// <summary>
+        /// Признак готовности элементов к размещению.
+        /// </summary>
         bool built;
 
-        /// <summary>Область выбора протокола.</summary>
+        /// <summary>
+        /// Область выбора протокола.
+        /// </summary>
         Rectangle schemeArea;
 
-        /// <summary>Область подписи профиля.</summary>
+        /// <summary>
+        /// Область подписи профиля.
+        /// </summary>
         Rectangle profileLabel;
 
-        /// <summary>Границы секции параметров.</summary>
+        /// <summary>
+        /// Границы секции параметров.
+        /// </summary>
         Rectangle section;
 
-        /// <summary>Область подсказки протокола.</summary>
+        /// <summary>
+        /// Область подсказки протокола.
+        /// </summary>
         Rectangle protocolNote;
 
-        /// <summary>Причина недоступности переключения протокола.</summary>
+        /// <summary>
+        /// Причина недоступности переключения протокола.
+        /// </summary>
         string protocolTip = "";
 
-        /// <summary>Левая граница содержимого в пикселях.</summary>
+        /// <summary>
+        /// Левая граница содержимого в пикселях.
+        /// </summary>
         int contentLeft;
 
-        /// <summary>Правая граница содержимого в пикселях.</summary>
+        /// <summary>
+        /// Правая граница содержимого в пикселях.
+        /// </summary>
         int contentRight;
 
-        /// <summary>Вертикальная координата разделителя.</summary>
+        /// <summary>
+        /// Вертикальная координата разделителя.
+        /// </summary>
         int ruleY;
 
-        /// <summary>Разместить панели и поля по размеру окна.</summary>
+        /// <summary>
+        /// Разместить панели и поля по размеру окна.
+        /// </summary>
         /// <param name="e">Сведения об изменении компоновки.</param>
         protected override void OnLayout(LayoutEventArgs e)
         {
@@ -92,7 +112,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Расположить поля подключения.</summary>
+        /// <summary>
+        /// Расположить поля подключения.
+        /// </summary>
         /// <param name="x">Левый край секции.</param>
         /// <param name="y">Верхний край секции.</param>
         /// <param name="width">Ширина секции.</param>
@@ -131,7 +153,9 @@ namespace RelativeProxy
             connect.Bounds = Area(x + testWidth + gap, y + h - buttonHeight, width - testWidth - gap, buttonHeight);
         }
 
-        /// <summary>Нарисовать подпись над полем.</summary>
+        /// <summary>
+        /// Нарисовать подпись над полем.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="field">Поле ввода.</param>
         /// <param name="text">Подпись.</param>
@@ -142,7 +166,9 @@ namespace RelativeProxy
                 Theme.Soft, 14 * scale);
         }
 
-        /// <summary>Нарисовать заголовки и пояснения формы.</summary>
+        /// <summary>
+        /// Нарисовать заголовки и пояснения формы.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {

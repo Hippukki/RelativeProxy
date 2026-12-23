@@ -9,7 +9,9 @@ using System.Text.RegularExpressions;
 /// <remarks>Проверки маршрутов сопоставляют план и фактическую конфигурацию ядра.</remarks>
 internal partial class Runner
 {
-    /// <summary>Проверить отклонение ошибочного ввода.</summary>
+    /// <summary>
+    /// Проверить отклонение ошибочного ввода.
+    /// </summary>
     /// <param name="action">Проверяемая операция.</param>
     /// <returns>Истина при ожидаемой ошибке проверки данных.</returns>
     static bool Rejected(Action action)
@@ -25,7 +27,9 @@ internal partial class Runner
         }
     }
 
-    /// <summary>Воспроизвести порядок применения правил ядра к тестовому соединению.</summary>
+    /// <summary>
+    /// Воспроизвести порядок применения правил ядра к тестовому соединению.
+    /// </summary>
     /// <param name="root">Конфигурация ядра.</param>
     /// <param name="process">Путь к программе.</param>
     /// <param name="host">Узел назначения.</param>
@@ -70,7 +74,9 @@ internal partial class Runner
         return route.GetProperty("final").GetString();
     }
 
-    /// <summary>Проверить одно строковое значение или любой элемент массива JSON.</summary>
+    /// <summary>
+    /// Проверить одно строковое значение или любой элемент массива JSON.
+    /// </summary>
     /// <param name="data">Значение поля конфигурации.</param>
     /// <param name="match">Условие совпадения.</param>
     /// <returns>Истина при наличии совпадения.</returns>
@@ -79,7 +85,9 @@ internal partial class Runner
             ? match(data.GetString())
             : data.EnumerateArray().Any(item => match(item.GetString()));
 
-    /// <summary>Сопоставить сетевые параметры и программу с условиями правила.</summary>
+    /// <summary>
+    /// Сопоставить сетевые параметры и программу с условиями правила.
+    /// </summary>
     /// <param name="rule">Правило ядра.</param>
     /// <param name="process">Путь к программе.</param>
     /// <param name="host">Узел назначения.</param>
@@ -99,7 +107,9 @@ internal partial class Runner
         return true;
     }
 
-    /// <summary>Сопоставить известное ядру имя и протокол с доменными условиями.</summary>
+    /// <summary>
+    /// Сопоставить известное ядру имя и протокол с доменными условиями.
+    /// </summary>
     /// <param name="rule">Правило ядра.</param>
     /// <param name="host">Узел назначения.</param>
     /// <param name="protocol">Распознанный протокол.</param>
@@ -118,7 +128,9 @@ internal partial class Runner
             list, x => x == host || host.EndsWith("." + x, StringComparison.Ordinal)));
     }
 
-    /// <summary>Проверить согласованность предпросмотра, настроек ядра и области Chrome.</summary>
+    /// <summary>
+    /// Проверить согласованность предпросмотра, настроек ядра и области Chrome.
+    /// </summary>
     static void CheckRouting()
     {
         CheckProfileSlots();
@@ -134,7 +146,9 @@ internal partial class Runner
         CheckSharedAddresses(profile, ip);
     }
 
-    /// <summary>Проверить уникальность названий, ключи и лимит профилей.</summary>
+    /// <summary>
+    /// Проверить уникальность названий, ключи и лимит профилей.
+    /// </summary>
     static void CheckProfileSlots()
     {
         var old = ProfileSlot.FromTarget("RelativeProxy/Desktop/1", "Вход для одного сервера Relative Proxy Desktop");
@@ -154,7 +168,9 @@ internal partial class Runner
         Check(Rejected(() => ProfileSlot.Create(all, "Over")), "Do not overwrite a full vault");
     }
 
-    /// <summary>Проверить нормализацию доменов и имён программ.</summary>
+    /// <summary>
+    /// Проверить нормализацию доменов и имён программ.
+    /// </summary>
     static void CheckRouteInputs()
     {
         Check(RouteEntry.Domain("HTTPS://ExAmple.Org:443/path?p=1") == "example.org", "Normalized URL");
@@ -174,7 +190,9 @@ internal partial class Runner
             "Literal path matching");
     }
 
-    /// <summary>Проверить совместимость формата, ограничения и восстановление плана.</summary>
+    /// <summary>
+    /// Проверить совместимость формата, ограничения и восстановление плана.
+    /// </summary>
     /// <param name="plan">Исходные правила.</param>
     /// <param name="profile">Профиль для проверки разделения маршрутов и данных входа.</param>
     static void CheckPlanStorage(TrafficPlan plan, Profile profile)
@@ -222,7 +240,9 @@ internal partial class Runner
             "No password in policy");
     }
 
-    /// <summary>Проверить набор доменов и маршрут по умолчанию в сообщении Chrome.</summary>
+    /// <summary>
+    /// Проверить набор доменов и маршрут по умолчанию в сообщении Chrome.
+    /// </summary>
     /// <param name="plan">План с правилами браузера и сайтов.</param>
     static void CheckBrowserScope(TrafficPlan plan)
     {
@@ -246,7 +266,9 @@ internal partial class Runner
         Check(RegionWire.Frame(SampleRegion().PacketFor(many)).Length <= RegionWire.Limit + 4, "Max policy within native limit");
     }
 
-    /// <summary>Проверить, что избыточное правило не меняет полный туннель.</summary>
+    /// <summary>
+    /// Проверить, что избыточное правило не меняет полный туннель.
+    /// </summary>
     /// <param name="profile">Тестовый профиль.</param>
     /// <param name="ip">Адрес прокси.</param>
     static void CheckFullTunnelWithRule(Profile profile, IPAddress ip)
@@ -258,7 +280,9 @@ internal partial class Runner
             "Redundant domain rules leave full-tunnel DNS unchanged");
     }
 
-    /// <summary>Сопоставить конфигурацию ядра и предпросмотр при обоих маршрутах по умолчанию.</summary>
+    /// <summary>
+    /// Сопоставить конфигурацию ядра и предпросмотр при обоих маршрутах по умолчанию.
+    /// </summary>
     /// <param name="plan">План с вложенными доменными исключениями.</param>
     /// <param name="profile">Тестовый профиль.</param>
     /// <param name="ip">Адрес прокси.</param>
@@ -296,7 +320,9 @@ internal partial class Runner
         }
     }
 
-    /// <summary>Проверить планы с одним правилом и фильтры раздельной маршрутизации.</summary>
+    /// <summary>
+    /// Проверить планы с одним правилом и фильтры раздельной маршрутизации.
+    /// </summary>
     /// <param name="profile">Тестовый профиль.</param>
     /// <param name="ip">Адрес прокси.</param>
     static void CheckSingleRuleRoutes(Profile profile, IPAddress ip)
@@ -320,7 +346,9 @@ internal partial class Runner
             "Deny physical by default");
     }
 
-    /// <summary>Проверить приоритет имён при общем и кешированном IP.</summary>
+    /// <summary>
+    /// Проверить приоритет имён при общем и кешированном IP.
+    /// </summary>
     /// <param name="profile">Профиль прокси.</param>
     /// <param name="ip">IP-адрес прокси.</param>
     static void CheckSharedAddresses(Profile profile, IPAddress ip)

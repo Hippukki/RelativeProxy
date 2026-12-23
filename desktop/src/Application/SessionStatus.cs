@@ -2,30 +2,44 @@ using System;
 
 namespace RelativeProxy
 {
-    /// <summary>Модель состояния подключения для главного окна.</summary>
+    /// <summary>
+    /// Модель состояния подключения для главного окна.
+    /// </summary>
     internal sealed class SessionStatus
     {
-        /// <summary>Текущий код состояния интерфейса.</summary>
+        /// <summary>
+        /// Текущий код состояния интерфейса.
+        /// </summary>
         public string Code { get; private set; } = "OFF";
 
-        /// <summary>Признак хотя бы одной успешной проверки туннеля в этом сеансе.</summary>
+        /// <summary>
+        /// Признак хотя бы одной успешной проверки туннеля в этом сеансе.
+        /// </summary>
         public bool HasBeenOnline { get; private set; }
 
-        /// <summary>Признак состояния, требующего внимания пользователя.</summary>
+        /// <summary>
+        /// Признак состояния, требующего внимания пользователя.
+        /// </summary>
         public bool IsWarning =>
             Code == "ERROR" || Code == "HELD" || Code == "UNSAFE" || Code == "RECOVER" || Code == "DEGRADED";
 
-        /// <summary>Признак отображения активной блокировки в интерфейсе.</summary>
+        /// <summary>
+        /// Признак отображения активной блокировки в интерфейсе.
+        /// </summary>
         public bool GuardActive =>
             Code == "GUARD" || Code == "AUTH" || Code == "STARTING" || Code == "ONLINE" || Code == "HELD";
 
-        /// <summary>Сбросить признак успешного подключения перед новым сеансом.</summary>
+        /// <summary>
+        /// Сбросить признак успешного подключения перед новым сеансом.
+        /// </summary>
         public void BeginSession()
         {
             HasBeenOnline = false;
         }
 
-        /// <summary>Обновить состояние и запомнить успешный выход в сеть.</summary>
+        /// <summary>
+        /// Обновить состояние и запомнить успешный выход в сеть.
+        /// </summary>
         /// <param name="code">Код состояния.</param>
         public void SetCode(string code)
         {
@@ -34,7 +48,9 @@ namespace RelativeProxy
                 HasBeenOnline = true;
         }
 
-        /// <summary>Определить необходимость восстановления после сбоя.</summary>
+        /// <summary>
+        /// Определить необходимость восстановления после сбоя.
+        /// </summary>
         /// <param name="failure">Причина остановки сеанса.</param>
         /// <returns>Истина, если фильтры Windows могли остаться активными.</returns>
         public bool RequiresRecovery(Exception failure)
@@ -44,7 +60,9 @@ namespace RelativeProxy
                 Code == "GUARD" || Code == "AUTH" || Code == "STARTING" || Code == "DEGRADED";
         }
 
-        /// <summary>Проверить, завершает ли сообщение сеанс.</summary>
+        /// <summary>
+        /// Проверить, завершает ли сообщение сеанс.
+        /// </summary>
         /// <param name="code">Код состояния.</param>
         /// <returns>Истина для штатной остановки, ошибки или запроса восстановления.</returns>
         public static bool IsTerminal(string code) =>

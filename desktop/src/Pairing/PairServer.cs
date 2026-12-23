@@ -13,46 +13,74 @@ using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
-    /// <summary>Сервер одноразовой передачи профилей и правил на телефон.</summary>
+    /// <summary>
+    /// Сервер одноразовой передачи профилей и правил на телефон.
+    /// </summary>
     internal sealed class PairServer : IDisposable
     {
-        /// <summary>Выбранная сеть обмена.</summary>
+        /// <summary>
+        /// Выбранная сеть обмена.
+        /// </summary>
         readonly PairNetwork network;
 
-        /// <summary>Слушающий сокет текущего сеанса.</summary>
+        /// <summary>
+        /// Слушающий сокет текущего сеанса.
+        /// </summary>
         readonly TcpListener listener;
 
-        /// <summary>Временный сертификат сеанса.</summary>
+        /// <summary>
+        /// Временный сертификат сеанса.
+        /// </summary>
         readonly X509Certificate2 certificate;
 
-        /// <summary>Одноразовый секрет из QR-кода.</summary>
+        /// <summary>
+        /// Одноразовый секрет из QR-кода.
+        /// </summary>
         readonly byte[] ticket = RandomBytes(32);
 
-        /// <summary>Время работы сервера.</summary>
+        /// <summary>
+        /// Время работы сервера.
+        /// </summary>
         readonly Stopwatch clock = new Stopwatch();
 
-        /// <summary>Решение пользователя о передаче.</summary>
+        /// <summary>
+        /// Решение пользователя о передаче.
+        /// </summary>
         readonly TaskCompletionSource<bool> consent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        /// <summary>Блокировка доступа к текущему соединению.</summary>
+        /// <summary>
+        /// Блокировка доступа к текущему соединению.
+        /// </summary>
         readonly object gate = new object();
 
-        /// <summary>Сокет подключившегося телефона.</summary>
+        /// <summary>
+        /// Сокет подключившегося телефона.
+        /// </summary>
         TcpClient pending;
 
-        /// <summary>Таймер завершения сеанса.</summary>
+        /// <summary>
+        /// Таймер завершения сеанса.
+        /// </summary>
         Timer timer;
 
-        /// <summary>Признак прекращения обмена.</summary>
+        /// <summary>
+        /// Признак прекращения обмена.
+        /// </summary>
         volatile bool cancelled;
 
-        /// <summary>Строка RP1 для отображения в QR-коде.</summary>
+        /// <summary>
+        /// Строка RP1 для отображения в QR-коде.
+        /// </summary>
         public string Qr { get; private set; }
 
-        /// <summary>Оставшееся время действия кода в секундах.</summary>
+        /// <summary>
+        /// Оставшееся время действия кода в секундах.
+        /// </summary>
         public int Remaining => Math.Max(0, 120 - (int)clock.Elapsed.TotalSeconds);
 
-        /// <summary>Создать случайную последовательность для сеанса.</summary>
+        /// <summary>
+        /// Создать случайную последовательность для сеанса.
+        /// </summary>
         /// <param name="count">Количество байтов.</param>
         /// <returns>Буфер случайных данных.</returns>
         static byte[] RandomBytes(int count)
@@ -63,7 +91,9 @@ namespace RelativeProxy
             return data;
         }
 
-        /// <summary>Выпустить временный сертификат для соединения с телефоном.</summary>
+        /// <summary>
+        /// Выпустить временный сертификат для соединения с телефоном.
+        /// </summary>
         /// <returns>Сертификат сеанса с закрытым ключом.</returns>
         static X509Certificate2 Identity()
         {
@@ -95,7 +125,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Открыть локальный порт и подготовить одноразовый QR-код.</summary>
+        /// <summary>
+        /// Открыть локальный порт и подготовить одноразовый QR-код.
+        /// </summary>
         /// <param name="lan">Сеть для приёма соединений.</param>
         public PairServer(PairNetwork lan)
         {
@@ -120,14 +152,18 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Подтвердить передачу до истечения срока действия кода.</summary>
+        /// <summary>
+        /// Подтвердить передачу до истечения срока действия кода.
+        /// </summary>
         public void Allow()
         {
             if (Remaining > 0 && !cancelled)
                 consent.TrySetResult(true);
         }
 
-        /// <summary>Заполнить буфер из входного потока.</summary>
+        /// <summary>
+        /// Заполнить буфер из входного потока.
+        /// </summary>
         /// <param name="stream">Поток соединения.</param>
         /// <param name="buffer">Буфер ожидаемой длины.</param>
         static void ReadAll(Stream stream, byte[] buffer)
@@ -142,7 +178,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Отправить сообщение с длиной в сетевом порядке байтов.</summary>
+        /// <summary>
+        /// Отправить сообщение с длиной в сетевом порядке байтов.
+        /// </summary>
         /// <param name="stream">Поток соединения.</param>
         /// <param name="bytes">Содержимое сообщения.</param>
         static void Frame(Stream stream, byte[] bytes)
@@ -153,7 +191,9 @@ namespace RelativeProxy
             stream.Flush();
         }
 
-        /// <summary>Дождаться телефона и передать данные после подтверждения.</summary>
+        /// <summary>
+        /// Дождаться телефона и передать данные после подтверждения.
+        /// </summary>
         /// <param name="showCode">Обработчик отображения шестизначного кода.</param>
         /// <param name="build">Функция подготовки данных после подтверждения.</param>
         /// <returns>Истина при подтверждении получения пакета телефоном.</returns>
@@ -193,7 +233,9 @@ namespace RelativeProxy
             return false;
         }
 
-        /// <summary>Установить TLS и сверить одноразовый секрет.</summary>
+        /// <summary>
+        /// Установить TLS и сверить одноразовый секрет.
+        /// </summary>
         /// <param name="tls">Защищённый поток соединения с телефоном.</param>
         /// <returns>Истина, если телефон подтвердил секрет из QR-кода.</returns>
         bool AcceptTicket(SslStream tls)
@@ -212,7 +254,9 @@ namespace RelativeProxy
             catch (AuthenticationException) { return false; }
         }
 
-        /// <summary>Показать код и отправить выбранные данные после согласия.</summary>
+        /// <summary>
+        /// Показать код и отправить выбранные данные после согласия.
+        /// </summary>
         /// <param name="tls">Защищённый поток соединения с телефоном.</param>
         /// <param name="showCode">Обработчик отображения шестизначного кода.</param>
         /// <param name="build">Функция подготовки данных после подтверждения.</param>
@@ -237,7 +281,9 @@ namespace RelativeProxy
             return tls.ReadByte() == 1;
         }
 
-        /// <summary>Отменить ожидание подтверждения и закрыть сокеты.</summary>
+        /// <summary>
+        /// Отменить ожидание подтверждения и закрыть сокеты.
+        /// </summary>
         public void Dispose()
         {
             lock (gate)

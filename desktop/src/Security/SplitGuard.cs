@@ -8,52 +8,80 @@ namespace RelativeProxy
     /// <remarks>В раздельном режиме исключения приложений устанавливаются на слое авторизации соединений.</remarks>
     internal static partial class Guard
     {
-        /// <summary>Слой авторизации исходящих подключений IPv4.</summary>
+        /// <summary>
+        /// Слой авторизации исходящих подключений IPv4.
+        /// </summary>
         internal static readonly Guid Connect4 = new Guid("c38d57d1-05a7-4c33-904f-7fbceee60e82");
 
-        /// <summary>Слой авторизации исходящих подключений IPv6.</summary>
+        /// <summary>
+        /// Слой авторизации исходящих подключений IPv6.
+        /// </summary>
         internal static readonly Guid Connect6 = new Guid("4a72393b-319f-44bc-84c3-ba54dcb3b6b4");
 
-        /// <summary>Ключ идентификатора программы в WFP.</summary>
+        /// <summary>
+        /// Ключ идентификатора программы в WFP.
+        /// </summary>
         internal static readonly Guid AppId = new Guid("d78e1e87-8644-4ea5-9437-d809ecefc971");
 
-        /// <summary>Структура сеанса WFP для Windows x64.</summary>
+        /// <summary>
+        /// Структура сеанса WFP для Windows x64.
+        /// </summary>
         [StructLayout(LayoutKind.Sequential)]
         struct SessionInfo
         {
-            /// <summary>Идентификатор сеанса.</summary>
+            /// <summary>
+            /// Идентификатор сеанса.
+            /// </summary>
             public Guid Key;
 
-            /// <summary>Название и описание сеанса.</summary>
+            /// <summary>
+            /// Название и описание сеанса.
+            /// </summary>
             public Display Display;
 
-            /// <summary>Флаги времени жизни сеанса.</summary>
+            /// <summary>
+            /// Флаги времени жизни сеанса.
+            /// </summary>
             public uint Flags;
 
-            /// <summary>Время ожидания блокировки транзакции в миллисекундах.</summary>
+            /// <summary>
+            /// Время ожидания блокировки транзакции в миллисекундах.
+            /// </summary>
             public uint Timeout;
 
-            /// <summary>Идентификатор процесса.</summary>
+            /// <summary>
+            /// Идентификатор процесса.
+            /// </summary>
             public uint Pid;
 
-            /// <summary>Идентификатор безопасности пользователя.</summary>
+            /// <summary>
+            /// Идентификатор безопасности пользователя.
+            /// </summary>
             public IntPtr Sid;
 
-            /// <summary>Указатель на имя пользователя.</summary>
+            /// <summary>
+            /// Указатель на имя пользователя.
+            /// </summary>
             public IntPtr Username;
 
-            /// <summary>Признак сеанса режима ядра.</summary>
+            /// <summary>
+            /// Признак сеанса режима ядра.
+            /// </summary>
             public int Kernel;
         }
 
-        /// <summary>Запросить идентификатор приложения WFP.</summary>
+        /// <summary>
+        /// Запросить идентификатор приложения WFP.
+        /// </summary>
         /// <param name="path">Полный путь к программе.</param>
         /// <param name="blob">Адрес буфера идентификатора.</param>
         /// <returns>Ноль при успехе или код ошибки WFP.</returns>
         [DllImport("fwpuclnt.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
         static extern uint FwpmGetAppIdFromFileName0(string path, out IntPtr blob);
 
-        /// <summary>Разрешить сетевому ядру открывать исходящие соединения.</summary>
+        /// <summary>
+        /// Разрешить сетевому ядру открывать исходящие соединения.
+        /// </summary>
         /// <param name="h">Дескриптор динамического сеанса.</param>
         /// <param name="path">Путь к проверенному ядру.</param>
         static void EngineRules(IntPtr h, string path)
@@ -77,7 +105,9 @@ namespace RelativeProxy
             finally { FwpmFreeMemory0(ref id); }
         }
 
-        /// <summary>Перенести политику блокировки на слои авторизации приложений.</summary>
+        /// <summary>
+        /// Перенести политику блокировки на слои авторизации приложений.
+        /// </summary>
         /// <param name="ip">IP-адрес прокси.</param>
         /// <param name="port">Порт прокси.</param>
         /// <param name="luid">Идентификатор интерфейса TUN.</param>
@@ -92,7 +122,9 @@ namespace RelativeProxy
             return rules;
         }
 
-        /// <summary>Атомарно заменить начальные фильтры и выдать ядру временное разрешение.</summary>
+        /// <summary>
+        /// Атомарно заменить начальные фильтры и выдать ядру временное разрешение.
+        /// </summary>
         /// <param name="luid">Идентификатор TUN.</param>
         /// <param name="ip">Адрес прокси.</param>
         /// <param name="port">Порт прокси.</param>
@@ -118,7 +150,9 @@ namespace RelativeProxy
             return AllowEngine(engine);
         }
 
-        /// <summary>Открыть динамический сеанс для временных разрешений ядра.</summary>
+        /// <summary>
+        /// Открыть динамический сеанс для временных разрешений ядра.
+        /// </summary>
         /// <param name="path">Путь к проверенному исполняемому файлу.</param>
         /// <returns>Владелец сеанса на время работы ядра.</returns>
         static EngineLease AllowEngine(string path)
@@ -149,7 +183,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить раздельные маршруты с обязательным откатом.</summary>
+        /// <summary>
+        /// Проверить раздельные маршруты с обязательным откатом.
+        /// </summary>
         /// <param name="luid">Идентификатор интерфейса TUN.</param>
         /// <param name="path">Полный путь к сетевому ядру.</param>
         public static void CheckSplit(ulong luid, string path)

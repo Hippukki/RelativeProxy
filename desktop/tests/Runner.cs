@@ -7,13 +7,19 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 
-/// <summary>Исполнитель проверок клиентской логики и локального обмена.</summary>
+/// <summary>
+/// Исполнитель проверок клиентской логики и локального обмена.
+/// </summary>
 internal partial class Runner
 {
-    /// <summary>Число выполненных утверждений.</summary>
+    /// <summary>
+    /// Число выполненных утверждений.
+    /// </summary>
     static int checks;
 
-    /// <summary>Проверить условие теста.</summary>
+    /// <summary>
+    /// Проверить условие теста.
+    /// </summary>
     /// <param name="good">Ожидаемое истинное условие.</param>
     /// <param name="reason">Пояснение при нарушении.</param>
     static void Check(bool good, string reason)
@@ -23,7 +29,9 @@ internal partial class Runner
         checks++;
     }
 
-    /// <summary>Создать профиль с демонстрационными реквизитами.</summary>
+    /// <summary>
+    /// Создать профиль с демонстрационными реквизитами.
+    /// </summary>
     /// <param name="scheme">Протокол.</param>
     /// <param name="host">Адрес.</param>
     /// <param name="port">Порт.</param>
@@ -36,7 +44,9 @@ internal partial class Runner
         return new Profile(scheme, host, port, user, password);
     }
 
-    /// <summary>Проверить переходы состояний и необходимость восстановления.</summary>
+    /// <summary>
+    /// Проверить переходы состояний и необходимость восстановления.
+    /// </summary>
     static void CheckSessionStatus()
     {
         var status = new SessionStatus();
@@ -61,7 +71,9 @@ internal partial class Runner
         Check(!SessionStatus.IsTerminal("HELD"), "Blocked worker still awaits an explicit stop");
     }
 
-    /// <summary>Проверить результаты и периоды контрольных запросов.</summary>
+    /// <summary>
+    /// Проверить результаты и периоды контрольных запросов.
+    /// </summary>
     static void CheckHealth()
     {
         const ulong tun = 0x100000026UL;
@@ -140,7 +152,9 @@ internal partial class Runner
         Check(cancelled, "Abort TLS on disconnect");
     }
 
-    /// <summary>Проверить состав журнала, ограничение частоты и ротацию файлов.</summary>
+    /// <summary>
+    /// Проверить состав журнала, ограничение частоты и ротацию файлов.
+    /// </summary>
     static void CheckJournal()
     {
         Diagnostic parsed;
@@ -226,7 +240,9 @@ internal partial class Runner
         finally { Directory.Delete(dir, true); }
     }
 
-    /// <summary>Подготовить результат определения тестового региона.</summary>
+    /// <summary>
+    /// Подготовить результат определения тестового региона.
+    /// </summary>
     /// <param name="body">Ответ GeoJS или <see langword="null"/> для типового ответа.</param>
     /// <returns>Результат проверки региона.</returns>
     static RegionData SampleRegion(string body = null)
@@ -234,11 +250,15 @@ internal partial class Runner
         return RegionData.Parse(Encoding.UTF8.GetBytes(body ?? SampleJson), ExitInfo.Decode("203.0.113.42,NL"));
     }
 
-    /// <summary>Тестовый ответ с координатами Амстердама.</summary>
+    /// <summary>
+    /// Тестовый ответ с координатами Амстердама.
+    /// </summary>
     const string SampleJson = "{\"ip\":\"203.0.113.42\",\"country_code\":\"NL\",\"timezone\":\"Europe/Amsterdam\"," +
         "\"latitude\":\"52.37\",\"longitude\":\"4.895\",\"accuracy\":20,\"ignored\":\"do not send\"}";
 
-    /// <summary>Проверить границы данных региона и протокол Chrome.</summary>
+    /// <summary>
+    /// Проверить границы данных региона и протокол Chrome.
+    /// </summary>
     static void CheckRegion()
     {
         var result = SampleRegion();
@@ -313,7 +333,9 @@ internal partial class Runner
         }
     }
 
-    /// <summary>Проверить обновление и отмену фоновых измерений.</summary>
+    /// <summary>
+    /// Проверить обновление и отмену фоновых измерений.
+    /// </summary>
     static void CheckReadings()
     {
         const string address = "203.0.113.42";
@@ -425,7 +447,9 @@ internal partial class Runner
         }
     }
 
-    /// <summary>Запросить сведения о выходе у локального тестового сервера.</summary>
+    /// <summary>
+    /// Запросить сведения о выходе у локального тестового сервера.
+    /// </summary>
     /// <param name="args">Порт, имя сервера и необязательная команда отмены.</param>
     /// <returns>Ноль при получении корректных сведений или единица при сбое.</returns>
     static int LocalTrace(string[] args)
@@ -451,7 +475,9 @@ internal partial class Runner
         }
     }
 
-    /// <summary>Выполнить набор тестов или выбранный вспомогательный сценарий.</summary>
+    /// <summary>
+    /// Выполнить набор тестов или выбранный вспомогательный сценарий.
+    /// </summary>
     /// <param name="args">Аргументы командной строки.</param>
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
@@ -515,7 +541,9 @@ internal partial class Runner
         return 0;
     }
 
-    /// <summary>Проверить допустимые и ошибочные параметры подключения.</summary>
+    /// <summary>
+    /// Проверить допустимые и ошибочные параметры подключения.
+    /// </summary>
     static void CheckProfileInputs()
     {
         foreach (var bad in new[] {"", "127.0.0.1", "localhost", "::1","0.0.0.0","::", "127.1", "127.0.0.01",
@@ -540,7 +568,9 @@ internal partial class Runner
                 "Both inputs reject invalid DNS labels");
     }
 
-    /// <summary>Проверить настройки полного туннеля для обоих протоколов.</summary>
+    /// <summary>
+    /// Проверить настройки полного туннеля для обоих протоколов.
+    /// </summary>
     static void CheckFullTunnel()
     {
         var pw = "пример @ \" \\ 🚀 :  ";
@@ -578,7 +608,9 @@ internal partial class Runner
         }
     }
 
-    /// <summary>Проверить ограничения фильтров для IPv4 и IPv6.</summary>
+    /// <summary>
+    /// Проверить ограничения фильтров для IPv4 и IPv6.
+    /// </summary>
     static void CheckGuardPolicy()
     {
         foreach (var addr in new[] { "192.0.2.35", "2001:db8::1" })

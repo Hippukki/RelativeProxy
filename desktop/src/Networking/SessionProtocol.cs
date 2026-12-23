@@ -4,13 +4,19 @@ using System.Text;
 
 namespace RelativeProxy
 {
-    /// <summary>Протокол двустороннего канала сетевого сеанса.</summary>
+    /// <summary>
+    /// Протокол двустороннего канала сетевого сеанса.
+    /// </summary>
     internal static class SessionProtocol
     {
-        /// <summary>Байт явного запроса на отключение.</summary>
+        /// <summary>
+        /// Байт явного запроса на отключение.
+        /// </summary>
         public const byte Stop = 0x44;
 
-        /// <summary>Отправить профиль и маршруты в сетевой процесс.</summary>
+        /// <summary>
+        /// Отправить профиль и маршруты в сетевой процесс.
+        /// </summary>
         /// <param name="pipe">Канал связи с сетевым процессом.</param>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
@@ -32,7 +38,9 @@ namespace RelativeProxy
             finally { Array.Clear(packet, 0, packet.Length); }
         }
 
-        /// <summary>Прочитать и проверить параметры сеанса.</summary>
+        /// <summary>
+        /// Прочитать и проверить параметры сеанса.
+        /// </summary>
         /// <param name="pipe">Канал главного окна.</param>
         /// <param name="profile">Восстановленный профиль.</param>
         /// <param name="plan">Восстановленный план.</param>
@@ -65,7 +73,9 @@ namespace RelativeProxy
             return true;
         }
 
-        /// <summary>Передавать сообщения обработчику до закрытия канала.</summary>
+        /// <summary>
+        /// Передавать сообщения обработчику до закрытия канала.
+        /// </summary>
         /// <param name="pipe">Канал связи с сетевым процессом.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         public static void ReadReports(Stream pipe, Action<string, string> report)
@@ -89,7 +99,9 @@ namespace RelativeProxy
                 throw new IOException("Worker stopped");
         }
 
-        /// <summary>Дождаться команды отключения.</summary>
+        /// <summary>
+        /// Дождаться команды отключения.
+        /// </summary>
         /// <param name="pipe">Канал связи с сетевым процессом.</param>
         /// <returns>Прочитанный байт или −1 при потере канала.</returns>
         public static int ReadStop(Stream pipe)

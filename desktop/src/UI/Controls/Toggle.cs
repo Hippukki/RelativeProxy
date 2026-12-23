@@ -5,16 +5,24 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Переключатель с подписью и индикацией фокуса.</summary>
+    /// <summary>
+    /// Переключатель с подписью и индикацией фокуса.
+    /// </summary>
     internal sealed class Toggle : CheckBox
     {
-        /// <summary>Масштаб переключателя.</summary>
+        /// <summary>
+        /// Масштаб переключателя.
+        /// </summary>
         readonly float scale;
 
-        /// <summary>Признак наведения указателя.</summary>
+        /// <summary>
+        /// Признак наведения указателя.
+        /// </summary>
         bool hover;
 
-        /// <summary>Создать переключатель.</summary>
+        /// <summary>
+        /// Создать переключатель.
+        /// </summary>
         /// <param name="uiScale">Масштаб интерфейса.</param>
         /// <param name="label">Подпись переключателя.</param>
         public Toggle(float uiScale, string label)
@@ -31,7 +39,9 @@ namespace RelativeProxy
                 ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
-        /// <summary>Подсветить элемент при наведении.</summary>
+        /// <summary>
+        /// Подсветить элемент при наведении.
+        /// </summary>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseEnter(EventArgs e)
         {
@@ -40,7 +50,9 @@ namespace RelativeProxy
             base.OnMouseEnter(e);
         }
 
-        /// <summary>Снять подсветку при уходе указателя.</summary>
+        /// <summary>
+        /// Снять подсветку при уходе указателя.
+        /// </summary>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseLeave(EventArgs e)
         {
@@ -49,7 +61,9 @@ namespace RelativeProxy
             base.OnMouseLeave(e);
         }
 
-        /// <summary>Показать получение фокуса.</summary>
+        /// <summary>
+        /// Показать получение фокуса.
+        /// </summary>
         /// <param name="e">Данные события.</param>
         protected override void OnGotFocus(EventArgs e)
         {
@@ -57,7 +71,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Обновить элемент после потери фокуса.</summary>
+        /// <summary>
+        /// Обновить элемент после потери фокуса.
+        /// </summary>
         /// <param name="e">Данные события.</param>
         protected override void OnLostFocus(EventArgs e)
         {
@@ -65,7 +81,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Обновить изображение при переключении.</summary>
+        /// <summary>
+        /// Обновить изображение при переключении.
+        /// </summary>
         /// <param name="e">Данные события.</param>
         protected override void OnCheckedChanged(EventArgs e)
         {
@@ -73,7 +91,9 @@ namespace RelativeProxy
             base.OnCheckedChanged(e);
         }
 
-        /// <summary>Нарисовать переключатель, подпись и фокус.</summary>
+        /// <summary>
+        /// Нарисовать переключатель, подпись и фокус.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {

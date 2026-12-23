@@ -6,34 +6,54 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Окно последних событий сеанса.</summary>
+    /// <summary>
+    /// Окно последних событий сеанса.
+    /// </summary>
     internal sealed class JournalWindow : AppWindow
     {
-        /// <summary>Источник локальных событий.</summary>
+        /// <summary>
+        /// Источник локальных событий.
+        /// </summary>
         readonly Journal journal;
 
-        /// <summary>Поле просмотра и выделения текста.</summary>
+        /// <summary>
+        /// Поле просмотра и выделения текста.
+        /// </summary>
         readonly TextBox records;
 
-        /// <summary>Кнопка показа файла в проводнике.</summary>
+        /// <summary>
+        /// Кнопка показа файла в проводнике.
+        /// </summary>
         readonly AppButton showFile;
 
-        /// <summary>Кнопка копирования видимых записей.</summary>
+        /// <summary>
+        /// Кнопка копирования видимых записей.
+        /// </summary>
         readonly AppButton copy;
 
-        /// <summary>Таймер чтения журнала.</summary>
+        /// <summary>
+        /// Таймер чтения журнала.
+        /// </summary>
         readonly Timer timer = new Timer { Interval = 800 };
 
-        /// <summary>Признак неполной записи на диск.</summary>
+        /// <summary>
+        /// Признак неполной записи на диск.
+        /// </summary>
         bool failed;
 
-        /// <summary>Число тактов до возврата подписи кнопки.</summary>
+        /// <summary>
+        /// Число тактов до возврата подписи кнопки.
+        /// </summary>
         int feedback;
 
-        /// <summary>Снимок текста, доступный для копирования.</summary>
+        /// <summary>
+        /// Снимок текста, доступный для копирования.
+        /// </summary>
         string view = "";
 
-        /// <summary>Создать окно просмотра журнала.</summary>
+        /// <summary>
+        /// Создать окно просмотра журнала.
+        /// </summary>
         /// <param name="source">Журнал текущего сеанса.</param>
         public JournalWindow(Journal source) : base(680, 534, Theme.Scale(680, 584))
         {
@@ -67,7 +87,9 @@ namespace RelativeProxy
             timer.Start();
         }
 
-        /// <summary>Скопировать отображаемые записи.</summary>
+        /// <summary>
+        /// Скопировать отображаемые записи.
+        /// </summary>
         void Copy()
         {
             try
@@ -85,7 +107,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Открыть папку и выделить файл журнала.</summary>
+        /// <summary>
+        /// Открыть папку и выделить файл журнала.
+        /// </summary>
         void ShowFile()
         {
             try
@@ -104,7 +128,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Обновить записи, сохранив текущее выделение пользователя.</summary>
+        /// <summary>
+        /// Обновить записи, сохранив текущее выделение пользователя.
+        /// </summary>
         void UpdateView()
         {
             if (feedback > 0 && --feedback == 0)
@@ -128,7 +154,9 @@ namespace RelativeProxy
             copy.Enabled = view.Length > 0;
         }
 
-        /// <summary>Нарисовать рамку и состояние записи на диск.</summary>
+        /// <summary>
+        /// Нарисовать рамку и состояние записи на диск.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -143,7 +171,9 @@ namespace RelativeProxy
                 Area(26, 414, 628, 42), failed ? Theme.Amber : Theme.Hint, 13 * scale);
         }
 
-        /// <summary>Освободить таймер просмотра.</summary>
+        /// <summary>
+        /// Освободить таймер просмотра.
+        /// </summary>
         /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {

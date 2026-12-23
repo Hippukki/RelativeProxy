@@ -5,13 +5,19 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Базовое окно с собственной рамкой и масштабированием.</summary>
+    /// <summary>
+    /// Базовое окно с собственной рамкой и масштабированием.
+    /// </summary>
     internal class AppWindow : Form
     {
-        /// <summary>Масштаб элементов окна.</summary>
+        /// <summary>
+        /// Масштаб элементов окна.
+        /// </summary>
         protected readonly float scale;
 
-        /// <summary>Перевести размер макета в пиксели.</summary>
+        /// <summary>
+        /// Перевести размер макета в пиксели.
+        /// </summary>
         /// <param name="n">Размер в единицах макета.</param>
         /// <returns>Округлённое число пикселей.</returns>
         protected int Px(float n)
@@ -19,7 +25,9 @@ namespace RelativeProxy
             return (int)Math.Round(n * scale);
         }
 
-        /// <summary>Пересчитать границы макета в экранные единицы.</summary>
+        /// <summary>
+        /// Пересчитать границы макета в экранные единицы.
+        /// </summary>
         /// <param name="x">Координата по горизонтали.</param>
         /// <param name="y">Координата по вертикали.</param>
         /// <param name="w">Ширина.</param>
@@ -30,7 +38,9 @@ namespace RelativeProxy
             return Rectangle.FromLTRB(Px(x), Px(y), Px(x + w), Px(y + h));
         }
 
-        /// <summary>Разместить элемент в окне.</summary>
+        /// <summary>
+        /// Разместить элемент в окне.
+        /// </summary>
         /// <typeparam name="T">Тип размещаемого элемента.</typeparam>
         /// <param name="c">Элемент управления.</param>
         /// <param name="x">Координата по горизонтали.</param>
@@ -45,7 +55,9 @@ namespace RelativeProxy
             return c;
         }
 
-        /// <summary>Добавить кнопку с обработчиком нажатия.</summary>
+        /// <summary>
+        /// Добавить кнопку с обработчиком нажатия.
+        /// </summary>
         /// <param name="label">Текст кнопки.</param>
         /// <param name="x">Координата по горизонтали.</param>
         /// <param name="y">Координата по вертикали.</param>
@@ -65,7 +77,9 @@ namespace RelativeProxy
             return button;
         }
 
-        /// <summary>Высота области перетаскивания в единицах макета.</summary>
+        /// <summary>
+        /// Высота области перетаскивания в единицах макета.
+        /// </summary>
         protected virtual int DragHeight
         {
             get
@@ -74,7 +88,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Настроить безрамочное окно.</summary>
+        /// <summary>
+        /// Настроить безрамочное окно.
+        /// </summary>
         /// <param name="width">Ширина макета.</param>
         /// <param name="height">Высота макета.</param>
         /// <param name="uiScale">Масштаб или ноль для автоматического выбора.</param>
@@ -96,7 +112,9 @@ namespace RelativeProxy
             ShowInTaskbar = false;
         }
 
-        /// <summary>Обработать перетаскивание за заголовок.</summary>
+        /// <summary>
+        /// Обработать перетаскивание за заголовок.
+        /// </summary>
         /// <param name="m">Сообщение Windows.</param>
         protected override void WndProc(ref Message m)
         {
@@ -109,7 +127,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Нарисовать внешнюю рамку окна.</summary>
+        /// <summary>
+        /// Нарисовать внешнюю рамку окна.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {

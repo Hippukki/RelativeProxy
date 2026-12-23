@@ -7,25 +7,39 @@ using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
-    /// <summary>Служба публикации региона через именованные каналы Windows.</summary>
+    /// <summary>
+    /// Служба публикации региона через именованные каналы Windows.
+    /// </summary>
     internal sealed class RegionPublisher : IDisposable
     {
-        /// <summary>Источник сигнала завершения публикации.</summary>
+        /// <summary>
+        /// Источник сигнала завершения публикации.
+        /// </summary>
         readonly CancellationTokenSource stop = new CancellationTokenSource();
 
-        /// <summary>Ожидаемый путь к процессу моста.</summary>
+        /// <summary>
+        /// Ожидаемый путь к процессу моста.
+        /// </summary>
         readonly string relay;
 
-        /// <summary>Имя канала пользователя.</summary>
+        /// <summary>
+        /// Имя канала пользователя.
+        /// </summary>
         readonly string name;
 
-        /// <summary>Права доступа к каналу.</summary>
+        /// <summary>
+        /// Права доступа к каналу.
+        /// </summary>
         readonly PipeSecurity acl;
 
-        /// <summary>Число подключённых процессов моста.</summary>
+        /// <summary>
+        /// Число подключённых процессов моста.
+        /// </summary>
         int users;
 
-        /// <summary>Признак открытого соединения с мостом.</summary>
+        /// <summary>
+        /// Признак открытого соединения с мостом.
+        /// </summary>
         public bool Connected
         {
             get
@@ -34,13 +48,19 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Текущее сообщение региона в JSON.</summary>
+        /// <summary>
+        /// Текущее сообщение региона в JSON.
+        /// </summary>
         public volatile string Payload = RegionWire.Offline;
 
-        /// <summary>Признак сбоя при ожидании подключения.</summary>
+        /// <summary>
+        /// Признак сбоя при ожидании подключения.
+        /// </summary>
         public volatile bool Faulted;
 
-        /// <summary>Начать приём подключений моста.</summary>
+        /// <summary>
+        /// Начать приём подключений моста.
+        /// </summary>
         /// <param name="host">Путь к исполняемому файлу моста.</param>
         public RegionPublisher(string host)
         {
@@ -54,7 +74,9 @@ namespace RelativeProxy
             Task.Run(() => Listen(token));
         }
 
-        /// <summary>Принимать и проверять подключения Chrome.</summary>
+        /// <summary>
+        /// Принимать и проверять подключения Chrome.
+        /// </summary>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Задача ожидания подключений до отмены.</returns>
         async Task Listen(CancellationToken cancel)
@@ -86,7 +108,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Передавать изменения и периодически подтверждать связь.</summary>
+        /// <summary>
+        /// Передавать изменения и периодически подтверждать связь.
+        /// </summary>
         /// <param name="pipe">Канал проверенного моста.</param>
         /// <param name="cancel">Сигнал отмены.</param>
         /// <returns>Задача публикации для одного подключения.</returns>
@@ -118,7 +142,9 @@ namespace RelativeProxy
             finally { Interlocked.Decrement(ref users); }
         }
 
-        /// <summary>Остановить приём и передачу сообщений.</summary>
+        /// <summary>
+        /// Остановить приём и передачу сообщений.
+        /// </summary>
         public void Dispose()
         {
             Payload = RegionWire.Offline;

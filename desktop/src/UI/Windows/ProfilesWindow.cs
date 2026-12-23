@@ -4,46 +4,74 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Окно выбора и переименования профилей.</summary>
+    /// <summary>
+    /// Окно выбора и переименования профилей.
+    /// </summary>
     internal sealed class ProfilesWindow : AppWindow
     {
-        /// <summary>Число профилей на странице.</summary>
+        /// <summary>
+        /// Число профилей на странице.
+        /// </summary>
         const int PerPage = 5;
 
-        /// <summary>Доступные записи профилей.</summary>
+        /// <summary>
+        /// Доступные записи профилей.
+        /// </summary>
         readonly ProfileSlot[] entries;
 
-        /// <summary>Кнопки текущей страницы.</summary>
+        /// <summary>
+        /// Кнопки текущей страницы.
+        /// </summary>
         readonly AppButton[] rows = new AppButton[PerPage];
 
-        /// <summary>Кнопка перехода назад.</summary>
+        /// <summary>
+        /// Кнопка перехода назад.
+        /// </summary>
         readonly AppButton previous;
 
-        /// <summary>Кнопка перехода вперёд.</summary>
+        /// <summary>
+        /// Кнопка перехода вперёд.
+        /// </summary>
         readonly AppButton next;
 
-        /// <summary>Кнопка подтверждения выбора.</summary>
+        /// <summary>
+        /// Кнопка подтверждения выбора.
+        /// </summary>
         readonly AppButton choose;
 
-        /// <summary>Кнопка переименования.</summary>
+        /// <summary>
+        /// Кнопка переименования.
+        /// </summary>
         readonly AppButton rename;
 
-        /// <summary>Поле нового названия.</summary>
+        /// <summary>
+        /// Поле нового названия.
+        /// </summary>
         readonly TextBox name;
 
-        /// <summary>Начальные параметры нового профиля.</summary>
+        /// <summary>
+        /// Начальные параметры нового профиля.
+        /// </summary>
         readonly Profile draft;
 
-        /// <summary>Выбранная строка списка.</summary>
+        /// <summary>
+        /// Выбранная строка списка.
+        /// </summary>
         ProfileSlot current;
 
-        /// <summary>Номер страницы с нуля.</summary>
+        /// <summary>
+        /// Номер страницы с нуля.
+        /// </summary>
         int page;
 
-        /// <summary>Подтверждённая пользователем запись профиля.</summary>
+        /// <summary>
+        /// Подтверждённая пользователем запись профиля.
+        /// </summary>
         public ProfileSlot Selected { get; private set; }
 
-        /// <summary>Открыть список с выбранным профилем.</summary>
+        /// <summary>
+        /// Открыть список с выбранным профилем.
+        /// </summary>
         /// <param name="slots">Доступные записи.</param>
         /// <param name="active">Текущая запись.</param>
         /// <param name="input">Черновик нового профиля.</param>
@@ -85,7 +113,9 @@ namespace RelativeProxy
             RefreshList();
         }
 
-        /// <summary>Выбрать профиль на текущей странице.</summary>
+        /// <summary>
+        /// Выбрать профиль на текущей странице.
+        /// </summary>
         /// <param name="index">Индекс строки.</param>
         void SelectRow(int index)
         {
@@ -93,7 +123,9 @@ namespace RelativeProxy
             RefreshList();
         }
 
-        /// <summary>Обновить строки и кнопки навигации.</summary>
+        /// <summary>
+        /// Обновить строки и кнопки навигации.
+        /// </summary>
         void RefreshList()
         {
             int start = page * PerPage;
@@ -117,7 +149,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Изменить название с сохранением ключа профиля.</summary>
+        /// <summary>
+        /// Изменить название с сохранением ключа профиля.
+        /// </summary>
         void Rename()
         {
             try
@@ -137,7 +171,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Создать профиль и вернуть его основному окну.</summary>
+        /// <summary>
+        /// Создать профиль и вернуть его основному окну.
+        /// </summary>
         void New()
         {
             using (var form = new NewProfileWindow(entries, draft))
@@ -148,14 +184,18 @@ namespace RelativeProxy
                 }
         }
 
-        /// <summary>Подтвердить выбор текущей записи.</summary>
+        /// <summary>
+        /// Подтвердить выбор текущей записи.
+        /// </summary>
         void Use()
         {
             Selected = current;
             DialogResult = DialogResult.OK;
         }
 
-        /// <summary>Нарисовать заголовок, навигацию и подсказки списка.</summary>
+        /// <summary>
+        /// Нарисовать заголовок, навигацию и подсказки списка.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {

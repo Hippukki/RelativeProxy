@@ -6,13 +6,19 @@ using static RelativeProxy.JsonData;
 
 namespace RelativeProxy
 {
-    /// <summary>Сериализатор пакета RP1 для импорта в Android.</summary>
+    /// <summary>
+    /// Сериализатор пакета RP1 для импорта в Android.
+    /// </summary>
     internal static class TransferPacket
     {
-        /// <summary>Предельный размер передаваемого пакета в байтах.</summary>
+        /// <summary>
+        /// Предельный размер передаваемого пакета в байтах.
+        /// </summary>
         const int MaxBytes = 524288;
 
-        /// <summary>Собрать пакет переноса с выбранными профилями.</summary>
+        /// <summary>
+        /// Собрать пакет переноса с выбранными профилями.
+        /// </summary>
         /// <param name="profiles">Имена профилей и параметры подключения.</param>
         /// <param name="rules">План или <see langword="null"/> для сохранения правил телефона.</param>
         /// <returns>Буфер JSON, который отправитель очищает после передачи.</returns>

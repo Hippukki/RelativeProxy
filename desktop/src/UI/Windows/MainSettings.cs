@@ -7,25 +7,39 @@ namespace RelativeProxy
     /// <remarks>Выбор профиля и изменение маршрутов выполняются до запуска сеанса.</remarks>
     internal sealed partial class MainWindow
     {
-        /// <summary>Выбранный план маршрутов.</summary>
+        /// <summary>
+        /// Выбранный план маршрутов.
+        /// </summary>
         TrafficPlan plan = TrafficPlan.All;
 
-        /// <summary>Запись текущего профиля.</summary>
+        /// <summary>
+        /// Запись текущего профиля.
+        /// </summary>
         ProfileSlot selected;
 
-        /// <summary>Признак ошибки чтения маршрутов.</summary>
+        /// <summary>
+        /// Признак ошибки чтения маршрутов.
+        /// </summary>
         bool routesUnavailable;
 
-        /// <summary>Кнопка управления профилями.</summary>
+        /// <summary>
+        /// Кнопка управления профилями.
+        /// </summary>
         readonly AppButton profiles;
 
-        /// <summary>Кнопка редактора маршрутов.</summary>
+        /// <summary>
+        /// Кнопка редактора маршрутов.
+        /// </summary>
         readonly AppButton routes;
 
-        /// <summary>Подменю выбора профиля в трее.</summary>
+        /// <summary>
+        /// Подменю выбора профиля в трее.
+        /// </summary>
         readonly ToolStripMenuItem trayProfiles;
 
-        /// <summary>Загрузить сохранённый профиль и маршруты.</summary>
+        /// <summary>
+        /// Загрузить сохранённый профиль и маршруты.
+        /// </summary>
         void LoadSettings()
         {
             try
@@ -56,7 +70,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Получить данные выбранного профиля из хранилища.</summary>
+        /// <summary>
+        /// Получить данные выбранного профиля из хранилища.
+        /// </summary>
         void LoadSelected()
         {
             var current = Credentials.Load(selected);
@@ -66,7 +82,9 @@ namespace RelativeProxy
             UseSaved();
         }
 
-        /// <summary>Переключиться на сохранённый профиль.</summary>
+        /// <summary>
+        /// Переключиться на сохранённый профиль.
+        /// </summary>
         /// <param name="slot">Запись профиля в хранилище Windows.</param>
         void SelectProfile(ProfileSlot slot)
         {
@@ -93,7 +111,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Открыть управление профилями и применить выбор.</summary>
+        /// <summary>
+        /// Открыть управление профилями и применить выбор.
+        /// </summary>
         void ShowProfiles()
         {
             if (isBusy)
@@ -125,7 +145,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Обновить список профилей в трее.</summary>
+        /// <summary>
+        /// Обновить список профилей в трее.
+        /// </summary>
         void FillProfiles()
         {
             while (trayProfiles.DropDownItems.Count > 0)
@@ -159,7 +181,9 @@ namespace RelativeProxy
             trayProfiles.DropDownItems.Add(manage);
         }
 
-        /// <summary>Сохранить подтверждённые данные входа.</summary>
+        /// <summary>
+        /// Сохранить подтверждённые данные входа.
+        /// </summary>
         /// <param name="p">Профиль подключения.</param>
         void SaveLogin(Profile p)
         {
@@ -184,7 +208,9 @@ namespace RelativeProxy
             UseSaved();
         }
 
-        /// <summary>Заполнить форму сохранёнными данными и скрыть пароль.</summary>
+        /// <summary>
+        /// Заполнить форму сохранёнными данными и скрыть пароль.
+        /// </summary>
         void UseSaved()
         {
             usingSavedLogin = true;
@@ -198,7 +224,9 @@ namespace RelativeProxy
             RefreshButtons();
         }
 
-        /// <summary>Подготовить поля к замене данных входа.</summary>
+        /// <summary>
+        /// Подготовить поля к замене данных входа.
+        /// </summary>
         void EditProfile()
         {
             usingSavedLogin = false;
@@ -210,7 +238,9 @@ namespace RelativeProxy
             user.Focus();
         }
 
-        /// <summary>Удалить выбранный профиль после подтверждения.</summary>
+        /// <summary>
+        /// Удалить выбранный профиль после подтверждения.
+        /// </summary>
         void Forget()
         {
             if (isBusy || saved == null)
@@ -235,7 +265,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Получить настройки текущего подключения.</summary>
+        /// <summary>
+        /// Получить настройки текущего подключения.
+        /// </summary>
         /// <returns>Сохранённый профиль или проверенные данные формы.</returns>
         Profile ReadInput()
         {
@@ -244,7 +276,9 @@ namespace RelativeProxy
             return new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
         }
 
-        /// <summary>Открыть редактор и применить сохранённый план.</summary>
+        /// <summary>
+        /// Открыть редактор и применить сохранённый план.
+        /// </summary>
         void ShowRoutes()
         {
             using (var dialog = new RoutesWindow(plan, isBusy))
@@ -258,7 +292,9 @@ namespace RelativeProxy
                 }
         }
 
-        /// <summary>Обновить кнопки профилей и маршрутов и передать план браузеру.</summary>
+        /// <summary>
+        /// Обновить кнопки профилей и маршрутов и передать план браузеру.
+        /// </summary>
         void RefreshNavigation()
         {
             profiles.Enabled = trayProfiles.Enabled = !isBusy;

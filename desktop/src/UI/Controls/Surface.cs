@@ -1,23 +1,41 @@
 namespace RelativeProxy
 {
-    /// <summary>Варианты оформления кнопок.</summary>
+    /// <summary>
+    /// Варианты оформления кнопок.
+    /// </summary>
     internal enum Surface
     {
-        /// <summary>Основное действие.</summary>
+        /// <summary>
+        /// Основное действие.
+        /// </summary>
         Main,
-        /// <summary>Второстепенное действие.</summary>
+        /// <summary>
+        /// Второстепенное действие.
+        /// </summary>
         Secondary,
-        /// <summary>Кнопка без рамки.</summary>
+        /// <summary>
+        /// Кнопка без рамки.
+        /// </summary>
         Bare,
-        /// <summary>Вариант выбора.</summary>
+        /// <summary>
+        /// Вариант выбора.
+        /// </summary>
         Choice,
-        /// <summary>Выбранный вариант.</summary>
+        /// <summary>
+        /// Выбранный вариант.
+        /// </summary>
         ChoiceOn,
-        /// <summary>Необратимое действие.</summary>
+        /// <summary>
+        /// Необратимое действие.
+        /// </summary>
         Danger,
-        /// <summary>Действие с предупреждением.</summary>
+        /// <summary>
+        /// Действие с предупреждением.
+        /// </summary>
         Caution,
-        /// <summary>Закрытие окна.</summary>
+        /// <summary>
+        /// Закрытие окна.
+        /// </summary>
         Close
     }
 }

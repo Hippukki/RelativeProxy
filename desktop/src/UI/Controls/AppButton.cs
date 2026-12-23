@@ -5,25 +5,39 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Кнопка с масштабируемым значком и индикацией состояния.</summary>
+    /// <summary>
+    /// Кнопка с масштабируемым значком и индикацией состояния.
+    /// </summary>
     internal sealed class AppButton : Button
     {
-        /// <summary>Масштаб интерфейса.</summary>
+        /// <summary>
+        /// Масштаб интерфейса.
+        /// </summary>
         readonly float scale;
 
-        /// <summary>Признак наведения указателя.</summary>
+        /// <summary>
+        /// Признак наведения указателя.
+        /// </summary>
         bool hover;
 
-        /// <summary>Признак нажатия кнопки.</summary>
+        /// <summary>
+        /// Признак нажатия кнопки.
+        /// </summary>
         bool pressed;
 
-        /// <summary>Текущий вариант оформления.</summary>
+        /// <summary>
+        /// Текущий вариант оформления.
+        /// </summary>
         Surface style;
 
-        /// <summary>Текущий значок.</summary>
+        /// <summary>
+        /// Текущий значок.
+        /// </summary>
         Glyph icon;
 
-        /// <summary>Оформление кнопки с обновлением при изменении.</summary>
+        /// <summary>
+        /// Оформление кнопки с обновлением при изменении.
+        /// </summary>
         public Surface Style
         {
             get
@@ -37,7 +51,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Значок рядом с подписью.</summary>
+        /// <summary>
+        /// Значок рядом с подписью.
+        /// </summary>
         public Glyph IconGlyph
         {
             get
@@ -51,7 +67,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Создать кнопку с указанными подписью и оформлением.</summary>
+        /// <summary>
+        /// Создать кнопку с указанными подписью и оформлением.
+        /// </summary>
         /// <param name="s">Масштаб интерфейса.</param>
         /// <param name="text">Текст элемента.</param>
         /// <param name="surface">Оформление кнопки.</param>
@@ -78,7 +96,9 @@ namespace RelativeProxy
                 ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         }
 
-        /// <summary>Подсветить элемент при наведении.</summary>
+        /// <summary>
+        /// Подсветить элемент при наведении.
+        /// </summary>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseEnter(EventArgs e)
         {
@@ -87,7 +107,9 @@ namespace RelativeProxy
             base.OnMouseEnter(e);
         }
 
-        /// <summary>Снять подсветку при уходе указателя.</summary>
+        /// <summary>
+        /// Снять подсветку при уходе указателя.
+        /// </summary>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseLeave(EventArgs e)
         {
@@ -96,7 +118,9 @@ namespace RelativeProxy
             base.OnMouseLeave(e);
         }
 
-        /// <summary>Показать нажатие кнопки.</summary>
+        /// <summary>
+        /// Показать нажатие кнопки.
+        /// </summary>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseDown(MouseEventArgs e)
         {
@@ -105,7 +129,9 @@ namespace RelativeProxy
             base.OnMouseDown(e);
         }
 
-        /// <summary>Снять состояние нажатия кнопки.</summary>
+        /// <summary>
+        /// Снять состояние нажатия кнопки.
+        /// </summary>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseUp(MouseEventArgs e)
         {
@@ -114,7 +140,9 @@ namespace RelativeProxy
             base.OnMouseUp(e);
         }
 
-        /// <summary>Показать получение фокуса.</summary>
+        /// <summary>
+        /// Показать получение фокуса.
+        /// </summary>
         /// <param name="e">Данные события.</param>
         protected override void OnGotFocus(EventArgs e)
         {
@@ -122,7 +150,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Обновить элемент после потери фокуса.</summary>
+        /// <summary>
+        /// Обновить элемент после потери фокуса.
+        /// </summary>
         /// <param name="e">Данные события.</param>
         protected override void OnLostFocus(EventArgs e)
         {
@@ -130,7 +160,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Нарисовать фон, рамку, значок и подпись кнопки.</summary>
+        /// <summary>
+        /// Нарисовать фон, рамку, значок и подпись кнопки.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -142,7 +174,9 @@ namespace RelativeProxy
             PaintContent(g, foreground);
         }
 
-        /// <summary>Подобрать цвета для текущего состояния кнопки.</summary>
+        /// <summary>
+        /// Подобрать цвета для текущего состояния кнопки.
+        /// </summary>
         /// <param name="fill">Цвет заливки.</param>
         /// <param name="stroke">Цвет контура.</param>
         /// <param name="fg">Цвет текста и значка.</param>
@@ -196,7 +230,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Нарисовать фон, границу и индикатор фокуса.</summary>
+        /// <summary>
+        /// Нарисовать фон, границу и индикатор фокуса.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="fill">Цвет заливки.</param>
         /// <param name="stroke">Цвет контура.</param>
@@ -212,7 +248,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Разместить значок и подогнать подпись по ширине.</summary>
+        /// <summary>
+        /// Разместить значок и подогнать подпись по ширине.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="fg">Цвет текста и значка.</param>
         void PaintContent(Graphics g, Color fg)

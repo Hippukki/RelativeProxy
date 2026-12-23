@@ -7,13 +7,19 @@ using Microsoft.Win32;
 
 namespace RelativeProxy
 {
-    /// <summary>Мост Native Messaging между Desktop и расширением Chrome.</summary>
+    /// <summary>
+    /// Мост Native Messaging между Desktop и расширением Chrome.
+    /// </summary>
     internal static class RegionHost
     {
-        /// <summary>Папка исполняемого файла моста.</summary>
+        /// <summary>
+        /// Папка исполняемого файла моста.
+        /// </summary>
         static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
 
-        /// <summary>Проверить регистрацию текущего экземпляра моста.</summary>
+        /// <summary>
+        /// Проверить регистрацию текущего экземпляра моста.
+        /// </summary>
         /// <returns>Истина, если реестр указывает на его манифест.</returns>
         static bool Registered()
         {
@@ -21,7 +27,9 @@ namespace RelativeProxy
             return string.Equals(path, Path.Combine(Root, "host.json"), StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Отправить пакет расширению.</summary>
+        /// <summary>
+        /// Отправить пакет расширению.
+        /// </summary>
         /// <param name="output">Стандартный вывод моста.</param>
         /// <param name="packet">Пакет с префиксом длины.</param>
         static void Send(Stream output, byte[] packet)
@@ -30,7 +38,9 @@ namespace RelativeProxy
             output.Flush();
         }
 
-        /// <summary>Запустить мост для разрешённого расширения.</summary>
+        /// <summary>
+        /// Запустить мост для разрешённого расширения.
+        /// </summary>
         /// <param name="args">Аргументы Chrome с адресом расширения.</param>
         /// <returns>Ноль при штатном завершении, иначе код ошибки.</returns>
         static int Main(string[] args)
@@ -51,7 +61,9 @@ namespace RelativeProxy
             catch { return 1; }
         }
 
-        /// <summary>Передавать снимки региона до отключения браузера.</summary>
+        /// <summary>
+        /// Передавать снимки региона до отключения браузера.
+        /// </summary>
         /// <param name="output">Поток сообщений в Chrome.</param>
         /// <param name="closed">Сигнал закрытия стандартного ввода.</param>
         /// <param name="app">Полный путь к Desktop.</param>

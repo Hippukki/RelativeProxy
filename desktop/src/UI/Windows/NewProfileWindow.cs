@@ -3,40 +3,64 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Форма создания профиля прокси.</summary>
+    /// <summary>
+    /// Форма создания профиля прокси.
+    /// </summary>
     internal sealed class NewProfileWindow : AppWindow
     {
-        /// <summary>Сохранённые профили для проверки названий.</summary>
+        /// <summary>
+        /// Сохранённые профили для проверки названий.
+        /// </summary>
         readonly ProfileSlot[] slots;
 
-        /// <summary>Поле названия.</summary>
+        /// <summary>
+        /// Поле названия.
+        /// </summary>
         readonly TextBox name;
 
-        /// <summary>Поле адреса сервера.</summary>
+        /// <summary>
+        /// Поле адреса сервера.
+        /// </summary>
         readonly TextBox host;
 
-        /// <summary>Поле номера порта.</summary>
+        /// <summary>
+        /// Поле номера порта.
+        /// </summary>
         readonly TextBox port;
 
-        /// <summary>Поле логина.</summary>
+        /// <summary>
+        /// Поле логина.
+        /// </summary>
         readonly TextBox user;
 
-        /// <summary>Поле пароля.</summary>
+        /// <summary>
+        /// Поле пароля.
+        /// </summary>
         readonly TextBox pass;
 
-        /// <summary>Переключатель HTTP.</summary>
+        /// <summary>
+        /// Переключатель HTTP.
+        /// </summary>
         readonly AppButton http;
 
-        /// <summary>Переключатель HTTPS.</summary>
+        /// <summary>
+        /// Переключатель HTTPS.
+        /// </summary>
         readonly AppButton https;
 
-        /// <summary>Признак выбора HTTPS.</summary>
+        /// <summary>
+        /// Признак выбора HTTPS.
+        /// </summary>
         bool tls;
 
-        /// <summary>Сохранённая запись нового профиля.</summary>
+        /// <summary>
+        /// Сохранённая запись нового профиля.
+        /// </summary>
         public ProfileSlot CreatedSlot { get; private set; }
 
-        /// <summary>Заполнить форму создания профиля.</summary>
+        /// <summary>
+        /// Заполнить форму создания профиля.
+        /// </summary>
         /// <param name="entries">Существующие записи.</param>
         /// <param name="draft">Начальные параметры из главного окна.</param>
         public NewProfileWindow(ProfileSlot[] entries, Profile draft) : base(574, 488)
@@ -66,7 +90,9 @@ namespace RelativeProxy
             Deactivate += (sender, e) => ((ServerField)pass.Parent).Reveal(false);
         }
 
-        /// <summary>Разместить подписанное поле ввода.</summary>
+        /// <summary>
+        /// Разместить подписанное поле ввода.
+        /// </summary>
         /// <param name="title">Название поля.</param>
         /// <param name="hint">Подсказка.</param>
         /// <param name="x">Левый край.</param>
@@ -81,7 +107,9 @@ namespace RelativeProxy
             return Place(new ServerField(scale, title, hint, max, glyph, width, hidden), x, y, width, 43).Input;
         }
 
-        /// <summary>Обновить выбранный протокол.</summary>
+        /// <summary>
+        /// Обновить выбранный протокол.
+        /// </summary>
         /// <param name="secure">Признак подключения по HTTPS.</param>
         void Scheme(bool secure)
         {
@@ -90,7 +118,9 @@ namespace RelativeProxy
             https.Style = tls ? Surface.ChoiceOn : Surface.Choice;
         }
 
-        /// <summary>Проверить данные и сохранить новый профиль.</summary>
+        /// <summary>
+        /// Проверить данные и сохранить новый профиль.
+        /// </summary>
         void Save()
         {
             try
@@ -108,7 +138,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Нарисовать подписи полей и сведения о хранении данных.</summary>
+        /// <summary>
+        /// Нарисовать подписи полей и сведения о хранении данных.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {

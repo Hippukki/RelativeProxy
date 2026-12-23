@@ -5,13 +5,19 @@ using Microsoft.Win32;
 
 namespace RelativeProxy
 {
-    /// <summary>Хранилище настроек текущего пользователя Windows.</summary>
+    /// <summary>
+    /// Хранилище настроек текущего пользователя Windows.
+    /// </summary>
     internal static class UserSettings
     {
-        /// <summary>Раздел реестра клиента.</summary>
+        /// <summary>
+        /// Раздел реестра клиента.
+        /// </summary>
         const string Path = @"Software\RelativeProxy\Desktop";
 
-        /// <summary>Номер последнего выбранного профиля.</summary>
+        /// <summary>
+        /// Номер последнего выбранного профиля.
+        /// </summary>
         public static int Last
         {
             get
@@ -26,7 +32,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Прочитать и расшифровать правила.</summary>
+        /// <summary>
+        /// Прочитать и расшифровать правила.
+        /// </summary>
         /// <returns>Сохранённые маршруты или полный туннель при отсутствии настроек.</returns>
         public static TrafficPlan Read()
         {
@@ -43,7 +51,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Зашифровать и сохранить правила для текущего пользователя.</summary>
+        /// <summary>
+        /// Зашифровать и сохранить правила для текущего пользователя.
+        /// </summary>
         /// <param name="plan">Правила маршрутизации.</param>
         public static void Save(TrafficPlan plan)
         {

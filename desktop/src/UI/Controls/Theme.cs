@@ -5,46 +5,74 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Палитра и средства рисования интерфейса.</summary>
+    /// <summary>
+    /// Палитра и средства рисования интерфейса.
+    /// </summary>
     internal static class Theme
     {
-        /// <summary>Основной фон.</summary>
+        /// <summary>
+        /// Основной фон.
+        /// </summary>
         public static readonly Color Ink = Rgb(12, 18, 30);
 
-        /// <summary>Фон панелей.</summary>
+        /// <summary>
+        /// Фон панелей.
+        /// </summary>
         public static readonly Color Box = Rgb(20, 29, 44);
 
-        /// <summary>Фон выделенных элементов.</summary>
+        /// <summary>
+        /// Фон выделенных элементов.
+        /// </summary>
         public static readonly Color Raised = Rgb(30, 43, 61);
 
-        /// <summary>Цвет границ.</summary>
+        /// <summary>
+        /// Цвет границ.
+        /// </summary>
         public static readonly Color Stroke = Rgb(47, 62, 81);
 
-        /// <summary>Основной цвет текста.</summary>
+        /// <summary>
+        /// Основной цвет текста.
+        /// </summary>
         public static readonly Color Text = Rgb(244, 248, 255);
 
-        /// <summary>Цвет второстепенного текста.</summary>
+        /// <summary>
+        /// Цвет второстепенного текста.
+        /// </summary>
         public static readonly Color Soft = Rgb(189, 203, 222);
 
-        /// <summary>Цвет подсказок.</summary>
+        /// <summary>
+        /// Цвет подсказок.
+        /// </summary>
         public static readonly Color Hint = Rgb(143, 161, 185);
 
-        /// <summary>Цвет основного действия и успешного состояния.</summary>
+        /// <summary>
+        /// Цвет основного действия и успешного состояния.
+        /// </summary>
         public static readonly Color Mint = Rgb(64, 238, 197);
 
-        /// <summary>Цвет текста на ярком фоне.</summary>
+        /// <summary>
+        /// Цвет текста на ярком фоне.
+        /// </summary>
         public static readonly Color Deep = Rgb(4, 45, 43);
 
-        /// <summary>Цвет предупреждения.</summary>
+        /// <summary>
+        /// Цвет предупреждения.
+        /// </summary>
         public static readonly Color Amber = Rgb(255, 191, 110);
 
-        /// <summary>Цвет ошибки.</summary>
+        /// <summary>
+        /// Цвет ошибки.
+        /// </summary>
         public static readonly Color Rose = Rgb(255, 134, 148);
 
-        /// <summary>Цвет информационного акцента.</summary>
+        /// <summary>
+        /// Цвет информационного акцента.
+        /// </summary>
         public static readonly Color Sky = Rgb(112, 187, 255);
 
-        /// <summary>Создать непрозрачный цвет.</summary>
+        /// <summary>
+        /// Создать непрозрачный цвет.
+        /// </summary>
         /// <param name="r">Красная составляющая.</param>
         /// <param name="g">Зелёная составляющая.</param>
         /// <param name="b">Синяя составляющая.</param>
@@ -54,7 +82,9 @@ namespace RelativeProxy
             return Color.FromArgb(r, g, b);
         }
 
-        /// <summary>Смешать два цвета.</summary>
+        /// <summary>
+        /// Смешать два цвета.
+        /// </summary>
         /// <param name="a">Начальный цвет.</param>
         /// <param name="b">Конечный цвет.</param>
         /// <param name="t">Доля конечного цвета от нуля до единицы.</param>
@@ -64,7 +94,9 @@ namespace RelativeProxy
             return Rgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
         }
 
-        /// <summary>Создать шрифт интерфейса.</summary>
+        /// <summary>
+        /// Создать шрифт интерфейса.
+        /// </summary>
         /// <param name="size">Размер в пикселях.</param>
         /// <param name="bold">Признак полужирного начертания.</param>
         /// <returns>Шрифт, который нужно освободить после рисования.</returns>
@@ -73,7 +105,9 @@ namespace RelativeProxy
             return new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
         }
 
-        /// <summary>Подобрать масштаб по плотности экрана и рабочей области.</summary>
+        /// <summary>
+        /// Подобрать масштаб по плотности экрана и рабочей области.
+        /// </summary>
         /// <param name="width">Ширина макета.</param>
         /// <param name="height">Высота макета.</param>
         /// <returns>Коэффициент масштабирования.</returns>
@@ -84,7 +118,9 @@ namespace RelativeProxy
                 return Math.Min(g.DpiX / 96f, Math.Min((area.Width - 16) / (float)width, (area.Height - 16) / (float)height));
         }
 
-        /// <summary>Построить контур со скруглёнными углами.</summary>
+        /// <summary>
+        /// Построить контур со скруглёнными углами.
+        /// </summary>
         /// <param name="r">Границы фигуры.</param>
         /// <param name="radius">Радиус скругления.</param>
         /// <returns>Замкнутый графический контур.</returns>
@@ -100,7 +136,9 @@ namespace RelativeProxy
             return p;
         }
 
-        /// <summary>Вычислить границы рамки с учётом толщины линии.</summary>
+        /// <summary>
+        /// Вычислить границы рамки с учётом толщины линии.
+        /// </summary>
         /// <param name="w">Ширина области.</param>
         /// <param name="h">Высота области.</param>
         /// <param name="stroke">Толщина обводки.</param>
@@ -111,7 +149,9 @@ namespace RelativeProxy
             return new RectangleF(m, m, Math.Max(1, w - 1 - 2 * m), Math.Max(1, h - 1 - 2 * m));
         }
 
-        /// <summary>Нарисовать прямоугольник со скруглением.</summary>
+        /// <summary>
+        /// Нарисовать прямоугольник со скруглением.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="r">Границы фигуры.</param>
         /// <param name="radius">Радиус углов.</param>
@@ -131,7 +171,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Нарисовать заполненный круг.</summary>
+        /// <summary>
+        /// Нарисовать заполненный круг.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="x">Координата по горизонтали.</param>
         /// <param name="y">Координата по вертикали.</param>
@@ -143,7 +185,9 @@ namespace RelativeProxy
                 g.FillEllipse(b, x - radius, y - radius, 2 * radius, 2 * radius);
         }
 
-        /// <summary>Провести отрезок.</summary>
+        /// <summary>
+        /// Провести отрезок.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="c">Цвет линии.</param>
         /// <param name="x">Начальная абсцисса.</param>
@@ -157,16 +201,24 @@ namespace RelativeProxy
                 g.DrawLine(p, x, y, x2, y2);
         }
 
-        /// <summary>Базовые параметры вывода текста без полей и мнемоник.</summary>
+        /// <summary>
+        /// Базовые параметры вывода текста без полей и мнемоник.
+        /// </summary>
         public const TextFormatFlags Base = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
 
-        /// <summary>Однострочный вывод с многоточием.</summary>
+        /// <summary>
+        /// Однострочный вывод с многоточием.
+        /// </summary>
         public const TextFormatFlags Row = Base | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
 
-        /// <summary>Перенос текста по словам.</summary>
+        /// <summary>
+        /// Перенос текста по словам.
+        /// </summary>
         public const TextFormatFlags Wrap = Base | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis;
 
-        /// <summary>Нарисовать текст в заданных границах.</summary>
+        /// <summary>
+        /// Нарисовать текст в заданных границах.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="value">Текст для вывода.</param>
         /// <param name="bounds">Область текста.</param>
@@ -181,7 +233,9 @@ namespace RelativeProxy
                 TextRenderer.DrawText(g, value, f, bounds, c, flags);
         }
 
-        /// <summary>Подобрать размер шрифта по ширине строки.</summary>
+        /// <summary>
+        /// Подобрать размер шрифта по ширине строки.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="value">Измеряемый текст.</param>
         /// <param name="width">Доступная ширина.</param>
@@ -198,7 +252,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Нарисовать значок относительно его центра.</summary>
+        /// <summary>
+        /// Нарисовать значок относительно его центра.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="glyph">Вид значка.</param>
         /// <param name="cx">Абсцисса центра.</param>

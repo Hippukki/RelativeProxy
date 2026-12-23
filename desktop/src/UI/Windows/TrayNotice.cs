@@ -4,19 +4,29 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Временное предупреждение в трее без захвата фокуса.</summary>
+    /// <summary>
+    /// Временное предупреждение в трее без захвата фокуса.
+    /// </summary>
     internal sealed class TrayNotice : AppWindow
     {
-        /// <summary>Таймер автоматического закрытия.</summary>
+        /// <summary>
+        /// Таймер автоматического закрытия.
+        /// </summary>
         readonly Timer timer = new Timer { Interval = 9000 };
 
-        /// <summary>Заголовок уведомления.</summary>
+        /// <summary>
+        /// Заголовок уведомления.
+        /// </summary>
         readonly string heading;
 
-        /// <summary>Пояснение к состоянию соединения.</summary>
+        /// <summary>
+        /// Пояснение к состоянию соединения.
+        /// </summary>
         readonly string body;
 
-        /// <summary>Высота зоны перетаскивания.</summary>
+        /// <summary>
+        /// Высота зоны перетаскивания.
+        /// </summary>
         protected override int DragHeight
         {
             get
@@ -25,7 +35,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Признак показа без активации.</summary>
+        /// <summary>
+        /// Признак показа без активации.
+        /// </summary>
         protected override bool ShowWithoutActivation
         {
             get
@@ -34,7 +46,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Параметры окна уведомления Windows.</summary>
+        /// <summary>
+        /// Параметры окна уведомления Windows.
+        /// </summary>
         protected override CreateParams CreateParams
         {
             get
@@ -45,7 +59,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Показать уведомление со ссылкой на главное окно.</summary>
+        /// <summary>
+        /// Показать уведомление со ссылкой на главное окно.
+        /// </summary>
         /// <param name="title">Заголовок.</param>
         /// <param name="text">Пояснение.</param>
         /// <param name="open">Команда открытия клиента.</param>
@@ -72,7 +88,9 @@ namespace RelativeProxy
             timer.Start();
         }
 
-        /// <summary>Нарисовать предупреждение.</summary>
+        /// <summary>
+        /// Нарисовать предупреждение.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -84,7 +102,9 @@ namespace RelativeProxy
             Theme.Write(g, body, Area(20, 82, 360, 64), Theme.Soft, 14 * scale, false, Theme.Wrap);
         }
 
-        /// <summary>Освободить таймер уведомления.</summary>
+        /// <summary>
+        /// Освободить таймер уведомления.
+        /// </summary>
         /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {

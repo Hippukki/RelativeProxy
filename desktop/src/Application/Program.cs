@@ -17,19 +17,29 @@ using Microsoft.Win32;
 
 namespace RelativeProxy
 {
-    /// <summary>Точка входа Windows-клиента и его сетевого процесса.</summary>
+    /// <summary>
+    /// Точка входа Windows-клиента и его сетевого процесса.
+    /// </summary>
     internal static class Program
     {
-        /// <summary>Заголовок приложения.</summary>
+        /// <summary>
+        /// Заголовок приложения.
+        /// </summary>
         public const string Title = "Relative Proxy Desktop";
 
-        /// <summary>Раздел автозагрузки текущего пользователя.</summary>
+        /// <summary>
+        /// Раздел автозагрузки текущего пользователя.
+        /// </summary>
         const string AutoRun = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
-        /// <summary>Имя записи Relative Proxy в автозагрузке.</summary>
+        /// <summary>
+        /// Имя записи Relative Proxy в автозагрузке.
+        /// </summary>
         const string AutoKey = "RelativeProxyDesktop";
 
-        /// <summary>Команда запуска в области уведомлений.</summary>
+        /// <summary>
+        /// Команда запуска в области уведомлений.
+        /// </summary>
         static string AutoCommand
         {
             get
@@ -38,7 +48,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Управление запуском клиента при входе пользователя.</summary>
+        /// <summary>
+        /// Управление запуском клиента при входе пользователя.
+        /// </summary>
         /// <value>Истина, если команда автозапуска ведёт к текущей установке.</value>
         public static bool Auto
         {
@@ -59,7 +71,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить права текущего процесса.</summary>
+        /// <summary>
+        /// Проверить права текущего процесса.
+        /// </summary>
         /// <returns>Истина при наличии прав администратора.</returns>
         internal static bool Admin()
         {
@@ -67,7 +81,9 @@ namespace RelativeProxy
                 return new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator);
         }
 
-        /// <summary>Снять сетевую блокировку после подтверждения.</summary>
+        /// <summary>
+        /// Снять сетевую блокировку после подтверждения.
+        /// </summary>
         /// <returns>Ноль при успехе, 2 при отказе пользователя или код ошибки запуска.</returns>
         internal static int Recover()
         {
@@ -85,7 +101,9 @@ namespace RelativeProxy
             return 0;
         }
 
-        /// <summary>Выбрать режим запуска и передать ему управление.</summary>
+        /// <summary>
+        /// Выбрать режим запуска и передать ему управление.
+        /// </summary>
         /// <param name="args">Аргументы командной строки.</param>
         /// <returns>Код завершения выбранного режима.</returns>
         [STAThread]
@@ -134,7 +152,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Запустить служебную команду от имени администратора.</summary>
+        /// <summary>
+        /// Запустить служебную команду от имени администратора.
+        /// </summary>
         /// <param name="command">Ключ режима запуска.</param>
         /// <returns>Код завершения процесса либо 1 при неудачном запуске.</returns>
         static int RunElevated(string command)
@@ -148,7 +168,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить оба набора фильтров с откатом изменений.</summary>
+        /// <summary>
+        /// Проверить оба набора фильтров с откатом изменений.
+        /// </summary>
         /// <returns>Код завершения проверки WFP.</returns>
         static int CheckGuard()
         {
@@ -172,7 +194,9 @@ namespace RelativeProxy
             return 0;
         }
 
-        /// <summary>Проверить ядро и две конфигурации без открытия туннеля.</summary>
+        /// <summary>
+        /// Проверить ядро и две конфигурации без открытия туннеля.
+        /// </summary>
         /// <returns>Ноль после успешной проверки.</returns>
         static int CheckFiles()
         {
@@ -186,7 +210,9 @@ namespace RelativeProxy
             return 0;
         }
 
-        /// <summary>Открыть главное окно или активировать ранее запущенный клиент.</summary>
+        /// <summary>
+        /// Открыть главное окно или активировать ранее запущенный клиент.
+        /// </summary>
         /// <param name="minimized">Признак запуска в области уведомлений.</param>
         /// <returns>Ноль при штатном завершении.</returns>
         static int RunDesktop(bool minimized)

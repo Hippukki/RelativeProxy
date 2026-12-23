@@ -8,16 +8,24 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Измеритель времени установки TCP-соединения с прокси.</summary>
+    /// <summary>
+    /// Измеритель времени установки TCP-соединения с прокси.
+    /// </summary>
     internal sealed class ProxyTiming
     {
-        /// <summary>Локальный адрес физического подключения.</summary>
+        /// <summary>
+        /// Локальный адрес физического подключения.
+        /// </summary>
         readonly IPAddress source;
 
-        /// <summary>Длительность первого подключения в миллисекундах.</summary>
+        /// <summary>
+        /// Длительность первого подключения в миллисекундах.
+        /// </summary>
         public readonly int Milliseconds;
 
-        /// <summary>Зафиксировать параметры первого соединения.</summary>
+        /// <summary>
+        /// Зафиксировать параметры первого соединения.
+        /// </summary>
         /// <param name="local">Локальная конечная точка до запуска TUN.</param>
         /// <param name="ms">Задержка в миллисекундах.</param>
         public ProxyTiming(IPEndPoint local, long ms)
@@ -26,7 +34,9 @@ namespace RelativeProxy
             Milliseconds = (int)Math.Min(int.MaxValue, Math.Max(1L, ms));
         }
 
-        /// <summary>Найти интерфейс первоначального подключения.</summary>
+        /// <summary>
+        /// Найти интерфейс первоначального подключения.
+        /// </summary>
         /// <returns>Индекс интерфейса или ноль, если он недоступен.</returns>
         int OutgoingInterface()
         {
@@ -45,7 +55,9 @@ namespace RelativeProxy
             return 0;
         }
 
-        /// <summary>Измерить задержку на исходном интерфейсе.</summary>
+        /// <summary>
+        /// Измерить задержку на исходном интерфейсе.
+        /// </summary>
         /// <param name="endpoint">IP-адрес прокси.</param>
         /// <param name="port">Порт прокси.</param>
         /// <param name="cancel">Сигнал отмены операции.</param>
@@ -69,7 +81,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Измерить время TCP-подключения без отправки данных.</summary>
+        /// <summary>
+        /// Измерить время TCP-подключения без отправки данных.
+        /// </summary>
         /// <param name="client">Подготовленный клиент.</param>
         /// <param name="ip">Адрес прокси.</param>
         /// <param name="port">Порт сервера.</param>

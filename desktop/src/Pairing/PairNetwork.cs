@@ -4,19 +4,29 @@ using System.Net.NetworkInformation;
 
 namespace RelativeProxy
 {
-    /// <summary>Локальная сеть для обмена с телефоном.</summary>
+    /// <summary>
+    /// Локальная сеть для обмена с телефоном.
+    /// </summary>
     internal sealed class PairNetwork
     {
-        /// <summary>Адрес интерфейса компьютера.</summary>
+        /// <summary>
+        /// Адрес интерфейса компьютера.
+        /// </summary>
         public readonly IPAddress IP;
 
-        /// <summary>Маска подсети IPv4.</summary>
+        /// <summary>
+        /// Маска подсети IPv4.
+        /// </summary>
         public readonly IPAddress Mask;
 
-        /// <summary>Отображаемое имя адаптера.</summary>
+        /// <summary>
+        /// Отображаемое имя адаптера.
+        /// </summary>
         public readonly string Name;
 
-        /// <summary>Описать доступный интерфейс.</summary>
+        /// <summary>
+        /// Описать доступный интерфейс.
+        /// </summary>
         /// <param name="name">Имя адаптера.</param>
         /// <param name="ip">Локальный IPv4-адрес.</param>
         /// <param name="mask">Маска подсети.</param>
@@ -27,14 +37,18 @@ namespace RelativeProxy
             Name = name;
         }
 
-        /// <summary>Сформировать подпись интерфейса.</summary>
+        /// <summary>
+        /// Сформировать подпись интерфейса.
+        /// </summary>
         /// <returns>Название и адрес для окна передачи.</returns>
         public override string ToString()
         {
             return Name + "   ·   " + IP;
         }
 
-        /// <summary>Проверить принадлежность адреса к частному диапазону IPv4.</summary>
+        /// <summary>
+        /// Проверить принадлежность адреса к частному диапазону IPv4.
+        /// </summary>
         /// <param name="ip">Проверяемый адрес.</param>
         /// <returns>Истина для частного IPv4-адреса.</returns>
         public static bool Private(IPAddress ip)
@@ -43,7 +57,9 @@ namespace RelativeProxy
             return a.Length == 4 && (a[0] == 10 || a[0] == 192 && a[1] == 168 || a[0] == 172 && a[1] >= 16 && a[1] < 32);
         }
 
-        /// <summary>Проверить доступность обмена с указанным узлом.</summary>
+        /// <summary>
+        /// Проверить доступность обмена с указанным узлом.
+        /// </summary>
         /// <param name="ip">Адрес подключившегося устройства.</param>
         /// <returns>Истина для другого узла этой подсети или локальной пары в тесте.</returns>
         public bool Contains(IPAddress ip)
@@ -58,7 +74,9 @@ namespace RelativeProxy
             return Enumerable.Range(0, 4).All(i => (a[i] & m[i]) == (b[i] & m[i]));
         }
 
-        /// <summary>Найти доступные проводные и беспроводные сети.</summary>
+        /// <summary>
+        /// Найти доступные проводные и беспроводные сети.
+        /// </summary>
         /// <returns>Частные IPv4-сети с предпочтением интерфейсов со шлюзом.</returns>
         public static PairNetwork[] List()
         {

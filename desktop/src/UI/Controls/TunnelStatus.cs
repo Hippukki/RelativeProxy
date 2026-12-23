@@ -5,28 +5,44 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Панель состояния туннеля с картой и пояснением.</summary>
+    /// <summary>
+    /// Панель состояния туннеля с картой и пояснением.
+    /// </summary>
     internal sealed class TunnelStatus : Control
     {
-        /// <summary>Масштаб панели.</summary>
+        /// <summary>
+        /// Масштаб панели.
+        /// </summary>
         readonly float scale;
 
-        /// <summary>Заголовок состояния.</summary>
+        /// <summary>
+        /// Заголовок состояния.
+        /// </summary>
         string title = "";
 
-        /// <summary>Пояснение к состоянию.</summary>
+        /// <summary>
+        /// Пояснение к состоянию.
+        /// </summary>
         string detail = "";
 
-        /// <summary>Подпись текущего режима.</summary>
+        /// <summary>
+        /// Подпись текущего режима.
+        /// </summary>
         string category = "";
 
-        /// <summary>Цвет признака состояния.</summary>
+        /// <summary>
+        /// Цвет признака состояния.
+        /// </summary>
         Color accent = Theme.Hint;
 
-        /// <summary>Изображение фона для текущего размера панели.</summary>
+        /// <summary>
+        /// Изображение фона для текущего размера панели.
+        /// </summary>
         Bitmap art;
 
-        /// <summary>Создать панель состояния.</summary>
+        /// <summary>
+        /// Создать панель состояния.
+        /// </summary>
         /// <param name="s">Масштаб интерфейса.</param>
         public TunnelStatus(float s)
         {
@@ -38,7 +54,9 @@ namespace RelativeProxy
             TabStop = false;
         }
 
-        /// <summary>Обновить режим, заголовок и пояснение.</summary>
+        /// <summary>
+        /// Обновить режим, заголовок и пояснение.
+        /// </summary>
         /// <param name="code">Код состояния.</param>
         /// <param name="heading">Заголовок.</param>
         /// <param name="body">Пояснение.</param>
@@ -56,7 +74,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Перевести размер в пиксели.</summary>
+        /// <summary>
+        /// Перевести размер в пиксели.
+        /// </summary>
         /// <param name="n">Размер в единицах макета.</param>
         /// <returns>Масштабированный размер.</returns>
         int P(float n)
@@ -64,7 +84,9 @@ namespace RelativeProxy
             return (int)Math.Round(n * scale);
         }
 
-        /// <summary>Признак вертикальной компоновки.</summary>
+        /// <summary>
+        /// Признак вертикальной компоновки.
+        /// </summary>
         bool Stacked
         {
             get
@@ -73,7 +95,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Высота карты в текущей компоновке.</summary>
+        /// <summary>
+        /// Высота карты в текущей компоновке.
+        /// </summary>
         float WorldHeight
         {
             get
@@ -82,7 +106,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Обновить фон при изменении размера и нарисовать состояние.</summary>
+        /// <summary>
+        /// Обновить фон при изменении размера и нарисовать состояние.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -119,10 +145,14 @@ namespace RelativeProxy
             Theme.Write(g, detail, box, Theme.Rgb(198, 218, 231), bodySize * scale, false, Theme.Wrap);
         }
 
-        /// <summary>Сохранённое изображение карты высокого разрешения.</summary>
+        /// <summary>
+        /// Сохранённое изображение карты высокого разрешения.
+        /// </summary>
         Bitmap world;
 
-        /// <summary>Нарисовать фон панели и видимую часть карты.</summary>
+        /// <summary>
+        /// Нарисовать фон панели и видимую часть карты.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         void PaintArt(Graphics g)
         {
@@ -175,7 +205,9 @@ namespace RelativeProxy
         }
         // Очертания материков заданы парами долготы и широты.
 
-        /// <summary>Контуры материков в географических координатах.</summary>
+        /// <summary>
+        /// Контуры материков в географических координатах.
+        /// </summary>
         static readonly int[][] Shapes ={
             new[]{-17,15, -12,27, -5,36, 10,37, 15,33, 23,32, 32,31, 39,18, 45,11, 51,12, 49,5,
                   42,-2, 39,-12, 35,-18, 35,-25, 26,-34, 17,-34, 11,-17, 14,-4, 8,4, -5,5, -12,9},
@@ -192,7 +224,9 @@ namespace RelativeProxy
             new[]{47,-14,50,-12,48,-23,44,-25}, new[]{47,46, 51,48, 54,40, 52,36,48,39}
         };
 
-        /// <summary>Проверить попадание точки в контур суши.</summary>
+        /// <summary>
+        /// Проверить попадание точки в контур суши.
+        /// </summary>
         /// <param name="lon">Долгота.</param>
         /// <param name="lat">Широта.</param>
         /// <returns>Истина для точки на суше.</returns>
@@ -212,7 +246,9 @@ namespace RelativeProxy
             return land;
         }
 
-        /// <summary>Нарисовать карту по географическим контурам.</summary>
+        /// <summary>
+        /// Нарисовать карту по географическим контурам.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         static void DrawWorld(Graphics g)
         {
@@ -265,7 +301,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Освободить изображения панели.</summary>
+        /// <summary>
+        /// Освободить изображения панели.
+        /// </summary>
         /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {

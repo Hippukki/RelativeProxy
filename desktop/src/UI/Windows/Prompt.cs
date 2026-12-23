@@ -4,31 +4,49 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Модальное окно сообщения или подтверждения.</summary>
+    /// <summary>
+    /// Модальное окно сообщения или подтверждения.
+    /// </summary>
     internal sealed class Prompt : AppWindow
     {
-        /// <summary>Заголовок сообщения.</summary>
+        /// <summary>
+        /// Заголовок сообщения.
+        /// </summary>
         readonly string heading;
 
-        /// <summary>Пояснение пользователю.</summary>
+        /// <summary>
+        /// Пояснение пользователю.
+        /// </summary>
         readonly string body;
 
-        /// <summary>Цвет индикатора.</summary>
+        /// <summary>
+        /// Цвет индикатора.
+        /// </summary>
         readonly Color accent;
 
-        /// <summary>Значок типа уведомления.</summary>
+        /// <summary>
+        /// Значок типа уведомления.
+        /// </summary>
         readonly Glyph glyph;
 
-        /// <summary>Кнопка основного действия.</summary>
+        /// <summary>
+        /// Кнопка основного действия.
+        /// </summary>
         readonly AppButton primary;
 
-        /// <summary>Кнопка отмены.</summary>
+        /// <summary>
+        /// Кнопка отмены.
+        /// </summary>
         readonly AppButton secondary;
 
-        /// <summary>Высота текста в единицах макета.</summary>
+        /// <summary>
+        /// Высота текста в единицах макета.
+        /// </summary>
         readonly int bodyHeight;
 
-        /// <summary>Высота области перетаскивания.</summary>
+        /// <summary>
+        /// Высота области перетаскивания.
+        /// </summary>
         protected override int DragHeight
         {
             get
@@ -37,7 +55,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Подготовить окно с учётом длины текста.</summary>
+        /// <summary>
+        /// Подготовить окно с учётом длины текста.
+        /// </summary>
         /// <param name="title">Заголовок.</param>
         /// <param name="text">Текст сообщения.</param>
         /// <param name="type">Вид уведомления.</param>
@@ -76,7 +96,9 @@ namespace RelativeProxy
             AcceptButton = secondary ?? primary;
         }
 
-        /// <summary>Нарисовать значок, заголовок и текст сообщения.</summary>
+        /// <summary>
+        /// Нарисовать значок, заголовок и текст сообщения.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -89,7 +111,9 @@ namespace RelativeProxy
             Theme.Write(g, body, Area(26, 104, 428, bodyHeight), Theme.Soft, 15 * scale, false, Theme.Wrap);
         }
 
-        /// <summary>Запросить подтверждение действия.</summary>
+        /// <summary>
+        /// Запросить подтверждение действия.
+        /// </summary>
         /// <param name="owner">Родительское окно.</param>
         /// <param name="title">Заголовок.</param>
         /// <param name="text">Текст вопроса.</param>
@@ -110,7 +134,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Показать сообщение пользователю.</summary>
+        /// <summary>
+        /// Показать сообщение пользователю.
+        /// </summary>
         /// <param name="owner">Родительское окно.</param>
         /// <param name="title">Заголовок.</param>
         /// <param name="text">Текст сообщения.</param>

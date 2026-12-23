@@ -8,25 +8,39 @@ using System.Text;
 
 namespace RelativeProxy
 {
-    /// <summary>Проверенные параметры подключения к прокси.</summary>
+    /// <summary>
+    /// Проверенные параметры подключения к прокси.
+    /// </summary>
     internal sealed class Profile
     {
-        /// <summary>Протокол соединения с прокси.</summary>
+        /// <summary>
+        /// Протокол соединения с прокси.
+        /// </summary>
         public readonly string Scheme;
 
-        /// <summary>Нормализованное имя сервера или IP-адрес.</summary>
+        /// <summary>
+        /// Нормализованное имя сервера или IP-адрес.
+        /// </summary>
         public readonly string Host;
 
-        /// <summary>Имя пользователя прокси.</summary>
+        /// <summary>
+        /// Имя пользователя прокси.
+        /// </summary>
         public readonly string User;
 
-        /// <summary>Пароль для авторизации на прокси.</summary>
+        /// <summary>
+        /// Пароль для авторизации на прокси.
+        /// </summary>
         public readonly string Password;
 
-        /// <summary>TCP-порт сервера.</summary>
+        /// <summary>
+        /// TCP-порт сервера.
+        /// </summary>
         public readonly int Port;
 
-        /// <summary>Адрес прокси с протоколом и портом без данных входа.</summary>
+        /// <summary>
+        /// Адрес прокси с протоколом и портом без данных входа.
+        /// </summary>
         public string Address
         {
             get
@@ -35,7 +49,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить и сохранить параметры подключения.</summary>
+        /// <summary>
+        /// Проверить и сохранить параметры подключения.
+        /// </summary>
         /// <param name="scheme">Протокол HTTP или HTTPS в нижнем регистре.</param>
         /// <param name="host">Имя сервера или IP-адрес.</param>
         /// <param name="port">Номер порта в десятичной записи.</param>
@@ -57,7 +73,9 @@ namespace RelativeProxy
             Password = pass;
         }
 
-        /// <summary>Привести адрес прокси к форме для подключения.</summary>
+        /// <summary>
+        /// Привести адрес прокси к форме для подключения.
+        /// </summary>
         /// <param name="host">Адрес без протокола и порта.</param>
         /// <returns>Канонический IP-адрес или домен в ASCII.</returns>
         static string NormalizeHost(string host)
@@ -85,7 +103,9 @@ namespace RelativeProxy
             return name;
         }
 
-        /// <summary>Проверить длину и допустимые символы данных входа.</summary>
+        /// <summary>
+        /// Проверить длину и допустимые символы данных входа.
+        /// </summary>
         /// <param name="user">Имя пользователя.</param>
         /// <param name="pass">Пароль прокси.</param>
         static void ValidateCredentials(string user, string pass)
@@ -95,7 +115,9 @@ namespace RelativeProxy
                 throw new DisplayError("Проверьте логин и пароль. В логине нельзя использовать двоеточие.", EventId.InvalidProfile);
         }
 
-        /// <summary>Подготовить подсказку о формате адреса прокси.</summary>
+        /// <summary>
+        /// Подготовить подсказку о формате адреса прокси.
+        /// </summary>
         /// <returns>Ошибка проверки профиля.</returns>
         static DisplayError BadHost()
         {
@@ -103,7 +125,9 @@ namespace RelativeProxy
                 EventId.InvalidProfile);
         }
 
-        /// <summary>Проверить пригодность IP-адреса для прокси.</summary>
+        /// <summary>
+        /// Проверить пригодность IP-адреса для прокси.
+        /// </summary>
         /// <param name="ip">IP-адрес прокси.</param>
         /// <returns>Истина для адреса, разрешённого политикой клиента.</returns>
         public static bool Allowed(IPAddress ip)
@@ -118,7 +142,9 @@ namespace RelativeProxy
             return ip.ScopeId == 0 && !ip.ToString().StartsWith("fd8a:f279:64be:", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Выбрать адрес прокси перед установкой сетевой блокировки.</summary>
+        /// <summary>
+        /// Выбрать адрес прокси перед установкой сетевой блокировки.
+        /// </summary>
         /// <returns>Зафиксированный на сеанс IP-адрес с предпочтением IPv4.</returns>
         /// <exception cref="DisplayError">Не удалось получить подходящий IP-адрес за отведённое время.</exception>
         public IPAddress Resolve()
@@ -141,7 +167,9 @@ namespace RelativeProxy
                 EventId.ProxyResolutionFailed);
         }
 
-        /// <summary>Упаковать профиль для защищённого хранилища или канала.</summary>
+        /// <summary>
+        /// Упаковать профиль для защищённого хранилища или канала.
+        /// </summary>
         /// <returns>Буфер с данными входа, который вызывающий код очищает после использования.</returns>
         public byte[] Encode()
         {
@@ -157,7 +185,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Прочитать и проверить упакованный профиль.</summary>
+        /// <summary>
+        /// Прочитать и проверить упакованный профиль.
+        /// </summary>
         /// <param name="data">Бинарные данные профиля.</param>
         /// <returns>Восстановленные параметры подключения.</returns>
         public static Profile Decode(byte[] data)

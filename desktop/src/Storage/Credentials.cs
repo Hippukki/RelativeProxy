@@ -6,58 +6,90 @@ using System.Runtime.InteropServices;
 
 namespace RelativeProxy
 {
-    /// <summary>Хранилище профилей в диспетчере учётных данных Windows.</summary>
+    /// <summary>
+    /// Хранилище профилей в диспетчере учётных данных Windows.
+    /// </summary>
     internal static class Credentials
     {
-        /// <summary>Представление записи CREDENTIALW для обмена с Windows.</summary>
+        /// <summary>
+        /// Представление записи CREDENTIALW для обмена с Windows.
+        /// </summary>
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         struct Native
         {
-            /// <summary>Флаги учётных данных.</summary>
+            /// <summary>
+            /// Флаги учётных данных.
+            /// </summary>
             public uint Flags;
 
-            /// <summary>Тип записи Windows.</summary>
+            /// <summary>
+            /// Тип записи Windows.
+            /// </summary>
             public uint Type;
 
-            /// <summary>Ключ профиля.</summary>
+            /// <summary>
+            /// Ключ профиля.
+            /// </summary>
             public string TargetName;
 
-            /// <summary>Комментарий с отображаемым именем профиля.</summary>
+            /// <summary>
+            /// Комментарий с отображаемым именем профиля.
+            /// </summary>
             public string Comment;
 
-            /// <summary>Время последней записи.</summary>
+            /// <summary>
+            /// Время последней записи.
+            /// </summary>
             public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
 
-            /// <summary>Длина данных профиля в байтах.</summary>
+            /// <summary>
+            /// Длина данных профиля в байтах.
+            /// </summary>
             public uint Size;
 
-            /// <summary>Указатель на данные профиля.</summary>
+            /// <summary>
+            /// Указатель на данные профиля.
+            /// </summary>
             public IntPtr Blob;
 
-            /// <summary>Режим хранения записи.</summary>
+            /// <summary>
+            /// Режим хранения записи.
+            /// </summary>
             public uint Persist;
 
-            /// <summary>Число дополнительных атрибутов.</summary>
+            /// <summary>
+            /// Число дополнительных атрибутов.
+            /// </summary>
             public uint AttributesCount;
 
-            /// <summary>Адрес массива атрибутов.</summary>
+            /// <summary>
+            /// Адрес массива атрибутов.
+            /// </summary>
             public IntPtr Attributes;
 
-            /// <summary>Альтернативное имя назначения.</summary>
+            /// <summary>
+            /// Альтернативное имя назначения.
+            /// </summary>
             public string Alias;
 
-            /// <summary>Имя владельца записи Windows.</summary>
+            /// <summary>
+            /// Имя владельца записи Windows.
+            /// </summary>
             public string Username;
         }
 
-        /// <summary>Записать учётные данные Windows.</summary>
+        /// <summary>
+        /// Записать учётные данные Windows.
+        /// </summary>
         /// <param name="data">Записываемая структура.</param>
         /// <param name="flags">Флаги операции.</param>
         /// <returns>Истина при успешной записи.</returns>
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool CredWrite(ref Native data, uint flags);
 
-        /// <summary>Прочитать запись Windows.</summary>
+        /// <summary>
+        /// Прочитать запись Windows.
+        /// </summary>
         /// <param name="target">Ключ записи.</param>
         /// <param name="type">Тип учётных данных.</param>
         /// <param name="flags">Флаги операции.</param>
@@ -66,7 +98,9 @@ namespace RelativeProxy
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool CredRead(string target, uint type, uint flags, out IntPtr data);
 
-        /// <summary>Удалить запись Windows.</summary>
+        /// <summary>
+        /// Удалить запись Windows.
+        /// </summary>
         /// <param name="target">Ключ записи.</param>
         /// <param name="type">Тип учётных данных.</param>
         /// <param name="flags">Флаги операции.</param>
@@ -74,12 +108,16 @@ namespace RelativeProxy
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool CredDelete(string target, uint type, uint flags);
 
-        /// <summary>Освободить память диспетчера учётных данных.</summary>
+        /// <summary>
+        /// Освободить память диспетчера учётных данных.
+        /// </summary>
         /// <param name="data">Адрес возвращённого буфера.</param>
         [DllImport("advapi32.dll")]
         static extern void CredFree(IntPtr data);
 
-        /// <summary>Запросить записи по маске.</summary>
+        /// <summary>
+        /// Запросить записи по маске.
+        /// </summary>
         /// <param name="filter">Маска ключей.</param>
         /// <param name="flags">Флаги операции.</param>
         /// <param name="count">Число записей.</param>
@@ -88,7 +126,9 @@ namespace RelativeProxy
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern bool CredEnumerate(string filter, uint flags, out uint count, out IntPtr array);
 
-        /// <summary>Получить список сохранённых профилей.</summary>
+        /// <summary>
+        /// Получить список сохранённых профилей.
+        /// </summary>
         /// <returns>Названия и номера записей по возрастанию номера.</returns>
         public static ProfileSlot[] List()
         {
@@ -119,7 +159,9 @@ namespace RelativeProxy
             finally { CredFree(array); }
         }
 
-        /// <summary>Прочитать профиль по ключу Windows.</summary>
+        /// <summary>
+        /// Прочитать профиль по ключу Windows.
+        /// </summary>
         /// <param name="slot">Запись профиля в хранилище Windows.</param>
         /// <returns>Профиль или <see langword="null"/> для удалённой записи.</returns>
         public static Profile Load(ProfileSlot slot)
@@ -148,7 +190,9 @@ namespace RelativeProxy
             finally { CredFree(ptr); }
         }
 
-        /// <summary>Сохранить параметры подключения.</summary>
+        /// <summary>
+        /// Сохранить параметры подключения.
+        /// </summary>
         /// <param name="p">Профиль с данными входа.</param>
         /// <param name="slot">Целевая запись.</param>
         public static void Save(Profile p, ProfileSlot slot)
@@ -179,7 +223,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Удалить данные входа для профиля.</summary>
+        /// <summary>
+        /// Удалить данные входа для профиля.
+        /// </summary>
         /// <param name="slot">Запись профиля в хранилище Windows.</param>
         public static void Forget(ProfileSlot slot)
         {

@@ -9,7 +9,9 @@ using System.Threading;
 /// <remarks>Проверки переноса используют локальный адрес и демонстрационные профили.</remarks>
 internal partial class Runner
 {
-    /// <summary>Подготовить пакет для тестового телефона.</summary>
+    /// <summary>
+    /// Подготовить пакет для тестового телефона.
+    /// </summary>
     /// <param name="withRules">Признак включения правил.</param>
     /// <returns>Байты пакета RP1.</returns>
     static byte[] PortableSample(bool withRules)
@@ -21,7 +23,9 @@ internal partial class Runner
         }, withRules ? TrafficPlan.Sample() : null);
     }
 
-    /// <summary>Проверить допустимые сети и состав пакета передачи.</summary>
+    /// <summary>
+    /// Проверить допустимые сети и состав пакета передачи.
+    /// </summary>
     static void CheckPair()
     {
         var addr = new PairNetwork("Home", IPAddress.Parse("192.168.10.13"), IPAddress.Parse("255.255.255.0"));
@@ -48,7 +52,9 @@ internal partial class Runner
             "A deleted profile cancels the transfer");
     }
 
-    /// <summary>Провести обмен с тестовым телефоном через локальный интерфейс.</summary>
+    /// <summary>
+    /// Провести обмен с тестовым телефоном через локальный интерфейс.
+    /// </summary>
     /// <returns>Ноль при передаче и единица при отказе.</returns>
     static int LocalPair()
     {

@@ -2,34 +2,54 @@ using System;
 
 namespace RelativeProxy
 {
-    /// <summary>Планировщик проверок доступности туннеля.</summary>
+    /// <summary>
+    /// Планировщик проверок доступности туннеля.
+    /// </summary>
     internal sealed class ConnectionHealth
     {
-        /// <summary>Период ожидания готовности маршрутов в миллисекундах.</summary>
+        /// <summary>
+        /// Период ожидания готовности маршрутов в миллисекундах.
+        /// </summary>
         const int StartupMs = 15000;
 
-        /// <summary>Интервал штатных проверок в миллисекундах.</summary>
+        /// <summary>
+        /// Интервал штатных проверок в миллисекундах.
+        /// </summary>
         const int NormalMs = 60000;
 
-        /// <summary>Интервал повторных проверок при сбое в миллисекундах.</summary>
+        /// <summary>
+        /// Интервал повторных проверок при сбое в миллисекундах.
+        /// </summary>
         const int RetryMs = 15000;
 
-        /// <summary>Признак начального ожидания маршрутов.</summary>
+        /// <summary>
+        /// Признак начального ожидания маршрутов.
+        /// </summary>
         bool starting = true;
 
-        /// <summary>Число неудачных проб при запуске.</summary>
+        /// <summary>
+        /// Число неудачных проб при запуске.
+        /// </summary>
         int failures;
 
-        /// <summary>Срок следующей проверки от начала наблюдения в миллисекундах.</summary>
+        /// <summary>
+        /// Срок следующей проверки от начала наблюдения в миллисекундах.
+        /// </summary>
         public long NextMs { get; private set; }
 
-        /// <summary>Текущий код состояния для главного окна.</summary>
+        /// <summary>
+        /// Текущий код состояния для главного окна.
+        /// </summary>
         public string Code { get; private set; }
 
-        /// <summary>Пояснение к результату последней проверки.</summary>
+        /// <summary>
+        /// Пояснение к результату последней проверки.
+        /// </summary>
         public string Message { get; private set; }
 
-        /// <summary>Обновить состояние и назначить следующую проверку.</summary>
+        /// <summary>
+        /// Обновить состояние и назначить следующую проверку.
+        /// </summary>
         /// <param name="result">Результат пробы.</param>
         /// <param name="now">Время от запуска в миллисекундах.</param>
         /// <returns>Истина при изменении кода или сообщения.</returns>

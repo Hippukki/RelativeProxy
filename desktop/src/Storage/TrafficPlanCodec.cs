@@ -4,19 +4,29 @@ using System.Text;
 
 namespace RelativeProxy
 {
-    /// <summary>Кодек общего формата маршрутов для реестра и канала сеанса.</summary>
+    /// <summary>
+    /// Кодек общего формата маршрутов для реестра и канала сеанса.
+    /// </summary>
     internal static class TrafficPlanCodec
     {
-        /// <summary>Номер версии формата.</summary>
+        /// <summary>
+        /// Номер версии формата.
+        /// </summary>
         const byte Version = 1;
 
-        /// <summary>Бит выбора прокси.</summary>
+        /// <summary>
+        /// Бит выбора прокси.
+        /// </summary>
         const byte ProxyFlag = 1;
 
-        /// <summary>Бит правила приложения.</summary>
+        /// <summary>
+        /// Бит правила приложения.
+        /// </summary>
         const byte ApplicationFlag = 2;
 
-        /// <summary>Записать план в бинарном формате.</summary>
+        /// <summary>
+        /// Записать план в бинарном формате.
+        /// </summary>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <returns>Байты плана в порядке редактора.</returns>
         public static byte[] Encode(TrafficPlan plan)
@@ -38,7 +48,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Прочитать правила и проверить их формат.</summary>
+        /// <summary>
+        /// Прочитать правила и проверить их формат.
+        /// </summary>
         /// <param name="data">Байты сохранённого плана.</param>
         /// <returns>Проверенный план маршрутизации.</returns>
         /// <exception cref="System.IO.InvalidDataException">Нарушена структура бинарной записи.</exception>

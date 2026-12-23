@@ -5,28 +5,44 @@ using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
-    /// <summary>Координатор фоновых измерений задержки и адреса выхода.</summary>
+    /// <summary>
+    /// Координатор фоновых измерений задержки и адреса выхода.
+    /// </summary>
     internal sealed class ConnectionReadings
     {
-        /// <summary>Запрос сведений о выходе через туннель.</summary>
+        /// <summary>
+        /// Запрос сведений о выходе через туннель.
+        /// </summary>
         readonly Func<CancellationToken, ExitInfo> lookup;
 
-        /// <summary>Измерение времени установки TCP-соединения.</summary>
+        /// <summary>
+        /// Измерение времени установки TCP-соединения.
+        /// </summary>
         readonly Func<CancellationToken, int> ping;
 
-        /// <summary>Сигнал прекращения измерений.</summary>
+        /// <summary>
+        /// Сигнал прекращения измерений.
+        /// </summary>
         readonly CancellationToken token;
 
-        /// <summary>Время первого подключения к прокси в миллисекундах.</summary>
+        /// <summary>
+        /// Время первого подключения к прокси в миллисекундах.
+        /// </summary>
         int initial;
 
-        /// <summary>Текущая задача определения выхода.</summary>
+        /// <summary>
+        /// Текущая задача определения выхода.
+        /// </summary>
         Task<ExitInfo> exitJob;
 
-        /// <summary>Текущая задача измерения задержки.</summary>
+        /// <summary>
+        /// Текущая задача измерения задержки.
+        /// </summary>
         Task<int> pingJob;
 
-        /// <summary>Настроить измерения на время сеанса.</summary>
+        /// <summary>
+        /// Настроить измерения на время сеанса.
+        /// </summary>
         /// <param name="first">Задержка первого подключения в миллисекундах.</param>
         /// <param name="fetch">Запрос выхода.</param>
         /// <param name="measure">Измеритель задержки.</param>
@@ -40,7 +56,9 @@ namespace RelativeProxy
             token = cancel;
         }
 
-        /// <summary>Выполнить необязательное измерение.</summary>
+        /// <summary>
+        /// Выполнить необязательное измерение.
+        /// </summary>
         /// <typeparam name="T">Тип измеряемого показателя.</typeparam>
         /// <param name="measure">Функция измерения.</param>
         /// <param name="cancel">Сигнал отмены.</param>
@@ -54,7 +72,9 @@ namespace RelativeProxy
             catch (Exception) { return default(T); }
         }
 
-        /// <summary>Обновить набор измерений после проверки туннеля.</summary>
+        /// <summary>
+        /// Обновить набор измерений после проверки туннеля.
+        /// </summary>
         /// <param name="online">Признак успешной проверки.</param>
         public void Checked(bool online)
         {
@@ -67,7 +87,9 @@ namespace RelativeProxy
             initial = 0;
         }
 
-        /// <summary>Передать готовые показатели без ожидания остальных задач.</summary>
+        /// <summary>
+        /// Передать готовые показатели без ожидания остальных задач.
+        /// </summary>
         /// <param name="say">Обработчик кода и значения показателя.</param>
         public void Publish(Action<string, string> say)
         {

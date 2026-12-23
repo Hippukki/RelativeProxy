@@ -5,76 +5,124 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Окно редактирования и просмотра маршрутов.</summary>
+    /// <summary>
+    /// Окно редактирования и просмотра маршрутов.
+    /// </summary>
     internal sealed class RoutesWindow : AppWindow
     {
-        /// <summary>Количество строк на странице.</summary>
+        /// <summary>
+        /// Количество строк на странице.
+        /// </summary>
         const int RowsPerPage = RoutePage.Size;
 
-        /// <summary>Начало первой колонки.</summary>
+        /// <summary>
+        /// Начало первой колонки.
+        /// </summary>
         const int FirstColumnX = 28;
 
-        /// <summary>Расстояние между началами колонок.</summary>
+        /// <summary>
+        /// Расстояние между началами колонок.
+        /// </summary>
         const int ColumnSpacing = 386;
 
-        /// <summary>Верхняя граница первой строки.</summary>
+        /// <summary>
+        /// Верхняя граница первой строки.
+        /// </summary>
         const int FirstRowY = 282;
 
-        /// <summary>Высота строки списка.</summary>
+        /// <summary>
+        /// Высота строки списка.
+        /// </summary>
         const int RowHeight = 38;
 
-        /// <summary>Общий черновик двух списков.</summary>
+        /// <summary>
+        /// Общий черновик двух списков.
+        /// </summary>
         readonly RouteEditor editor;
 
-        /// <summary>Признак открытия без разрешения на изменения.</summary>
+        /// <summary>
+        /// Признак открытия без разрешения на изменения.
+        /// </summary>
         readonly bool isReadOnly;
 
-        /// <summary>Выбор прокси по умолчанию.</summary>
+        /// <summary>
+        /// Выбор прокси по умолчанию.
+        /// </summary>
         readonly AppButton proxyButton;
 
-        /// <summary>Выбор прямого маршрута по умолчанию.</summary>
+        /// <summary>
+        /// Выбор прямого маршрута по умолчанию.
+        /// </summary>
         readonly AppButton directButton;
 
-        /// <summary>Кнопка ввода сайта.</summary>
+        /// <summary>
+        /// Кнопка ввода сайта.
+        /// </summary>
         readonly AppButton websiteButton;
 
-        /// <summary>Кнопка ввода программы.</summary>
+        /// <summary>
+        /// Кнопка ввода программы.
+        /// </summary>
         readonly AppButton applicationButton;
 
-        /// <summary>Кнопка выбора исполняемого файла.</summary>
+        /// <summary>
+        /// Кнопка выбора исполняемого файла.
+        /// </summary>
         readonly AppButton browseButton;
 
-        /// <summary>Поле домена или ссылки.</summary>
+        /// <summary>
+        /// Поле домена или ссылки.
+        /// </summary>
         readonly ServerField domainField;
 
-        /// <summary>Поле имени программы.</summary>
+        /// <summary>
+        /// Поле имени программы.
+        /// </summary>
         readonly ServerField applicationField;
 
-        /// <summary>Кнопки переноса между колонками.</summary>
+        /// <summary>
+        /// Кнопки переноса между колонками.
+        /// </summary>
         readonly AppButton[,] moveButtons = new AppButton[2, RowsPerPage];
 
-        /// <summary>Кнопки удаления правил.</summary>
+        /// <summary>
+        /// Кнопки удаления правил.
+        /// </summary>
         readonly AppButton[,] removeButtons = new AppButton[2, RowsPerPage];
 
-        /// <summary>Кнопки предыдущих страниц.</summary>
+        /// <summary>
+        /// Кнопки предыдущих страниц.
+        /// </summary>
         readonly AppButton[] previousPage = new AppButton[2];
 
-        /// <summary>Кнопки следующих страниц.</summary>
+        /// <summary>
+        /// Кнопки следующих страниц.
+        /// </summary>
         readonly AppButton[] nextPage = new AppButton[2];
 
-        /// <summary>Подсказки к правилам и действиям.</summary>
+        /// <summary>
+        /// Подсказки к правилам и действиям.
+        /// </summary>
         readonly ToolTip hints = new ToolTip { InitialDelay = 280 };
 
-        /// <summary>Признак ввода правила для программы.</summary>
+        /// <summary>
+        /// Признак ввода правила для программы.
+        /// </summary>
         bool isApplicationRule;
 
-        /// <summary>Сохранённый план или <see langword="null"/> при закрытии без сохранения.</summary>
+        /// <summary>
+        /// Сохранённый план или <see langword="null"/> при закрытии без сохранения.
+        /// </summary>
         public TrafficPlan Result { get; private set; }
 
-        /// <summary>Активное поле ввода правила.</summary>
+        /// <summary>
+        /// Активное поле ввода правила.
+        /// </summary>
         TextBox Input => isApplicationRule ? applicationField.Input : domainField.Input;
 
-        /// <summary>Подготовить редактор маршрутов.</summary>
+        /// <summary>
+        /// Подготовить редактор маршрутов.
+        /// </summary>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <param name="readOnly">Признак режима просмотра.</param>
         public RoutesWindow(TrafficPlan plan, bool readOnly = false) : base(808, 654)
@@ -117,17 +165,23 @@ namespace RelativeProxy
             MouseMove += ShowRuleHint;
         }
 
-        /// <summary>Выбрать список по колонке.</summary>
+        /// <summary>
+        /// Выбрать список по колонке.
+        /// </summary>
         /// <param name="column">Номер списка маршрутов.</param>
         /// <returns>Страница правил прокси или прямых подключений.</returns>
         RoutePage PageFor(int column) => column == 0 ? editor.Proxy : editor.Direct;
 
-        /// <summary>Рассчитать положение колонки.</summary>
+        /// <summary>
+        /// Рассчитать положение колонки.
+        /// </summary>
         /// <param name="column">Номер списка маршрутов.</param>
         /// <returns>Координата левого края в единицах макета.</returns>
         static int ColumnLeft(int column) => FirstColumnX + column * ColumnSpacing;
 
-        /// <summary>Добавить команды строк и навигацию колонки.</summary>
+        /// <summary>
+        /// Добавить команды строк и навигацию колонки.
+        /// </summary>
         /// <param name="column">Номер списка маршрутов.</param>
         void CreateColumn(int column)
         {
@@ -158,7 +212,9 @@ namespace RelativeProxy
             SetHint(nextPage[column], "Следующая страница");
         }
 
-        /// <summary>Перейти на соседнюю страницу.</summary>
+        /// <summary>
+        /// Перейти на соседнюю страницу.
+        /// </summary>
         /// <param name="column">Номер колонки.</param>
         /// <param name="offset">Изменение индекса страницы.</param>
         void ChangePage(int column, int offset)
@@ -168,7 +224,9 @@ namespace RelativeProxy
             RefreshLists();
         }
 
-        /// <summary>Показать полное имя правила под указателем.</summary>
+        /// <summary>
+        /// Показать полное имя правила под указателем.
+        /// </summary>
         /// <param name="sender">Источник события.</param>
         /// <param name="e">Координаты указателя и состояние кнопок.</param>
         void ShowRuleHint(object sender, MouseEventArgs e)
@@ -187,7 +245,9 @@ namespace RelativeProxy
                 hints.SetToolTip(this, title);
         }
 
-        /// <summary>Назначить кнопке подсказку и доступное имя.</summary>
+        /// <summary>
+        /// Назначить кнопке подсказку и доступное имя.
+        /// </summary>
         /// <param name="button">Целевая кнопка.</param>
         /// <param name="text">Текст действия.</param>
         void SetHint(Control button, string text)
@@ -196,7 +256,9 @@ namespace RelativeProxy
             hints.SetToolTip(button, text);
         }
 
-        /// <summary>Изменить маршрут для трафика без совпадений.</summary>
+        /// <summary>
+        /// Изменить маршрут для трафика без совпадений.
+        /// </summary>
         /// <param name="proxy">Признак подключения через прокси.</param>
         void SetDefaultRoute(bool proxy)
         {
@@ -206,7 +268,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Переключить ввод между программой и сайтом.</summary>
+        /// <summary>
+        /// Переключить ввод между программой и сайтом.
+        /// </summary>
         /// <param name="isApp">Признак выбора программы.</param>
         void SelectRuleType(bool isApp)
         {
@@ -220,7 +284,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Перенести имя выбранного файла в поле программы.</summary>
+        /// <summary>
+        /// Перенести имя выбранного файла в поле программы.
+        /// </summary>
         void SelectExecutable()
         {
             using (var open = new OpenFileDialog
@@ -234,7 +300,9 @@ namespace RelativeProxy
                     Input.Text = Path.GetFileName(open.FileName);
         }
 
-        /// <summary>Согласовать кнопки и навигацию с черновиком.</summary>
+        /// <summary>
+        /// Согласовать кнопки и навигацию с черновиком.
+        /// </summary>
         void RefreshLists()
         {
             for (int column = 0; column < 2; column++)
@@ -252,7 +320,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Добавить введённое правило в выбранный список.</summary>
+        /// <summary>
+        /// Добавить введённое правило в выбранный список.
+        /// </summary>
         /// <param name="proxy">Признак подключения через прокси.</param>
         void AddRule(bool proxy)
         {
@@ -274,7 +344,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Запросить согласие на смену маршрута существующего правила.</summary>
+        /// <summary>
+        /// Запросить согласие на смену маршрута существующего правила.
+        /// </summary>
         /// <returns>Истина при подтверждении переноса.</returns>
         bool ConfirmMove()
         {
@@ -283,7 +355,9 @@ namespace RelativeProxy
                 "Перенести", Notice.Information);
         }
 
-        /// <summary>Переместить правило в другую колонку.</summary>
+        /// <summary>
+        /// Переместить правило в другую колонку.
+        /// </summary>
         /// <param name="column">Номер списка маршрутов.</param>
         /// <param name="row">Номер строки на странице, начиная с нуля.</param>
         void MoveEntry(int column, int row)
@@ -295,7 +369,9 @@ namespace RelativeProxy
             RefreshLists();
         }
 
-        /// <summary>Удалить правило из выбранной строки.</summary>
+        /// <summary>
+        /// Удалить правило из выбранной строки.
+        /// </summary>
         /// <param name="column">Номер списка маршрутов.</param>
         /// <param name="row">Номер строки на странице, начиная с нуля.</param>
         void RemoveEntry(int column, int row)
@@ -307,7 +383,9 @@ namespace RelativeProxy
             RefreshLists();
         }
 
-        /// <summary>Проверить черновик и открыть окно проверки маршрута.</summary>
+        /// <summary>
+        /// Проверить черновик и открыть окно проверки маршрута.
+        /// </summary>
         void Preview()
         {
             try
@@ -321,7 +399,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить ввод и сохранить план после необходимых подтверждений.</summary>
+        /// <summary>
+        /// Проверить ввод и сохранить план после необходимых подтверждений.
+        /// </summary>
         void SavePlan()
         {
             try
@@ -349,7 +429,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Нарисовать колонку маршрутов с навигацией.</summary>
+        /// <summary>
+        /// Нарисовать колонку маршрутов с навигацией.
+        /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="column">Номер списка маршрутов.</param>
         void DrawList(Graphics g, int column)
@@ -385,7 +467,9 @@ namespace RelativeProxy
                 Area(x + 58, 478, 250, 30), Theme.Hint, 13 * scale, false, Theme.Row | TextFormatFlags.HorizontalCenter);
         }
 
-        /// <summary>Нарисовать редактор с обеими колонками.</summary>
+        /// <summary>
+        /// Нарисовать редактор с обеими колонками.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -407,7 +491,9 @@ namespace RelativeProxy
                 Area(28, 529, 752, 31), Theme.Soft, 14 * scale);
         }
 
-        /// <summary>Освободить ресурсы подсказок.</summary>
+        /// <summary>
+        /// Освободить ресурсы подсказок.
+        /// </summary>
         /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {

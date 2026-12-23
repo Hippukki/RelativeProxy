@@ -7,67 +7,109 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Окно передачи выбранных профилей и правил на телефон.</summary>
+    /// <summary>
+    /// Окно передачи выбранных профилей и правил на телефон.
+    /// </summary>
     internal sealed class PairWindow : AppWindow
     {
-        /// <summary>Доступные профили.</summary>
+        /// <summary>
+        /// Доступные профили.
+        /// </summary>
         readonly ProfileSlot[] slots;
 
-        /// <summary>План для передачи при наличии.</summary>
+        /// <summary>
+        /// План для передачи при наличии.
+        /// </summary>
         readonly TrafficPlan plan;
 
-        /// <summary>Номера выбранных профилей.</summary>
+        /// <summary>
+        /// Номера выбранных профилей.
+        /// </summary>
         readonly HashSet<int> chosen = new HashSet<int>();
 
-        /// <summary>Кнопки выбора профилей текущей страницы.</summary>
+        /// <summary>
+        /// Кнопки выбора профилей текущей страницы.
+        /// </summary>
         readonly AppButton[] rows = new AppButton[4];
 
-        /// <summary>Кнопка следующей страницы.</summary>
+        /// <summary>
+        /// Кнопка следующей страницы.
+        /// </summary>
         readonly AppButton next;
 
-        /// <summary>Кнопка предыдущей страницы.</summary>
+        /// <summary>
+        /// Кнопка предыдущей страницы.
+        /// </summary>
         readonly AppButton prev;
 
-        /// <summary>Переключатель передачи маршрутов.</summary>
+        /// <summary>
+        /// Переключатель передачи маршрутов.
+        /// </summary>
         readonly AppButton include;
 
-        /// <summary>Кнопка текущего шага обмена.</summary>
+        /// <summary>
+        /// Кнопка текущего шага обмена.
+        /// </summary>
         readonly AppButton action;
 
-        /// <summary>Кнопка выбора локальной сети.</summary>
+        /// <summary>
+        /// Кнопка выбора локальной сети.
+        /// </summary>
         readonly AppButton net;
 
-        /// <summary>Сети для связи с телефоном.</summary>
+        /// <summary>
+        /// Сети для связи с телефоном.
+        /// </summary>
         readonly PairNetwork[] networks;
 
-        /// <summary>Таймер обновления обратного отсчёта.</summary>
+        /// <summary>
+        /// Таймер обновления обратного отсчёта.
+        /// </summary>
         readonly Timer ticker = new Timer { Interval = 300 };
 
-        /// <summary>Индекс страницы списка.</summary>
+        /// <summary>
+        /// Индекс страницы списка.
+        /// </summary>
         int page;
 
-        /// <summary>Индекс выбранной сети.</summary>
+        /// <summary>
+        /// Индекс выбранной сети.
+        /// </summary>
         int adapter;
 
-        /// <summary>Признак включения правил в пакет.</summary>
+        /// <summary>
+        /// Признак включения правил в пакет.
+        /// </summary>
         bool rules;
 
-        /// <summary>Признак перехода от выбора к обмену.</summary>
+        /// <summary>
+        /// Признак перехода от выбора к обмену.
+        /// </summary>
         bool started;
 
-        /// <summary>Сервер текущего обмена.</summary>
+        /// <summary>
+        /// Сервер текущего обмена.
+        /// </summary>
         PairServer server;
 
-        /// <summary>Изображение одноразового кода.</summary>
+        /// <summary>
+        /// Изображение одноразового кода.
+        /// </summary>
         Bitmap qr;
 
-        /// <summary>Цифры для сверки на двух устройствах.</summary>
+        /// <summary>
+        /// Цифры для сверки на двух устройствах.
+        /// </summary>
         string code = "";
 
-        /// <summary>Пояснение к завершению передачи.</summary>
+        /// <summary>
+        /// Пояснение к завершению передачи.
+        /// </summary>
         string result = "";
 
-        /// <summary>Подготовить выбор данных для телефона.</summary>
+        /// <summary>
+        /// Подготовить выбор данных для телефона.
+        /// </summary>
         /// <param name="entries">Сохранённые профили.</param>
         /// <param name="selected">Изначально выбранный профиль.</param>
         /// <param name="routes">Доступные для передачи правила.</param>
@@ -124,7 +166,9 @@ namespace RelativeProxy
             RefreshList();
         }
 
-        /// <summary>Изменить выбор профиля.</summary>
+        /// <summary>
+        /// Изменить выбор профиля.
+        /// </summary>
         /// <param name="i">Номер строки текущей страницы.</param>
         void Toggle(int i)
         {
@@ -134,7 +178,9 @@ namespace RelativeProxy
             RefreshList();
         }
 
-        /// <summary>Обновить страницу профилей и доступность передачи.</summary>
+        /// <summary>
+        /// Обновить страницу профилей и доступность передачи.
+        /// </summary>
         void RefreshList()
         {
             int start = page * rows.Length;
@@ -162,7 +208,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Показать QR-код, подтвердить передачу или закрыть окно.</summary>
+        /// <summary>
+        /// Показать QR-код, подтвердить передачу или закрыть окно.
+        /// </summary>
         async void Advance()
         {
             if (started)
@@ -226,7 +274,9 @@ namespace RelativeProxy
             Invalidate();
         }
 
-        /// <summary>Создать изображение QR-кода для обмена.</summary>
+        /// <summary>
+        /// Создать изображение QR-кода для обмена.
+        /// </summary>
         /// <param name="text">Строка приглашения RP1.</param>
         /// <param name="size">Длина стороны в пикселях.</param>
         /// <returns>Изображение, освобождаемое при закрытии окна.</returns>
@@ -245,10 +295,14 @@ namespace RelativeProxy
             }.Write(text);
         }
 
-        /// <summary>Параметры центрирования текста.</summary>
+        /// <summary>
+        /// Параметры центрирования текста.
+        /// </summary>
         const TextFormatFlags middle = Theme.Row | TextFormatFlags.HorizontalCenter;
 
-        /// <summary>Нарисовать текущий шаг и оставшееся время обмена.</summary>
+        /// <summary>
+        /// Нарисовать текущий шаг и оставшееся время обмена.
+        /// </summary>
         /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {

@@ -15,40 +15,58 @@ using Microsoft.Win32.SafeHandles;
 
 namespace RelativeProxy
 {
-    /// <summary>Координатор сеанса между главным окном и сетевым процессом.</summary>
+    /// <summary>
+    /// Координатор сеанса между главным окном и сетевым процессом.
+    /// </summary>
     /// <remarks>Перед передачей профиля обе стороны сверяют идентификаторы процессов.</remarks>
     internal sealed class Session
     {
-        /// <summary>Путь к исполняемому файлу клиента.</summary>
+        /// <summary>
+        /// Путь к исполняемому файлу клиента.
+        /// </summary>
         internal static readonly string Exe = Assembly.GetExecutingAssembly().Location;
 
-        /// <summary>Префикс имени канала сеанса.</summary>
+        /// <summary>
+        /// Префикс имени канала сеанса.
+        /// </summary>
         const string Prefix = "RelativeProxy-";
 
-        /// <summary>Блокировка доступа к каналу и признаку остановки.</summary>
+        /// <summary>
+        /// Блокировка доступа к каналу и признаку остановки.
+        /// </summary>
         readonly object sync = new object();
 
-        /// <summary>Канал активного сетевого процесса.</summary>
+        /// <summary>
+        /// Канал активного сетевого процесса.
+        /// </summary>
         NamedPipeServerStream channel;
 
-        /// <summary>Признак запроса остановки до или после установки связи.</summary>
+        /// <summary>
+        /// Признак запроса остановки до или после установки связи.
+        /// </summary>
         bool stopRequested;
 
-        /// <summary>Получить PID клиента канала.</summary>
+        /// <summary>
+        /// Получить PID клиента канала.
+        /// </summary>
         /// <param name="handle">Дескриптор сервера.</param>
         /// <param name="pid">Полученный PID клиента.</param>
         /// <returns>Истина при успешном запросе.</returns>
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle, out uint pid);
 
-        /// <summary>Получить PID сервера канала.</summary>
+        /// <summary>
+        /// Получить PID сервера канала.
+        /// </summary>
         /// <param name="handle">Дескриптор клиента.</param>
         /// <param name="pid">Полученный PID сервера.</param>
         /// <returns>Истина при успешном запросе.</returns>
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle, out uint pid);
 
-        /// <summary>Запустить клиент с правами администратора.</summary>
+        /// <summary>
+        /// Запустить клиент с правами администратора.
+        /// </summary>
         /// <param name="arguments">Аргументы служебного режима.</param>
         /// <returns>Запущенный процесс или <see langword="null"/> при отсутствии процесса.</returns>
         public static Process Elevate(string arguments)
@@ -61,7 +79,9 @@ namespace RelativeProxy
             });
         }
 
-        /// <summary>Передать явную команду отключения.</summary>
+        /// <summary>
+        /// Передать явную команду отключения.
+        /// </summary>
         /// <param name="channel">Поток команд сеанса.</param>
         static void SendStop(Stream channel)
         {
@@ -69,7 +89,9 @@ namespace RelativeProxy
             channel.Flush();
         }
 
-        /// <summary>Запросить однократное отключение туннеля.</summary>
+        /// <summary>
+        /// Запросить однократное отключение туннеля.
+        /// </summary>
         public void Disconnect()
         {
             lock (sync)
@@ -86,7 +108,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Установить связь с сетевым процессом и принимать сообщения до его остановки.</summary>
+        /// <summary>
+        /// Установить связь с сетевым процессом и принимать сообщения до его остановки.
+        /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
@@ -132,7 +156,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить родительский процесс и принять настройки сеанса.</summary>
+        /// <summary>
+        /// Проверить родительский процесс и принять настройки сеанса.
+        /// </summary>
         /// <param name="pid">PID процесса интерфейса.</param>
         /// <param name="token">Идентификатор канала.</param>
         /// <returns>Код завершения сетевого процесса.</returns>
@@ -163,7 +189,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Подготовить блокировку и вести сеанс до команды остановки.</summary>
+        /// <summary>
+        /// Подготовить блокировку и вести сеанс до команды остановки.
+        /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
@@ -206,7 +234,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить вход на прокси и запустить туннель при действующей блокировке.</summary>
+        /// <summary>
+        /// Проверить вход на прокси и запустить туннель при действующей блокировке.
+        /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="ip">IP-адрес прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
@@ -234,7 +264,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить доступность адаптера, адрес прокси и настройки ядра.</summary>
+        /// <summary>
+        /// Проверить доступность адаптера, адрес прокси и настройки ядра.
+        /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
@@ -255,7 +287,9 @@ namespace RelativeProxy
             return ip;
         }
 
-        /// <summary>Контролировать блокировку после сбоя до явного отключения.</summary>
+        /// <summary>
+        /// Контролировать блокировку после сбоя до явного отключения.
+        /// </summary>
         /// <param name="error">Ошибка операции.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
@@ -279,7 +313,9 @@ namespace RelativeProxy
             while (!stop.Wait(5000));
         }
 
-        /// <summary>Запустить ядро и разрешить трафик по выбранным маршрутам.</summary>
+        /// <summary>
+        /// Запустить ядро и разрешить трафик по выбранным маршрутам.
+        /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="ip">IP-адрес прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
@@ -303,7 +339,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Контролировать ядро и фильтры во время фоновых проверок.</summary>
+        /// <summary>
+        /// Контролировать ядро и фильтры во время фоновых проверок.
+        /// </summary>
         /// <param name="engine">Работающий процесс сетевого ядра.</param>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="ip">IP-адрес прокси.</param>
@@ -361,7 +399,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить наличие блокировки и исходного адаптера.</summary>
+        /// <summary>
+        /// Проверить наличие блокировки и исходного адаптера.
+        /// </summary>
         /// <param name="luid">Идентификатор интерфейса TUN.</param>
         static void VerifyProtection(ulong luid)
         {
@@ -371,7 +411,9 @@ namespace RelativeProxy
                 throw new DisplayError("Адаптер TUN недоступен. Требуется повторное подключение.", EventId.AdapterLost);
         }
 
-        /// <summary>Обновить состояние и передать результаты проверки.</summary>
+        /// <summary>
+        /// Обновить состояние и передать результаты проверки.
+        /// </summary>
         /// <param name="result">Результат проверки.</param>
         /// <param name="status">Планировщик проверок.</param>
         /// <param name="now">Текущее время сеанса в миллисекундах.</param>
@@ -388,7 +430,9 @@ namespace RelativeProxy
             readings.Checked(result == RouteResult.Ready);
         }
 
-        /// <summary>Подготовить пояснение к ошибке без раскрытия технических данных.</summary>
+        /// <summary>
+        /// Подготовить пояснение к ошибке без раскрытия технических данных.
+        /// </summary>
         /// <param name="ex">Перехваченное исключение.</param>
         /// <returns>Сообщение для пользователя.</returns>
         internal static string SafeMessage(Exception ex)

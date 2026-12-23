@@ -5,25 +5,39 @@ using System.IO;
 
 namespace RelativeProxy
 {
-    /// <summary>Структурированное событие сетевого сеанса.</summary>
+    /// <summary>
+    /// Структурированное событие сетевого сеанса.
+    /// </summary>
     internal struct Diagnostic
     {
-        /// <summary>Вид события.</summary>
+        /// <summary>
+        /// Вид события.
+        /// </summary>
         public readonly EventId Id;
 
-        /// <summary>Числовой код или ноль при его отсутствии.</summary>
+        /// <summary>
+        /// Числовой код или ноль при его отсутствии.
+        /// </summary>
         public readonly long Number;
 
-        /// <summary>Длительность операции в миллисекундах или −1.</summary>
+        /// <summary>
+        /// Длительность операции в миллисекундах или −1.
+        /// </summary>
         public readonly long ElapsedMs;
 
-        /// <summary>Задержка до следующей проверки в миллисекундах или −1.</summary>
+        /// <summary>
+        /// Задержка до следующей проверки в миллисекундах или −1.
+        /// </summary>
         public readonly long NextMs;
 
-        /// <summary>Формат чисел протокола независимо от языка Windows.</summary>
+        /// <summary>
+        /// Формат чисел протокола независимо от языка Windows.
+        /// </summary>
         static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-        /// <summary>Сформировать событие журнала.</summary>
+        /// <summary>
+        /// Сформировать событие журнала.
+        /// </summary>
         /// <param name="id">Вид события.</param>
         /// <param name="number">Числовой код.</param>
         /// <param name="elapsedMs">Длительность в миллисекундах.</param>
@@ -36,14 +50,18 @@ namespace RelativeProxy
             NextMs = nextMs;
         }
 
-        /// <summary>Записать событие в формате канала.</summary>
+        /// <summary>
+        /// Записать событие в формате канала.
+        /// </summary>
         /// <returns>Четыре числовых поля через запятую.</returns>
         public string Encode()
         {
             return string.Format(Inv, "{0},{1},{2},{3}", (int)Id, Number, ElapsedMs, NextMs);
         }
 
-        /// <summary>Проверить числовые поля сообщения.</summary>
+        /// <summary>
+        /// Проверить числовые поля сообщения.
+        /// </summary>
         /// <param name="raw">Строка сетевого процесса.</param>
         /// <param name="data">Распознанное событие при успехе.</param>
         /// <returns>Истина при известном коде и допустимых значениях.</returns>
@@ -65,7 +83,9 @@ namespace RelativeProxy
             return true;
         }
 
-        /// <summary>Выбрать безопасный код для исключения.</summary>
+        /// <summary>
+        /// Выбрать безопасный код для исключения.
+        /// </summary>
         /// <param name="ex">Перехваченное исключение.</param>
         /// <returns>Событие без исходного текста исключения.</returns>
         public static Diagnostic FromException(Exception ex)
@@ -85,7 +105,9 @@ namespace RelativeProxy
             return new Diagnostic(EventId.OperationFailed);
         }
 
-        /// <summary>Сформировать событие проверки маршрута.</summary>
+        /// <summary>
+        /// Сформировать событие проверки маршрута.
+        /// </summary>
         /// <param name="result">Результат проверки.</param>
         /// <param name="duration">Затраченное время в миллисекундах.</param>
         /// <param name="next">Задержка до следующей попытки в миллисекундах.</param>
@@ -120,7 +142,9 @@ namespace RelativeProxy
             return new Diagnostic(id, 0, Math.Max(0, duration), next);
         }
 
-        /// <summary>Подготовить строку локального журнала.</summary>
+        /// <summary>
+        /// Подготовить строку локального журнала.
+        /// </summary>
         /// <param name="utc">Время события в UTC.</param>
         /// <returns>Метка времени, вид события и доступные числовые поля.</returns>
         public string Format(DateTime utc)

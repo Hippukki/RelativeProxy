@@ -1,11 +1,17 @@
 namespace RelativeProxy
 {
-    /// <summary>Варианты уведомлений в тестовом редакторе.</summary>
+    /// <summary>
+    /// Варианты уведомлений в тестовом редакторе.
+    /// </summary>
     internal enum Notice
     {
-        /// <summary>Информация.</summary>
+        /// <summary>
+        /// Информация.
+        /// </summary>
         Information,
-        /// <summary>Предупреждение.</summary>
+        /// <summary>
+        /// Предупреждение.
+        /// </summary>
         Caution
     }
 }

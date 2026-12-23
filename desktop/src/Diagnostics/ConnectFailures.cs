@@ -4,29 +4,45 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Фильтр ошибок CONNECT с ограничением частоты сообщений.</summary>
+    /// <summary>
+    /// Фильтр ошибок CONNECT с ограничением частоты сообщений.
+    /// </summary>
     /// <remarks>Из вывода ядра сохраняет только категорию сбоя или код HTTP.</remarks>
     internal sealed class ConnectFailures
     {
-        /// <summary>Признак сообщения о подключении через прокси.</summary>
+        /// <summary>
+        /// Признак сообщения о подключении через прокси.
+        /// </summary>
         const string Marker = "using outbound/http[upstream]: ";
 
-        /// <summary>Начало описания статуса HTTP.</summary>
+        /// <summary>
+        /// Начало описания статуса HTTP.
+        /// </summary>
         const string Status = "unexpected status: ";
 
-        /// <summary>Внутренний код разрыва соединения.</summary>
+        /// <summary>
+        /// Внутренний код разрыва соединения.
+        /// </summary>
         const int Closed = 1;
 
-        /// <summary>Внутренний код превышения времени ожидания.</summary>
+        /// <summary>
+        /// Внутренний код превышения времени ожидания.
+        /// </summary>
         const int TimedOut = 2;
 
-        /// <summary>Первая ошибка, ожидающая обработки.</summary>
+        /// <summary>
+        /// Первая ошибка, ожидающая обработки.
+        /// </summary>
         int pending;
 
-        /// <summary>Время следующей разрешённой отправки в миллисекундах.</summary>
+        /// <summary>
+        /// Время следующей разрешённой отправки в миллисекундах.
+        /// </summary>
         long next;
 
-        /// <summary>Распознать отказ прокси в строке ядра.</summary>
+        /// <summary>
+        /// Распознать отказ прокси в строке ядра.
+        /// </summary>
         /// <param name="line">Строка стандартного вывода или потока ошибок.</param>
         public void Observe(string line)
         {
@@ -57,7 +73,9 @@ namespace RelativeProxy
             Interlocked.CompareExchange(ref pending, code, 0);
         }
 
-        /// <summary>Забрать ожидающую ошибку с учётом интервала отправки.</summary>
+        /// <summary>
+        /// Забрать ожидающую ошибку с учётом интервала отправки.
+        /// </summary>
         /// <param name="now">Время от начала наблюдения в миллисекундах.</param>
         /// <param name="data">Подготовленное событие при успехе.</param>
         /// <returns>Истина, если событие следует передать.</returns>

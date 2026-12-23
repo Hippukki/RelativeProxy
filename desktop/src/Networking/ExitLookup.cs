@@ -7,19 +7,29 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Клиент проверки внешнего IP через заданный интерфейс.</summary>
+    /// <summary>
+    /// Клиент проверки внешнего IP через заданный интерфейс.
+    /// </summary>
     internal static class ExitLookup
     {
-        /// <summary>Имя узла для HTTPS-запроса.</summary>
+        /// <summary>
+        /// Имя узла для HTTPS-запроса.
+        /// </summary>
         const string Host = "one.one.one.one";
 
-        /// <summary>Локальный адрес адаптера TUN.</summary>
+        /// <summary>
+        /// Локальный адрес адаптера TUN.
+        /// </summary>
         static readonly IPAddress Local = IPAddress.Parse(TunnelConfig.V4);
 
-        /// <summary>Адрес сервиса проверки выхода.</summary>
+        /// <summary>
+        /// Адрес сервиса проверки выхода.
+        /// </summary>
         static readonly Uri Url = new Uri("https://" + TunnelConfig.Resolver + "/cdn-cgi/trace");
 
-        /// <summary>Определить внешний IP через активный туннель.</summary>
+        /// <summary>
+        /// Определить внешний IP через активный туннель.
+        /// </summary>
         /// <param name="tunnel">Идентификатор интерфейса TUN.</param>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Результат запроса или <see langword="null"/> при смене маршрута.</returns>
@@ -29,7 +39,9 @@ namespace RelativeProxy
                 () => Fetch(Url, Host, Local, cancel), cancel);
         }
 
-        /// <summary>Проверить маршрут до и после запроса.</summary>
+        /// <summary>
+        /// Проверить маршрут до и после запроса.
+        /// </summary>
         /// <param name="tunnel">Идентификатор TUN.</param>
         /// <param name="route">Поиск интерфейса назначения.</param>
         /// <param name="fetch">Запрос сведений о выходе.</param>
@@ -46,7 +58,9 @@ namespace RelativeProxy
             return route(TunnelConfig.Resolver) == tunnel ? info : null;
         }
 
-        /// <summary>Прочитать текстовый ответ сервиса и проверить его поля.</summary>
+        /// <summary>
+        /// Прочитать текстовый ответ сервиса и проверить его поля.
+        /// </summary>
         /// <param name="url">HTTPS-адрес запроса.</param>
         /// <param name="host">Имя сервера.</param>
         /// <param name="local">Локальный адрес TUN.</param>
@@ -58,7 +72,9 @@ namespace RelativeProxy
             return bytes == null ? null : ExitInfo.Parse(Encoding.ASCII.GetString(bytes));
         }
 
-        /// <summary>Получить ограниченный по размеру ответ HTTPS через заданный интерфейс.</summary>
+        /// <summary>
+        /// Получить ограниченный по размеру ответ HTTPS через заданный интерфейс.
+        /// </summary>
         /// <param name="url">Адрес сервиса.</param>
         /// <param name="host">Имя узла.</param>
         /// <param name="local">Локальный адрес привязки.</param>

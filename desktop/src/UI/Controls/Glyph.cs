@@ -1,77 +1,149 @@
 namespace RelativeProxy
 {
-    /// <summary>Набор значков интерфейса.</summary>
+    /// <summary>
+    /// Набор значков интерфейса.
+    /// </summary>
     internal enum Glyph
     {
-        /// <summary>Без значка.</summary>
+        /// <summary>
+        /// Без значка.
+        /// </summary>
         None,
-        /// <summary>Логотип приложения.</summary>
+        /// <summary>
+        /// Логотип приложения.
+        /// </summary>
         Logo,
-        /// <summary>Свернуть окно.</summary>
+        /// <summary>
+        /// Свернуть окно.
+        /// </summary>
         Minimize,
-        /// <summary>Закрыть окно.</summary>
+        /// <summary>
+        /// Закрыть окно.
+        /// </summary>
         Close,
-        /// <summary>Справка.</summary>
+        /// <summary>
+        /// Справка.
+        /// </summary>
         Info,
-        /// <summary>Сервер.</summary>
+        /// <summary>
+        /// Сервер.
+        /// </summary>
         Server,
-        /// <summary>Сетевой порт.</summary>
+        /// <summary>
+        /// Сетевой порт.
+        /// </summary>
         Port,
-        /// <summary>Пользователь.</summary>
+        /// <summary>
+        /// Пользователь.
+        /// </summary>
         User,
-        /// <summary>Пароль.</summary>
+        /// <summary>
+        /// Пароль.
+        /// </summary>
         Key,
-        /// <summary>Показать пароль.</summary>
+        /// <summary>
+        /// Показать пароль.
+        /// </summary>
         Eye,
-        /// <summary>Скрыть пароль.</summary>
+        /// <summary>
+        /// Скрыть пароль.
+        /// </summary>
         EyeOff,
-        /// <summary>Защищённое соединение.</summary>
+        /// <summary>
+        /// Защищённое соединение.
+        /// </summary>
         Lock,
-        /// <summary>Редактирование.</summary>
+        /// <summary>
+        /// Редактирование.
+        /// </summary>
         Edit,
-        /// <summary>Удаление.</summary>
+        /// <summary>
+        /// Удаление.
+        /// </summary>
         Remove,
-        /// <summary>Проверка соединения.</summary>
+        /// <summary>
+        /// Проверка соединения.
+        /// </summary>
         Pulse,
-        /// <summary>Управление питанием.</summary>
+        /// <summary>
+        /// Управление питанием.
+        /// </summary>
         Power,
-        /// <summary>Защита.</summary>
+        /// <summary>
+        /// Защита.
+        /// </summary>
         Shield,
-        /// <summary>Возврат к прежнему состоянию.</summary>
+        /// <summary>
+        /// Возврат к прежнему состоянию.
+        /// </summary>
         Undo,
-        /// <summary>Предупреждение.</summary>
+        /// <summary>
+        /// Предупреждение.
+        /// </summary>
         Warn,
-        /// <summary>Успешное действие.</summary>
+        /// <summary>
+        /// Успешное действие.
+        /// </summary>
         Done,
-        /// <summary>Файл.</summary>
+        /// <summary>
+        /// Файл.
+        /// </summary>
         File,
-        /// <summary>Копирование.</summary>
+        /// <summary>
+        /// Копирование.
+        /// </summary>
         Copy,
-        /// <summary>Папка.</summary>
+        /// <summary>
+        /// Папка.
+        /// </summary>
         Folder,
-        /// <summary>Развернуть окно.</summary>
+        /// <summary>
+        /// Развернуть окно.
+        /// </summary>
         Maximize,
-        /// <summary>Вернуть размер окна.</summary>
+        /// <summary>
+        /// Вернуть размер окна.
+        /// </summary>
         Restore,
-        /// <summary>Перейти в полноэкранный режим.</summary>
+        /// <summary>
+        /// Перейти в полноэкранный режим.
+        /// </summary>
         Expand,
-        /// <summary>Выйти из полноэкранного режима.</summary>
+        /// <summary>
+        /// Выйти из полноэкранного режима.
+        /// </summary>
         Collapse,
-        /// <summary>Домен или регион.</summary>
+        /// <summary>
+        /// Домен или регион.
+        /// </summary>
         Globe,
-        /// <summary>Местоположение.</summary>
+        /// <summary>
+        /// Местоположение.
+        /// </summary>
         Pin,
-        /// <summary>Сигнал сети.</summary>
+        /// <summary>
+        /// Сигнал сети.
+        /// </summary>
         Signal,
-        /// <summary>Приложения.</summary>
+        /// <summary>
+        /// Приложения.
+        /// </summary>
         Apps,
-        /// <summary>Маршруты.</summary>
+        /// <summary>
+        /// Маршруты.
+        /// </summary>
         Routes,
-        /// <summary>Добавление.</summary>
+        /// <summary>
+        /// Добавление.
+        /// </summary>
         Plus,
-        /// <summary>Стрелка влево.</summary>
+        /// <summary>
+        /// Стрелка влево.
+        /// </summary>
         Left,
-        /// <summary>Стрелка вправо.</summary>
+        /// <summary>
+        /// Стрелка вправо.
+        /// </summary>
         Right
     }
 }

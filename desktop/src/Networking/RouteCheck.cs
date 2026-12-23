@@ -6,24 +6,32 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Проверка готовности маршрутов Windows и доступности DNS и TLS.</summary>
+    /// <summary>
+    /// Проверка готовности маршрутов Windows и доступности DNS и TLS.
+    /// </summary>
     internal static class RouteCheck
     {
-        /// <summary>Найти маршрут к адресу IPv4.</summary>
+        /// <summary>
+        /// Найти маршрут к адресу IPv4.
+        /// </summary>
         /// <param name="address">Адрес в сетевом порядке байтов.</param>
         /// <param name="index">Индекс выбранного интерфейса.</param>
         /// <returns>Код результата Windows.</returns>
         [DllImport("iphlpapi.dll", ExactSpelling = true)]
         static extern uint GetBestInterface(uint address, out uint index);
 
-        /// <summary>Получить локальный идентификатор интерфейса.</summary>
+        /// <summary>
+        /// Получить локальный идентификатор интерфейса.
+        /// </summary>
         /// <param name="index">Индекс адаптера.</param>
         /// <param name="luid">Полученный идентификатор.</param>
         /// <returns>Код результата Windows.</returns>
         [DllImport("iphlpapi.dll", ExactSpelling = true)]
         static extern uint ConvertInterfaceIndexToLuid(uint index, out ulong luid);
 
-        /// <summary>Определить интерфейс назначения по таблице маршрутов.</summary>
+        /// <summary>
+        /// Определить интерфейс назначения по таблице маршрутов.
+        /// </summary>
         /// <param name="destination">Адрес IPv4.</param>
         /// <returns>Идентификатор интерфейса или ноль при ошибке.</returns>
         internal static ulong InterfaceFor(string destination)
@@ -36,7 +44,9 @@ namespace RelativeProxy
             return luid;
         }
 
-        /// <summary>Проверить маршруты и доступность контрольных служб.</summary>
+        /// <summary>
+        /// Проверить маршруты и доступность контрольных служб.
+        /// </summary>
         /// <param name="tunnel">Идентификатор интерфейса TUN.</param>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Итоговая стадия проверки.</returns>
@@ -45,7 +55,9 @@ namespace RelativeProxy
             return Evaluate(tunnel, InterfaceFor, () => Probe.CheckDns(cancel), () => Probe.CheckTls(cancel));
         }
 
-        /// <summary>Проверить последовательность маршрута, DNS и TLS.</summary>
+        /// <summary>
+        /// Проверить последовательность маршрута, DNS и TLS.
+        /// </summary>
         /// <param name="tunnel">Идентификатор TUN.</param>
         /// <param name="route">Поиск маршрута по адресу.</param>
         /// <param name="dns">Проверка DNS.</param>

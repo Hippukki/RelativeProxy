@@ -3,13 +3,19 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Блокировка одновременного управления туннелем в Windows.</summary>
+    /// <summary>
+    /// Блокировка одновременного управления туннелем в Windows.
+    /// </summary>
     internal sealed class Exclusive : IDisposable
     {
-        /// <summary>Глобальный мьютекс клиента.</summary>
+        /// <summary>
+        /// Глобальный мьютекс клиента.
+        /// </summary>
         readonly Mutex gate;
 
-        /// <summary>Получить исключительный доступ к настройкам туннеля.</summary>
+        /// <summary>
+        /// Получить исключительный доступ к настройкам туннеля.
+        /// </summary>
         /// <exception cref="DisplayError">Туннель уже используется.</exception>
         public Exclusive()
         {
@@ -22,7 +28,9 @@ namespace RelativeProxy
             catch (AbandonedMutexException) { }
         }
 
-        /// <summary>Освободить мьютекс текущего сеанса.</summary>
+        /// <summary>
+        /// Освободить мьютекс текущего сеанса.
+        /// </summary>
         public void Dispose()
         {
             gate.ReleaseMutex();

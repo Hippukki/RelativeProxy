@@ -10,10 +10,14 @@ using System.Threading;
 
 namespace RelativeProxy
 {
-    /// <summary>Служба проверки прокси, DNS и TLS.</summary>
+    /// <summary>
+    /// Служба проверки прокси, DNS и TLS.
+    /// </summary>
     internal static class Probe
     {
-        /// <summary>Установить TCP-соединение с прокси.</summary>
+        /// <summary>
+        /// Установить TCP-соединение с прокси.
+        /// </summary>
         /// <param name="address">Адрес сервера.</param>
         /// <param name="port">Порт сервера.</param>
         /// <param name="timing">Сведения о задержке и локальном адресе.</param>
@@ -37,7 +41,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Согласовать TLS и проверить сертификат сервера.</summary>
+        /// <summary>
+        /// Согласовать TLS и проверить сертификат сервера.
+        /// </summary>
         /// <param name="plain">Открытый транспортный поток.</param>
         /// <param name="host">Ожидаемое имя узла.</param>
         /// <returns>Аутентифицированный поток TLS.</returns>
@@ -50,7 +56,9 @@ namespace RelativeProxy
             return tls;
         }
 
-        /// <summary>Проверить авторизацию и поддержку CONNECT.</summary>
+        /// <summary>
+        /// Проверить авторизацию и поддержку CONNECT.
+        /// </summary>
         /// <param name="p">Проверяемый профиль.</param>
         /// <param name="endpoint">Адрес прокси.</param>
         /// <returns>Параметры первоначального TCP-соединения.</returns>
@@ -85,7 +93,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Отправить запрос CONNECT с авторизацией.</summary>
+        /// <summary>
+        /// Отправить запрос CONNECT с авторизацией.
+        /// </summary>
         /// <param name="link">Поток подключения к прокси.</param>
         /// <param name="p">Профиль подключения.</param>
         static void SendConnect(Stream link, Profile p)
@@ -102,7 +112,9 @@ namespace RelativeProxy
             finally { Array.Clear(bytes, 0, bytes.Length); }
         }
 
-        /// <summary>Прочитать строку статуса и проверить ответ на CONNECT.</summary>
+        /// <summary>
+        /// Прочитать строку статуса и проверить ответ на CONNECT.
+        /// </summary>
         /// <param name="link">Поток подключения к прокси.</param>
         static void CheckResponse(Stream link)
         {
@@ -130,7 +142,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить ответ на запрос A через виртуальный DNS.</summary>
+        /// <summary>
+        /// Проверить ответ на запрос A через виртуальный DNS.
+        /// </summary>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Истина при получении корректного ответа с записями.</returns>
         public static bool CheckDns(CancellationToken cancel)
@@ -169,7 +183,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Проверить TLS через маршрут к контрольному адресу.</summary>
+        /// <summary>
+        /// Проверить TLS через маршрут к контрольному адресу.
+        /// </summary>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Истина при успешной аутентификации сервера.</returns>
         public static bool CheckTls(CancellationToken cancel)

@@ -7,7 +7,9 @@ namespace RelativeProxy
     /// <remarks>Обработчики подключения согласуют состояние сетевого процесса с интерфейсом.</remarks>
     internal sealed partial class MainWindow
     {
-        /// <summary>Запросить подтверждение передачи данных входа по HTTP.</summary>
+        /// <summary>
+        /// Запросить подтверждение передачи данных входа по HTTP.
+        /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <returns>Истина для HTTPS или при согласии пользователя.</returns>
         bool Confirm(Profile profile)
@@ -16,7 +18,9 @@ namespace RelativeProxy
                 "Логин и пароль прокси передаются без шифрования. Их могут прочитать при перехвате трафика между компьютером и сервером.", "Продолжить по HTTP");
         }
 
-        /// <summary>Проверить прокси без запуска туннеля.</summary>
+        /// <summary>
+        /// Проверить прокси без запуска туннеля.
+        /// </summary>
         async void CheckClicked()
         {
             if (isBusy)
@@ -47,7 +51,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Применить сообщение сетевого процесса к интерфейсу.</summary>
+        /// <summary>
+        /// Применить сообщение сетевого процесса к интерфейсу.
+        /// </summary>
         /// <param name="kind">Код сообщения.</param>
         /// <param name="message">Данные сообщения.</param>
         /// <param name="profile">Профиль текущего подключения.</param>
@@ -139,7 +145,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Выбрать действие подключения с учётом текущего сеанса.</summary>
+        /// <summary>
+        /// Выбрать действие подключения с учётом текущего сеанса.
+        /// </summary>
         async void ConnectClicked()
         {
             if (!Enabled)
@@ -179,7 +187,9 @@ namespace RelativeProxy
             await StartSession(profile);
         }
 
-        /// <summary>Запросить остановку текущего сеанса.</summary>
+        /// <summary>
+        /// Запросить остановку текущего сеанса.
+        /// </summary>
         void RequestDisconnect()
         {
             if (isDisconnecting)
@@ -191,7 +201,9 @@ namespace RelativeProxy
             session.Disconnect();
         }
 
-        /// <summary>Запустить сетевой процесс и обработать завершение подключения.</summary>
+        /// <summary>
+        /// Запустить сетевой процесс и обработать завершение подключения.
+        /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <returns>Задача на весь срок работы сеанса.</returns>
         async Task StartSession(Profile profile)
@@ -240,7 +252,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Запросить снятие оставшейся блокировки и обновить статус.</summary>
+        /// <summary>
+        /// Запросить снятие оставшейся блокировки и обновить статус.
+        /// </summary>
         async void RestoreClicked()
         {
             if (isBusy)
@@ -273,7 +287,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Завершить клиент после подтверждённого отключения.</summary>
+        /// <summary>
+        /// Завершить клиент после подтверждённого отключения.
+        /// </summary>
         void ExitClicked()
         {
             if (!Enabled || isDisconnecting)

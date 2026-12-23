@@ -1,15 +1,25 @@
 namespace RelativeProxy
 {
-    /// <summary>Вид уведомления пользователя.</summary>
+    /// <summary>
+    /// Вид уведомления пользователя.
+    /// </summary>
     internal enum Notice
     {
-        /// <summary>Информация.</summary>
+        /// <summary>
+        /// Информация.
+        /// </summary>
         Information,
-        /// <summary>Успешное завершение.</summary>
+        /// <summary>
+        /// Успешное завершение.
+        /// </summary>
         Success,
-        /// <summary>Предупреждение.</summary>
+        /// <summary>
+        /// Предупреждение.
+        /// </summary>
         Caution,
-        /// <summary>Ошибка.</summary>
+        /// <summary>
+        /// Ошибка.
+        /// </summary>
         Error
     }
 }

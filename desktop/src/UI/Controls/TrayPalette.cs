@@ -3,10 +3,14 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Палитра контекстного меню в области уведомлений.</summary>
+    /// <summary>
+    /// Палитра контекстного меню в области уведомлений.
+    /// </summary>
     internal sealed class TrayPalette : ProfessionalColorTable
     {
-        /// <summary>Фон раскрывающегося меню.</summary>
+        /// <summary>
+        /// Фон раскрывающегося меню.
+        /// </summary>
         public override Color ToolStripDropDownBackground
         {
             get
@@ -15,7 +19,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Цвет рамки меню.</summary>
+        /// <summary>
+        /// Цвет рамки меню.
+        /// </summary>
         public override Color MenuBorder
         {
             get
@@ -24,7 +30,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Фон выбранного пункта.</summary>
+        /// <summary>
+        /// Фон выбранного пункта.
+        /// </summary>
         public override Color MenuItemSelected
         {
             get
@@ -33,7 +41,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Цвет границы пункта.</summary>
+        /// <summary>
+        /// Цвет границы пункта.
+        /// </summary>
         public override Color MenuItemBorder
         {
             get
@@ -42,7 +52,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Цвет тёмной стороны разделителя.</summary>
+        /// <summary>
+        /// Цвет тёмной стороны разделителя.
+        /// </summary>
         public override Color SeparatorDark
         {
             get
@@ -51,7 +63,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Цвет светлой стороны разделителя.</summary>
+        /// <summary>
+        /// Цвет светлой стороны разделителя.
+        /// </summary>
         public override Color SeparatorLight
         {
             get

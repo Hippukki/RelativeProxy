@@ -9,17 +9,23 @@ namespace RelativeProxy
     /// <remarks>Раздельная маршрутизация учитывает сначала домены, затем приложения и маршрут по умолчанию.</remarks>
     internal static partial class TunnelConfig
     {
-        /// <summary>Домены, для которых ядро сохраняет имя при подключении по DNS.</summary>
+        /// <summary>
+        /// Домены, для которых ядро сохраняет имя при подключении по DNS.
+        /// </summary>
         static readonly string[] PreserveNames = { "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com" };
 
-        /// <summary>Дополнительные точные имена TLS для адресов из кеша.</summary>
+        /// <summary>
+        /// Дополнительные точные имена TLS для адресов из кеша.
+        /// </summary>
         static readonly string[] CachedTlsHosts =
         {
             "ws.chatgpt.com", "auth.openai.com", "auth0.openai.com",
             "chat.openai.com", "cdn.oaistatic.com", "files.oaiusercontent.com"
         };
 
-        /// <summary>Построить правила раздельной маршрутизации.</summary>
+        /// <summary>
+        /// Построить правила раздельной маршрутизации.
+        /// </summary>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <returns>Раздел маршрутов с резервным направлением.</returns>
         static JsonObject SplitRoutes(TrafficPlan plan)
@@ -50,7 +56,9 @@ namespace RelativeProxy
                 "final", fallbackProxy ? ProxyOutbound : DirectOutbound);
         }
 
-        /// <summary>Направить DNS и контрольные запросы до пользовательских правил.</summary>
+        /// <summary>
+        /// Направить DNS и контрольные запросы до пользовательских правил.
+        /// </summary>
         /// <param name="rules">Формируемый список правил.</param>
         static void AddSystemRules(List<JsonObject> rules)
         {
@@ -62,7 +70,9 @@ namespace RelativeProxy
                 "action", "route", "outbound", ProxyOutbound));
         }
 
-        /// <summary>Подготовить настройки DNS с учётом прямых исключений.</summary>
+        /// <summary>
+        /// Подготовить настройки DNS с учётом прямых исключений.
+        /// </summary>
         /// <param name="resolver">Удалённый DNS-сервер.</param>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <returns>Раздел DNS с виртуальными адресами для нужных доменов.</returns>
@@ -82,7 +92,9 @@ namespace RelativeProxy
             return Obj("servers", new[] { resolver, synthetic }, "rules", new[] { select }, "final", "remote");
         }
 
-        /// <summary>Добавить маршрут и при необходимости запретить UDP.</summary>
+        /// <summary>
+        /// Добавить маршрут и при необходимости запретить UDP.
+        /// </summary>
         /// <param name="rules">Список правил ядра.</param>
         /// <param name="field">Поле сопоставления.</param>
         /// <param name="values">Имена доменов или шаблоны путей.</param>
@@ -96,7 +108,9 @@ namespace RelativeProxy
                 "outbound", throughProxy ? ProxyOutbound : DirectOutbound));
         }
 
-        /// <summary>Сгруппировать домены по приоритету и направлению.</summary>
+        /// <summary>
+        /// Сгруппировать домены по приоритету и направлению.
+        /// </summary>
         /// <param name="domains">Домены от наиболее точного к общему.</param>
         /// <returns>Правила для обоих проходов распознавания.</returns>
         static List<JsonObject> BuildDomainRules(IEnumerable<RouteEntry> domains)
@@ -110,7 +124,9 @@ namespace RelativeProxy
             return rules;
         }
 
-        /// <summary>Добавить правила для исполняемых файлов.</summary>
+        /// <summary>
+        /// Добавить правила для исполняемых файлов.
+        /// </summary>
         /// <param name="rules">Список правил ядра.</param>
         /// <param name="apps">Правила приложений.</param>
         static void AddApplicationRules(List<JsonObject> rules, IEnumerable<RouteEntry> apps)
@@ -122,7 +138,9 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>Включить определение имени по протоколу для неизвестных адресов.</summary>
+        /// <summary>
+        /// Включить определение имени по протоколу для неизвестных адресов.
+        /// </summary>
         /// <param name="rules">Формируемый список правил.</param>
         static void AddSniffRules(List<JsonObject> rules)
         {
@@ -134,7 +152,9 @@ namespace RelativeProxy
                 "action", "sniff", "sniffer", new[] { "quic" }, "timeout", "600ms"));
         }
 
-        /// <summary>Восстановить точные имена TLS для соединений по адресу из кеша.</summary>
+        /// <summary>
+        /// Восстановить точные имена TLS для соединений по адресу из кеша.
+        /// </summary>
         /// <remarks>Прямые исключения сохраняют исходное назначение.</remarks>
         /// <param name="rules">Формируемый список правил.</param>
         /// <param name="plan">Правила маршрутизации.</param>

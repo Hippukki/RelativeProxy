@@ -6,25 +6,39 @@ using System.Text;
 
 namespace RelativeProxy
 {
-    /// <summary>Правило выбора маршрута для приложения или домена.</summary>
+    /// <summary>
+    /// Правило выбора маршрута для приложения или домена.
+    /// </summary>
     internal sealed class RouteEntry
     {
-        /// <summary>Признак правила для программы.</summary>
+        /// <summary>
+        /// Признак правила для программы.
+        /// </summary>
         public readonly bool App;
 
-        /// <summary>Признак подключения через прокси.</summary>
+        /// <summary>
+        /// Признак подключения через прокси.
+        /// </summary>
         public readonly bool Proxy;
 
-        /// <summary>Нормализованное имя программы или домена.</summary>
+        /// <summary>
+        /// Нормализованное имя программы или домена.
+        /// </summary>
         public readonly string Name;
 
-        /// <summary>Ключ уникальности с учётом типа правила.</summary>
+        /// <summary>
+        /// Ключ уникальности с учётом типа правила.
+        /// </summary>
         public readonly string Key;
 
-        /// <summary>Число меток домена или ноль для приложения.</summary>
+        /// <summary>
+        /// Число меток домена или ноль для приложения.
+        /// </summary>
         public readonly int Depth;
 
-        /// <summary>Создать правило из пользовательского ввода.</summary>
+        /// <summary>
+        /// Создать правило из пользовательского ввода.
+        /// </summary>
         /// <param name="app">Признак программы вместо сайта.</param>
         /// <param name="proxy">Признак подключения через прокси.</param>
         /// <param name="text">Имя программы, домен или ссылка.</param>
@@ -37,21 +51,27 @@ namespace RelativeProxy
             Depth = app ? 0 : Name.Count(c => c == '.') + 1;
         }
 
-        /// <summary>Проверить совпадение с доменом или его поддоменом.</summary>
+        /// <summary>
+        /// Проверить совпадение с доменом или его поддоменом.
+        /// </summary>
         /// <param name="domain">Домен назначения.</param>
         /// <returns>Истина при совпадении по границе доменной метки.</returns>
         public bool MatchesDomain(string domain) =>
             !App && (Name.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
                 domain?.EndsWith("." + Name, StringComparison.OrdinalIgnoreCase) == true);
 
-        /// <summary>Инвертировать маршрут правила.</summary>
+        /// <summary>
+        /// Инвертировать маршрут правила.
+        /// </summary>
         /// <returns>Новое правило для того же объекта.</returns>
         public RouteEntry Move()
         {
             return new RouteEntry(App, !Proxy, Name);
         }
 
-        /// <summary>Проверить имя исполняемого файла.</summary>
+        /// <summary>
+        /// Проверить имя исполняемого файла.
+        /// </summary>
         /// <param name="value">Введённое имя без пути.</param>
         /// <returns>Имя файла в нижнем регистре.</returns>
         /// <exception cref="DisplayError">Имя недопустимо или зарезервировано клиентом.</exception>
@@ -67,7 +87,9 @@ namespace RelativeProxy
             return s;
         }
 
-        /// <summary>Нормализовать домен сайта и проверить его метки.</summary>
+        /// <summary>
+        /// Нормализовать домен сайта и проверить его метки.
+        /// </summary>
         /// <param name="value">Домен, маска поддоменов или ссылка.</param>
         /// <returns>Домен в ASCII без конечной точки.</returns>
         /// <exception cref="DisplayError">Ввод не задаёт допустимый домен сайта.</exception>
@@ -83,7 +105,9 @@ namespace RelativeProxy
             return name;
         }
 
-        /// <summary>Извлечь имя сайта из ссылки или маски.</summary>
+        /// <summary>
+        /// Извлечь имя сайта из ссылки или маски.
+        /// </summary>
         /// <param name="value">Текст из поля сайта.</param>
         /// <returns>Имя до преобразования в ASCII.</returns>
         static string ExtractDomain(string value)
@@ -106,14 +130,18 @@ namespace RelativeProxy
             return s;
         }
 
-        /// <summary>Подготовить подсказку о формате домена.</summary>
+        /// <summary>
+        /// Подготовить подсказку о формате домена.
+        /// </summary>
         /// <returns>Ошибка ввода правила.</returns>
         static DisplayError BadDomain()
         {
             return new DisplayError("Введите домен или ссылку, например example.org. IP-адреса и маски внутри имени не поддерживаются.");
         }
 
-        /// <summary>Сформировать шаблон точного имени файла для RE2.</summary>
+        /// <summary>
+        /// Сформировать шаблон точного имени файла для RE2.
+        /// </summary>
         /// <param name="name">Нормализованное имя программы.</param>
         /// <returns>Шаблон с экранированными специальными символами.</returns>
         public static string ProcessPattern(string name)

@@ -2,16 +2,24 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <summary>Подмена модальных диалогов в тестах WinForms.</summary>
+    /// <summary>
+    /// Подмена модальных диалогов в тестах WinForms.
+    /// </summary>
     internal static class Prompt
     {
-        /// <summary>Ответ на следующий запрос подтверждения.</summary>
+        /// <summary>
+        /// Ответ на следующий запрос подтверждения.
+        /// </summary>
         public static bool Confirm = true;
 
-        /// <summary>Текст или заголовок последнего диалога.</summary>
+        /// <summary>
+        /// Текст или заголовок последнего диалога.
+        /// </summary>
         public static string LastMessage;
 
-        /// <summary>Запомнить запрос и вернуть заданный ответ.</summary>
+        /// <summary>
+        /// Запомнить запрос и вернуть заданный ответ.
+        /// </summary>
         /// <param name="owner">Родительское окно.</param>
         /// <param name="title">Заголовок.</param>
         /// <param name="text">Текст вопроса.</param>
@@ -24,7 +32,9 @@ namespace RelativeProxy
             return Confirm;
         }
 
-        /// <summary>Запомнить текст сообщения без открытия окна.</summary>
+        /// <summary>
+        /// Запомнить текст сообщения без открытия окна.
+        /// </summary>
         /// <param name="owner">Родительское окно.</param>
         /// <param name="title">Заголовок.</param>
         /// <param name="text">Текст сообщения.</param>
