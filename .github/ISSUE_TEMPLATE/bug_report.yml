@@ -1,0 +1,45 @@
+name: Сообщить об ошибке
+description: Что произошло в Windows, Chrome или Android и как это повторить
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Проверьте [существующие обращения](https://github.com/Hippukki/RelativeProxy/issues).
+        Замените адреса и логины примерами. Не прикладывайте пароль, QR-код, профиль или полный журнал.
+        Если проблема позволяет получить чужие данные или обойти защиту, используйте [закрытый канал](https://github.com/Hippukki/RelativeProxy/security/policy).
+  - type: dropdown
+    id: client
+    attributes:
+      label: Где возникает ошибка?
+      multiple: true
+      options:
+        - Windows
+        - Chrome
+        - Android
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версии клиента и системы
+      placeholder: Desktop 0.7.0, Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как воспроизвести?
+      description: Укажите режим подключения, нужные правила и последовательность действий.
+      placeholder: |
+        1. Выбираю маршрут по умолчанию «Напрямую».
+        2. Добавляю example.org в «Через прокси».
+        3. Открываю example.org в браузере.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Чего ожидали и что произошло?
+      description: Если есть код ошибки, укажите его без личных данных.
+    validations:
+      required: true

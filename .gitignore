@@ -21,6 +21,8 @@ desktop/engine/sing-box.exe
 *.keystore
 *.key
 *.pem
+*.dpapi
+*.pass
 *.apk
 *.idsig
 *.log

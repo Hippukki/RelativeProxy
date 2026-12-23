@@ -14,11 +14,15 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - &dotnet
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
       - run: dotnet build desktop/RelativeProxy.csproj -c Release
@@ -36,12 +40,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
+      - *checkout
+      - *dotnet
       - &java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: 21
@@ -65,24 +67,22 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
+      - *checkout
+      - *dotnet
       - run: dotnet build desktop/RelativeProxy.csproj -c Release -p:DebugType=None
       - run: dotnet build desktop/bridge/RegionHost.csproj -c Release -p:DebugType=None
       - run: dotnet build desktop/tests/Tests.csproj -c Release
       - name: Check sing-box and create portable ZIP and installer
         shell: pwsh
         run: ./desktop/packaging/Package.ps1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RelativeProxy-Windows-x64
           path: desktop/build/packages/
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RelativeProxy-Chrome
           path: desktop/extension/
@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
+      - *checkout
       - *java
       - &build-apks
         name: Build and verify both APKs
@@ -106,7 +106,7 @@ jobs:
           cd build
           sha256sum *.apk > SHA256SUMS.txt
       - run: echo 'Test key valid for this run only. Updates require the same signing key.' >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RelativeProxy-Android-test
           path: &apks |
@@ -129,9 +129,7 @@ jobs:
         run: |
           status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
           [[ "$status" == identical || "$status" == ahead ]]
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      - *checkout
       - *java
       - name: Prepare the Android signing key
         shell: bash
@@ -148,7 +146,7 @@ jobs:
       - name: Remove the signing key
         if: always()
         run: rm -f -- "$RUNNER_TEMP/android.p12" "$RUNNER_TEMP/android.pass"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RelativeProxy-Android-release
           path: *apks
@@ -164,10 +162,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: packages
       - name: Verify the packages and prepare release assets
