@@ -1,3 +1,6 @@
+; SPDX-License-Identifier: GPL-3.0-or-later
+; Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
 ; Версию и каталог проверенных файлов передаёт сценарий Package.ps1.
 [Setup]
 AppId={{86455E19-4090-434E-84BD-038E870ED4C8}

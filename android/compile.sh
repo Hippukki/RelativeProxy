@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
 # Скомпилировать ресурсы и исходники для сборки APK или проверки без подписи.
 # Первый аргумент задаёт абсолютный путь к android.jar для API 35.
 set -euo pipefail

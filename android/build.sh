@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
 # Собрать и подписать APK для указанной архитектуры, по умолчанию arm64-v8a.
 set -euo pipefail
 umask 077

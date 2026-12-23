@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
 # Собрать JVM-тесты модели. Аргументы передают пути к Tests.dll и тестовому QR-коду.
 set -eu
 cd "$(dirname "$0")"

@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+// Названия стран взяты из Unicode CLDR. См. desktop/licenses/Unicode.txt.
+
 using System.Collections.Generic;
 
 namespace RelativeProxy

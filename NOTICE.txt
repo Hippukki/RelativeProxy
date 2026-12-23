@@ -1,0 +1,45 @@
+Relative Proxy
+Copyright (C) 2026 Hippukki
+
+Source code and contact: https://github.com/Hippukki/RelativeProxy
+Official releases: https://github.com/Hippukki/RelativeProxy/releases
+
+License
+-------
+The original Relative Proxy code for Windows, Chrome and Android, including
+the bridge, build scripts and tests, is free software. You may redistribute
+and modify it under the GNU General Public License as published by the Free
+Software Foundation, either version 3 or, at your option, any later version
+(GPL-3.0-or-later). See LICENSE for the full text of version 3.
+
+Relative Proxy is provided without warranty, including any implied warranty
+of merchantability or fitness for a particular purpose, to the extent
+permitted by applicable law.
+
+Additional terms under GNU GPL version 3, section 7
+---------------------------------------------------
+These terms apply to the original material contributed by Hippukki in
+files that refer to this notice.
+
+1. Attribution (section 7(b)). Preserve the copyright notice above and
+   the attribution to Hippukki in that material or in the Appropriate
+   Legal Notices displayed by works containing it.
+
+2. Origin and modified versions (section 7(c)). Do not misrepresent the
+   origin of that material or claim authorship of the original work.
+   When distributing a modified version, clearly identify it as modified
+   in a way recipients can reasonably see. Do not present a third-party
+   build as an official release of the original project.
+
+3. Names and marks (section 7(e)). No rights under trademark law to use
+   the Relative Proxy name or logo are granted by this license. This
+   does not limit uses permitted by applicable law.
+
+Commercial use and sale of copies are permitted under the GPL. Distributors
+of binaries must make the corresponding source available under section 6.
+
+Third-party components
+----------------------
+Third-party code, data and assets retain their own licenses and notices.
+The additional terms above do not apply to them. See desktop/THIRD_PARTY.txt
+and android/docs/build.md in the source tree for details.

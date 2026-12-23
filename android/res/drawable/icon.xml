@@ -1,3 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="72dp" android:height="72dp" android:viewportWidth="56" android:viewportHeight="56">
   <path android:fillColor="#0C121E" android:pathData="M0,0 H56 V56 H0 Z"/>
   <group android:translateX="10" android:translateY="10">

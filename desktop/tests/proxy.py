@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
 """Локальная имитация HTTP- и HTTPS-прокси с тестовой авторизацией."""
 
 import base64

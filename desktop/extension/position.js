@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
 /** @file Посредник между запросом координат страницы и фоновым обработчиком. */
 "use strict";
 
