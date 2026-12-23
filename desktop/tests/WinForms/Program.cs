@@ -34,6 +34,7 @@ namespace RelativeProxy
             var temp = Path.Combine(Path.GetTempPath(), "RelativeProxy-docs-" + Guid.NewGuid().ToString("N"));
             using (var journal = (IDisposable)Create("Journal", temp, Journal.LimitBytes))
             using (var wake = new System.Threading.AutoResetEvent(false))
+            using (var surface = new Panel { Size = new Size(760, 812) })
             using (var window = (Form)Create("MainWindow", false, wake, journal))
             {
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -55,14 +56,21 @@ namespace RelativeProxy
                 Apply("UpdateSession", "EXIT_IP", "203.0.113.42,NL", example);
                 Apply("UpdateSession", "PING", "38", example);
 
+                // Дочернее окно не ограничено высотой виртуального монитора CI.
+                surface.CreateControl();
+                window.TopLevel = false;
                 window.StartPosition = FormStartPosition.Manual;
-                window.Location = new Point(-1600, 0);
+                window.Bounds = surface.ClientRectangle;
+                surface.Controls.Add(window);
                 window.Show();
                 window.ActiveControl = null;
-                window.ClientSize = new Size(760, 812);
+                window.Size = surface.Size;
+                if (window.Size != surface.Size)
+                    window.Size = new Size(760, 752);
                 window.PerformLayout();
                 window.Refresh();
-                using (var image = new Bitmap(window.Width, window.Height, PixelFormat.Format24bppRgb))
+                Console.WriteLine("Desktop size {0}, client {1}", window.Size, window.ClientSize);
+                using (var image = new Bitmap(window.Width, window.Height, PixelFormat.Format32bppRgb))
                 using (var png = new MemoryStream())
                 {
                     window.DrawToBitmap(image, window.ClientRectangle);
