@@ -34,7 +34,7 @@ internal fun VpnService.readExitStatus(latency: String): Status {
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     )
     val connection =
-        network.openConnection(URL("https://1.1.1.1/cdn-cgi/trace"), Proxy.NO_PROXY)
+        network.openConnection(URL("https://$RESOLVER/cdn-cgi/trace"), Proxy.NO_PROXY)
             as HttpsURLConnection
     val fields =
         try {

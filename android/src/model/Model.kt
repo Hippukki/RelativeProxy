@@ -13,6 +13,11 @@ private fun JSONObject.str(key: String) = get(key) as String
 
 private fun JSONObject.flag(key: String) = get(key) as Boolean
 
+private fun <T> JSONArray.readItems(limit: Int, read: JSONObject.() -> T): List<T> {
+    require(length() <= limit)
+    return List(length()) { getJSONObject(it).read() }
+}
+
 private fun safe(text: String) =
     text.none { it.isISOControl() || it.category == CharCategory.FORMAT }
 
@@ -70,8 +75,12 @@ data class Profile(
     val username: String,
     val password: String,
 ) {
+    companion object {
+        const val NAME_LIMIT = 28
+    }
+
     init {
-        require(name.isNotBlank() && name.length <= 28 && safe(name))
+        require(name.isNotBlank() && name.length <= NAME_LIMIT && safe(name))
         require(scheme == "https" || scheme == "http")
         require(host == server(host) && port in 1..65535)
         require(
@@ -97,6 +106,9 @@ data class Profile(
 }
 
 data class Rule(val kind: String, val name: String, val proxy: Boolean) {
+    // A domain and an Android package can have exactly the same name.
+    internal val key = kind to name
+
     init {
         require(
             when (kind) {
@@ -120,13 +132,32 @@ data class Rule(val kind: String, val name: String, val proxy: Boolean) {
 }
 
 data class Rules(val defaultProxy: Boolean = true, val items: List<Rule> = emptyList()) {
-    init {
-        require(items.size <= 128 && items.distinctBy { it.kind to it.name }.size == items.size)
+    companion object {
+        const val LIMIT = 128
     }
+
+    init {
+        require(items.size <= LIMIT && items.distinctBy { it.key }.size == items.size)
+    }
+
+    val unresolvedCount
+        get() = items.count { it.kind == "windows" }
+
+    val applications
+        get() = items.filter { it.kind == "android" }
 
     fun json() = obj("defaultProxy" to defaultProxy, "items" to JSONArray(items.map { it.json() }))
 
-    fun put(r: Rule) = copy(items = items.filterNot { it.kind == r.kind && it.name == r.name } + r)
+    internal data class Change(val rules: Rules, val changesRoute: Boolean)
+
+    internal fun change(rule: Rule, previous: Rule? = null): Change {
+        val existing = items.firstOrNull { it.key == rule.key && it != previous }
+        val remaining = items.filterNot { it == previous || it == existing }
+        return Change(
+            copy(items = remaining + rule),
+            changesRoute = existing != null && existing.proxy != rule.proxy,
+        )
+    }
 }
 
 data class BundleV1(
@@ -136,14 +167,31 @@ data class BundleV1(
 ) {
     init {
         require(
-            profiles.size <= 64 && profiles.distinctBy { it.name.lowercase() }.size == profiles.size
+            profiles.size <= PROFILE_LIMIT &&
+                profiles.distinctBy { it.name.lowercase() }.size == profiles.size
         )
         require(active == 0 || active in profiles.indices)
     }
 
+    val activeProfile
+        get() = profiles.getOrNull(active)
+
+    // A missing plan in a transfer means "keep the phone's rules". Apply the default only in use.
+    val effectiveRules = rules ?: Rules()
+
     fun json() =
         obj("version" to 1, "profiles" to JSONArray(profiles.map { it.json() }), "active" to active)
             .apply { rules?.let { put("rules", it.json()) } }
+
+    fun nameTaken(name: String, except: Int) =
+        profiles.indices.any { it != except && profiles[it].name.equals(name, true) }
+
+    fun withProfile(index: Int, profile: Profile): BundleV1 {
+        if (index < 0) return copy(profiles = profiles + profile, active = profiles.size)
+        val updated = profiles.toMutableList()
+        updated[index] = profile
+        return copy(profiles = updated, active = index)
+    }
 
     fun removeProfile(index: Int): BundleV1 {
         val nextActive =
@@ -166,7 +214,10 @@ data class BundleV1(
             var name = p.name
             while (all.any { it.name.equals(name, true) }) {
                 val suffix = " (" + (i++) + ")"
-                name = p.name.take(28 - suffix.length).trimEnd { it.isHighSurrogate() } + suffix
+                name =
+                    p.name.take(Profile.NAME_LIMIT - suffix.length).trimEnd {
+                        it.isHighSurrogate()
+                    } + suffix
             }
             all += p.copy(name = name)
         }
@@ -174,38 +225,31 @@ data class BundleV1(
     }
 
     companion object {
+        const val PROFILE_LIMIT = 64
+
         fun read(text: String): BundleV1 {
             require(text.length <= 524288)
             val root = JSONObject(text)
             require(root.get("version") == 1)
-            val ps = root.getJSONArray("profiles")
-            require(ps.length() <= 64)
             val profiles =
-                List(ps.length()) { i ->
-                    with(ps.getJSONObject(i)) {
-                        Profile(
-                            str("name"),
-                            str("scheme"),
-                            server(str("host")),
-                            get("port") as Int,
-                            str("username"),
-                            str("password"),
-                        )
-                    }
+                root.getJSONArray("profiles").readItems(PROFILE_LIMIT) {
+                    Profile(
+                        str("name"),
+                        str("scheme"),
+                        server(str("host")),
+                        get("port") as Int,
+                        str("username"),
+                        str("password"),
+                    )
                 }
             val rules =
                 if (root.has("rules"))
                     with(root.getJSONObject("rules")) {
-                        val a = getJSONArray("items")
-                        require(a.length() <= 128)
-                        Rules(
-                            flag("defaultProxy"),
-                            List(a.length()) { i ->
-                                with(a.getJSONObject(i)) {
-                                    Rule(str("kind"), str("name"), flag("proxy"))
-                                }
-                            },
-                        )
+                        val items =
+                            getJSONArray("items").readItems(Rules.LIMIT) {
+                                Rule(str("kind"), str("name"), flag("proxy"))
+                            }
+                        Rules(flag("defaultProxy"), items)
                     }
                 else null
             return BundleV1(profiles, rules, root.optInt("active", 0))
@@ -213,7 +257,7 @@ data class BundleV1(
     }
 }
 
-val knownApps =
+private val knownApps =
     mapOf(
         "chrome.exe" to "com.android.chrome",
         "telegram.exe" to "org.telegram.messenger",
@@ -232,13 +276,13 @@ val knownApps =
     )
 
 fun Rules.mapped(installed: Set<String>): Rules {
-    val used = items.filter { it.kind == "android" }.map { it.name }.toMutableSet()
+    val used = applications.mapTo(mutableSetOf()) { it.name }
     return copy(
         items =
             items.map { r ->
+                if (r.kind != "windows") return@map r
                 val pkg = knownApps[r.name.lowercase()]
-                if (r.kind == "windows" && pkg != null && pkg in installed && used.add(pkg))
-                    Rule("android", pkg, r.proxy)
+                if (pkg != null && pkg in installed && used.add(pkg)) Rule("android", pkg, r.proxy)
                 else r
             }
     )

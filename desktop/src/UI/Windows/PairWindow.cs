@@ -104,6 +104,11 @@ namespace RelativeProxy
             started = true;
             RefreshList();
             var export = slots.Where(s => chosen.Contains(s.Id)).ToArray();
+            var routes = rules ? plan : null;
+            // Serve calls this only after confirmation on the desktop.
+            byte[] BuildPacket() => TransferPacket.Encode(export.Select(slot =>
+                new KeyValuePair<string, Profile>(slot.Name, Credentials.Load(slot))), routes);
+
             var lan = networks[adapter];
             action.Text = "Подготовка…";
             bool ok = false;
@@ -125,7 +130,7 @@ namespace RelativeProxy
                     action.Text = "Код совпадает, передать";
                     action.Enabled = true;
                     Invalidate();
-                })), () => TunnelConfig.Portable(export.Select(slot => new KeyValuePair<string, Profile>(slot.Name, Credentials.Load(slot))), rules ? plan : null)));
+                })), BuildPacket));
                 qr = MakeQr(session.Qr, Px(302));
                 action.Text = "Жду сканирования";
                 ticker.Start();

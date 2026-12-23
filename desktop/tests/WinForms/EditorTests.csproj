@@ -14,6 +14,7 @@
     <Compile Include="../../src/Routing/TrafficPlan.cs" />
     <Compile Include="../../src/Routing/RouteEntry.cs" />
     <Compile Include="../../src/Storage/TrafficPlanCodec.cs" />
+    <Compile Include="../../src/Storage/JsonData.cs" />
     <Compile Include="../../src/Routing/TunnelConfig.cs" />
     <Compile Include="../../src/Routing/SplitRoutes.cs" />
     <Compile Include="../../src/Networking/Probe.cs" />

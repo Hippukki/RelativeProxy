@@ -25,7 +25,7 @@ namespace RelativeProxy
 
         public bool TryAdd(RouteEntry rule, Func<bool> confirmMove)
         {
-            var existing = entries.FirstOrDefault(entry => entry.Key == rule.Key);
+            var existing = entries.FirstOrDefault(entry => entry.Key.Equals(rule.Key, StringComparison.OrdinalIgnoreCase));
             if (existing != null)
             {
                 if (existing.Proxy == rule.Proxy)
@@ -36,10 +36,8 @@ namespace RelativeProxy
 
                 entries.Remove(existing);
             }
-            else if (entries.Count >= TrafficPlan.Limit)
-            {
-                throw new DisplayError("Для обоих списков действует общий лимит в 128 правил.");
-            }
+            else
+                TrafficPlan.CheckLimit(entries.Count + 1);
 
             InsertFirst(rule);
             return true;

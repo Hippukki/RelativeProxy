@@ -64,10 +64,10 @@ namespace RelativeProxy
 
             // Emit the scope and the validated region in one pass. No IP, app or profile fields.
             string scope = "\"state\":\"ready\"";
-            if (plan.Split && plan.Items.Any(rule => !rule.App))
+            if (plan.UseDomainRules)
             {
                 // RouteEntry.Domain accepts only normalized ASCII DNS labels.
-                var domains = plan.Items.Where(rule => !rule.App)
+                var domains = plan.Domains
                     .Select(rule => "\"" + (rule.Proxy ? "+" : "-") + rule.Name + "\"");
                 scope = "\"state\":\"scoped\",\"defaultProxy\":" + (plan.BrowserDefault ? "true" : "false") +
                     ",\"domains\":[" + string.Join(",", domains) + "]";

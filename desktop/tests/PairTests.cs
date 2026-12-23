@@ -10,10 +10,11 @@ internal partial class Runner
 {
     static byte[] PortableSample(bool withRules)
     {
-        return TunnelConfig.Portable(new[]{
-            new KeyValuePair<string,Profile>("Рабочий",Sample()),
-            new KeyValuePair<string,Profile>("Второй",Sample("http","10.0.2.2","8081","alice","sample"))},
-            withRules ? TrafficPlan.Sample() : null);
+        return TransferPacket.Encode(new[]
+        {
+            new KeyValuePair<string, Profile>("Рабочий", Sample()),
+            new KeyValuePair<string, Profile>("Второй", Sample("http", "10.0.2.2", "8081", "alice", "sample"))
+        }, withRules ? TrafficPlan.Sample() : null);
     }
     static void CheckPair()
     {
@@ -29,7 +30,16 @@ internal partial class Runner
             Check(root.GetProperty("rules").GetProperty("items").GetArrayLength() == 6, "all routes");
         }
         Check(!Encoding.UTF8.GetString(PortableSample(false)).Contains("rules"), "opt out of routes");
-        Check(!Encoding.UTF8.GetString(TunnelConfig.Portable(new KeyValuePair<string, Profile>[0], TrafficPlan.All)).Contains("password"), "only routes");
+        var noProfiles = Array.Empty<KeyValuePair<string, Profile>>();
+        using (var json = JsonDocument.Parse(TransferPacket.Encode(noProfiles, TrafficPlan.All)))
+        {
+            var root = json.RootElement;
+            var rules = root.GetProperty("rules");
+            Check(root.GetProperty("profiles").GetArrayLength() == 0 && rules.GetProperty("defaultProxy").GetBoolean() &&
+                rules.GetProperty("items").GetArrayLength() == 0, "An explicit empty plan replaces the phone's routes");
+        }
+        Check(Rejected(() => TransferPacket.Encode(new[] { new KeyValuePair<string, Profile>("Missing", null) }, null)),
+            "A deleted profile cancels the transfer");
     }
     // A real ephemeral certificate, ticket and TLS exchange. No actual user credentials.
     static int LocalPair()

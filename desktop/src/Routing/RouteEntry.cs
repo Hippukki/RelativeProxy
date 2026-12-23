@@ -9,16 +9,21 @@ namespace RelativeProxy
     internal sealed class RouteEntry
     {
         public readonly bool App, Proxy;
-        public readonly string Name;
+        public readonly string Name, Key;
+        public readonly int Depth;
+
         public RouteEntry(bool app, bool proxy, string text)
         {
             App = app;
             Proxy = proxy;
             Name = app ? AppName(text) : Domain(text);
+            Key = (app ? "app/" : "web/") + Name;
+            Depth = app ? 0 : Name.Count(c => c == '.') + 1;
         }
 
-        public string Key => (App ? "app/" : "web/") + Name;
-        public int Depth => App ? 0 : Name.Count(c => c == '.') + 1;
+        public bool MatchesDomain(string domain) =>
+            !App && (Name.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+                domain?.EndsWith("." + Name, StringComparison.OrdinalIgnoreCase) == true);
 
         public RouteEntry Move()
         {

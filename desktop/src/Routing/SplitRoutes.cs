@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static RelativeProxy.JsonData;
 using JsonObject = System.Collections.Generic.Dictionary<string, object>;
 
 namespace RelativeProxy
@@ -16,30 +17,22 @@ namespace RelativeProxy
             "chat.openai.com", "cdn.oaistatic.com", "files.oaiusercontent.com"
         };
 
-        const string ProxyOutbound = "upstream";
-        const string DirectOutbound = "direct";
-
-        static void ConfigureSplit(JsonObject config, JsonObject upstream, JsonObject resolver, TrafficPlan plan)
+        static JsonObject SplitRoutes(TrafficPlan plan)
         {
-            var domains = plan.Items.Where(rule => !rule.App).OrderByDescending(rule => rule.Depth).ToArray();
-            var apps = plan.Items.Where(rule => rule.App).ToArray();
             var rules = new List<JsonObject>();
-
             AddSystemRules(rules);
-            if (domains.Length > 0)
+            if (plan.UseDomainRules)
             {
-                bool allAppsProxied = plan.DefaultProxy && apps.All(app => app.Proxy);
-                config["dns"] = SplitDns(resolver, domains, allAppsProxied);
-
                 // Known DNS names resolve immediately. Cached IPs get a second pass after sniffing.
-                AddDomainRules(rules, domains);
+                var domainRules = BuildDomainRules(plan.DomainsByPriority);
+                rules.AddRange(domainRules);
                 AddSniffRules(rules);
-                RestoreTlsNames(rules, domains, plan, allAppsProxied);
-                AddDomainRules(rules, domains);
+                RestoreTlsNames(rules, plan);
+                rules.AddRange(domainRules);
             }
-            AddApplicationRules(rules, apps);
+            AddApplicationRules(rules, plan.Applications);
 
-            bool fallbackProxy = plan.DefaultProxy || apps.Any(app => app.Proxy);
+            bool fallbackProxy = plan.ProxyForUnknownApp;
             if (!plan.DefaultProxy && fallbackProxy)
             {
                 // A failed PID lookup is not permission to bypass a protected application.
@@ -48,30 +41,31 @@ namespace RelativeProxy
             if (fallbackProxy)
                 rules.Add(Obj("network", "udp", "action", "reject", "no_drop", true));
 
-            var direct = Obj("type", "direct", "tag", DirectOutbound, "domain_resolver", "remote");
-            config["outbounds"] = new[] { upstream, direct };
-            config["route"] = Obj("auto_detect_interface", true, "rules", rules.ToArray(),
+            return Obj("auto_detect_interface", true, "rules", rules.ToArray(),
                 "final", fallbackProxy ? ProxyOutbound : DirectOutbound);
         }
 
         static void AddSystemRules(List<JsonObject> rules)
         {
             // Diagnostics must test the actual proxy even in inclusion mode.
-            rules.Add(Obj("network", new[] { "udp", "tcp" }, "port", 53, "action", "hijack-dns"));
+            rules.Add(DnsRule());
             rules.Add(Obj("network", "icmp", "action", "reject"));
-            rules.Add(Obj("network", "tcp", "ip_cidr", "1.1.1.1/32", "port", 443,
+            rules.Add(Obj("network", "tcp", "ip_cidr", Resolver + "/32", "port", 443,
                 "action", "route", "outbound", ProxyOutbound));
             rules.Add(Obj("process_path_regex", RouteEntry.ProcessPattern("relativeproxy.exe"),
                 "action", "route", "outbound", ProxyOutbound));
         }
 
-        static JsonObject SplitDns(JsonObject resolver, RouteEntry[] domains, bool allAppsProxied)
+        static JsonObject BuildDns(JsonObject resolver, TrafficPlan plan)
         {
+            if (!plan.UseDomainRules)
+                return Obj("servers", new[] { resolver }, "final", "remote");
+
             // Separate names even when they share a CDN IP. Leave unlisted names alone if an app can go direct.
             var synthetic = Obj("type", "fakeip", "tag", "listed",
                 "inet4_range", "198.18.0.0/15", "inet6_range", "2001:2::/48");
-            var names = domains.Select(rule => rule.Name)
-                .Concat(allAppsProxied ? PreserveNames : Array.Empty<string>())
+            var names = plan.DomainsByPriority.Select(rule => rule.Name)
+                .Concat(plan.AllAppsProxied ? PreserveNames : Array.Empty<string>())
                 .Distinct().ToArray();
             var select = Obj("query_type", new[] { "A", "AAAA" }, "domain_suffix", names,
                 "action", "route", "server", "listed", "rewrite_ttl", 1);
@@ -88,16 +82,18 @@ namespace RelativeProxy
                 "outbound", throughProxy ? ProxyOutbound : DirectOutbound));
         }
 
-        static void AddDomainRules(List<JsonObject> rules, RouteEntry[] domains)
+        static List<JsonObject> BuildDomainRules(IEnumerable<RouteEntry> domains)
         {
+            var rules = new List<JsonObject>();
             foreach (var level in domains.GroupBy(rule => rule.Depth))
             {
                 foreach (var group in level.GroupBy(rule => rule.Proxy))
                     AddRoute(rules, "domain_suffix", group.Select(rule => rule.Name).ToArray(), group.Key);
             }
+            return rules;
         }
 
-        static void AddApplicationRules(List<JsonObject> rules, RouteEntry[] apps)
+        static void AddApplicationRules(List<JsonObject> rules, IEnumerable<RouteEntry> apps)
         {
             foreach (var group in apps.GroupBy(app => app.Proxy))
             {
@@ -116,12 +112,12 @@ namespace RelativeProxy
                 "action", "sniff", "sniffer", new[] { "quic" }, "timeout", "600ms"));
         }
 
-        static void RestoreTlsNames(List<JsonObject> rules, RouteEntry[] domains, TrafficPlan plan, bool allAppsProxied)
+        static void RestoreTlsNames(List<JsonObject> rules, TrafficPlan plan)
         {
             // Sniffing alone leaves CONNECT pointed at a numeric address. Restore exact TLS hosts only.
             var compatibleHosts = PreserveNames.Concat(CachedTlsHosts)
-                .Where(host => plan.Match(null, host)?.Proxy ?? allAppsProxied);
-            var names = domains.Where(rule => rule.Proxy).Select(rule => rule.Name).Concat(compatibleHosts);
+                .Where(host => plan.Match(null, host)?.Proxy ?? plan.AllAppsProxied);
+            var names = plan.DomainsByPriority.Where(rule => rule.Proxy).Select(rule => rule.Name).Concat(compatibleHosts);
 
             foreach (string host in names.Distinct())
                 rules.Add(Obj("network", "tcp", "port", 443, "protocol", "tls", "domain", host,

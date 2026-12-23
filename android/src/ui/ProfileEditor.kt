@@ -7,7 +7,8 @@ internal fun Main.editProfile(index: Int) {
     if (!editable()) return
     val profile = data.profiles.getOrNull(index)
     val fields = column()
-    val name = fields.field("Название", "Рабочий профиль", profile?.name.orEmpty(), 28)
+    val name =
+        fields.field("Название", "Рабочий профиль", profile?.name.orEmpty(), Profile.NAME_LIMIT)
     val tls =
         fields.add(
             Switch(this).apply {
@@ -47,8 +48,7 @@ internal fun Main.editProfile(index: Int) {
         )
     form(if (profile == null) "Новый профиль" else "Изменить профиль", fields) {
         val title = name.text.toString().trim()
-        if (data.profiles.filterIndexed { i, _ -> i != index }.any { it.name.equals(title, true) })
-            throw DisplayIssue("Это название уже занято.")
+        if (data.nameTaken(title, index)) throw DisplayIssue("Это название уже занято.")
         val value =
             try {
                 Profile(
@@ -64,9 +64,6 @@ internal fun Main.editProfile(index: Int) {
                     "Заполните все поля. Адрес без схемы, порт от 1 до 65535, логин без двоеточия."
                 )
             }
-        val profiles = data.profiles.toMutableList()
-        if (index < 0) profiles.add(value) else profiles[index] = value
-        if (save(data.copy(profiles = profiles, active = profiles.indexOf(value))))
-            navigate(HOME_PAGE)
+        if (save(data.withProfile(index, value))) navigate(HOME_PAGE)
     }
 }

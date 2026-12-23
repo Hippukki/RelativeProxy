@@ -4,6 +4,18 @@ import java.net.InetAddress
 import org.json.JSONArray
 import org.json.JSONObject
 
+// Android's VPN interface and the sing-box inbound must agree on both address families.
+internal object Tun {
+    const val MTU = 1400
+    const val IPV4 = "172.30.217.1"
+    const val IPV4_PREFIX = 30
+    const val IPV6 = "fd8a:f279:64be::1"
+    const val IPV6_PREFIX = 126
+    const val DNS = "172.30.217.2"
+}
+
+internal const val RESOLVER = "1.1.1.1"
+
 fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
     require(legalIp(ip))
     val upstream =
@@ -22,34 +34,39 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
         obj(
             "type" to "tun",
             "tag" to "tun-in",
-            "mtu" to 1400,
-            "address" to JSONArray(listOf("172.30.217.1/30", "fd8a:f279:64be::1/126")),
+            "mtu" to Tun.MTU,
+            "address" to
+                JSONArray(
+                    listOf("${Tun.IPV4}/${Tun.IPV4_PREFIX}", "${Tun.IPV6}/${Tun.IPV6_PREFIX}")
+                ),
             "stack" to "gvisor",
             "auto_route" to true,
             "dns_mode" to "hijack",
         )
 
-    val domains = plan.items.filter { it.kind == "domain" }.sortedByDescending(::domainDepth)
-    val apps = plan.items.filter { it.kind == "android" }
+    val domainLevels =
+        plan.items
+            .filter { it.kind == "domain" }
+            .groupBy { rule -> rule.name.count { it == '.' } }
+            .toSortedMap(reverseOrder())
+            .values
     val direct = obj("type" to "direct", "tag" to "direct", "domain_resolver" to "remote")
     return obj(
             "inbounds" to JSONArray().put(inbound),
             "outbounds" to JSONArray().put(upstream).put(direct),
             "log" to obj("disabled" to true),
-            "dns" to buildDns(domains),
-            "route" to buildRoutes(plan.defaultProxy, domains, apps),
+            "dns" to buildDns(domainLevels.flatten()),
+            "route" to buildRoutes(plan.defaultProxy, domainLevels, plan.applications),
         )
         .toString()
 }
-
-private fun domainDepth(rule: Rule) = rule.name.count { it == '.' }
 
 private fun buildDns(domains: List<Rule>): JSONObject {
     val remote =
         obj(
             "type" to "https",
             "tag" to "remote",
-            "server" to "1.1.1.1",
+            "server" to RESOLVER,
             "server_port" to 443,
             "path" to "/dns-query",
             "tls" to obj("enabled" to true, "server_name" to "cloudflare-dns.com"),
@@ -83,17 +100,21 @@ private fun buildDns(domains: List<Rule>): JSONObject {
     return dns
 }
 
-private fun buildRoutes(defaultProxy: Boolean, domains: List<Rule>, apps: List<Rule>): JSONObject {
-    val routes = JSONArray()
+private fun buildRoutes(
+    defaultProxy: Boolean,
+    domainLevels: Collection<List<Rule>>,
+    apps: List<Rule>,
+): JSONObject {
+    val routes = mutableListOf<JSONObject>()
     routes.addSystemRules()
-    if (domains.isNotEmpty()) {
+    if (domainLevels.isNotEmpty()) {
         // Match known names first, then retry after inspecting connections to cached IPs.
-        val levels = domains.groupBy(::domainDepth).values
-        routes.addDomainRules(levels)
+        val domainRules = domainLevels.flatMap { routeRules("domain_suffix", it) }
+        routes.addAll(domainRules)
         routes.addSniffRules()
-        routes.addDomainRules(levels)
+        routes.addAll(domainRules)
     }
-    routes.addRoutes("package_name", apps)
+    routes.addAll(routeRules("package_name", apps))
 
     val fallbackProxy = defaultProxy || apps.any { it.proxy }
     if (!defaultProxy && fallbackProxy) {
@@ -104,40 +125,41 @@ private fun buildRoutes(defaultProxy: Boolean, domains: List<Rule>, apps: List<R
 
     return obj(
         "auto_detect_interface" to true,
-        "rules" to routes,
+        "rules" to JSONArray(routes),
         "final" to if (fallbackProxy) "upstream" else "direct",
     )
 }
 
-private fun JSONArray.rule(vararg fields: Pair<String, Any>) {
-    put(obj(*fields))
+private fun MutableList<JSONObject>.rule(vararg fields: Pair<String, Any>) {
+    add(obj(*fields))
 }
 
-private fun JSONArray.addSystemRules() {
+private fun MutableList<JSONObject>.addSystemRules() {
     rule("port" to 53, "network" to JSONArray(listOf("tcp", "udp")), "action" to "hijack-dns")
     rule("network" to "icmp", "action" to "reject")
     rule(
         "network" to "tcp",
-        "ip_cidr" to "1.1.1.1/32",
+        "ip_cidr" to "$RESOLVER/32",
         "port" to 443,
         "action" to "route",
         "outbound" to "upstream",
     )
 }
 
-private fun JSONArray.addDomainRules(levels: Collection<List<Rule>>) {
-    for (level in levels) addRoutes("domain_suffix", level)
-}
-
-private fun JSONArray.addRoutes(key: String, group: List<Rule>) {
-    for ((proxy, list) in group.groupBy { it.proxy }.toSortedMap(reverseOrder())) {
-        val names = JSONArray(list.map { it.name })
-        if (proxy) rule(key to names, "network" to "udp", "action" to "reject")
-        rule(key to names, "action" to "route", "outbound" to if (proxy) "upstream" else "direct")
+private fun routeRules(key: String, group: List<Rule>) =
+    buildList<JSONObject> {
+        for ((proxy, list) in group.groupBy { it.proxy }.toSortedMap(reverseOrder())) {
+            val names = JSONArray(list.map { it.name })
+            if (proxy) rule(key to names, "network" to "udp", "action" to "reject")
+            rule(
+                key to names,
+                "action" to "route",
+                "outbound" to if (proxy) "upstream" else "direct",
+            )
+        }
     }
-}
 
-private fun JSONArray.addSniffRules() {
+private fun MutableList<JSONObject>.addSniffRules() {
     rule(
         "network" to "tcp",
         "action" to "sniff",

@@ -61,7 +61,7 @@ internal class ImportCoordinator(private val activity: Main) {
                 try {
                     data.merge(adjusted)
                 } catch (e: Exception) {
-                    say("После импорта будет превышен лимит в 64 профиля.")
+                    say("После импорта будет превышен лимит в ${BundleV1.PROFILE_LIMIT} профиля.")
                     return
                 }
             val lines =
@@ -81,7 +81,7 @@ internal class ImportCoordinator(private val activity: Main) {
                     (if (rule.proxy) "Прокси  ·  " else "Прямо  ·  ") +
                         (installed[rule.name] ?: rule.name) +
                         if (rule.kind == "windows") "  (неактивно)" else ""
-                if (rules.items.any { it.kind == "windows" })
+                if (rules.unresolvedCount > 0)
                     lines += "\nДля неактивных правил выберите приложение в «Маршрутах»."
             }
             confirm("Импорт с ПК", lines.joinToString("\n"), "Сохранить") {

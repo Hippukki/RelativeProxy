@@ -111,6 +111,15 @@ internal partial class Runner
         Check(copy.Match(null, "notexample.test") == null, "Suffix is label bound");
         Check(copy.Match("CHROME.EXE", null).Proxy, "Case insensitive app match");
         Check(copy.BrowserDefault && copy.BrowserUsed, "Browser default");
+        Check(copy.DomainsByPriority.Select(rule => rule.Name).SequenceEqual(new[]
+        {
+            "secure.files.example.test", "files.example.test", "example.test", "local.test"
+        }), "Rank by label depth and keep the original order at equal depth");
+        Check(copy.Match("PLAYER.EXE", "CDN.SECURE.FILES.EXAMPLE.TEST").Proxy, "Nested domain overrides a direct app");
+        Check(copy.ProxyForUnknownApp && !copy.AllAppsProxied, "An unidentified app and a known direct app differ");
+        var singleRoute = new TrafficPlan(true, new[] { new RouteEntry(false, true, "one.test") });
+        Check(!singleRoute.Split && SampleRegion().PacketFor(singleRoute) == SampleRegion().Packet,
+            "A redundant proxy domain leaves the full tunnel and Chrome region unscoped");
         Check(Rejected(() => new TrafficPlan(false, Array.Empty<RouteEntry>())), "Prevent empty inclusion mode");
         Check(Rejected(() => new TrafficPlan(true, plan.Items.Append(plan.Items[0].Move()))), "Conflict between lists");
         Check(Rejected(() => new TrafficPlan(true, Enumerable.Range(1, 129).Select(i => new RouteEntry(false, true, "a" + i + ".test")))), "Limit enforced");
@@ -146,6 +155,8 @@ internal partial class Runner
         var pattern = RouteEntry.ProcessPattern(app.Name);
         Check(Regex.IsMatch(@"C:\Program Files\App\A+(test).EXE", pattern) && !Regex.IsMatch(@"C:\App\aaaTest.exe", pattern) && !Regex.IsMatch(@"C:\App\za+(test).exe", pattern), "Literal path matching");
         var ip = IPAddress.Parse("192.0.2.35");
+        Check(TunnelConfig.Build(p, ip, singleRoute).SequenceEqual(TunnelConfig.Build(p, ip)),
+            "Redundant domain rules leave full-tunnel DNS unchanged");
         foreach (bool defaultProxy in new[] { true, false })
         {
             var sample = new TrafficPlan(defaultProxy, plan.Items.Reverse());

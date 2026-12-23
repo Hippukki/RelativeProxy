@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -16,27 +15,6 @@ using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
-    internal static partial class TunnelConfig
-    {
-        public static byte[] Portable(IEnumerable<KeyValuePair<string, Profile>> profiles, TrafficPlan rules)
-        {
-            var data = Obj("version", 1, "profiles", profiles.Select(pair =>
-            {
-                var p = pair.Value;
-                if (p == null)
-                    throw new InvalidDataException();
-                return Obj("name", pair.Key, "scheme", p.Scheme, "host", p.Host, "port", p.Port, "username", p.User, "password", p.Password);
-            }).ToArray());
-            if (rules != null)
-                data["rules"] = Obj("defaultProxy", rules.DefaultProxy, "items",
-                rules.Items.Select(r => Obj("kind", r.App ? "windows" : "domain", "name", r.Name, "proxy", r.Proxy)).ToArray());
-            var bytes = Encoding.UTF8.GetBytes(Json(data));
-            if (bytes.Length > 524288)
-                throw new InvalidDataException();
-            return bytes;
-        }
-    }
-
     internal sealed class PairNetwork
     {
         public readonly IPAddress IP, Mask;

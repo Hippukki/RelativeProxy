@@ -491,6 +491,27 @@ test("Mixed Chrome routing scopes headers, page scripts, coordinates and popup t
   assert.ok(w.position());
 });
 
+test("A malformed desktop scope cannot become a global region", async () => {
+  const w = worker();
+  await settle();
+  for (const domains of [
+    [],
+    null,
+    "example.org",
+    [42],
+    ["+example.org", "-example.org"],
+    Array.from({ length: 129 }, (_, i) => "+" + i + ".example.org"),
+  ]) {
+    w.frame(ready);
+    await settle();
+    w.frame({ ...ready, state: "scoped", defaultProxy: true, domains });
+    await settle();
+    assert.equal(w.status().status, "error");
+    assert.equal(w.position(), null);
+    assert.equal(w.scripts.length + w.rules.length, 0);
+  }
+});
+
 test(
   "Desktop to Chrome scope keeps nested domain priorities",
   { skip: !process.env.REGION_TEST_DLL },

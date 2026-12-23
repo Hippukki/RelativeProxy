@@ -26,7 +26,7 @@ class Main : Activity() {
         private set
 
     internal val plan
-        get() = data.rules ?: Rules()
+        get() = data.effectiveRules
 
     private var page = HOME_PAGE
     private var vaultUnavailable = false
@@ -274,8 +274,8 @@ class Main : Activity() {
     }
 
     internal fun beginConnection() {
-        val profile = data.profiles.getOrNull(data.active) ?: return
-        val unresolved = plan.items.count { it.kind == "windows" }
+        val profile = data.activeProfile ?: return
+        val unresolved = plan.unresolvedCount
         val text =
             "Android создаст локальный VPN. TCP-соединения пойдут по заданным маршрутам. На маршруте через прокси UDP заблокирован. Для проверки IP и системного DNS приложение обращается к Cloudflare через прокси." +
                 (if (profile.scheme == "http")

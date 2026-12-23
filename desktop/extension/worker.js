@@ -18,36 +18,40 @@ let pagesPatched = false;
 let generation = 0,
   queue = Promise.resolve();
 
+// Proxy hostnames can have a single label. Site rules must be DNS suffixes.
+function validDnsName(name, site) {
+  if (name.length > 253) return false;
+  const labels = name.split(".");
+  if (site && (labels.length < 2 || /^\d+$/.test(labels.at(-1)))) return false;
+  return labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+}
+
+// Only the desktop wire format uses a sign in front of each domain.
+function desktopScope({ state, defaultProxy, domains }) {
+  if (state !== "scoped") return null;
+  if (!Array.isArray(domains) || domains.length > maxDomains) throw Error("Scope");
+  return {
+    defaultProxy,
+    domains: domains.map((value) => {
+      if (typeof value !== "string" || !/^[+-]/.test(value)) throw Error("Policy");
+      return { name: value.slice(1), proxy: value[0] === "+" };
+    }),
+  };
+}
+
 // Each included domain gets its own exclusions. A narrower proxy rule can
 // re-enable a subtree inside a direct exception. No URL history is collected.
-function scopeFor(packet) {
-  if (packet.state !== "scoped") return [{ include: null, exclude: [] }];
-  if (
-    typeof packet.defaultProxy !== "boolean" ||
-    !Array.isArray(packet.domains) ||
-    !packet.domains.length ||
-    packet.domains.length > maxDomains
-  )
+function scopeFor({ defaultProxy, domains }) {
+  if (typeof defaultProxy !== "boolean" || !domains.length || domains.length > maxDomains)
     throw Error("Scope");
   const names = new Set();
-  const ordered = packet.domains
-    .map((value) => {
-      if (typeof value !== "string" || !/^[+-]/.test(value)) throw Error("Policy");
-      const name = value.slice(1);
-      const labels = name.split(".");
-      if (
-        names.has(name) ||
-        name.length > 253 ||
-        labels.length < 2 ||
-        /^\d+$/.test(labels.at(-1)) ||
-        labels.some((x) => x.startsWith("-") || x.endsWith("-") || !/^[a-z0-9-]{1,63}$/.test(x))
-      )
-        throw Error("Domain");
-      names.add(name);
-      return { name, proxy: value[0] === "+" };
-    })
-    .sort((a, b) => a.name.length - b.name.length);
-  const groups = packet.defaultProxy ? [{ include: null, exclude: [] }] : [];
+  for (const { name, proxy } of domains) {
+    if (typeof name !== "string" || typeof proxy !== "boolean") throw Error("Policy");
+    if (names.has(name) || !validDnsName(name, true)) throw Error("Domain");
+    names.add(name);
+  }
+  const ordered = [...domains].sort((a, b) => a.name.length - b.name.length);
+  const groups = defaultProxy ? [{ include: null, exclude: [] }] : [];
   for (const { name, proxy } of ordered) {
     const current = groups.find((g) => inGroup(g, name));
     if (current && !proxy) current.exclude.push(name);
@@ -70,7 +74,7 @@ function usesRegion(geo, url) {
     return false;
   }
 }
-function validate(packet) {
+function validateRegion(packet, scope) {
   const { country, zone, latitude, longitude, accuracy } = packet;
   if (
     typeof country !== "string" ||
@@ -92,8 +96,8 @@ function validate(packet) {
   const language = new Intl.Locale("und-" + country).maximize().language;
   if (!/^[a-z]{2,3}$/.test(language) || language === "und") throw new Error("Invalid locale");
   return {
-    groups: scopeFor(packet),
-    scoped: packet.state === "scoped",
+    groups: scope ? scopeFor(scope) : [{ include: null, exclude: [] }],
+    scoped: !!scope,
     country,
     zone,
     latitude,
@@ -297,7 +301,7 @@ const isTunnel = () => ["pending", "ready", "mismatch", "unavailable", "direct"]
 function receiveDesktopPacket(packet) {
   if (packet?.state === "ready" || packet?.state === "scoped") {
     try {
-      desktopEvent("ready", validate(packet));
+      desktopEvent("ready", validateRegion(packet, desktopScope(packet)));
     } catch {
       desktopEvent("error");
     }

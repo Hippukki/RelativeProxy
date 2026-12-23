@@ -39,5 +39,14 @@ internal partial class Runner
         Check(Rejected(() => empty.BuildPlan()), "No proxy rule in inclusion mode");
         empty.TryAdd(new RouteEntry(true, true, "Browser.exe"), () => true);
         Check(empty.BuildPlan().Match("browser.exe", null).Proxy, "Adding an app makes the draft valid");
+
+        var full = new RouteEditor(new TrafficPlan(true, Enumerable.Range(0, TrafficPlan.Limit)
+            .Select(i => new RouteEntry(false, true, i + ".example"))));
+        Check(Rejected(() => full.TryAdd(new RouteEntry(true, true, "new.exe"), () => true)),
+            "Applications and domains share one limit");
+        var moved = new RouteEntry(false, false, "https://0.example/path");
+        Check(full.TryAdd(moved, () => true) && full.BuildPlan().Items.Count == TrafficPlan.Limit,
+            "Moving a normalized rule at capacity does not need a free slot");
+        Check(!full.BuildPlan().Match(null, "sub.0.example").Proxy, "A new preview sees the moved domain");
     }
 }

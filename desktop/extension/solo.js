@@ -43,15 +43,8 @@ const solo = (() => {
       }
       const result = new URL("http://" + raw).hostname;
       if (/^[0-9.]+$/.test(result) && (raw !== result || site || /^(0|127)\./.test(result))) return "";
-      if (site && (!result.includes(".") || /^\d+$/.test(result.split(".").at(-1)))) return "";
-      if (
-        result === "localhost" ||
-        result.endsWith(".localhost") ||
-        result.length > 253 ||
-        result.split(".").some((l) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))
-      )
-        return "";
-      return result;
+      if (result === "localhost" || result.endsWith(".localhost")) return "";
+      return validDnsName(result, site) ? result : "";
     } catch {
       return "";
     }
@@ -78,35 +71,46 @@ const solo = (() => {
       fail("Введите логин без двоеточия и пароль. При смене сервера введите их заново.");
     return { name, scheme, host, port, username, password };
   }
-  function pac(bundle) {
+  // Keep the PAC text and region scope together for one operation. Neither needs credentials.
+  function proxyPlan(bundle) {
     const p = bundle.profiles[bundle.active];
-    if (!p || !hostname(p.host)) fail("Сначала добавьте профиль.");
+    if (!p) return null;
+    if (!hostname(p.host)) fail("Сначала добавьте профиль.");
     const host = p.host.includes(":") ? "[" + p.host + "]" : p.host;
     const upstream = (p.scheme === "https" ? "HTTPS " : "PROXY ") + host + ":" + p.port;
-    const items = bundle.rules.items
+    const domains = bundle.rules.items
       .filter((x) => x.kind === "domain")
       .sort((a, b) => b.name.length - a.name.length);
+    const { defaultProxy } = bundle.rules;
+    const { autoRegion } = bundle;
+    return {
+      script: pac(upstream, domains, defaultProxy, autoRegion),
+      autoRegion,
+      routes: domains.length ? { defaultProxy, domains } : null,
+    };
+  }
+  function pac(upstream, domains, defaultProxy, autoRegion) {
     // Data literals only. Never put credentials into PAC or append a DIRECT fallback.
-    const rows = JSON.stringify(items.map((r) => [r.name, r.proxy]));
+    const rows = JSON.stringify(domains.map((r) => [r.name, r.proxy]));
     return (
       "function FindProxyForURL(url,host){var p=" +
       JSON.stringify(upstream) +
       ",r=" +
       rows +
       ';host=host.toLowerCase().replace(/\\.$/,"");' +
-      (bundle.autoRegion ? 'if(host==="get.geojs.io")return p;' : "") +
+      (autoRegion ? 'if(host==="get.geojs.io")return p;' : "") +
       'for(var i=0;i<r.length;i++){var n=r[i][0];if(host===n||host.slice(-n.length-1)==="."+n)return r[i][1]?p:"DIRECT";}return ' +
-      (bundle.rules.defaultProxy ? "p" : '"DIRECT"') +
+      (defaultProxy ? "p" : '"DIRECT"') +
       ";}"
     );
   }
-  async function controlled(bundle) {
-    if (!bundle.profiles.length || !chrome.proxy) return false;
+  async function controlled(plan) {
+    if (!plan || !chrome.proxy) return false;
     const current = await chrome.proxy.settings.get({});
     return (
       current.levelOfControl === own &&
       current.value.mode === "pac_script" &&
-      current.value.pacScript?.data === pac(bundle)
+      current.value.pacScript?.data === plan.script
     );
   }
   async function rtc(mode) {
@@ -156,26 +160,28 @@ const solo = (() => {
       fail("Настройками прокси управляет другое расширение или политика Chrome.");
     if (!bundle.rules.defaultProxy && !bundle.rules.items.some((x) => x.proxy))
       fail("Добавьте сайт в список «Через прокси».");
-    const script = pac(bundle);
+    const plan = proxyPlan(bundle);
+    if (!plan) fail("Сначала добавьте профиль.");
     try {
       await rtc(bundle.rtc);
       await chrome.storage.session.set({ attempts: [], authError: false });
       await chrome.proxy.settings.set({
         scope,
-        value: { mode: "pac_script", pacScript: { mandatory: true, data: script } },
+        value: { mode: "pac_script", pacScript: { mandatory: true, data: plan.script } },
       });
-      if (!(await controlled(bundle))) fail("Chrome не применил правила. Проверьте разрешения.");
+      if (!(await controlled(plan))) fail("Chrome не применил правила. Проверьте разрешения.");
       await chrome.storage.local.set({ soloActive: true });
       if (isTunnel()) fail("Включён Desktop. Выберите «С Desktop».");
-      lookup(bundle);
+      lookup(plan);
+      return plan;
     } catch (e) {
       await clear();
       throw e;
     }
   }
-  function lookup(bundle) {
+  function lookup(plan) {
     stopLookup();
-    if (!bundle.autoRegion) {
+    if (!plan.autoRegion) {
       select("proxy");
       return;
     }
@@ -187,7 +193,7 @@ const solo = (() => {
     Promise.resolve(chrome.alarms.create(retry, { periodInMinutes: 10 })).catch(() => {});
     // Never hold the authentication queue while the proxy may issue a 407 challenge.
     (async () => {
-      if (!(await controlled(bundle)) || lookupVersion !== geoVersion) return;
+      if (!(await controlled(plan)) || lookupVersion !== geoVersion) return;
       const response = await fetch("https://get.geojs.io/v1/ip/geo.json", {
         signal: waiting.signal,
         credentials: "omit",
@@ -197,21 +203,19 @@ const solo = (() => {
       });
       if (!response.ok) throw Error();
       const location = await response.json();
-      const domains = bundle.rules.items
-        .filter((r) => r.kind === "domain")
-        .map((r) => (r.proxy ? "+" : "-") + r.name);
       const number = (v) => (typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN);
-      const geo = validate({
-        state: domains.length ? "scoped" : "ready",
-        defaultProxy: bundle.rules.defaultProxy,
-        domains,
-        country: location.country_code,
-        zone: location.timezone,
-        latitude: number(location.latitude),
-        longitude: number(location.longitude),
-        accuracy: number(location.accuracy) > 0 ? Math.min(number(location.accuracy), 20038) * 1000 : 50000,
-      });
-      if ((await controlled(bundle)) && lookupVersion === geoVersion && standalone) select("ready", geo);
+      const accuracy = number(location.accuracy);
+      const geo = validateRegion(
+        {
+          country: location.country_code,
+          zone: location.timezone,
+          latitude: number(location.latitude),
+          longitude: number(location.longitude),
+          accuracy: accuracy > 0 ? Math.min(accuracy, 20038) * 1000 : 50000,
+        },
+        plan.routes,
+      );
+      if ((await controlled(plan)) && lookupVersion === geoVersion && standalone) select("ready", geo);
     })()
       .catch(() => {
         if (lookupVersion === geoVersion && standalone) select("unavailable");
@@ -231,10 +235,11 @@ const solo = (() => {
     if (
       !activeProfile ||
       details.challenger.port !== activeProfile.port ||
-      hostname(details.challenger.host) !== activeProfile.host ||
-      !(await controlled(bundle))
+      hostname(details.challenger.host) !== activeProfile.host
     )
       return {};
+    const plan = proxyPlan(bundle);
+    if (!(await controlled(plan))) return {};
     const { attempts = [], authError } = await chrome.storage.session.get(["attempts", "authError"]);
     if (authError) return { cancel: true };
     if (attempts.includes(details.requestId)) {
@@ -244,7 +249,7 @@ const solo = (() => {
       return { cancel: true };
     }
     await chrome.storage.session.set({ attempts: [...attempts.slice(-127), details.requestId] });
-    if (!standalone || isTunnel() || !(await controlled(bundle))) return { cancel: true };
+    if (!standalone || isTunnel() || !(await controlled(plan))) return { cancel: true };
     return { authCredentials: { username: activeProfile.username, password: activeProfile.password } };
   }
   function authListener(details, done) {
@@ -285,10 +290,10 @@ const solo = (() => {
       return;
     }
     attach();
-    const bundle = await vault.read();
-    if (soloActive && (await controlled(bundle))) {
+    const plan = soloActive ? proxyPlan(await vault.read()) : null;
+    if (await controlled(plan)) {
       if ((await chrome.storage.session.get("authError")).authError) select("badLogin");
-      else lookup(bundle);
+      else lookup(plan);
     } else {
       await clear();
     }
@@ -346,7 +351,7 @@ const solo = (() => {
     if (!name) fail("Введите домен или ссылку на сайт.");
     const items = rules.items.filter((item) => item.name !== name);
     if (!message.remove) items.push({ kind: "domain", name, proxy: message.proxy === true });
-    if (items.length > 128) fail("Можно добавить до 128 сайтов.");
+    if (items.length > maxDomains) fail(`Можно добавить до ${maxDomains} сайтов.`);
     rules.items = items;
   }
 
@@ -394,8 +399,9 @@ const solo = (() => {
 
       const bundle = await vault.read();
       const { soloActive } = await chrome.storage.local.get("soloActive");
+      let plan;
       if (command === "stop") await clear();
-      else if (command === "start" && !soloActive) await activate(bundle);
+      else if (command === "start" && !soloActive) plan = await activate(bundle);
       else if (!["info", "mode", "start"].includes(command)) {
         if (soloActive) fail("Сначала отключите прокси в Chrome.");
         editSettings(bundle, message);
@@ -403,7 +409,7 @@ const solo = (() => {
       }
 
       const enabled = !!(await chrome.storage.local.get("soloActive")).soloActive;
-      if (enabled && !(await controlled(bundle))) {
+      if (enabled && !(await controlled(plan ?? proxyPlan(bundle)))) {
         await clear();
         fail("Chrome сменил настройки прокси. Проверьте другие расширения.");
       }

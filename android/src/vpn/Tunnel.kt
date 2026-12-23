@@ -113,7 +113,7 @@ class Tunnel : VpnService() {
         var failureMessage = "Проверьте сохранённый профиль."
         try {
             val data = Vault.load(this)
-            val profile = data.profiles[data.active]
+            val profile = requireNotNull(data.activeProfile)
             require(prepare(this) == null)
             failureMessage = "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
             val ip =
@@ -124,7 +124,7 @@ class Tunnel : VpnService() {
             failureMessage = "Не удалось запустить сетевой модуль."
             initializeEngine()
             if (closing) return
-            val configuration = config(profile, ip, data.rules ?: Rules())
+            val configuration = config(profile, ip, data.effectiveRules)
             Libbox.checkConfig(configuration)
             val handler = Platform(this)
             platform = handler
@@ -191,10 +191,10 @@ class Tunnel : VpnService() {
         val builder =
             Builder()
                 .setSession("Relative Proxy")
-                .setMtu(1400)
-                .addAddress("172.30.217.1", 30)
-                .addAddress("fd8a:f279:64be::1", 126)
-                .addDnsServer("172.30.217.2")
+                .setMtu(Tun.MTU)
+                .addAddress(Tun.IPV4, Tun.IPV4_PREFIX)
+                .addAddress(Tun.IPV6, Tun.IPV6_PREFIX)
+                .addDnsServer(Tun.DNS)
                 .addRoute("0.0.0.0", 0)
                 .addRoute("::", 0)
                 .setConfigureIntent(

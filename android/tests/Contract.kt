@@ -49,10 +49,68 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
         routeFor(plan.copy(items = plan.items.filter { it.kind == "domain" })).getString("final") ==
             "direct"
     )
+    val inactive = Rules(false, listOf(Rule("windows", "chrome.exe", true)))
+    check(routeFor(inactive).getString("final") == "direct")
+    val mapped = inactive.mapped(setOf("com.android.chrome"))
+    check(mapped.unresolvedCount == 0 && routeFor(mapped).getString("final") == "upstream")
+    check(mapped.mapped(setOf("com.android.chrome")) == mapped)
+}
+
+private fun checkEdits(profile: Profile) {
+    val original = BundleV1(listOf(profile))
+    val second = profile.copy(name = "Home")
+    val added = original.withProfile(-1, second)
+    check(added.activeProfile == second && original.activeProfile == profile)
+    check(added.nameTaken("HOME", 0) && !added.nameTaken("home", 1))
+    val edited = added.withProfile(0, profile.copy(port = 8080))
+    check(edited.active == 0 && edited.activeProfile?.port == 8080)
+    check(edited.profiles[1] == second && added.profiles[0].port == 443)
+    check(original.removeProfile(0).activeProfile == null)
+    check(original.effectiveRules == Rules() && !original.json().has("rules"))
+    val full = BundleV1(List(64) { profile.copy(name = "Profile $it") })
+    check(runCatching { full.withProfile(-1, second) }.isFailure)
+    check(full.withProfile(63, second).activeProfile == second)
+
+    val app = Rule("android", "com.android.chrome", true)
+    val site = Rule("domain", app.name, false)
+    val windows = Rule("windows", "chrome.exe", false)
+    val rules = Rules(false, listOf(windows, app, site))
+    check(rules.mapped(setOf(app.name)) == rules && rules.unresolvedCount == 1)
+    val change = rules.change(app.copy(proxy = false), previous = windows)
+    check(change.changesRoute && change.rules.items == listOf(site, app.copy(proxy = false)))
+    check(rules.items == listOf(windows, app, site))
+    check(!rules.change(app).changesRoute)
+    check(rules.change(site.copy(proxy = true)).changesRoute)
+    val atLimit = Rules(items = List(128) { Rule("domain", "$it.example", true) })
+    check(runCatching { atLimit.change(site) }.isFailure)
+    check(atLimit.change(app, previous = atLimit.items.first()).rules.items.size == 128)
+}
+
+private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
+    val configuration = JSONObject(config(profile, InetAddress.getByName("192.0.2.3"), rules))
+    val raw = configuration.getJSONObject("route").getJSONArray("rules")
+    val entries = List(raw.length()) { raw.getJSONObject(it) }
+    val decisions = entries.filter { it.optString("action") == "route" }
+    val domains =
+        decisions
+            .filter { it.has("domain_suffix") }
+            .map { it.getJSONArray("domain_suffix").getString(0) to it.getString("outbound") }
+    val expected =
+        listOf(
+            "secure.files.example.test" to "upstream",
+            "files.example.test" to "direct",
+            "example.test" to "upstream",
+            "local.test" to "direct",
+        )
+    check(domains == expected + expected)
+    val app = decisions.single { it.has("package_name") }
+    check(app.getJSONArray("package_name").getString(0) == "com.android.chrome")
+    check(app.getString("outbound") == "upstream" && "player.exe" !in configuration.toString())
 }
 
 fun main(args: Array<String>) {
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")
+    checkEdits(profile)
     val data =
         BundleV1(
             listOf(profile),
@@ -166,6 +224,7 @@ fun main(args: Array<String>) {
                         Rule("android", "com.android.chrome", true) in rules.items
                 )
                 check(rules.items.any { it.name == "player.exe" && it.kind == "windows" })
+                checkTransferredRoutes(got.profiles.first(), rules)
                 check(pc.readLine() == "built=1" && proc.waitFor() == 0)
             } else check(result.isFailure && pc.readLine() == "built=0" && proc.waitFor() == 1)
             check(runCatching { PairClient(LocalSocket()).use { it.receive(qr) {} } }.isFailure)

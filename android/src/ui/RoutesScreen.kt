@@ -66,19 +66,16 @@ private fun Main.showRuleActions(title: String, entry: Rule) {
 }
 
 private fun Main.changeRule(rule: Rule, previous: Rule? = null) {
-    val base = if (previous == null) plan else plan.copy(items = plan.items - previous)
-    try {
-        val next = data.copy(rules = base.put(rule))
-        if (
-            base.items.any {
-                it.name == rule.name && it.kind == rule.kind && it.proxy != rule.proxy
-            }
-        )
-            confirm("Изменить маршрут?", rule.name, "Перенести") { save(next) }
-        else save(next)
-    } catch (e: Exception) {
-        say("Можно сохранить до 128 правил.")
-    }
+    val change =
+        try {
+            plan.change(rule, previous)
+        } catch (e: IllegalArgumentException) {
+            say("Можно сохранить до ${Rules.LIMIT} правил.")
+            return
+        }
+    val next = data.copy(rules = change.rules)
+    if (change.changesRoute) confirm("Изменить маршрут?", rule.name, "Перенести") { save(next) }
+    else save(next)
 }
 
 private fun Main.addDomain(proxy: Boolean) {

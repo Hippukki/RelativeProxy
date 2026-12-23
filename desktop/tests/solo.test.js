@@ -324,6 +324,58 @@ test("Profile edits stay ordered and popup snapshots never expose login fields",
   );
 });
 
+test("A proxy change during a challenge prevents credentials from being returned", async () => {
+  const client = env();
+  await client.create();
+  await client.api("start");
+  const save = client.session.set;
+  client.session.set = async (value) => {
+    await save(value);
+    await client.proxy.clear();
+  };
+  assert.deepEqual(await client.auth("changed"), { cancel: true });
+  assert.ok((await client.api("info")).error);
+  assert.equal((await client.api("info")).enabled, false);
+});
+
+test("Standalone PAC and region agree on nested exceptions without reordering saved rules", async () => {
+  const client = env();
+  await client.create();
+  await client.api("settings", { rtc: "off", autoRegion: true });
+  await client.api("default", { proxy: false });
+  const rules = [
+    { name: "files.example.org", proxy: false },
+    { name: "example.org", proxy: true },
+    { name: "private.files.example.org", proxy: true },
+  ];
+  for (const rule of rules) await client.api("domain", rule);
+  const started = await client.api("start");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    started.rules.items.map(({ name }) => name),
+    rules.map(({ name }) => name),
+  );
+  const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+  for (const [site, expected] of [
+    ["example.org", true],
+    ["cdn.files.example.org", false],
+    ["a.private.files.example.org", true],
+    ["notexample.org", false],
+  ]) {
+    let status;
+    client.chrome.runtime.onMessage.emit(
+      { type: "status", url: "https://" + site + "/" },
+      { id: "test", url: origin + "popup.html" },
+      (reply) => (status = reply.status),
+    );
+    assert.equal(status, expected ? "ready" : "bypass");
+    assert.equal(resolve("", site), expected ? "HTTPS proxy.test:8443" : "DIRECT");
+  }
+  assert.equal(resolve("", "get.geojs.io"), "HTTPS proxy.test:8443");
+  await client.api("stop");
+  assert.equal((await client.api("start")).enabled, true);
+});
+
 test("Replacing and removing a normalized domain preserves the standalone activation gate", async () => {
   const client = env();
   await client.create();

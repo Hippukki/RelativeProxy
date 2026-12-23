@@ -7,39 +7,55 @@ namespace RelativeProxy
     internal sealed class TrafficPlan
     {
         public const int Limit = 128, MaxBytes = 65536;
-        public static readonly TrafficPlan All = new TrafficPlan(true, new RouteEntry[0]);
-        public readonly bool DefaultProxy;
-        public readonly IReadOnlyList<RouteEntry> Items;
-        public bool Split => !DefaultProxy || Items.Any(rule => !rule.Proxy);
+        public static readonly TrafficPlan All = new TrafficPlan(true, Array.Empty<RouteEntry>());
+        public readonly bool DefaultProxy, Split;
+
+        // The editor, stored plan and Chrome packet preserve the user's order.
+        public readonly IReadOnlyList<RouteEntry> Items, Domains, Applications;
+        public readonly IReadOnlyList<RouteEntry> DomainsByPriority;
+        public readonly bool BrowserDefault, BrowserUsed;
+        public readonly bool AllAppsProxied, ProxyForUnknownApp;
+        public bool UseDomainRules => Split && Domains.Count > 0;
         public string Label => !Split ? "Всё через прокси" : DefaultProxy ? "С исключениями" : "Только выбранные";
+
+        internal static void CheckLimit(int count)
+        {
+            if (count > Limit)
+                throw new DisplayError("Для обоих списков действует общий лимит в " + Limit + " правил.");
+        }
 
         public TrafficPlan(bool useProxy, IEnumerable<RouteEntry> items)
         {
             var entries = items.ToArray();
-            if (entries.Length > Limit)
-                throw new DisplayError("Для обоих списков действует общий лимит в 128 правил.");
+            CheckLimit(entries.Length);
             if (entries.Select(x => x.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Length)
                 throw new DisplayError("Для этого сайта или приложения уже есть правило. Перенесите его в нужный список.");
             if (!useProxy && !entries.Any(x => x.Proxy))
                 throw new DisplayError("Добавьте хотя бы один сайт или приложение в список «Через прокси».");
+
             Items = Array.AsReadOnly(entries);
+            Domains = Array.AsReadOnly(entries.Where(rule => !rule.App).ToArray());
+            Applications = Array.AsReadOnly(entries.Where(rule => rule.App).ToArray());
+            DomainsByPriority = Array.AsReadOnly(Domains.OrderByDescending(rule => rule.Depth).ToArray());
             DefaultProxy = useProxy;
+            Split = !DefaultProxy || Items.Any(rule => !rule.Proxy);
+            AllAppsProxied = DefaultProxy && Applications.All(app => app.Proxy);
+            ProxyForUnknownApp = DefaultProxy || Applications.Any(app => app.Proxy);
+            BrowserDefault = Match("chrome.exe", null)?.Proxy ?? DefaultProxy;
+            BrowserUsed = BrowserDefault || Domains.Any(rule => rule.Proxy);
         }
 
         public RouteEntry Match(string app, string domain)
         {
             if (!string.IsNullOrEmpty(domain))
             {
-                var match = Items.Where(x => !x.App && (domain.Equals(x.Name, StringComparison.OrdinalIgnoreCase) ||
-                    domain.EndsWith("." + x.Name, StringComparison.OrdinalIgnoreCase))).OrderByDescending(x => x.Depth).FirstOrDefault();
+                var match = DomainsByPriority.FirstOrDefault(rule => rule.MatchesDomain(domain));
                 if (match != null)
                     return match;
             }
-            return Items.FirstOrDefault(x => x.App && x.Name.Equals(app, StringComparison.OrdinalIgnoreCase));
+            return app == null ? null :
+                Applications.FirstOrDefault(rule => rule.Name.Equals(app, StringComparison.OrdinalIgnoreCase));
         }
-
-        public bool BrowserDefault => Match("chrome.exe", null)?.Proxy ?? DefaultProxy;
-        public bool BrowserUsed => BrowserDefault || Items.Any(rule => !rule.App && rule.Proxy);
 
         public byte[] Encode() => TrafficPlanCodec.Encode(this);
 

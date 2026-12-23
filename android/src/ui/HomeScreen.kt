@@ -8,7 +8,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
     with(body) {
         var counter: TextView? = null
         val status = Tunnel.state
-        val profile = data.profiles.getOrNull(data.active)
+        val profile = data.activeProfile
         val hero = add(FrameLayout(this@renderHome), top = 17)
         hero.addView(Orbit(this@renderHome), FrameLayout.LayoutParams(Full, Full))
         val box = column()
@@ -61,7 +61,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
             add(button("Сканировать QR", true) { scan() }, top = 12)
             add(button("Добавить вручную") { editProfile(-1) }, top = 10)
         }
-        val unresolved = plan.items.count { it.kind == "windows" }
+        val unresolved = plan.unresolvedCount
         item(
             "Маршруты",
             (if (plan.defaultProxy) "Через прокси" else "Напрямую") +
