@@ -16,7 +16,7 @@ namespace RelativeProxy
         public readonly EventId Id;
 
         /// <summary>
-        /// Числовой код или ноль при его отсутствии.
+        /// Код события или количество правил для записи о маршрутах.
         /// </summary>
         public readonly long Number;
 
@@ -143,13 +143,75 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Описать режим подключения без имён сайтов и программ.
+        /// </summary>
+        /// <param name="plan">Действующие маршруты.</param>
+        /// <returns>Событие с кодом режима и числом правил.</returns>
+        public static Diagnostic Routing(TrafficPlan plan)
+        {
+            var mode = !plan.Split ? EventId.RoutesFull :
+                plan.DefaultProxy ? EventId.RoutesSplitProxy : EventId.RoutesSplitDirect;
+            return new Diagnostic(mode, plan.Items.Count);
+        }
+
+        /// <summary>
+        /// Уровень важности события для журнала и фильтров.
+        /// </summary>
+        public string Level
+        {
+            get
+            {
+                switch (Id)
+                {
+                    case EventId.AppStart:
+                    case EventId.AppExit:
+                    case EventId.TestHttp:
+                    case EventId.TestHttps:
+                    case EventId.TestOk:
+                    case EventId.StartHttp:
+                    case EventId.StartHttps:
+                    case EventId.UserDisconnect:
+                    case EventId.ElevationCancelled:
+                    case EventId.WorkerConnected:
+                    case EventId.ProxyResolved:
+                    case EventId.ConfigChecked:
+                    case EventId.WfpArmed:
+                    case EventId.ProxyAccepted:
+                    case EventId.TunnelReady:
+                    case EventId.ProbeOk:
+                    case EventId.Online:
+                    case EventId.Stopped:
+                    case EventId.RestoreRequested:
+                    case EventId.RestoreOk:
+                    case EventId.RestoreCancelled:
+                    case EventId.RoutesFull:
+                    case EventId.RoutesSplitDirect:
+                    case EventId.RoutesSplitProxy:
+                        return "INFO";
+                    case EventId.RoutesPending:
+                    case EventId.Degraded:
+                    case EventId.ExistingBlock:
+                    case EventId.InvalidProfile:
+                    case EventId.AlreadyRunning:
+                    case EventId.SettingsUnavailable:
+                        return "WARNING";
+                    default:
+                        return "ERROR";
+                }
+            }
+        }
+
+        /// <summary>
         /// Подготовить строку локального журнала.
         /// </summary>
         /// <param name="utc">Время события в UTC.</param>
         /// <returns>Метка времени, вид события и доступные числовые поля.</returns>
         public string Format(DateTime utc)
         {
-            var line = utc.ToString("yyyy-MM-dd HH:mm:ss.fff'Z' ", Inv) + Id.ToString();
+            var line = utc.ToString("yyyy-MM-dd HH:mm:ss.fff'Z' ", Inv) + Level + " event=" + Id;
+            if (Id == EventId.RoutesFull || Id == EventId.RoutesSplitProxy || Id == EventId.RoutesSplitDirect)
+                return line + " rules=" + Number.ToString(Inv);
+
             if (Number != 0)
             {
                 line += Id == EventId.WfpError ? " code=0x" + Number.ToString("X8", Inv) : " code=" + Number.ToString(Inv);

@@ -41,7 +41,8 @@ if [ -z "${RP_KEYSTORE:-}" ]; then
         keytool -genkeypair -alias relative-test -keystore "$RP_KEYSTORE" -storepass:file "$RP_PASSFILE" -keyalg RSA -keysize 3072 -dname "CN=Relative Proxy Local Test" -validity 3650
     fi
 fi
-apk="$root/build/RelativeProxyAndroid-0.1.1-$abi.apk"
+version=$(python3 -c 'from xml.etree import ElementTree as ET; print(ET.parse("../AndroidManifest.xml").getroot().attrib["{http://schemas.android.com/apk/res/android}versionName"])')
+apk="$root/build/RelativeProxyAndroid-$version-$abi.apk"
 apksigner sign --ks "$RP_KEYSTORE" --ks-pass "file:${RP_PASSFILE:?Use an absolute path to the password file}" --out "$apk" out/aligned.apk
 apksigner verify --verbose --print-certs "$apk"
 sha256sum "$apk"

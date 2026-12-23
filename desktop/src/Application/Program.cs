@@ -11,8 +11,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Relative Proxy Desktop")]
 [assembly: AssemblyDescription("HTTP- и HTTPS-прокси для Windows с маршрутизацией по приложениям и сайтам")]
 [assembly: AssemblyProduct("Relative Proxy Desktop")]
-[assembly: AssemblyVersion("0.6.2.0")]
-[assembly: AssemblyFileVersion("0.6.2.0")]
+[assembly: AssemblyVersion("0.7.0.0")]
+[assembly: AssemblyFileVersion("0.7.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace RelativeProxy

@@ -11,6 +11,7 @@
     <Compile Include="../src/Storage/TrafficPlanCodec.cs" />
     <Compile Include="../src/Storage/JsonData.cs" />
     <Compile Include="../src/Routing/TunnelConfig.cs" />
+    <Compile Include="../src/Routing/DnsConfig.cs" />
     <Compile Include="../src/Routing/SplitRoutes.cs" />
     <Compile Include="../src/Networking/Probe.cs" />
     <Compile Include="../src/Routing/RouteEditor.cs" />
@@ -34,14 +35,17 @@
     <Compile Include="../src/Application/SessionStatus.cs" />
     <Compile Include="../src/Networking/SessionProtocol.cs" />
     <Compile Include="SessionTests.cs" />
-    <Compile Include="../src/Diagnostics/Journal.cs" />
-    <Compile Include="../src/Diagnostics/ConnectFailures.cs" />
     <Compile Include="../src/Diagnostics/Diagnostic.cs" />
+    <Compile Include="../src/Diagnostics/Journal.cs" />
     <Compile Include="../src/Diagnostics/EventId.cs" />
     <Compile Include="../src/Networking/ConnectionReadings.cs" />
     <Compile Include="../src/Networking/ExitInfo.cs" />
     <Compile Include="../src/Networking/ExitLookup.cs" />
     <Compile Include="../src/Networking/ProxyTiming.cs" />
+    <Compile Include="../src/Diagnostics/RotatingLog.cs" />
+    <Compile Include="../src/Diagnostics/NetworkTrace.cs" />
+    <Compile Include="../src/Diagnostics/NetworkFlow.cs" />
+    <Compile Include="NetworkTraceTests.cs" />
     <Compile Include="../src/Chrome/Countries.cs" />
     <Compile Include="../src/Chrome/RegionData.cs" />
     <Compile Include="../src/Chrome/RegionReply.cs" />

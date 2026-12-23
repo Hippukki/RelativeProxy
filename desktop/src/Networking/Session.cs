@@ -281,7 +281,7 @@ namespace RelativeProxy
             var ip = profile.Resolve();
             report("TRACE", new Diagnostic(EventId.ProxyResolved, 0, clock.ElapsedMilliseconds).Encode());
             clock.Restart();
-            using (var check = new Engine())
+            using (var check = new Engine(report))
                 check.Start(profile, ip, true, plan);
             report("TRACE", new Diagnostic(EventId.ConfigChecked, 0, clock.ElapsedMilliseconds).Encode());
             return ip;
@@ -326,7 +326,7 @@ namespace RelativeProxy
             Task<int> stop, Action<string, string> report)
         {
             using (var verified = plan.Split ? Engine.OpenVerified() : null)
-            using (var engine = new Engine())
+            using (var engine = new Engine(report))
             {
                 engine.Start(profile, ip, false, plan);
                 ulong luid = engine.WaitAdapter(() => stop.IsCompleted);
@@ -370,8 +370,7 @@ namespace RelativeProxy
                         if (!engine.Running)
                             throw new DisplayError(engine.Error, EventId.EngineExited);
                         long now = watch.ElapsedMilliseconds;
-                        if (engine.Failures.TryRead(now, out var failure))
-                            report("TRACE", failure.Encode());
+                        engine.FlushDiagnostics(includeTotals: health != null && health.IsCompleted);
                         if (now >= nextGuard || (health != null && health.IsCompleted))
                         {
                             nextGuard = now + 2500;

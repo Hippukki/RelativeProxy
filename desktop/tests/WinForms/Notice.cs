@@ -12,6 +12,10 @@ namespace RelativeProxy
         /// <summary>
         /// Предупреждение.
         /// </summary>
-        Caution
+        Caution,
+        /// <summary>
+        /// Успешное завершение операции.
+        /// </summary>
+        Success
     }
 }

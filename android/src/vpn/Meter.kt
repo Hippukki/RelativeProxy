@@ -4,11 +4,26 @@ import io.nekohasekai.libbox.*
 
 /** Приёмник суммарной статистики трафика libbox. */
 internal class Meter : CommandClientHandler {
+    /** Обработчик событий ядра текущего сеанса. */
+    private val events = EngineEvents(journal)
+
+    /** Признак штатного завершения подписки. */
+    @Volatile private var closed = false
+
     /** Объём отправленных данных в байтах. */
     @Volatile var up = 0L
 
     /** Объём полученных данных в байтах. */
     @Volatile var down = 0L
+
+    /** Записать сводку подключений и объёмы трафика. */
+    fun totals() = events.totals(up, down)
+
+    /** Завершить приём сообщений и сохранить итоговые показатели. */
+    fun close() {
+        closed = true
+        totals()
+    }
 
     /**
      * Обновить оба счётчика трафика.
@@ -28,7 +43,9 @@ internal class Meter : CommandClientHandler {
      *
      * @param s Неиспользуемое пояснение ядра.
      */
-    override fun disconnected(s: String?) = Unit
+    override fun disconnected(s: String?) {
+        if (!closed) journal.warning("MeterDisconnected")
+    }
 
     /** Проигнорировать запрос очистки журнала ядра. */
     override fun clearLogs() = Unit
@@ -77,9 +94,20 @@ internal class Meter : CommandClientHandler {
     override fun writeOutbounds(o: OutboundGroupItemIterator?) = Unit
 
     /**
-     * Пропустить строки журнала ядра.
+     * Передать события до уровня INFO в обработчик журнала.
      *
      * @param l Итератор строк.
      */
-    override fun writeLogs(l: LogIterator?) = Unit
+    override fun writeLogs(l: LogIterator?) {
+        if (closed || l == null) return
+        try {
+            while (l.hasNext() && !closed) {
+                val entry = l.next()
+                val level = entry.level
+                if (level in 0..4) events.observe(level, entry.message.orEmpty())
+            }
+        } catch (_: Exception) {
+            journal.warning("LogReadFailed")
+        }
+    }
 }

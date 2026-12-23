@@ -11,6 +11,10 @@
     <!-- Редактор использует тестовые диалоги и настройки в памяти. -->
     <Compile Include="../../src/UI/Windows/RoutesWindow.cs" />
     <Compile Include="../../src/UI/Windows/RoutePreview.cs" />
+    <Compile Include="../../src/UI/Windows/JournalWindow.cs" />
+    <Compile Include="../../src/UI/Windows/JournalEntry.cs" />
+    <Compile Include="../../src/UI/Windows/JournalDetails.cs" />
+    <Compile Include="../../src/UI/Controls/EventRow.cs" />
     <Compile Include="../../src/Routing/RouteEditor.cs" />
     <Compile Include="../../src/Routing/RoutePage.cs" />
     <Compile Include="../../src/Routing/TrafficPlan.cs" />
@@ -18,6 +22,7 @@
     <Compile Include="../../src/Storage/TrafficPlanCodec.cs" />
     <Compile Include="../../src/Storage/JsonData.cs" />
     <Compile Include="../../src/Routing/TunnelConfig.cs" />
+    <Compile Include="../../src/Routing/DnsConfig.cs" />
     <Compile Include="../../src/Routing/SplitRoutes.cs" />
     <Compile Include="../../src/Networking/Probe.cs" />
     <Compile Include="../../src/UI/Controls/Theme.cs" />
@@ -32,13 +37,15 @@
     <Compile Include="../../src/Models/DnsName.cs" />
     <Compile Include="../../src/Models/DisplayError.cs" />
     <Compile Include="../../src/Diagnostics/Journal.cs" />
-    <Compile Include="../../src/Diagnostics/ConnectFailures.cs" />
     <Compile Include="../../src/Diagnostics/Diagnostic.cs" />
     <Compile Include="../../src/Diagnostics/EventId.cs" />
     <Compile Include="../../src/Networking/ConnectionReadings.cs" />
     <Compile Include="../../src/Networking/ExitInfo.cs" />
     <Compile Include="../../src/Networking/ExitLookup.cs" />
     <Compile Include="../../src/Networking/ProxyTiming.cs" />
+    <Compile Include="../../src/Diagnostics/RotatingLog.cs" />
+    <Compile Include="../../src/Diagnostics/NetworkTrace.cs" />
+    <Compile Include="../../src/Diagnostics/NetworkFlow.cs" />
     <Compile Include="../../src/Networking/ConnectionHealth.cs" />
     <Compile Include="../../src/Networking/RouteResult.cs" />
     <Compile Include="../../src/Networking/RouteCheck.cs" />

@@ -185,7 +185,7 @@ namespace RelativeProxy
                     Theme.Text, Theme.Row);
                 int versionX = titleX + width + Px(12);
                 if (versionX + Px(60) < logs.Left)
-                    Theme.Write(g, "v0.6.2", new Rectangle(versionX, middle - Px(18), Px(60), Px(39)), Theme.Hint, 13 * scale);
+                    Theme.Write(g, "v" + typeof(MainWindow).Assembly.GetName().Version.ToString(3), new Rectangle(versionX, middle - Px(18), Px(60), Px(39)), Theme.Hint, 13 * scale);
             }
             Theme.Write(g, "Параметры прокси", section, Theme.Text,
                 Theme.FittedSize(g, "Параметры прокси", section.Width, 18 * scale, 16 * scale), true);

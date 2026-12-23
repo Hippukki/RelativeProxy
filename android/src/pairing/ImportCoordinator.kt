@@ -46,12 +46,13 @@ internal class ImportCoordinator(private val activity: Main) {
                 if (pending !== client || activity.isDestroyed) return@runOnUiThread
                 pending = null
                 dialog.dismiss()
-                if (payload == null)
+                if (payload == null) {
+                    journal.warning("ImportFailed")
                     activity.info(
                         "Передача прервана",
                         "Проверьте время на обоих устройствах и подключение к одной сети. Убедитесь, что Desktop доступен в частной сети, и создайте новый QR-код.",
                     )
-                else review(payload)
+                } else review(payload)
             }
         }
     }
@@ -85,6 +86,7 @@ internal class ImportCoordinator(private val activity: Main) {
                 try {
                     data.merge(adjusted)
                 } catch (e: Exception) {
+                    journal.warning("ImportRejected")
                     say("После импорта будет превышен лимит в ${BundleV1.PROFILE_LIMIT} профиля.")
                     return
                 }
@@ -111,6 +113,7 @@ internal class ImportCoordinator(private val activity: Main) {
             confirm("Импорт с ПК", lines.joinToString("\n"), "Сохранить") {
                 if (save(merged)) {
                     navigate(HOME_PAGE)
+                    journal.info("ImportComplete")
                     say("Импорт завершён.")
                 }
             }

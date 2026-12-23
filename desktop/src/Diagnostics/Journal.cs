@@ -1,95 +1,81 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
-using System.Text;
-using System.Threading;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
     /// <summary>
-    /// Локальный журнал подключения с фоновой записью и ротацией.
+    /// Журнал клиентских и сетевых событий текущего подключения.
     /// </summary>
+    /// <remarks>Только процесс интерфейса записывает журнал на диск.</remarks>
     internal sealed class Journal : IDisposable
     {
         /// <summary>
-        /// Размер одной части журнала по умолчанию в байтах.
+        /// Предельный размер одной части журнала в байтах.
         /// </summary>
-        public const int LimitBytes = 256 * 1024;
+        public const int LimitBytes = 4 * 1024 * 1024;
 
         /// <summary>
-        /// Число последних событий для окна журнала.
+        /// Количество последних событий в окне.
         /// </summary>
-        const int DisplayCount = 100;
+        public const int DisplayCount = 300;
 
         /// <summary>
-        /// Кодировка журнала без метки порядка байтов.
-        /// </summary>
-        static readonly Encoding Utf8 = new UTF8Encoding(false);
-
-        /// <summary>
-        /// Локальная папка журнала.
-        /// </summary>
-        readonly string directory;
-
-        /// <summary>
-        /// Путь к текущей части журнала.
-        /// </summary>
-        public readonly string FilePath;
-
-        /// <summary>
-        /// Путь к предыдущей части журнала.
-        /// </summary>
-        readonly string previous;
-
-        /// <summary>
-        /// Порог ротации в байтах.
-        /// </summary>
-        readonly int limit;
-
-        /// <summary>
-        /// Строки для показа в окне.
+        /// События для просмотра в порядке поступления.
         /// </summary>
         readonly Queue<string> recent = new Queue<string>();
 
         /// <summary>
-        /// Ограниченная очередь записей для диска.
+        /// Порядковый номер последней принятой записи за время работы клиента.
         /// </summary>
-        readonly BlockingCollection<string> pending = new BlockingCollection<string>(256);
+        long revision;
 
         /// <summary>
-        /// Поток последовательной записи событий.
+        /// Фоновая запись, ротация и экспорт журнала.
         /// </summary>
-        readonly Thread writer;
+        readonly RotatingLog file;
 
         /// <summary>
-        /// Признак ошибки доступа к файлу.
+        /// Идентификатор текущего сеанса.
         /// </summary>
-        volatile bool failed;
+        string session = NewSession();
 
         /// <summary>
-        /// Признак потери записей при переполнении очереди.
+        /// Число успешных проверок связи.
         /// </summary>
-        volatile bool dropped;
+        int passed;
 
         /// <summary>
-        /// Признак прекращения приёма событий.
+        /// Число неудачных проверок без учёта ожидания маршрутов.
         /// </summary>
-        int disposed;
+        int failed;
 
         /// <summary>
-        /// Признак неполной записи журнала на диск.
+        /// Признак завершения приёма событий.
         /// </summary>
-        public bool Failed
-        {
-            get
-            {
-                return failed || dropped;
-            }
-        }
+        bool disposed;
 
         /// <summary>
-        /// Найти папку журналов текущего пользователя.
+        /// Путь к текущей части журнала.
+        /// </summary>
+        public string FilePath => file.FilePath;
+
+        /// <summary>
+        /// Признак неполной записи событий на диск.
+        /// </summary>
+        public bool Failed => file.Failed;
+
+        /// <summary>
+        /// Создать идентификатор сеанса.
+        /// </summary>
+        /// <returns>Случайная строка из двенадцати шестнадцатеричных цифр.</returns>
+        static string NewSession() => Guid.NewGuid().ToString("N").Substring(0, 12);
+
+        /// <summary>
+        /// Найти каталог журналов текущего пользователя.
         /// </summary>
         /// <returns>Локальный путь или <see langword="null"/> при недоступности профиля.</returns>
         public static string DefaultDirectory()
@@ -103,141 +89,149 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Подготовить очередь и запустить поток записи.
+        /// Открыть журнал и запустить фоновую запись.
         /// </summary>
-        /// <param name="folder">Папка журналов.</param>
+        /// <param name="folder">Локальная папка журнала.</param>
         /// <param name="bytes">Порог ротации в байтах.</param>
         public Journal(string folder, int bytes = LimitBytes)
         {
-            directory = folder;
-            limit = bytes;
-            try
+            file = new RotatingLog(folder, bytes);
+        }
+
+        /// <summary>
+        /// Проверить структуру сетевого сообщения перед записью.
+        /// </summary>
+        /// <param name="record">Запись, подготовленная сетевым процессом.</param>
+        public void AddNetwork(string record)
+        {
+            if (NetworkTrace.IsRecord(record))
             {
-                if (string.IsNullOrEmpty(directory) || !Path.IsPathRooted(directory))
-                {
-                    failed = true;
-                    return;
-                }
-                FilePath = Path.Combine(directory, "relative-proxy.log");
-                previous = Path.Combine(directory, "relative-proxy.previous.log");
-                writer = new Thread(WriteLoop) { Name = "Relative Proxy local events", IsBackground = true };
-                writer.Start();
+                lock (recent)
+                    Append(record);
             }
-            catch { failed = true; }
+        }
+
+        /// <summary>
+        /// Начать сеанс и записать режим маршрутизации без имён сайтов и программ.
+        /// </summary>
+        /// <param name="profile">Выбранный профиль.</param>
+        /// <param name="plan">Правила текущего подключения.</param>
+        public void Begin(Profile profile, TrafficPlan plan)
+        {
+            Add(profile.Scheme == "https" ? EventId.StartHttps : EventId.StartHttp);
+            var routing = Diagnostic.Routing(plan).Format(DateTime.UtcNow);
+            lock (recent)
+                Append(routing + " domains=" + plan.Domains.Count + " apps=" + plan.Applications.Count +
+                    " port=" + profile.Port);
         }
 
         /// <summary>
         /// Записать событие без дополнительных полей.
         /// </summary>
         /// <param name="id">Код события.</param>
-        public void Add(EventId id)
-        {
-            Add(new Diagnostic(id));
-        }
+        public void Add(EventId id) => Add(new Diagnostic(id));
 
         /// <summary>
         /// Записать безопасную категорию ошибки.
         /// </summary>
         /// <param name="ex">Перехваченное исключение.</param>
-        public void Error(Exception ex)
-        {
-            Add(Diagnostic.FromException(ex));
-        }
+        public void Error(Exception ex) => Add(Diagnostic.FromException(ex));
 
         /// <summary>
-        /// Показать событие в журнале и поставить его в очередь записи.
+        /// Обновить счётчики проверок и записать событие сеанса.
         /// </summary>
-        /// <param name="item">Событие с числовыми параметрами.</param>
+        /// <param name="item">Диагностическое событие с числовыми параметрами.</param>
         public void Add(Diagnostic item)
         {
-            if (Volatile.Read(ref disposed) != 0 || !Enum.IsDefined(typeof(EventId), item.Id))
+            if (!Enum.IsDefined(typeof(EventId), item.Id))
                 return;
-            var line = item.Format(DateTime.UtcNow);
-            if (item.Id == EventId.AppStart)
-                line += " app=0.6.2 engine=1.14.10";
             lock (recent)
             {
-                if (recent.Count >= DisplayCount)
-                    recent.Dequeue();
-                recent.Enqueue(line);
-            }
-            if (writer == null)
-                return;
-            try
-            {
-                if (!pending.TryAdd(line))
-                    dropped = true;
-            }
-            catch (InvalidOperationException) { dropped = true; }
-        }
-
-        /// <summary>
-        /// Собрать последние события для просмотра.
-        /// </summary>
-        /// <returns>Строки в хронологическом порядке.</returns>
-        public string Snapshot()
-        {
-            lock (recent)
-                return string.Join("\r\n", recent.ToArray());
-        }
-
-        /// <summary>
-        /// Проверить отсутствие точек повторного анализа.
-        /// </summary>
-        /// <param name="path">Проверяемый путь.</param>
-        static void DenyLink(string path)
-        {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Unexpected link");
-        }
-
-        /// <summary>
-        /// Записывать поступающие события и заменять предыдущую часть при ротации.
-        /// </summary>
-        void WriteLoop()
-        {
-            foreach (var line in pending.GetConsumingEnumerable())
-            {
-                try
+                bool connecting = item.Id == EventId.StartHttp || item.Id == EventId.StartHttps;
+                if (connecting)
                 {
-                    if (directory.StartsWith(@"\\", StringComparison.Ordinal))
-                        throw new IOException("Local folder required");
-                    Directory.CreateDirectory(directory);
-                    DenyLink(directory);
-                    var parent = Directory.GetParent(directory);
-                    if (parent != null)
-                        DenyLink(parent.FullName);
-                    var bytes = Utf8.GetBytes(line + "\r\n");
-                    if (File.Exists(FilePath))
-                    {
-                        DenyLink(FilePath);
-                        if (new FileInfo(FilePath).Length + bytes.Length > limit)
-                        {
-                            if (File.Exists(previous))
-                            {
-                                DenyLink(previous);
-                                File.Delete(previous);
-                            }
-                            File.Move(FilePath, previous);
-                        }
-                    }
-                    using (var file = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.Read))
-                        file.Write(bytes, 0, bytes.Length);
+                    session = NewSession();
+                    passed = failed = 0;
                 }
-                catch { failed = true; } // Сбой диска не должен прерывать работу сетевой защиты.
+
+                var line = item.Format(DateTime.UtcNow);
+                if (connecting || item.Id == EventId.AppStart)
+                    line += " platform=windows os=" + Environment.OSVersion.Version +
+                        " version=" + typeof(Journal).Assembly.GetName().Version.ToString(3) + " engine=1.14.10";
+
+                if (item.NextMs >= 0)
+                {
+                    if (item.Id == EventId.ProbeOk)
+                        passed++;
+                    else if (item.Id != EventId.RoutesPending)
+                        failed++;
+                    line += string.Format(CultureInfo.InvariantCulture, " probesOk={0} probesFailed={1}", passed, failed);
+                }
+                Append(line);
             }
         }
 
         /// <summary>
-        /// Завершить очередь и ограничить время ожидания записи.
+        /// Привязать строку к сеансу и поставить её в очередь записи.
+        /// </summary>
+        /// <param name="record">Проверенная строка события.</param>
+        void Append(string record)
+        {
+            if (disposed)
+                return;
+            string line = record + " session=" + session;
+            if (recent.Count >= DisplayCount)
+                recent.Dequeue();
+            recent.Enqueue(line);
+            revision++;
+            file.Append(line);
+        }
+
+        /// <summary>
+        /// Собрать снимок последних событий для окна журнала.
+        /// </summary>
+        /// <returns>Записи в хронологическом порядке.</returns>
+        public string[] Entries()
+        {
+            long cursor = 0;
+            return Entries(ref cursor);
+        }
+
+        /// <summary>
+        /// Получить новые строки из доступной истории без повторной выдачи прочитанных.
+        /// </summary>
+        /// <param name="cursor">Номер последней прочитанной записи. Для первого запроса передайте ноль.</param>
+        /// <returns>Новые строки по порядку, максимум <see cref="DisplayCount"/> последних событий.</returns>
+        public string[] Entries(ref long cursor)
+        {
+            lock (recent)
+            {
+                if (cursor == revision)
+                    return Array.Empty<string>();
+
+                int count = cursor >= 0 && cursor < revision
+                    ? (int)Math.Min(recent.Count, revision - cursor)
+                    : recent.Count;
+                cursor = revision;
+                return recent.Skip(recent.Count - count).ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Сохранить обе части журнала в одном файле.
+        /// </summary>
+        /// <param name="destination">Выбранное имя файла.</param>
+        /// <returns>Задача, возвращающая полный путь к экспорту.</returns>
+        public Task<string> ExportAsync(string destination) => file.ExportAsync(destination);
+
+        /// <summary>
+        /// Завершить приём и фоновую запись событий.
         /// </summary>
         public void Dispose()
         {
-            if (Interlocked.Exchange(ref disposed, 1) != 0)
-                return;
-            pending.CompleteAdding();
-            if (writer == null || !writer.IsAlive || writer.Join(500))
-                pending.Dispose();
+            lock (recent)
+                disposed = true;
+            file.Dispose();
         }
     }
 }

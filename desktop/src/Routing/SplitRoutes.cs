@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Linq;
 using static RelativeProxy.JsonData;
@@ -9,20 +8,6 @@ namespace RelativeProxy
     /// <remarks>Раздельная маршрутизация учитывает сначала домены, затем приложения и маршрут по умолчанию.</remarks>
     internal static partial class TunnelConfig
     {
-        /// <summary>
-        /// Домены, для которых ядро сохраняет имя при подключении по DNS.
-        /// </summary>
-        static readonly string[] PreserveNames = { "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com" };
-
-        /// <summary>
-        /// Дополнительные точные имена TLS для адресов из кеша.
-        /// </summary>
-        static readonly string[] CachedTlsHosts =
-        {
-            "ws.chatgpt.com", "auth.openai.com", "auth0.openai.com",
-            "chat.openai.com", "cdn.oaistatic.com", "files.oaiusercontent.com"
-        };
-
         /// <summary>
         /// Построить правила раздельной маршрутизации.
         /// </summary>
@@ -68,28 +53,6 @@ namespace RelativeProxy
                 "action", "route", "outbound", ProxyOutbound));
             rules.Add(Obj("process_path_regex", RouteEntry.ProcessPattern("relativeproxy.exe"),
                 "action", "route", "outbound", ProxyOutbound));
-        }
-
-        /// <summary>
-        /// Подготовить настройки DNS с учётом прямых исключений.
-        /// </summary>
-        /// <param name="resolver">Удалённый DNS-сервер.</param>
-        /// <param name="plan">Правила маршрутизации.</param>
-        /// <returns>Раздел DNS с виртуальными адресами для нужных доменов.</returns>
-        static JsonObject BuildDns(JsonObject resolver, TrafficPlan plan)
-        {
-            if (!plan.UseDomainRules)
-                return Obj("servers", new[] { resolver }, "final", "remote");
-
-            var synthetic = Obj("type", "fakeip", "tag", "listed",
-                "inet4_range", "198.18.0.0/15", "inet6_range", "2001:2::/48");
-            var names = plan.DomainsByPriority.Select(rule => rule.Name)
-                .Concat(plan.AllAppsProxied ? PreserveNames : Array.Empty<string>())
-                .Distinct().ToArray();
-            var select = Obj("query_type", new[] { "A", "AAAA" }, "domain_suffix", names,
-                "action", "route", "server", "listed", "rewrite_ttl", 1);
-
-            return Obj("servers", new[] { resolver, synthetic }, "rules", new[] { select }, "final", "remote");
         }
 
         /// <summary>
@@ -155,16 +118,12 @@ namespace RelativeProxy
         /// <summary>
         /// Восстановить точные имена TLS для соединений по адресу из кеша.
         /// </summary>
-        /// <remarks>Прямые исключения сохраняют исходное назначение.</remarks>
+        /// <remarks>Для TLS используем только точное имя из явного правила прокси. Подстановка родительского домена недопустима.</remarks>
         /// <param name="rules">Формируемый список правил.</param>
         /// <param name="plan">Правила маршрутизации.</param>
         static void RestoreTlsNames(List<JsonObject> rules, TrafficPlan plan)
         {
-            var compatibleHosts = PreserveNames.Concat(CachedTlsHosts)
-                .Where(host => plan.Match(null, host)?.Proxy ?? plan.AllAppsProxied);
-            var names = plan.DomainsByPriority.Where(rule => rule.Proxy).Select(rule => rule.Name).Concat(compatibleHosts);
-
-            foreach (string host in names.Distinct())
+            foreach (string host in plan.DomainsByPriority.Where(rule => rule.Proxy).Select(rule => rule.Name))
                 rules.Add(Obj("network", "tcp", "port", 443, "protocol", "tls", "domain", host,
                     "action", "route-options", "override_address", host));
         }

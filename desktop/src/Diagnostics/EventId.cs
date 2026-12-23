@@ -270,17 +270,19 @@ namespace RelativeProxy
         /// Сбой сетевого сеанса.
         /// </summary>
         SessionFailed,
+
+        // Коды 67–69 зарезервированы за событиями прежнего журнала CONNECT.
         /// <summary>
-        /// Запрос CONNECT отклонён.
+        /// Весь трафик направляется через прокси.
         /// </summary>
-        ConnectRejected,
+        RoutesFull = 70,
         /// <summary>
-        /// Прокси закрыл соединение.
+        /// Прокси по умолчанию с прямыми исключениями.
         /// </summary>
-        ConnectClosed,
+        RoutesSplitProxy,
         /// <summary>
-        /// Истекло время ожидания CONNECT.
+        /// Прямой маршрут по умолчанию с отдельными правилами прокси.
         /// </summary>
-        ConnectTimeout
+        RoutesSplitDirect
     }
 }

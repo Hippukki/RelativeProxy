@@ -90,9 +90,34 @@ namespace RelativeProxy
         volatile string failure;
 
         /// <summary>
-        /// Очередь распознанных ошибок прокси.
+        /// Разбор сетевых событий текущего запуска при включённой передаче диагностики.
         /// </summary>
-        internal readonly ConnectFailures Failures = new ConnectFailures();
+        readonly NetworkTrace trace;
+
+        /// <summary>
+        /// Получатель проверенных записей сетевого процесса.
+        /// </summary>
+        readonly Action<string, string> report;
+
+        /// <summary>
+        /// Подготовить запуск ядра с необязательной передачей диагностики.
+        /// </summary>
+        /// <param name="report">Получатель кода и данных сообщения или <see langword="null"/> для проверки без журнала.</param>
+        public Engine(Action<string, string> report = null)
+        {
+            this.report = report;
+            if (report != null)
+                trace = new NetworkTrace();
+        }
+
+        /// <summary>
+        /// Передать накопленные сетевые события главному процессу.
+        /// </summary>
+        /// <param name="includeTotals">Добавить сводку при наличии новых событий.</param>
+        public void FlushDiagnostics(bool includeTotals = false)
+        {
+            trace?.Flush(report, includeTotals);
+        }
 
         /// <summary>
         /// Безопасное пояснение к остановке ядра.
@@ -235,7 +260,10 @@ namespace RelativeProxy
         {
             if (string.IsNullOrEmpty(e.Data))
                 return;
-            Failures.Observe(e.Data);
+            // В канал передаём только разобранные поля без исходных строк ядра.
+            trace?.Observe(e.Data);
+            if (e.Data.StartsWith("DEBUG[", StringComparison.Ordinal) || e.Data.StartsWith("INFO[", StringComparison.Ordinal))
+                return;
             var text = e.Data.ToLowerInvariant();
             if (text.Contains("x509:"))
                 failure = "Проверьте сертификат и доменное имя HTTPS-прокси.";
@@ -319,11 +347,14 @@ namespace RelativeProxy
                     if (!process.WaitForExit(3500))
                         throw new DisplayError("Не удалось остановить ядро. Перезагрузите Windows.", EventId.EngineStopFailed);
                 }
+                // Перед итоговой сводкой дожидаемся завершения обоих обработчиков вывода.
+                process.WaitForExit();
             }
             finally
             {
                 process.Dispose();
                 process = null;
+                FlushDiagnostics(includeTotals: true);
             }
         }
     }

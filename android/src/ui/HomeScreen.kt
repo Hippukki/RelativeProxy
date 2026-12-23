@@ -86,6 +86,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
             navigate(ROUTES_PAGE)
         }
         if (profile != null) item("Сканировать QR", "Получить профили и правила с ПК") { scan() }
+        item("Журнал подключений", "События сети и сохранение отчёта") { openJournal() }
         if (profile == null)
             note(
                 "Для переноса по Wi-Fi откройте в Desktop «Профили прокси» → «Связать устройство». Телефон и ПК должны быть в одной сети."

@@ -75,7 +75,7 @@ namespace RelativeProxy
             var outbounds = plan.Split
                 ? new[] { upstream, Obj("type", "direct", "tag", DirectOutbound, "domain_resolver", "remote") }
                 : new[] { upstream };
-            return JsonData.Encode(Obj("log", Obj("level", "warn", "timestamp", false),
+            return JsonData.Encode(Obj("log", Obj("level", "info", "timestamp", false),
                 "inbounds", new[] { inbound }, "outbounds", outbounds,
                 "dns", BuildDns(resolver, plan), "route", plan.Split ? SplitRoutes(plan) : FullRoutes()));
         }
@@ -96,7 +96,7 @@ namespace RelativeProxy
             var rules = new[]
             {
                 DnsRule(),
-                Obj("network", new[] { "udp", "icmp" }, "action", "reject", "method", "default")
+                Obj("network", new[] { "udp", "icmp" }, "action", "reject", "method", "default", "no_drop", true)
             };
             return Obj("auto_detect_interface", true, "rules", rules, "final", ProxyOutbound);
         }

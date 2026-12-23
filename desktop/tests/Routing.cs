@@ -357,6 +357,9 @@ internal partial class Runner
         var cases = new[]{
             new TrafficPlan(true,new[]{directVideo}),
             new TrafficPlan(true,new[]{directVideo,new RouteEntry(false,true,"chatgpt.com")}),
+            new TrafficPlan(true,new[]{directVideo,new RouteEntry(false,false,"mail.google.com")}),
+            new TrafficPlan(true,new[]{directVideo,new RouteEntry(false,false,"google.com"),
+                new RouteEntry(false,true,"accounts.google.com")}),
             new TrafficPlan(true,new[]{directVideo,new RouteEntry(false,false,"chatgpt.com"),
                 new RouteEntry(false,true,"ws.chatgpt.com"),new RouteEntry(false,false,"auth.openai.com")}),
             new TrafficPlan(true,new[]{directVideo,new RouteEntry(true,false,"chrome.exe")}),
@@ -375,15 +378,22 @@ internal partial class Runner
             Check(select.GetProperty("query_type").EnumerateArray().Select(x => x.GetString()).SequenceEqual(new[] { "A", "AAAA" }) &&
                 select.GetProperty("rewrite_ttl").GetInt32() == 1, "Only short-lived address records are synthesized");
             bool preserve = plan.DefaultProxy && plan.Items.All(x => !x.App || x.Proxy);
-            Check(names.Contains("chatgpt.com") == (preserve || plan.Match(null, "chatgpt.com") != null), "Scope of name retention");
-            Check(!names.Contains("2ip.ru") && !names.Contains("com"), "Unrelated sites keep normal DNS");
-            Check(!SampleRegion().PacketFor(plan).Contains("oaistatic.com"), "Do not export compatibility names as user rules");
-            foreach (var host in new[]{"twitch.tv","video.twitch.tv","chatgpt.com","ws.chatgpt.com","auth.openai.com",
+            var explicitNames = plan.Items.Where(rule => !rule.App).Select(rule => rule.Name);
+            Check(names.Order().SequenceEqual(explicitNames.Order()), "Only user domains are listed");
+            var rules = dns.GetProperty("rules").EnumerateArray().ToArray();
+            Check(rules.Any(rule => rule.GetProperty("action").GetString() == "evaluate") == preserve,
+                "Preserve public DNS names only when unlisted traffic cannot go direct");
+            var overrides = root.GetProperty("route").GetProperty("rules").EnumerateArray()
+                .Where(rule => rule.TryGetProperty("override_address", out _))
+                .Select(rule => rule.GetProperty("override_address").GetString());
+            Check(overrides.Order().SequenceEqual(plan.Items.Where(rule => !rule.App && rule.Proxy)
+                .Select(rule => rule.Name).Order()), "No built-in CONNECT overrides");
+            foreach (var host in new[]{"twitch.tv","video.twitch.tv","mail.google.com","accounts.google.com","notmail.google.com","mail.google.com.example","chatgpt.com","ws.chatgpt.com","auth.openai.com",
                 "cdn.oaistatic.com","files.oaiusercontent.com","2ip.ru","notchatgpt.com","chatgpt.com.example",
                 "nottwitch.tv","twitch.tv.example","private.example","files.private.example"})
             {
                 bool through = plan.Match("chrome.exe", host)?.Proxy ?? plan.DefaultProxy;
-                bool known = names.Any(name => host == name || host.EndsWith("." + name, StringComparison.Ordinal));
+                bool known = preserve || names.Any(name => host == name || host.EndsWith("." + name, StringComparison.Ordinal));
                 foreach (bool cached in new[] { false, true })
                 {
                     if (!known && !cached)
@@ -393,8 +403,8 @@ internal partial class Runner
                         "Respect site, app and default routes for " + host);
                     Check(trace.Contains("sniff") == cached, "Never re-sniff known DNS name " + host);
                     Check(trace.Where(s => s != "sniff").All(s => through && s == host && cached), "No cross-host rewrite " + host);
-                    if (cached && known && through && (host == "chatgpt.com" || host == "auth.openai.com" || host == "private.example"))
-                        Check(trace.Contains(host), "Use exact TLS hostname for a cached address " + host);
+                    var explicitProxy = plan.Items.Any(rule => !rule.App && rule.Proxy && rule.Name == host);
+                    Check(trace.Contains(host) == (cached && explicitProxy), "Exact cached override " + host);
                     Check(Simulate(root, "chrome.exe", host, "udp", 443, cached) == (through ? "reject" : "direct"),
                         "No proxied QUIC leak " + host);
                 }

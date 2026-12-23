@@ -70,13 +70,14 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
             .groupBy { rule -> rule.name.count { it == '.' } }
             .toSortedMap(reverseOrder())
             .values
+    val apps = plan.applications
     val direct = obj("type" to "direct", "tag" to "direct", "domain_resolver" to "remote")
     return obj(
             "inbounds" to JSONArray().put(inbound),
             "outbounds" to JSONArray().put(upstream).put(direct),
-            "log" to obj("disabled" to true),
-            "dns" to buildDns(domainLevels.flatten()),
-            "route" to buildRoutes(plan.defaultProxy, domainLevels, plan.applications),
+            "log" to obj("level" to "info", "timestamp" to false),
+            "dns" to buildDns(domainLevels.flatten(), plan.defaultProxy && apps.all { it.proxy }),
+            "route" to buildRoutes(plan.defaultProxy, domainLevels, apps),
         )
         .toString()
 }
@@ -85,9 +86,10 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
  * Настроить удалённый DNS и виртуальные адреса доменов.
  *
  * @param domains Домены в порядке приоритета.
+ * @param allAppsProxied Признак проксирования всех приложений вне доменных правил.
  * @return Раздел DNS для ядра.
  */
-private fun buildDns(domains: List<Rule>): JSONObject {
+private fun buildDns(domains: List<Rule>, allAppsProxied: Boolean): JSONObject {
     val remote =
         obj(
             "type" to "https",
@@ -100,7 +102,40 @@ private fun buildDns(domains: List<Rule>): JSONObject {
         )
     val servers = JSONArray().put(remote)
     val dns = obj("servers" to servers, "final" to "remote")
+    val rules = mutableListOf<JSONObject>()
+    val addressTypes = JSONArray(listOf("A", "AAAA"))
     if (domains.isNotEmpty()) {
+        rules.rule(
+            "query_type" to addressTypes,
+            "domain_suffix" to JSONArray(domains.map { it.name }),
+            "action" to "route",
+            "server" to "listed",
+            "rewrite_ttl" to 1,
+        )
+    }
+
+    // DNS не знает приложение. Для прямого трафика сохраняем реальные адреса вне правил.
+    if (allAppsProxied) {
+        /**
+         * Добавить правило для запросов A и AAAA из туннеля.
+         *
+         * @param fields Условия обработки и действие.
+         */
+        fun addressRule(vararg fields: Pair<String, Any>) =
+            rules.rule("inbound" to "tun-in", "query_type" to addressTypes, *fields)
+        addressRule("action" to "evaluate", "server" to "remote")
+        addressRule("match_response" to true, "ip_is_private" to true, "action" to "respond")
+        addressRule(
+            "match_response" to true,
+            "ip_accept_any" to true,
+            "action" to "route",
+            "server" to "listed",
+            "rewrite_ttl" to 1,
+        )
+        addressRule("match_response" to true, "action" to "respond")
+    }
+
+    if (rules.isNotEmpty()) {
         servers.put(
             obj(
                 "type" to "fakeip",
@@ -109,19 +144,7 @@ private fun buildDns(domains: List<Rule>): JSONObject {
                 "inet6_range" to "2001:2::/48",
             )
         )
-        dns.put(
-            "rules",
-            JSONArray()
-                .put(
-                    obj(
-                        "query_type" to JSONArray(listOf("A", "AAAA")),
-                        "domain_suffix" to JSONArray(domains.map { it.name }),
-                        "action" to "route",
-                        "server" to "listed",
-                        "rewrite_ttl" to 1,
-                    )
-                ),
-        )
+        dns.put("rules", JSONArray(rules))
     }
     return dns
 }
@@ -146,6 +169,16 @@ private fun buildRoutes(
         val domainRules = domainLevels.flatMap { routeRules("domain_suffix", it) }
         routes.addAll(domainRules)
         routes.addSniffRules()
+        for (domain in domainLevels.asSequence().flatten().filter { it.proxy }) {
+            routes.rule(
+                "network" to "tcp",
+                "port" to 443,
+                "protocol" to "tls",
+                "domain" to domain.name,
+                "action" to "route-options",
+                "override_address" to domain.name,
+            )
+        }
         routes.addAll(domainRules)
     }
     routes.addAll(routeRules("package_name", apps))
@@ -155,7 +188,7 @@ private fun buildRoutes(
         // Если пакет не удалось определить, сохраняем маршрут через прокси.
         routes.rule("package_name_regex" to ".+", "action" to "route", "outbound" to "direct")
     }
-    if (fallbackProxy) routes.rule("network" to "udp", "action" to "reject")
+    if (fallbackProxy) routes.rule("network" to "udp", "action" to "reject", "no_drop" to true)
 
     return obj(
         "auto_detect_interface" to true,
@@ -197,7 +230,8 @@ private fun routeRules(key: String, group: List<Rule>) =
     buildList<JSONObject> {
         for ((proxy, list) in group.groupBy { it.proxy }.toSortedMap(reverseOrder())) {
             val names = JSONArray(list.map { it.name })
-            if (proxy) rule(key to names, "network" to "udp", "action" to "reject")
+            if (proxy)
+                rule(key to names, "network" to "udp", "action" to "reject", "no_drop" to true)
             rule(
                 key to names,
                 "action" to "route",
@@ -208,17 +242,24 @@ private fun routeRules(key: String, group: List<Rule>) =
 
 /** Добавить определение домена по протоколу для адресов из кеша. */
 private fun MutableList<JSONObject>.addSniffRules() {
-    rule(
-        "network" to "tcp",
-        "action" to "sniff",
-        "sniffer" to JSONArray(listOf("tls", "http")),
-        "timeout" to "600ms",
-    )
-    rule(
-        "network" to "udp",
-        "port" to 443,
-        "action" to "sniff",
-        "sniffer" to JSONArray(listOf("quic")),
-        "timeout" to "600ms",
-    )
+    val unknown = obj("domain_regex" to ".+", "invert" to true)
+
+    /**
+     * Включить распознавание протокола только для адресов без известного имени.
+     *
+     * @param transport Условие транспорта.
+     * @param protocols Протоколы для распознавания.
+     */
+    fun sniff(transport: JSONObject, vararg protocols: String) {
+        rule(
+            "type" to "logical",
+            "mode" to "and",
+            "rules" to JSONArray(listOf(transport, unknown)),
+            "action" to "sniff",
+            "sniffer" to JSONArray(protocols.toList()),
+            "timeout" to "600ms",
+        )
+    }
+    sniff(obj("network" to "tcp"), "tls", "http")
+    sniff(obj("network" to "udp", "port" to 443), "quic")
 }
