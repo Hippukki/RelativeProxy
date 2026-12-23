@@ -17,6 +17,9 @@ namespace RelativeProxy
     /// </summary>
     internal static class Program
     {
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr handle, IntPtr after, int x, int y, int width, int height, uint flags);
+
         /// <summary>
         /// Разово отобразить окно из сборки Release на Windows с демонстрационными данными.
         /// Сеанс не запускается. В снимок попадает только сама форма.
@@ -64,9 +67,12 @@ namespace RelativeProxy
                 surface.Controls.Add(window);
                 window.Show();
                 window.ActiveControl = null;
-                window.Size = surface.Size;
-                if (window.Size != surface.Size)
-                    window.Size = new Size(760, 752);
+                // Сохранить пропорции строки из трёх снимков в README.
+                window.MaximumSize = surface.Size;
+                const uint noZOrderOrActivation = 0x0004 | 0x0010;
+                SetWindowPos(window.Handle, IntPtr.Zero, 0, 0, 760, 812, noZOrderOrActivation);
+                if (window.Size != surface.Size || window.ClientSize != surface.Size)
+                    window.Size = new Size(704, 752);
                 window.PerformLayout();
                 window.Refresh();
                 Console.WriteLine("Desktop size {0}, client {1}", window.Size, window.ClientSize);
