@@ -4,6 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace RelativeProxy
@@ -13,6 +17,65 @@ namespace RelativeProxy
     /// </summary>
     internal static class Program
     {
+        /// <summary>
+        /// Разово отобразить окно из сборки Release на Windows с демонстрационными данными.
+        /// Сеанс не запускается. В снимок попадает только сама форма.
+        /// </summary>
+        private static void CaptureDesktop()
+        {
+            if (Environment.GetEnvironmentVariable("GITHUB_REF") != "refs/heads/docs/desktop-screenshot-0.7.1" ||
+                Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") != "github-hosted")
+                return;
+
+            var desktop = Assembly.LoadFrom(Path.Combine(Environment.GetEnvironmentVariable("GITHUB_WORKSPACE"),
+                "desktop", "bin", "Release", "net48", "RelativeProxy.exe"));
+            Type Client(string name) => desktop.GetType("RelativeProxy." + name, true);
+            object Create(string name, params object[] args) => Activator.CreateInstance(Client(name), args);
+            var temp = Path.Combine(Path.GetTempPath(), "RelativeProxy-docs-" + Guid.NewGuid().ToString("N"));
+            using (var journal = (IDisposable)Create("Journal", temp, Journal.LimitBytes))
+            using (var wake = new System.Threading.AutoResetEvent(false))
+            using (var window = (Form)Create("MainWindow", false, wake, journal))
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                void Set(string name, object value) => window.GetType().GetField(name, flags).SetValue(window, value);
+                void Apply(string name, params object[] args) => window.GetType().GetMethod(name, flags).Invoke(window, args);
+
+                var example = Create("Profile", "https", "proxy.example.com", "8443", "demo", "demonstration");
+                var items = Array.CreateInstance(Client("RouteEntry"), 1);
+                items.SetValue(Create("RouteEntry", false, false, "files.example.org"), 0);
+                Set("plan", Create("TrafficPlan", true, items));
+                Set("selected", Create("ProfileSlot", 1, "Основной"));
+                Set("saved", example);
+                Set("session", Create("Session"));
+                Set("isBusy", true);
+                Apply("UseSaved");
+                var health = new ConnectionHealth();
+                health.Record(RouteResult.Ready, 0);
+                Apply("UpdateSession", health.Code, health.Message, example);
+                Apply("UpdateSession", "EXIT_IP", "203.0.113.42,NL", example);
+                Apply("UpdateSession", "PING", "38", example);
+
+                window.StartPosition = FormStartPosition.Manual;
+                window.Location = new Point(-1600, 0);
+                window.Show();
+                window.ActiveControl = null;
+                window.ClientSize = new Size(760, 812);
+                window.PerformLayout();
+                window.Refresh();
+                using (var image = new Bitmap(window.Width, window.Height, PixelFormat.Format24bppRgb))
+                using (var png = new MemoryStream())
+                {
+                    window.DrawToBitmap(image, window.ClientRectangle);
+                    image.Save(png, ImageFormat.Png);
+                    var data = Convert.ToBase64String(png.ToArray());
+                    Console.WriteLine("::group::Desktop demo (PNG, base64)");
+                    for (int i = 0; i < data.Length; i += 2048)
+                        Console.WriteLine("DesktopDemoPNG " + data.Substring(i, Math.Min(2048, data.Length - i)));
+                    Console.WriteLine("::endgroup::");
+                }
+            }
+        }
+
         /// <summary>
         /// Заголовок тестового приложения.
         /// </summary>
@@ -245,6 +308,7 @@ namespace RelativeProxy
             CheckPaging(plan);
             CheckReadOnly(plan);
             CheckLimit();
+            CaptureDesktop();
             Console.WriteLine(checks + " WinForms checks passed. Settings were kept in memory.");
         }
     }
