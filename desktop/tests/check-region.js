@@ -1,14 +1,22 @@
+/** @file Локальная диагностическая страница для проверки региона без внешнего сервера. */
 "use strict";
 
 // Самостоятельная локальная проверка. Ничего не пишет на диск и не пересылает.
 const http = require("node:http");
 
+/** Отправить исходные настройки языка и времени из Web Worker. */
 function readWorker() {
   const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
   self.postMessage({ languages: navigator.languages.join(", "), locale, timeZone });
 }
 
+/** Показать настройки вкладки и подключить ручную проверку координат. */
 function readPage() {
+  /**
+   * Обновить ячейку страницы.
+   * @param {string} id Идентификатор ячейки.
+   * @param {string} value Отображаемое значение.
+   */
   const write = (id, value) => {
     document.getElementById(id).textContent = value;
   };
@@ -18,6 +26,8 @@ function readPage() {
   write("zone", options.timeZone);
   write("date", new Date().toLocaleString());
   write("rtc", typeof window.RTCPeerConnection);
+
+  /** Отметить недоступные показатели Web Worker. */
   const unavailable = () => {
     for (const id of ["workerLanguage", "workerLocale", "workerZone"]) write(id, "Недоступно");
   };
@@ -55,6 +65,10 @@ function readPage() {
   };
 }
 
+/**
+ * Подготовить локальный HTTP-сервер проверки региона.
+ * @returns {http.Server} Сервер до начала прослушивания.
+ */
 function checkServer() {
   const server = http.createServer((req, res) => {
     res.setHeader("Cache-Control", "no-store");

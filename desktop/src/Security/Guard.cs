@@ -1,111 +1,311 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 
 namespace RelativeProxy
 {
-    // One static (not persistent) WFP sublayer. The BFE owns committed filters,
-    // so terminating the UI, worker or tunnel cannot silently enable direct traffic.
-    // An explicit disconnect, recovery or a Windows restart clears the guard.
+    /// <summary>Управление блокировкой прямого трафика через Windows Filtering Platform.</summary>
+    /// <remarks>Подтверждённые фильтры остаются в службе BFE после сбоя процесса до отключения, восстановления сети или перезагрузки.</remarks>
     internal static partial class Guard
     {
+        /// <summary>Слой исходящего транспорта IPv4.</summary>
         internal static readonly Guid Layer4 = new Guid("09e61aea-d214-46e2-9b21-b26b0b2f28c8");
+
+        /// <summary>Слой исходящего транспорта IPv6.</summary>
         internal static readonly Guid Layer6 = new Guid("e1735bde-013f-4655-b351-a49e15762df0");
+
+        /// <summary>Ключ подслоя Relative Proxy.</summary>
         internal static readonly Guid Sub = new Guid("e38a8ae7-e448-4931-b2b3-e7c270fa3127");
+
+        /// <summary>Ключ флагов соединения.</summary>
         internal static readonly Guid Flags = new Guid("632ce23b-5167-435c-86d7-e903684aa80c");
+
+        /// <summary>Ключ транспортного протокола.</summary>
         internal static readonly Guid Protocol = new Guid("3971ef2b-623e-4f9a-8cb1-6e79b806b9a7");
+
+        /// <summary>Ключ удалённого адреса.</summary>
         internal static readonly Guid Peer = new Guid("b235ae9a-1d64-49b8-a44c-5ff3d9095045");
+
+        /// <summary>Ключ порта назначения.</summary>
         internal static readonly Guid RemotePort = new Guid("c35a604d-d22b-4e1a-91b4-68f674ee674b");
+
+        /// <summary>Ключ локального порта.</summary>
         internal static readonly Guid LocalPort = new Guid("0c1ba1af-5765-453f-af22-a8f791ac775b");
+
+        /// <summary>Ключ исходящего интерфейса.</summary>
         internal static readonly Guid LocalInterface = new Guid("4cd62a49-59c3-4969-b7f3-bda5d32890a4");
-        const uint NoFilter = 0x80320003, NoSub = 0x80320007;
-        internal const uint Permit = 0x1002, Block = 0x1001;
-        const uint U8 = 1, U16 = 2, U32 = 3, U64 = 4, Array16 = 11;
-        const uint Equal = 0, FlagsAll = 6;
+
+        /// <summary>Код отсутствующего фильтра.</summary>
+        const uint NoFilter = 0x80320003;
+
+        /// <summary>Код отсутствующего подслоя.</summary>
+        const uint NoSub = 0x80320007;
+
+        /// <summary>Разрешающее действие WFP.</summary>
+        internal const uint Permit = 0x1002;
+
+        /// <summary>Запрещающее действие WFP.</summary>
+        internal const uint Block = 0x1001;
+
+        /// <summary>Тип 8-битного значения WFP.</summary>
+        const uint U8 = 1;
+
+        /// <summary>Тип 16-битного значения WFP.</summary>
+        const uint U16 = 2;
+
+        /// <summary>Тип 32-битного значения WFP.</summary>
+        const uint U32 = 3;
+
+        /// <summary>Тип 64-битного значения WFP.</summary>
+        const uint U64 = 4;
+
+        /// <summary>Тип 16-байтового массива WFP.</summary>
+        const uint Array16 = 11;
+
+        /// <summary>Условие точного совпадения.</summary>
+        const uint Equal = 0;
+
+        /// <summary>Условие присутствия всех флагов маски.</summary>
+        const uint FlagsAll = 6;
+
+        /// <summary>Последний номер фильтра, снимаемого при восстановлении.</summary>
         const int MaxId = 12;
+
+        /// <summary>Получить стабильный ключ фильтра.</summary>
+        /// <param name="i">Номер правила.</param>
+        /// <returns>Идентификатор фильтра Relative Proxy.</returns>
         static Guid Key(int i)
         {
             return new Guid("0817c7ed-1739-4146-8529-807e067e" + i.ToString("x4"));
         }
 
+        /// <summary>Отображаемые сведения об объекте WFP.</summary>
         [StructLayout(LayoutKind.Sequential)]
         internal struct Display
         {
-            public IntPtr Name, Detail;
+            /// <summary>Указатель на имя.</summary>
+            public IntPtr Name;
+
+            /// <summary>Указатель на описание.</summary>
+            public IntPtr Detail;
         }
 
+        /// <summary>Буфер произвольных данных WFP.</summary>
         [StructLayout(LayoutKind.Sequential)]
         internal struct Blob
         {
-            public uint Size; public IntPtr Data;
+            /// <summary>Размер буфера в байтах.</summary>
+            public uint Size;
+            /// <summary>Указатель на данные.</summary>
+            public IntPtr Data;
         }
 
+        /// <summary>Типизированное значение WFP.</summary>
         [StructLayout(LayoutKind.Sequential)]
         internal struct Value
         {
-            public uint Type; public ulong Bits;
+            /// <summary>Тип данных.</summary>
+            public uint Type;
+            /// <summary>Числовое значение или адрес буфера.</summary>
+            public ulong Bits;
         }
 
+        /// <summary>Действие фильтра WFP.</summary>
         [StructLayout(LayoutKind.Sequential)]
         internal struct ActionValue
         {
-            public uint Type; public Guid Key;
+            /// <summary>Код действия.</summary>
+            public uint Type;
+            /// <summary>Ключ обработчика действия.</summary>
+            public Guid Key;
         }
 
+        /// <summary>Условие фильтра WFP.</summary>
         [StructLayout(LayoutKind.Sequential)]
         internal struct Condition
         {
+            /// <summary>Ключ поля трафика.</summary>
             public Guid Field;
+
+            /// <summary>Вид сравнения.</summary>
             public uint Match;
+
+            /// <summary>Сравниваемое значение.</summary>
             public Value Val;
         }
 
+        /// <summary>Структура подслоя WFP.</summary>
         [StructLayout(LayoutKind.Sequential)]
         internal struct Sublayer
         {
+            /// <summary>Ключ подслоя.</summary>
             public Guid Key;
+
+            /// <summary>Название и описание подслоя.</summary>
             public Display Display;
+
+            /// <summary>Флаги подслоя.</summary>
             public uint Flags;
+
+            /// <summary>Указатель на ключ поставщика.</summary>
             public IntPtr Provider;
+
+            /// <summary>Данные поставщика.</summary>
             public Blob Blob;
+
+            /// <summary>Вес подслоя.</summary>
             public ushort Weight;
         }
 
+        /// <summary>Структура фильтра WFP для Windows x64.</summary>
         [StructLayout(LayoutKind.Sequential)]
         internal struct Filter
         {
+            /// <summary>Ключ фильтра.</summary>
             public Guid Key;
+
+            /// <summary>Название и описание фильтра.</summary>
             public Display Display;
+
+            /// <summary>Флаги фильтра.</summary>
             public uint Flags;
+
+            /// <summary>Указатель на ключ поставщика.</summary>
             public IntPtr Provider;
+
+            /// <summary>Данные поставщика.</summary>
             public Blob Blob;
-            public Guid Layer, Sublayer;
+
+            /// <summary>Ключ слоя фильтрации.</summary>
+            public Guid Layer;
+
+            /// <summary>Ключ подслоя клиента.</summary>
+            public Guid Sublayer;
+
+            /// <summary>Назначенный вес фильтра.</summary>
             public Value Weight;
+
+            /// <summary>Количество условий.</summary>
             public uint Count;
+
+            /// <summary>Адрес массива условий.</summary>
             public IntPtr Conditions;
+
+            /// <summary>Действие при совпадении.</summary>
             public ActionValue Action;
-            public ulong Context0, Context1;
+
+            /// <summary>Первая часть контекста фильтра.</summary>
+            public ulong Context0;
+
+            /// <summary>Вторая часть контекста фильтра.</summary>
+            public ulong Context1;
+
+            /// <summary>Зарезервированное поле Windows.</summary>
             public IntPtr Reserved;
+
+            /// <summary>Числовой идентификатор фильтра.</summary>
             public ulong Id;
+
+            /// <summary>Фактический вес фильтра.</summary>
             public Value EffectiveWeight;
         }
 
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmEngineOpen0(IntPtr server, uint auth, IntPtr identity, IntPtr session, out IntPtr engine);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmEngineClose0(IntPtr engine);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmTransactionBegin0(IntPtr engine, uint flags);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmTransactionAbort0(IntPtr engine);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmTransactionCommit0(IntPtr engine);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmSubLayerAdd0(IntPtr engine, ref Sublayer layer, IntPtr security);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmSubLayerGetByKey0(IntPtr engine, ref Guid key, out IntPtr layer);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmSubLayerDeleteByKey0(IntPtr engine, ref Guid key);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmFilterAdd0(IntPtr engine, ref Filter filter, IntPtr security, out ulong id);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmFilterGetByKey0(IntPtr engine, ref Guid key, out IntPtr filter);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern uint FwpmFilterDeleteByKey0(IntPtr engine, ref Guid key);
-        [DllImport("fwpuclnt.dll", ExactSpelling = true)] static extern void FwpmFreeMemory0(ref IntPtr p);
-        [DllImport("iphlpapi.dll", ExactSpelling = true, CharSet = CharSet.Unicode)] internal static extern uint ConvertInterfaceAliasToLuid(string name, out ulong luid);
+        /// <summary>Открыть сеанс WFP.</summary>
+        /// <param name="server">Имя сервера или нулевой указатель для локальной службы.</param>
+        /// <param name="auth">Метод аутентификации.</param>
+        /// <param name="identity">Данные удостоверения.</param>
+        /// <param name="session">Параметры сеанса.</param>
+        /// <param name="engine">Дескриптор открытого сеанса.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmEngineOpen0(IntPtr server, uint auth, IntPtr identity, IntPtr session, out IntPtr engine);
 
+        /// <summary>Закрыть сеанс WFP.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        internal static extern uint FwpmEngineClose0(IntPtr engine);
+
+        /// <summary>Начать транзакцию WFP.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <param name="flags">Флаги транзакции.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmTransactionBegin0(IntPtr engine, uint flags);
+
+        /// <summary>Отменить изменения транзакции.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmTransactionAbort0(IntPtr engine);
+
+        /// <summary>Подтвердить изменения транзакции.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmTransactionCommit0(IntPtr engine);
+
+        /// <summary>Добавить подслой WFP.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <param name="layer">Описание подслоя.</param>
+        /// <param name="security">Дескриптор безопасности.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmSubLayerAdd0(IntPtr engine, ref Sublayer layer, IntPtr security);
+
+        /// <summary>Получить подслой по ключу.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <param name="key">Ключ подслоя.</param>
+        /// <param name="layer">Адрес описания подслоя.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmSubLayerGetByKey0(IntPtr engine, ref Guid key, out IntPtr layer);
+
+        /// <summary>Удалить подслой по ключу.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <param name="key">Ключ подслоя.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmSubLayerDeleteByKey0(IntPtr engine, ref Guid key);
+
+        /// <summary>Установить фильтр WFP.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <param name="filter">Описание фильтра.</param>
+        /// <param name="security">Дескриптор безопасности.</param>
+        /// <param name="id">Назначенный номер фильтра.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmFilterAdd0(IntPtr engine, ref Filter filter, IntPtr security, out ulong id);
+
+        /// <summary>Получить фильтр по ключу.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <param name="key">Ключ фильтра.</param>
+        /// <param name="filter">Адрес описания фильтра.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmFilterGetByKey0(IntPtr engine, ref Guid key, out IntPtr filter);
+
+        /// <summary>Удалить фильтр по ключу.</summary>
+        /// <param name="engine">Дескриптор сеанса.</param>
+        /// <param name="key">Ключ фильтра.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern uint FwpmFilterDeleteByKey0(IntPtr engine, ref Guid key);
+
+        /// <summary>Освободить память, выделенную WFP.</summary>
+        /// <param name="p">Указатель на буфер службы.</param>
+        [DllImport("fwpuclnt.dll", ExactSpelling = true)]
+        static extern void FwpmFreeMemory0(ref IntPtr p);
+
+        /// <summary>Получить идентификатор интерфейса по имени.</summary>
+        /// <param name="name">Имя адаптера.</param>
+        /// <param name="luid">Полученный идентификатор.</param>
+        /// <returns>Код результата Windows.</returns>
+        [DllImport("iphlpapi.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+        internal static extern uint ConvertInterfaceAliasToLuid(string name, out ulong luid);
+
+        /// <summary>Проверить размеры и смещения структур WFP для x64.</summary>
+        /// <exception cref="DisplayError">Разрядность или размеры структур не соответствуют ожидаемым.</exception>
         public static void ValidateLayout()
         {
             if (IntPtr.Size != 8 || Marshal.SizeOf(typeof(Filter)) != 200 || Marshal.SizeOf(typeof(Condition)) != 40 ||
@@ -114,12 +314,16 @@ namespace RelativeProxy
                 throw new DisplayError("Для сетевой защиты нужна 64-разрядная Windows.");
         }
 
+        /// <summary>Преобразовать код сбоя WFP в ошибку клиента.</summary>
+        /// <param name="result">Код возврата функции WFP.</param>
         static void Check(uint result)
         {
             if (result != 0)
                 throw new DisplayError("Ошибка Windows Filtering Platform 0x" + result.ToString("X8") + ".", EventId.WfpError, result);
         }
 
+        /// <summary>Открыть локальный сеанс WFP после проверки структур.</summary>
+        /// <returns>Дескриптор открытого сеанса.</returns>
         static IntPtr Open()
         {
             ValidateLayout();
@@ -128,22 +332,39 @@ namespace RelativeProxy
             return h;
         }
 
+        /// <summary>Выполнить операцию WFP с откатом при исключении.</summary>
+        /// <param name="operation">Действие с дескриптором сеанса.</param>
         static void Transaction(Action<IntPtr> operation)
         {
             var h = Open();
             try
             {
-                Check(FwpmTransactionBegin0(h, 0));
-                try
-                {
-                    operation(h);
-                    Check(FwpmTransactionCommit0(h));
-                }
-                catch { FwpmTransactionAbort0(h); throw; }
+                Transaction(h, operation);
             }
             finally { FwpmEngineClose0(h); }
         }
 
+        /// <summary>Выполнить транзакцию в уже открытом сеансе WFP.</summary>
+        /// <param name="session">Дескриптор сеанса, который остаётся у вызывающего кода.</param>
+        /// <param name="operation">Изменения правил внутри транзакции.</param>
+        static void Transaction(IntPtr session, Action<IntPtr> operation)
+        {
+            Check(FwpmTransactionBegin0(session, 0));
+            try
+            {
+                operation(session);
+                Check(FwpmTransactionCommit0(session));
+            }
+            catch
+            {
+                FwpmTransactionAbort0(session);
+                throw;
+            }
+        }
+
+        /// <summary>Проверить наличие подслоя клиента.</summary>
+        /// <param name="h">Дескриптор сеанса WFP.</param>
+        /// <returns>Истина при наличии подслоя.</returns>
         static bool HasLayer(IntPtr h)
         {
             Guid key = Sub;
@@ -156,6 +377,11 @@ namespace RelativeProxy
             return true;
         }
 
+        /// <summary>Проверить принадлежность и действие фильтра.</summary>
+        /// <param name="h">Дескриптор сеанса WFP.</param>
+        /// <param name="index">Номер правила.</param>
+        /// <param name="expected">Требуемое действие или ноль для проверки наличия.</param>
+        /// <returns>Истина при выполнении условий.</returns>
         static bool HasFilter(IntPtr h, int index, uint expected = 0)
         {
             Guid key = Key(index);
@@ -174,6 +400,8 @@ namespace RelativeProxy
             finally { FwpmFreeMemory0(ref tmp); }
         }
 
+        /// <summary>Проверить наличие ранее установленной блокировки.</summary>
+        /// <returns>Истина при наличии подслоя клиента.</returns>
         public static bool Installed()
         {
             var h = Open();
@@ -184,6 +412,8 @@ namespace RelativeProxy
             finally { FwpmEngineClose0(h); }
         }
 
+        /// <summary>Проверить оба запрета исходящего трафика.</summary>
+        /// <returns>Истина при действующих блокировках IPv4 и IPv6.</returns>
         public static bool Protected()
         {
             var h = Open();
@@ -194,18 +424,10 @@ namespace RelativeProxy
             finally { FwpmEngineClose0(h); }
         }
 
-        internal sealed class Rule
-        {
-            public int Number;
-            public Guid Layer;
-            public string Name;
-            public bool Allow;
-            public Condition[] Conditions;
-            // Pointers are allocated for each native call and never retained.
-            public byte[] Indirect;
-        }
-
-        static void Add(IntPtr h, Rule r)
+        /// <summary>Преобразовать правило в структуру WFP и установить фильтр.</summary>
+        /// <param name="h">Дескриптор сеанса WFP.</param>
+        /// <param name="r">Правило клиента.</param>
+        static void Add(IntPtr h, GuardRule r)
         {
             IntPtr desc = IntPtr.Zero, list = IntPtr.Zero, indirect = IntPtr.Zero;
             try
@@ -248,7 +470,10 @@ namespace RelativeProxy
             }
         }
 
-        static void Install(IntPtr h, Rule[] rules)
+        /// <summary>Создать подслой клиента и установить правила.</summary>
+        /// <param name="h">Дескриптор сеанса WFP.</param>
+        /// <param name="rules">Начальный набор правил.</param>
+        static void Install(IntPtr h, GuardRule[] rules)
         {
             if (HasLayer(h))
                 throw new DisplayError("Уже есть блокировка. Сначала восстановите сеть.", EventId.ExistingBlock);
@@ -263,13 +488,17 @@ namespace RelativeProxy
                 Add(h, r);
         }
 
+        /// <summary>Установить блокировку с разрешением подключения к прокси.</summary>
+        /// <param name="ip">IP-адрес прокси.</param>
+        /// <param name="port">Порт прокси.</param>
         public static void Arm(IPAddress ip, int port)
         {
             var rules = Policy(ip, port);
             Transaction(h => Install(h, rules));
         }
 
-        // Diagnostic only. No commit path: the rules never become active.
+        /// <summary>Проверить установку фильтров без фиксации транзакции.</summary>
+        /// <param name="testLuid">Идентификатор интерфейса для проверки.</param>
         public static void CheckRules(ulong testLuid)
         {
             foreach (var ip in new[] { IPAddress.Parse("192.0.2.17"), IPAddress.Parse("2001:db8::17") })
@@ -290,6 +519,8 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Разрешить трафик через TUN при действующей блокировке.</summary>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
         public static void AllowTunnel(ulong luid)
         {
             Transaction(h =>
@@ -301,6 +532,7 @@ namespace RelativeProxy
             });
         }
 
+        /// <summary>Снять фильтры и удалить подслой клиента одной транзакцией.</summary>
         public static void Remove()
         {
             Transaction(h =>

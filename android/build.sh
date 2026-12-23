@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Собрать и подписать APK для указанной архитектуры, по умолчанию arm64-v8a.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
@@ -10,15 +11,28 @@ export PATH="$PWD/android-15:$PATH"
 sdk="$PWD/android-35/android.jar"
 mkdir -p dex "$root/build"
 bash "$root/compile.sh" "$sdk"
+
 java -cp r8.jar com.android.tools.r8.D8 --min-api 29 --lib "$sdk" --output dex main.jar kotlinc/lib/kotlin-stdlib.jar annotations.jar zxing.jar "$root/libs/box.jar"
+
+# Добавить байт-код и нативную библиотеку выбранной архитектуры.
 python3 - "$abi" <<'PY'
-import sys,zipfile,glob,shutil
-shutil.copyfile('out/base.apk','out/unsigned.apk')
-with zipfile.ZipFile('out/unsigned.apk','a',compression=8,compresslevel=5) as z:
-    for f in glob.glob('dex/classes*.dex'):z.write(f,f.split('/')[-1])
-    z.write('libbox.so','lib/'+sys.argv[1]+'/libbox.so')
+"""Дополнить пакет ресурсов кодом приложения и библиотекой libbox."""
+
+import glob
+import shutil
+import sys
+import zipfile
+from pathlib import Path
+
+shutil.copyfile("out/base.apk", "out/unsigned.apk")
+with zipfile.ZipFile("out/unsigned.apk", "a", compression=8, compresslevel=5) as archive:
+    for dex in glob.glob("dex/classes*.dex"):
+        archive.write(dex, Path(dex).name)
+    archive.write("libbox.so", f"lib/{sys.argv[1]}/libbox.so")
 PY
 zipalign -P 16 -f 4 out/unsigned.apk out/aligned.apk
+
+# При отсутствии ключа выпуска использовать локальную тестовую подпись.
 if [ -z "${RP_KEYSTORE:-}" ]; then
     RP_KEYSTORE="$PWD/local-test.p12"
     RP_PASSFILE="$PWD/local-pass"

@@ -6,11 +6,17 @@ using static RelativeProxy.JsonData;
 
 namespace RelativeProxy
 {
-    // RP1 omits "rules" when the phone should keep its current routes.
+    /// <summary>Сериализатор пакета RP1 для импорта в Android.</summary>
     internal static class TransferPacket
     {
+        /// <summary>Предельный размер передаваемого пакета в байтах.</summary>
         const int MaxBytes = 524288;
 
+        /// <summary>Собрать пакет переноса с выбранными профилями.</summary>
+        /// <param name="profiles">Имена профилей и параметры подключения.</param>
+        /// <param name="rules">План или <see langword="null"/> для сохранения правил телефона.</param>
+        /// <returns>Буфер JSON, который отправитель очищает после передачи.</returns>
+        /// <exception cref="System.IO.InvalidDataException">Профиль удалён или пакет превышает лимит.</exception>
         public static byte[] Encode(IEnumerable<KeyValuePair<string, Profile>> profiles, TrafficPlan rules)
         {
             var data = Obj("version", 1, "profiles", profiles.Select(pair =>

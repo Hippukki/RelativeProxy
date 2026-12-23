@@ -12,10 +12,16 @@ import java.net.URL
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
+/**
+ * Измерить задержку TCP вне VPN.
+ *
+ * @param target Адрес прокси текущего сеанса.
+ * @return Время подключения в миллисекундах или прочерк.
+ */
 internal fun VpnService.measureProxyLatency(target: InetSocketAddress?): String =
     runCatching {
             Socket().use { socket ->
-                // Android creates a socket descriptor lazily. Bind before protect().
+                // Привязка создаёт дескриптор сокета до вызова protect().
                 socket.bind(InetSocketAddress(0))
                 check(protect(socket))
                 val before = SystemClock.elapsedRealtime()
@@ -25,6 +31,12 @@ internal fun VpnService.measureProxyLatency(target: InetSocketAddress?): String 
         }
         .getOrDefault("—")
 
+/**
+ * Запросить внешний IP через активную сеть VPN.
+ *
+ * @param latency Подготовленная подпись задержки.
+ * @return Состояние подключения с адресом и страной.
+ */
 internal fun VpnService.readExitStatus(latency: String): Status {
     val connectivity = getSystemService(ConnectivityManager::class.java)
     val network = connectivity.activeNetwork ?: error("offline")

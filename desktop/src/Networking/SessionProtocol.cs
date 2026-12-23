@@ -4,11 +4,16 @@ using System.Text;
 
 namespace RelativeProxy
 {
-    // The verified worker and its UI share a duplex stream. Leave it open between phases.
+    /// <summary>Протокол двустороннего канала сетевого сеанса.</summary>
     internal static class SessionProtocol
     {
+        /// <summary>Байт явного запроса на отключение.</summary>
         public const byte Stop = 0x44;
 
+        /// <summary>Отправить профиль и маршруты в сетевой процесс.</summary>
+        /// <param name="pipe">Канал связи с сетевым процессом.</param>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <param name="plan">Правила маршрутизации.</param>
         public static void WriteSettings(Stream pipe, Profile profile, TrafficPlan plan)
         {
             var packet = profile.Encode();
@@ -27,6 +32,11 @@ namespace RelativeProxy
             finally { Array.Clear(packet, 0, packet.Length); }
         }
 
+        /// <summary>Прочитать и проверить параметры сеанса.</summary>
+        /// <param name="pipe">Канал главного окна.</param>
+        /// <param name="profile">Восстановленный профиль.</param>
+        /// <param name="plan">Восстановленный план.</param>
+        /// <returns>Истина после чтения обоих блоков целиком.</returns>
         public static bool TryReadSettings(Stream pipe, out Profile profile, out TrafficPlan plan)
         {
             profile = null;
@@ -55,6 +65,9 @@ namespace RelativeProxy
             return true;
         }
 
+        /// <summary>Передавать сообщения обработчику до закрытия канала.</summary>
+        /// <param name="pipe">Канал связи с сетевым процессом.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
         public static void ReadReports(Stream pipe, Action<string, string> report)
         {
             bool ended = false;
@@ -76,6 +89,9 @@ namespace RelativeProxy
                 throw new IOException("Worker stopped");
         }
 
+        /// <summary>Дождаться команды отключения.</summary>
+        /// <param name="pipe">Канал связи с сетевым процессом.</param>
+        /// <returns>Прочитанный байт или −1 при потере канала.</returns>
         public static int ReadStop(Stream pipe)
         {
             try
@@ -84,7 +100,7 @@ namespace RelativeProxy
             }
             catch
             {
-                // A failed pipe is not an explicit disconnect request.
+                // Потеря канала не означает согласие пользователя на снятие блокировки.
                 return -1;
             }
         }

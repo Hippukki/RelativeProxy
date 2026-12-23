@@ -1,10 +1,7 @@
 using System;
 using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
 using System.Net;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Threading;
@@ -20,11 +17,19 @@ using Microsoft.Win32;
 
 namespace RelativeProxy
 {
+    /// <summary>Точка входа Windows-клиента и его сетевого процесса.</summary>
     internal static class Program
     {
+        /// <summary>Заголовок приложения.</summary>
         public const string Title = "Relative Proxy Desktop";
+
+        /// <summary>Раздел автозагрузки текущего пользователя.</summary>
         const string AutoRun = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        /// <summary>Имя записи Relative Proxy в автозагрузке.</summary>
         const string AutoKey = "RelativeProxyDesktop";
+
+        /// <summary>Команда запуска в области уведомлений.</summary>
         static string AutoCommand
         {
             get
@@ -32,6 +37,9 @@ namespace RelativeProxy
                 return "\"" + Session.Exe + "\" --tray";
             }
         }
+
+        /// <summary>Управление запуском клиента при входе пользователя.</summary>
+        /// <value>Истина, если команда автозапуска ведёт к текущей установке.</value>
         public static bool Auto
         {
             get
@@ -50,32 +58,36 @@ namespace RelativeProxy
                 }
             }
         }
+
+        /// <summary>Проверить права текущего процесса.</summary>
+        /// <returns>Истина при наличии прав администратора.</returns>
         internal static bool Admin()
         {
             using (var me = WindowsIdentity.GetCurrent())
                 return new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator);
         }
+
+        /// <summary>Снять сетевую блокировку после подтверждения.</summary>
+        /// <returns>Ноль при успехе, 2 при отказе пользователя или код ошибки запуска.</returns>
         internal static int Recover()
         {
             if (!Admin())
-            {
-                using (var proc = Session.Elevate("--recover"))
-                {
-                    if (proc == null)
-                        return 1;
-                    proc.WaitForExit();
-                    return proc.ExitCode;
-                }
-            }
-            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. Windows снова сможет подключаться к интернету напрямую.", "Восстановить сеть"))
+                return RunElevated("--recover");
+            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. Windows снова сможет подключаться к интернету напрямую.",
+                "Восстановить сеть"))
                 return 2;
             using (new Exclusive())
             {
                 Guard.Remove();
-                Prompt.Tell(null, "Сеть восстановлена", "Фильтры Relative Proxy сняты. Остальные настройки Windows не изменены.", Notice.Success);
+                Prompt.Tell(null, "Сеть восстановлена", "Фильтры Relative Proxy сняты. Остальные настройки Windows не изменены.",
+                    Notice.Success);
             }
             return 0;
         }
+
+        /// <summary>Выбрать режим запуска и передать ему управление.</summary>
+        /// <param name="args">Аргументы командной строки.</param>
+        /// <returns>Код завершения выбранного режима.</returns>
         [STAThread]
         static int Main(string[] args)
         {
@@ -95,68 +107,24 @@ namespace RelativeProxy
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                if (args.Length == 1 && args[0] == "--recover")
-                    return Recover();
-                if (args.Length == 1 && args[0] == "--check-guard")
-                {
-                    if (!Admin())
-                    {
-                        using (var child = Session.Elevate("--check-guard"))
-                        {
-                            if (child == null)
-                                return 1;
-                            child.WaitForExit();
-                            return child.ExitCode;
-                        }
-                    }
-                    using (new Exclusive())
-                    {
-                        ulong sample = 0;
-                        foreach (var n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
-                            if (Guard.ConvertInterfaceAliasToLuid(n.Name, out sample) == 0 && sample != 0)
-                                break;
-                        if (sample == 0)
-                            throw new DisplayError("Нет интерфейса для проверки.");
-                        Guard.CheckRules(sample);
-                        using (Engine.OpenVerified())
-                            Guard.CheckSplit(sample, Engine.PathToExe);
-                    }
-                    Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. Тестовые изменения отменены. Передача данных через TUN не проверялась.", Notice.Success);
-                    return 0;
-                }
-                if (args.Length == 1 && args[0] == "--check")
-                {
-                    var p = new Profile("https", "proxy.example", "8443", "test", "test");
-                    using (var engine = new Engine())
-                        engine.Start(p, IPAddress.Parse("192.0.2.17"), true);
-                    using (var engine = new Engine())
-                        engine.Start(p, IPAddress.Parse("192.0.2.17"), true, TrafficPlan.Sample());
-                    Prompt.Tell(null, "Файлы проверены", "Ядро и конфигурация прошли проверку. Сетевые настройки не изменились. Туннель и блокировка проверяются при подключении.", Notice.Success);
-                    return 0;
-                }
-                if (args.Length > 1 || (args.Length == 1 && args[0] != "--tray"))
+                if (args.Length > 1)
                     return 2;
-                bool first;
-                using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\RelativeProxy-UI-8B39ECC9", out first))
+
+                switch (args.Length == 0 ? null : args[0])
                 {
-                    if (!first)
-                    {
-                        wake.Set();
-                        return 0;
-                    }
-                    using (var journal = new Journal(Journal.DefaultDirectory()))
-                    {
-                        journal.Add(EventId.AppStart);
-                        try
-                        {
-                            using (var window = new MainWindow(args.Length == 1, wake, journal))
-                                Application.Run(window);
-                        }
-                        catch (Exception ex) { journal.Error(ex); throw; }
-                        finally { journal.Add(EventId.AppExit); }
-                    }
+                    case "--recover":
+                        return Recover();
+                    case "--check-guard":
+                        return CheckGuard();
+                    case "--check":
+                        return CheckFiles();
+                    case "--tray":
+                        return RunDesktop(true);
+                    case null:
+                        return RunDesktop(false);
+                    default:
+                        return 2;
                 }
-                return 0;
             }
             catch (Exception ex)
             {
@@ -164,6 +132,90 @@ namespace RelativeProxy
                     Prompt.Tell(null, "Не удалось выполнить операцию", Session.SafeMessage(ex), Notice.Error);
                 return 1;
             }
+        }
+
+        /// <summary>Запустить служебную команду от имени администратора.</summary>
+        /// <param name="command">Ключ режима запуска.</param>
+        /// <returns>Код завершения процесса либо 1 при неудачном запуске.</returns>
+        static int RunElevated(string command)
+        {
+            using (var proc = Session.Elevate(command))
+            {
+                if (proc == null)
+                    return 1;
+                proc.WaitForExit();
+                return proc.ExitCode;
+            }
+        }
+
+        /// <summary>Проверить оба набора фильтров с откатом изменений.</summary>
+        /// <returns>Код завершения проверки WFP.</returns>
+        static int CheckGuard()
+        {
+            if (!Admin())
+                return RunElevated("--check-guard");
+
+            using (new Exclusive())
+            {
+                ulong sample = 0;
+                foreach (var adapter in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                    if (Guard.ConvertInterfaceAliasToLuid(adapter.Name, out sample) == 0 && sample != 0)
+                        break;
+                if (sample == 0)
+                    throw new DisplayError("Нет интерфейса для проверки.");
+                Guard.CheckRules(sample);
+                using (Engine.OpenVerified())
+                    Guard.CheckSplit(sample, Engine.PathToExe);
+            }
+            Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. Тестовые изменения отменены. Передача данных через TUN не проверялась.",
+                Notice.Success);
+            return 0;
+        }
+
+        /// <summary>Проверить ядро и две конфигурации без открытия туннеля.</summary>
+        /// <returns>Ноль после успешной проверки.</returns>
+        static int CheckFiles()
+        {
+            var profile = new Profile("https", "proxy.example", "8443", "test", "test");
+            using (var engine = new Engine())
+                engine.Start(profile, IPAddress.Parse("192.0.2.17"), true);
+            using (var engine = new Engine())
+                engine.Start(profile, IPAddress.Parse("192.0.2.17"), true, TrafficPlan.Sample());
+            Prompt.Tell(null, "Файлы проверены", "Ядро и конфигурация прошли проверку. Сетевые настройки не изменились. Туннель и блокировка проверяются при подключении.",
+                Notice.Success);
+            return 0;
+        }
+
+        /// <summary>Открыть главное окно или активировать ранее запущенный клиент.</summary>
+        /// <param name="minimized">Признак запуска в области уведомлений.</param>
+        /// <returns>Ноль при штатном завершении.</returns>
+        static int RunDesktop(bool minimized)
+        {
+            bool first;
+            using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\RelativeProxy-UI-8B39ECC9", out first))
+            {
+                if (!first)
+                {
+                    wake.Set();
+                    return 0;
+                }
+                using (var journal = new Journal(Journal.DefaultDirectory()))
+                {
+                    journal.Add(EventId.AppStart);
+                    try
+                    {
+                        using (var window = new MainWindow(minimized, wake, journal))
+                            Application.Run(window);
+                    }
+                    catch (Exception ex)
+                    {
+                        journal.Error(ex);
+                        throw;
+                    }
+                    finally { journal.Add(EventId.AppExit); }
+                }
+            }
+            return 0;
         }
     }
 }

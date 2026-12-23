@@ -5,35 +5,62 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities as Cap
 import android.net.NetworkRequest
-import android.system.OsConstants
 import io.nekohasekai.libbox.*
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as Nic
 
-private class Strings(private val items: List<String>) : StringIterator {
-    private val values = items.iterator()
-
-    override fun next() = values.next()
-
-    override fun hasNext() = values.hasNext()
-
-    override fun len() = items.size
-}
-
+/**
+ * Адаптер сетевых функций Android для libbox.
+ *
+ * @property vpn Служба текущего туннеля.
+ */
 internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandServerHandler {
+    /** Системная служба управления сетями. */
     private val cm = vpn.getSystemService(ConnectivityManager::class.java)
+
+    /** Зарегистрированный обработчик изменений сети. */
     private var callback: ConnectivityManager.NetworkCallback? = null
+
+    /** Подписчик ядра на смену основного интерфейса. */
     private var observer: InterfaceUpdateListener? = null
+
+    /** Последняя выбранная сеть. */
     @Volatile private var network: Network? = null
 
+    /**
+     * Открыть интерфейс с параметрами приложения.
+     *
+     * @param options Параметры, предложенные ядром.
+     * @return Дескриптор VPN.
+     */
     override fun openTun(options: TunOptions) = vpn.openInterface()
 
+    /**
+     * Разрешить управление исходящими сокетами через Android.
+     *
+     * @return Истина для системного механизма исключения сокетов.
+     */
     override fun usePlatformAutoDetectInterfaceControl() = true
 
+    /**
+     * Исключить исходящий сокет ядра из VPN.
+     *
+     * @param fd Дескриптор сокета.
+     */
     override fun autoDetectInterfaceControl(fd: Int) {
         check(vpn.protect(fd))
     }
 
+    /**
+     * Определить приложение по конечным точкам соединения.
+     *
+     * @param protocol Номер протокола.
+     * @param src Адрес источника.
+     * @param srcPort Порт источника.
+     * @param dst Адрес назначения.
+     * @param dstPort Порт назначения.
+     * @return UID владельца и связанные с ним пакеты.
+     */
     override fun findConnectionOwner(
         protocol: Int,
         src: String,
@@ -56,49 +83,84 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
         }
     }
 
+    /**
+     * Проверить доступность маршрута в интернет вне VPN.
+     *
+     * @return Истина для подходящей физической сети.
+     */
     private fun Cap.isInternet() =
         hasCapability(Cap.NET_CAPABILITY_INTERNET) && hasCapability(Cap.NET_CAPABILITY_NOT_VPN)
 
+    /**
+     * Собрать доступные интерфейсы с сетевыми параметрами.
+     *
+     * @return Снимки физических интерфейсов для выбора и передачи ядру.
+     */
+    private fun adapters(): List<NetworkAdapter> =
+        cm.allNetworks.mapNotNull { current ->
+            val cap = cm.getNetworkCapabilities(current) ?: return@mapNotNull null
+            if (!cap.isInternet()) return@mapNotNull null
+            val props = cm.getLinkProperties(current) ?: return@mapNotNull null
+            val name = props.interfaceName ?: return@mapNotNull null
+            val nic = runCatching { Nic.getByName(name) }.getOrNull() ?: return@mapNotNull null
+            NetworkAdapter(current, cap, props, nic)
+        }
+
+    /** Выбрать основной интерфейс и известить ядро о смене сети. */
     @Synchronized
     private fun update() {
         val listener = observer ?: return
-        val available =
-            cm.allNetworks.mapNotNull { n ->
-                val caps = cm.getNetworkCapabilities(n) ?: return@mapNotNull null
-                val name = cm.getLinkProperties(n)?.interfaceName ?: return@mapNotNull null
-                val nic = runCatching { Nic.getByName(name) }.getOrNull() ?: return@mapNotNull null
-                if (caps.isInternet()) Triple(n, caps, nic) else null
-            }
-        val best =
-            available.maxByOrNull { (n, c, _) ->
-                (if (c.hasCapability(Cap.NET_CAPABILITY_VALIDATED)) 8 else 0) +
-                    (if (n == cm.activeNetwork) 4 else 0) +
-                    (if (c.hasCapability(Cap.NET_CAPABILITY_NOT_METERED)) 2 else 0) +
-                    (if (c.hasTransport(Cap.TRANSPORT_WIFI)) 1 else 0)
-            }
-        val change = network != best?.first
-        network = best?.first
-        if (best != null) {
-            listener.updateDefaultInterface(
-                best.third.name,
-                best.third.index,
-                !best.second.hasCapability(Cap.NET_CAPABILITY_NOT_METERED),
-                false,
-            )
-        } else listener.updateDefaultInterface("", -1, false, false)
-        if (change) vpn.networkChanged(network)
+        val available = adapters()
+        val active = cm.activeNetwork
+        val best = available.maxByOrNull { it.priority(active) }
+        val changed = network != best?.network
+        network = best?.network
+        listener.updateDefaultInterface(
+            best?.nic?.name.orEmpty(),
+            best?.nic?.index ?: -1,
+            best?.metered ?: false,
+            false,
+        )
+        if (changed) vpn.networkChanged(network)
     }
 
+    /**
+     * Подписаться на изменения физических сетей.
+     *
+     * @param listener Получатель сведений об интерфейсе.
+     */
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         observer = listener
         val cb =
             object : ConnectivityManager.NetworkCallback() {
+                /**
+                 * Обновить выбор при появлении сети.
+                 *
+                 * @param n Появившаяся сеть.
+                 */
                 override fun onAvailable(n: Network) = update()
 
+                /**
+                 * Обновить выбор при потере сети.
+                 *
+                 * @param n Потерянная сеть.
+                 */
                 override fun onLost(n: Network) = update()
 
+                /**
+                 * Пересмотреть выбор после изменения возможностей сети.
+                 *
+                 * @param n Изменённая сеть.
+                 * @param c Новые возможности.
+                 */
                 override fun onCapabilitiesChanged(n: Network, c: Cap) = update()
 
+                /**
+                 * Обновить выбор после изменения параметров канала.
+                 *
+                 * @param n Изменённая сеть.
+                 * @param p Новые параметры.
+                 */
                 override fun onLinkPropertiesChanged(n: Network, p: LinkProperties) = update()
             }
         callback = cb
@@ -112,6 +174,7 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
         update()
     }
 
+    /** Снять системную подписку и освободить слушателя. */
     @Synchronized
     fun release() {
         observer = null
@@ -119,109 +182,211 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
         callback = null
     }
 
+    /**
+     * Завершить наблюдение за основным интерфейсом.
+     *
+     * @param listener Слушатель ядра.
+     */
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) = release()
 
+    /**
+     * Передать ядру снимки сетевых интерфейсов.
+     *
+     * @return Итератор доступных подключений.
+     */
     override fun getInterfaces(): NetworkInterfaceIterator {
-        val items =
-            cm.allNetworks
-                .mapNotNull { n ->
-                    val cap = cm.getNetworkCapabilities(n) ?: return@mapNotNull null
-                    if (!cap.isInternet()) return@mapNotNull null
-                    val props = cm.getLinkProperties(n) ?: return@mapNotNull null
-                    val iface = props.interfaceName ?: return@mapNotNull null
-                    val nic =
-                        runCatching { Nic.getByName(iface) }.getOrNull() ?: return@mapNotNull null
-                    NetworkInterface().apply {
-                        name = iface
-                        index = nic.index
-                        setMTU(runCatching { nic.mtu }.getOrDefault(1500))
-                        flags = OsConstants.IFF_UP or OsConstants.IFF_RUNNING
-                        metered = !cap.hasCapability(Cap.NET_CAPABILITY_NOT_METERED)
-                        type =
-                            when {
-                                cap.hasTransport(Cap.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
-                                cap.hasTransport(Cap.TRANSPORT_CELLULAR) ->
-                                    Libbox.InterfaceTypeCellular
-                                cap.hasTransport(Cap.TRANSPORT_ETHERNET) ->
-                                    Libbox.InterfaceTypeEthernet
-                                else -> Libbox.InterfaceTypeOther
-                            }
-                        addresses =
-                            Strings(
-                                props.linkAddresses.map {
-                                    it.address.hostAddress!!.substringBefore('%') +
-                                        "/" +
-                                        it.prefixLength
-                                }
-                            )
-                        setDNSServer(Strings(props.dnsServers.mapNotNull { it.hostAddress }))
-                        gateway =
-                            Strings(
-                                props.routes
-                                    .filter { it.isDefaultRoute }
-                                    .mapNotNull { it.gateway?.hostAddress }
-                            )
-                    }
-                }
-                .iterator()
+        val items = adapters().map { it.toInterface() }.iterator()
         return object : NetworkInterfaceIterator {
+            /**
+             * Получить следующее подключение.
+             *
+             * @return Очередной интерфейс libbox.
+             */
             override fun next() = items.next()
 
+            /**
+             * Проверить остаток списка интерфейсов.
+             *
+             * @return Истина при наличии следующего элемента.
+             */
             override fun hasNext() = items.hasNext()
         }
     }
 
+    /** Передать службе команду остановки. */
     override fun serviceStop() = vpn.disconnect()
 
+    /**
+     * Сообщить о состоянии системного прокси.
+     *
+     * @return Пустые настройки системного прокси.
+     */
     override fun getSystemProxyStatus() = SystemProxyStatus()
 
+    /** Пропустить неподдерживаемую перезагрузку службы. */
     override fun serviceReload() = Unit
 
+    /**
+     * Оставить настройки системного прокси без изменений.
+     *
+     * @param enabled Состояние, запрошенное ядром.
+     */
     override fun setSystemProxyEnabled(enabled: Boolean) = Unit
 
+    /**
+     * Отбросить отладочное сообщение ядра.
+     *
+     * @param s Исходный текст сообщения.
+     */
     override fun writeDebugMessage(s: String?) = Unit
 
+    /** Игнорировать запрос тестового сбоя. */
     override fun triggerNativeCrash() = Unit
 
+    /**
+     * Уточнить режим захвата всех сетей.
+     *
+     * @return Ложь для текущей реализации VPN.
+     */
     override fun includeAllNetworks() = false
 
+    /**
+     * Проверить режим Network Extension.
+     *
+     * @return Ложь на Android.
+     */
     override fun underNetworkExtension() = false
 
+    /**
+     * Проверить режим распространения через App Store.
+     *
+     * @return Ложь на Android.
+     */
     override fun underAppStore() = false
 
+    /**
+     * Проверить поддержку системного моста.
+     *
+     * @return Ложь для данного клиента.
+     */
     override fun usePlatformBridge() = false
 
+    /**
+     * Проверить поддержку командной оболочки.
+     *
+     * @return Ложь для данного клиента.
+     */
     override fun usePlatformShell() = false
 
+    /**
+     * Пропустить регистрацию интерфейса ядром.
+     *
+     * @param name Предложенное имя интерфейса.
+     */
     override fun registerMyInterface(name: String?) = Unit
 
+    /** Оставить системный кеш DNS без изменений. */
     override fun clearDNSCache() = Unit
 
+    /**
+     * Запросить локальный транспорт DNS.
+     *
+     * @return Значение null при использовании DNS из конфигурации ядра.
+     */
     override fun localDNSTransport(): LocalDNSTransport? = null
 
+    /**
+     * Пропустить чтение сведений о Wi-Fi.
+     *
+     * @return Значение null без передачи имени сети.
+     */
     override fun readWIFIState(): WIFIState? = null
 
+    /**
+     * Получить общее имя платформы.
+     *
+     * @return Строка Android без имени устройства.
+     */
     override fun tailscaleHostname() = "Android"
 
+    /**
+     * Пропустить подписку на события соседних устройств.
+     *
+     * @param listener Слушатель ядра.
+     */
     override fun startNeighborMonitor(listener: NeighborUpdateListener?) = Unit
 
+    /**
+     * Пропустить закрытие неиспользуемой подписки.
+     *
+     * @param listener Слушатель ядра.
+     */
     override fun closeNeighborMonitor(listener: NeighborUpdateListener?) = Unit
 
+    /**
+     * Пропустить уведомление ядра.
+     *
+     * @param n Предложенное уведомление.
+     */
     override fun sendNotification(n: Notification?) = Unit
 
+    /**
+     * Пропустить отмену уведомления ядра.
+     *
+     * @param s Метка уведомления.
+     * @param id Номер уведомления.
+     */
     override fun cancelNotification(s: String?, id: Int) = Unit
 
+    /**
+     * Отклонить проверку командной оболочки.
+     *
+     * @throws UnsupportedOperationException Операция не поддерживается клиентом.
+     */
     override fun checkPlatformShell() = throw UnsupportedOperationException()
 
+    /**
+     * Отклонить запрос сервера SFTP.
+     *
+     * @throws UnsupportedOperationException Операция не поддерживается клиентом.
+     */
     override fun lookupSFTPServer(): String = throw UnsupportedOperationException()
 
+    /**
+     * Отклонить чтение системного ключа SSH.
+     *
+     * @throws UnsupportedOperationException Операция не поддерживается клиентом.
+     */
     override fun readSystemSSHHostKey(): String = throw UnsupportedOperationException()
 
+    /**
+     * Отклонить поиск системной учётной записи.
+     *
+     * @param name Имя пользователя.
+     * @throws UnsupportedOperationException Операция не поддерживается клиентом.
+     */
     override fun lookupUser(name: String?): PlatformUser = throw UnsupportedOperationException()
 
+    /**
+     * Отклонить создание системного моста.
+     *
+     * @param options Параметры моста.
+     * @throws UnsupportedOperationException Операция не поддерживается клиентом.
+     */
     override fun createBridge(options: BridgeOptions?): BridgeSession =
         throw UnsupportedOperationException()
 
+    /**
+     * Отклонить запуск командной оболочки.
+     *
+     * @param user Запрошенная учётная запись.
+     * @param cmd Команда.
+     * @param args Аргументы.
+     * @param dir Рабочий каталог.
+     * @param a Первый параметр терминала.
+     * @param b Второй параметр терминала.
+     * @throws UnsupportedOperationException Клиент не открывает сеансы командной оболочки.
+     */
     override fun openShellSession(
         user: PlatformUser?,
         cmd: String?,
@@ -231,35 +396,10 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
         b: Int,
     ): ShellSession = throw UnsupportedOperationException()
 
+    /**
+     * Отклонить подключение к агенту SSH.
+     *
+     * @throws UnsupportedOperationException Операция не поддерживается клиентом.
+     */
     override fun connectSSHAgent(): Int = throw UnsupportedOperationException()
-}
-
-internal class Meter : CommandClientHandler {
-    @Volatile var up = 0L
-    @Volatile var down = 0L
-
-    override fun writeStatus(s: StatusMessage) {
-        up = s.uplinkTotal
-        down = s.downlinkTotal
-    }
-
-    override fun connected() = Unit
-
-    override fun disconnected(s: String?) = Unit
-
-    override fun clearLogs() = Unit
-
-    override fun initializeClashMode(m: StringIterator?, s: String?) = Unit
-
-    override fun updateClashMode(s: String?) = Unit
-
-    override fun setDefaultLogLevel(level: Int) = Unit
-
-    override fun writeConnectionEvents(e: ConnectionEvents?) = Unit
-
-    override fun writeGroups(g: OutboundGroupIterator?) = Unit
-
-    override fun writeOutbounds(o: OutboundGroupItemIterator?) = Unit
-
-    override fun writeLogs(l: LogIterator?) = Unit
 }

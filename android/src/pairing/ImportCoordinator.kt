@@ -3,14 +3,26 @@ package app.relativeproxy
 import android.app.AlertDialog
 import kotlin.concurrent.thread
 
+/**
+ * Координатор получения и подтверждения импортируемых профилей.
+ *
+ * @property activity Экран, на котором пользователь проверяет пакет.
+ */
 internal class ImportCoordinator(private val activity: Main) {
+    /** Текущая попытка обмена. */
     private var pending: PairClient? = null
 
+    /** Закрыть соединение и исключить обработку запоздавшего ответа. */
     fun cancel() {
         pending?.close()
         pending = null
     }
 
+    /**
+     * Начать получение пакета по отсканированному коду.
+     *
+     * @param qr Содержимое приглашения RP1.
+     */
     fun receive(qr: String) {
         val client = PairClient()
         pending = client
@@ -44,6 +56,13 @@ internal class ImportCoordinator(private val activity: Main) {
         }
     }
 
+    /**
+     * Показать код сравнения для действующего обмена.
+     *
+     * @param client Источник кода.
+     * @param dialog Окно ожидания.
+     * @param code Шесть цифр для сравнения.
+     */
     private fun displayCode(client: PairClient, dialog: AlertDialog, code: String) {
         activity.runOnUiThread {
             if (pending !== client || activity.isDestroyed) return@runOnUiThread
@@ -54,6 +73,11 @@ internal class ImportCoordinator(private val activity: Main) {
         }
     }
 
+    /**
+     * Подготовить предварительный просмотр и запросить сохранение.
+     *
+     * @param incoming Пакет, полученный с ПК.
+     */
     private fun review(incoming: BundleV1) =
         with(activity) {
             val adjusted = incoming.copy(rules = incoming.rules?.mapped(installed.keys))

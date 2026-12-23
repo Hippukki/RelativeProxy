@@ -1,87 +1,155 @@
 <!doctype html>
 <html lang="ru">
-<head>
-  <meta charset="utf-8">
-  <title>Relative Proxy</title>
-  <link rel="stylesheet" href="popup.css">
-  <script src="popup.js" defer></script>
-  <script src="panel.js" defer></script>
-</head>
-<body>
-  <header><img src="icon48.png" width="27" height="27" alt="">Relative Proxy<span>Chrome</span></header>
-  <div class="modes" role="group" aria-label="Режим работы">
-    <button id="desktop" aria-pressed="true">С Desktop</button>
-    <button id="solo" aria-pressed="false">Самостоятельно</button>
-  </div>
-  <p id="error" role="alert" hidden></p>
-  <main>
-    <section aria-live="polite">
-      <h1 id="title">Проверяем связь…</h1>
-      <p id="detail">Ожидаем ответ клиента.</p>
-    </section>
-    <div id="standalone" hidden>
-      <div class="row">
-        <select id="profiles" aria-label="Активный профиль"></select>
-        <button id="edit" class="sub">Изменить</button>
-        <button id="add" class="sub square" aria-label="Добавить профиль">＋</button>
-      </div>
-      <div id="editor" hidden>
+  <head>
+    <meta charset="utf-8" />
+    <title>Relative Proxy</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script src="popup.js" defer></script>
+    <script src="panel.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <img src="icon48.png" width="27" height="27" alt="" />
+      Relative Proxy
+      <span>Chrome</span>
+    </header>
+    <div class="modes" role="group" aria-label="Режим работы">
+      <button id="desktop" aria-pressed="true">С Desktop</button>
+      <button id="solo" aria-pressed="false">Самостоятельно</button>
+    </div>
+    <p id="error" role="alert" hidden></p>
+    <main>
+      <section aria-live="polite">
+        <h1 id="title">Проверяем связь…</h1>
+        <p id="detail">Ожидаем ответ клиента.</p>
+      </section>
+      <div id="standalone" hidden>
         <div class="row">
-          <label>Профиль<input id="name" maxlength="28" placeholder="Рабочий профиль"></label>
-          <label class="protocol">Прокси<select id="scheme"><option value="https">HTTPS</option><option value="http">HTTP</option></select></label>
+          <select id="profiles" aria-label="Активный профиль"></select>
+          <button id="edit" class="sub">Изменить</button>
+          <button id="add" class="sub square" aria-label="Добавить профиль">＋</button>
         </div>
-        <p id="tip" class="hint"></p>
-        <div class="row">
-          <label>Адрес сервера<input id="host" maxlength="253" placeholder="proxy.example.com" spellcheck="false"></label>
-          <label class="port">Порт<input id="port" inputmode="numeric" maxlength="5" placeholder="8080"></label>
-        </div>
-        <div class="row">
-          <label>Логин<input id="login" maxlength="256" autocomplete="off"></label>
-          <label>Пароль<input id="password" type="password" maxlength="768" autocomplete="new-password"></label>
-        </div>
-        <p id="storage" class="hint"></p>
-        <div class="row">
-          <button id="remove" class="sub danger">Удалить</button>
-          <button id="cancel" class="sub">Отмена</button>
-          <button id="save">Сохранить</button>
-        </div>
-      </div>
-      <div id="controls">
-        <p id="server" class="hint"></p>
-        <button id="toggle">Подключить</button>
-        <details id="routing">
-          <summary>Маршруты сайтов <span id="count"></span></summary>
-          <label class="row">По умолчанию<select id="defaultRoute"><option value="1">Через прокси</option><option value="0">Напрямую</option></select></label>
+        <div id="editor" hidden>
           <div class="row">
-            <input id="domain" maxlength="2048" placeholder="Домен или ссылка" aria-label="Домен сайта">
-            <select id="target" aria-label="Куда направлять"><option value="1">Через прокси</option><option value="0">Напрямую</option></select>
-            <button id="insert" class="square" aria-label="Добавить правило">＋</button>
+            <label>
+              Профиль
+              <input id="name" maxlength="28" placeholder="Рабочий профиль" />
+            </label>
+            <label class="protocol">
+              Прокси
+              <select id="scheme">
+                <option value="https">HTTPS</option>
+                <option value="http">HTTP</option>
+              </select>
+            </label>
           </div>
-          <div id="rules"></div>
-          <p class="hint">Правило охватывает поддомены. Приоритет у более точного домена. Нажмите на маршрут, чтобы сменить его.</p>
-        </details>
-        <details id="options">
-          <summary>Регион и WebRTC</summary>
-          <label class="row check"><input type="checkbox" id="autoRegion">Регион сайтов по IP прокси</label>
-          <p class="hint">Для определения региона Chrome передаёт GeoJS IP прокси даже при прямом маршруте по умолчанию. Сайту нужно разрешение на доступ к координатам.</p>
-          <label class="row">WebRTC<select id="rtc"><option value="udp">Без прямого UDP</option><option value="block">Блокировать</option><option value="off">Как в Chrome</option></select></label>
-          <p class="hint">Настройка WebRTC действует во всём профиле Chrome. Обновите открытые вкладки после изменения режима.</p>
-        </details>
+          <p id="tip" class="hint"></p>
+          <div class="row">
+            <label>
+              Адрес сервера
+              <input id="host" maxlength="253" placeholder="proxy.example.com" spellcheck="false" />
+            </label>
+            <label class="port">
+              Порт
+              <input id="port" inputmode="numeric" maxlength="5" placeholder="8080" />
+            </label>
+          </div>
+          <div class="row">
+            <label>
+              Логин
+              <input id="login" maxlength="256" autocomplete="off" />
+            </label>
+            <label>
+              Пароль
+              <input id="password" type="password" maxlength="768" autocomplete="new-password" />
+            </label>
+          </div>
+          <p id="storage" class="hint"></p>
+          <div class="row">
+            <button id="remove" class="sub danger">Удалить</button>
+            <button id="cancel" class="sub">Отмена</button>
+            <button id="save">Сохранить</button>
+          </div>
+        </div>
+        <div id="controls">
+          <p id="server" class="hint"></p>
+          <button id="toggle">Подключить</button>
+          <details id="routing">
+            <summary>
+              Маршруты сайтов
+              <span id="count"></span>
+            </summary>
+            <label class="row">
+              По умолчанию
+              <select id="defaultRoute">
+                <option value="1">Через прокси</option>
+                <option value="0">Напрямую</option>
+              </select>
+            </label>
+            <div class="row">
+              <input id="domain" maxlength="2048" placeholder="Домен или ссылка" aria-label="Домен сайта" />
+              <select id="target" aria-label="Куда направлять">
+                <option value="1">Через прокси</option>
+                <option value="0">Напрямую</option>
+              </select>
+              <button id="insert" class="square" aria-label="Добавить правило">＋</button>
+            </div>
+            <div id="rules"></div>
+            <p class="hint">
+              Правило охватывает поддомены. Приоритет у более точного домена. Нажмите на маршрут, чтобы
+              сменить его.
+            </p>
+          </details>
+          <details id="options">
+            <summary>Регион и WebRTC</summary>
+            <label class="row check">
+              <input type="checkbox" id="autoRegion" />
+              Регион сайтов по IP прокси
+            </label>
+            <p class="hint">
+              Для определения региона Chrome передаёт GeoJS IP прокси даже при прямом маршруте по умолчанию.
+              Сайту нужно разрешение на доступ к координатам.
+            </p>
+            <label class="row">
+              WebRTC
+              <select id="rtc">
+                <option value="udp">Без прямого UDP</option>
+                <option value="block">Блокировать</option>
+                <option value="off">Как в Chrome</option>
+              </select>
+            </label>
+            <p class="hint">
+              Настройка WebRTC действует во всём профиле Chrome. Обновите открытые вкладки после изменения
+              режима.
+            </p>
+          </details>
+        </div>
       </div>
-    </div>
-    <dl id="region" hidden>
-      <div><dt>Страна</dt><dd id="country"></dd></div>
-      <div><dt>Язык сайтов</dt><dd id="language"></dd></div>
-      <div><dt>Часовой пояс</dt><dd id="zone"></dd></div>
-      <div><dt>Геолокация</dt><dd>По IP, с разрешения</dd></div>
-    </dl>
-    <button id="retry" hidden>Повторить</button>
-    <div id="actions" hidden>
-      <button id="check">Проверить вкладку</button>
-      <button id="refresh">Обновить</button>
-    </div>
-    <p id="result" role="status" hidden></p>
-  </main>
-  <footer id="footer">Профили и маршруты настраиваются в Desktop.</footer>
-</body>
+      <dl id="region" hidden>
+        <div>
+          <dt>Страна</dt>
+          <dd id="country"></dd>
+        </div>
+        <div>
+          <dt>Язык сайтов</dt>
+          <dd id="language"></dd>
+        </div>
+        <div>
+          <dt>Часовой пояс</dt>
+          <dd id="zone"></dd>
+        </div>
+        <div>
+          <dt>Геолокация</dt>
+          <dd>По IP, с разрешения</dd>
+        </div>
+      </dl>
+      <button id="retry" hidden>Повторить</button>
+      <div id="actions" hidden>
+        <button id="check">Проверить вкладку</button>
+        <button id="refresh">Обновить</button>
+      </div>
+      <p id="result" role="status" hidden></p>
+    </main>
+    <footer id="footer">Профили и маршруты настраиваются в Desktop.</footer>
+  </body>
 </html>

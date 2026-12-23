@@ -2,9 +2,10 @@ using System.Collections.Generic;
 
 namespace RelativeProxy
 {
-    // ISO codes with Russian labels (CLDR, with short local display names).
+    /// <summary>Справочник русских названий стран по кодам ISO.</summary>
     internal static class Countries
     {
+        /// <summary>Соответствие двухбуквенных кодов названиям для интерфейса.</summary>
         static readonly Dictionary<string, string> Names = new Dictionary<string, string>
         {
             {"AD","Андорра"}, {"AE","ОАЭ"}, {"AF","Афганистан"}, {"AG","Антигуа и Барбуда"},
@@ -71,6 +72,10 @@ namespace RelativeProxy
             {"XK","Косово"}, {"YE","Йемен"}, {"YT","Майотта"}, {"ZA","ЮАР"},
             {"ZM","Замбия"}, {"ZW","Зимбабве"},
         };
+
+        /// <summary>Найти название страны.</summary>
+        /// <param name="code">Двухбуквенный код страны.</param>
+        /// <returns>Название или <see langword="null"/> для неизвестного кода.</returns>
         public static string Name(string code)
         {
             string name;

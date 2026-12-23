@@ -12,28 +12,56 @@ import android.view.*
 import android.widget.*
 import java.util.Locale
 
+/** Индекс экрана подключения. */
 internal const val HOME_PAGE = 0
+
+/** Индекс списка профилей. */
 internal const val PROFILES_PAGE = 1
+
+/** Индекс редактора маршрутов. */
 internal const val ROUTES_PAGE = 2
 
+/** Код запроса разрешения VPN. */
 private const val REQUEST_VPN = 1
+
+/** Код запроса доступа к камере. */
 private const val REQUEST_CAMERA = 2
+
+/** Код результата сканирования. */
 private const val REQUEST_SCAN = 3
+
+/** Код запроса уведомлений. */
 private const val REQUEST_NOTIFICATIONS = 4
 
+/** Главное окно подключения, профилей и маршрутов Android. */
 class Main : Activity() {
+    /** Последний успешно сохранённый набор настроек. */
     internal var data = BundleV1()
         private set
 
+    /** Действующий план с учётом настроек по умолчанию. */
     internal val plan
         get() = data.effectiveRules
 
+    /** Текущий раздел. */
     private var page = HOME_PAGE
+
+    /** Признак ошибки чтения хранилища. */
     private var vaultUnavailable = false
+
+    /** Последнее показанное состояние VPN. */
     private var last = Status()
+
+    /** Поле статистики трафика на главном экране. */
     private var counter: TextView? = null
+
+    /** Координатор импорта с компьютера. */
     private val importer = ImportCoordinator(this)
+
+    /** Планировщик обновлений в потоке интерфейса. */
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    /** Названия доступных приложений по имени пакета. */
     internal val installed by lazy {
         packageManager
             .queryIntentActivities(
@@ -43,8 +71,11 @@ class Main : Activity() {
             .filter { it.activityInfo.packageName != packageName }
             .associate { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
     }
+
+    /** Периодическое обновление состояния и счётчиков. */
     private val tick =
         object : Runnable {
+            /** Обновить изменившиеся показатели и назначить следующий опрос. */
             override fun run() {
                 val status = Tunnel.state
                 if (last != status) {
@@ -59,6 +90,12 @@ class Main : Activity() {
             }
         }
 
+    /**
+     * Подобрать размерность счётчика трафика.
+     *
+     * @param bytes Объём данных в байтах.
+     * @return Число с обозначением единицы измерения.
+     */
     private fun formatTraffic(bytes: Long): String {
         val scale = if (bytes >= 1048576) 1048576 else 1024
         return String.format(
@@ -69,6 +106,11 @@ class Main : Activity() {
         )
     }
 
+    /**
+     * Загрузить настройки и восстановить раздел.
+     *
+     * @param state Состояние до пересоздания экрана.
+     */
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         page = state?.getInt("page") ?: HOME_PAGE
@@ -80,37 +122,64 @@ class Main : Activity() {
         render()
     }
 
+    /**
+     * Сохранить текущий раздел.
+     *
+     * @param out Системный контейнер состояния.
+     */
     override fun onSaveInstanceState(out: Bundle) {
         out.putInt("page", page)
         super.onSaveInstanceState(out)
     }
 
+    /** Возобновить обновление экрана. */
     override fun onResume() {
         super.onResume()
         mainHandler.post(tick)
     }
 
+    /** Приостановить опрос службы VPN. */
     override fun onPause() {
         mainHandler.removeCallbacks(tick)
         super.onPause()
     }
 
+    /** Отменить незавершённый импорт. */
     override fun onDestroy() {
         importer.cancel()
         super.onDestroy()
     }
 
+    /** Вернуться на главный экран или выйти из окна. */
     override fun onBackPressed() {
         if (page != HOME_PAGE) navigate(HOME_PAGE) else super.onBackPressed()
     }
 
+    /**
+     * Переключить раздел и обновить содержимое.
+     *
+     * @param destination Индекс целевого раздела.
+     */
     internal fun navigate(destination: Int) {
         page = destination
         render()
     }
 
+    /**
+     * Показать краткое уведомление.
+     *
+     * @param text Сообщение пользователю.
+     */
     internal fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
+    /**
+     * Запросить согласие на действие.
+     *
+     * @param title Заголовок.
+     * @param message Пояснение.
+     * @param action Подпись кнопки.
+     * @param yes Действие после согласия.
+     */
     internal fun confirm(
         title: String,
         message: String,
@@ -126,6 +195,12 @@ class Main : Activity() {
         )
     }
 
+    /**
+     * Сохранить настройки при отключённом VPN и обновить экран.
+     *
+     * @param value Предлагаемые данные.
+     * @return Истина после успешной записи.
+     */
     internal fun save(value: BundleV1): Boolean {
         if (Tunnel.state.running || vaultUnavailable) {
             say("Для изменения настроек отключите VPN.")
@@ -142,6 +217,7 @@ class Main : Activity() {
         return true
     }
 
+    /** Построить текущий экран с учётом доступности хранилища. */
     private fun render() {
         val root = FrameLayout(this)
         insets(root)
@@ -157,6 +233,25 @@ class Main : Activity() {
         val body = column()
         body.setPadding(dp(19), dp(14), dp(19), dp(32))
         scroll.addView(body)
+        renderHeader(body)
+        counter = null
+        if (vaultUnavailable) {
+            renderVaultError(body)
+        } else
+            when (page) {
+                PROFILES_PAGE -> renderProfiles(body)
+                ROUTES_PAGE -> renderRoutes(body)
+                else -> counter = renderHome(body)
+            }
+        setContentView(root)
+    }
+
+    /**
+     * Добавить заголовок и кнопку навигации.
+     *
+     * @param body Контейнер экрана.
+     */
+    private fun renderHeader(body: LinearLayout) {
         val header = body.add(row())
         if (page == HOME_PAGE) {
             header.add(ImageView(this).apply { setImageResource(R.drawable.mark) }, dp(32), dp(32))
@@ -178,35 +273,35 @@ class Main : Activity() {
                 weight = 1f,
             )
         }
-        counter = null
-        if (vaultUnavailable) {
-            body.section("Хранилище недоступно")
-            body.note(
-                "Не удалось расшифровать профили. После сброса можно добавить их вручную или перенести с компьютера."
-            )
-            body.add(
-                button("Сбросить данные", false, Rose) {
-                    confirm(
-                        "Сбросить хранилище?",
-                        "Все локальные профили и правила будут удалены.",
-                        "Сбросить",
-                    ) {
-                        Vault.reset(this)
-                        vaultUnavailable = false
-                        navigate(HOME_PAGE)
-                    }
-                },
-                top = 15,
-            )
-        } else
-            when (page) {
-                PROFILES_PAGE -> renderProfiles(body)
-                ROUTES_PAGE -> renderRoutes(body)
-                else -> counter = renderHome(body)
-            }
-        setContentView(root)
     }
 
+    /**
+     * Предложить сброс недоступного хранилища с подтверждением.
+     *
+     * @param body Контейнер экрана.
+     */
+    private fun renderVaultError(body: LinearLayout) {
+        body.section("Хранилище недоступно")
+        body.note(
+            "Не удалось расшифровать профили. После сброса можно добавить их вручную или перенести с компьютера."
+        )
+        body.add(
+            button("Сбросить данные", false, Rose) {
+                confirm(
+                    "Сбросить хранилище?",
+                    "Все локальные профили и правила будут удалены.",
+                    "Сбросить",
+                ) {
+                    Vault.reset(this)
+                    vaultUnavailable = false
+                    navigate(HOME_PAGE)
+                }
+            },
+            top = 15,
+        )
+    }
+
+    /** Показать настройки и справочную информацию. */
     private fun options() {
         val items =
             arrayOf(
@@ -258,6 +353,12 @@ class Main : Activity() {
         )
     }
 
+    /**
+     * Показать информационный диалог.
+     *
+     * @param title Заголовок.
+     * @param s Текст сообщения.
+     */
     internal fun info(title: String, s: String) {
         secureDialog(
             AlertDialog.Builder(this)
@@ -267,12 +368,18 @@ class Main : Activity() {
         )
     }
 
+    /**
+     * Проверить доступность изменения настроек.
+     *
+     * @return Истина при отключённом VPN.
+     */
     internal fun editable(): Boolean {
         if (!Tunnel.state.running) return true
         say("Сначала отключите VPN.")
         return false
     }
 
+    /** Показать параметры подключения и запросить разрешения. */
     internal fun beginConnection() {
         val profile = data.activeProfile ?: return
         val unresolved = plan.unresolvedCount
@@ -300,6 +407,7 @@ class Main : Activity() {
         }
     }
 
+    /** Запросить системное разрешение или запустить VPN. */
     private fun prepareVpn() {
         val permissionIntent = VpnService.prepare(this)
         if (permissionIntent == null) {
@@ -307,6 +415,7 @@ class Main : Activity() {
         } else startActivityForResult(permissionIntent, REQUEST_VPN)
     }
 
+    /** Запросить доступ к камере и открыть сканер. */
     internal fun scan() {
         if (!editable()) return
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
@@ -314,6 +423,13 @@ class Main : Activity() {
         else startActivityForResult(Intent(this, Scanner::class.java), REQUEST_SCAN)
     }
 
+    /**
+     * Продолжить действие после ответа на запрос разрешения.
+     *
+     * @param code Код запроса.
+     * @param permissions Запрошенные разрешения.
+     * @param results Ответы Android.
+     */
     override fun onRequestPermissionsResult(
         code: Int,
         permissions: Array<out String>,
@@ -328,6 +444,13 @@ class Main : Activity() {
         else say("Камера нужна только для сканирования QR.")
     }
 
+    /**
+     * Обработать результат сканирования или разрешения VPN.
+     *
+     * @param request Код запроса.
+     * @param result Результат действия.
+     * @param intent Возвращённые данные.
+     */
     override fun onActivityResult(request: Int, result: Int, intent: Intent?) {
         super.onActivityResult(request, result, intent)
         if (result != RESULT_OK) return

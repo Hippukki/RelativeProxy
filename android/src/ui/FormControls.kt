@@ -8,6 +8,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
+/**
+ * Добавить строку с заголовком и действием.
+ *
+ * @param title Основная подпись.
+ * @param subtitle Пояснение.
+ * @param accent Признак выделения.
+ * @param click Действие при нажатии.
+ */
 internal fun LinearLayout.item(
     title: String,
     subtitle: String,
@@ -29,12 +37,34 @@ internal fun LinearLayout.item(
         container.add(label("›", 25, if (accent) Mint else Hint), Auto, left = 12)
     }
 
+/**
+ * Добавить заголовок раздела.
+ *
+ * @param text Название раздела.
+ * @return Элемент заголовка.
+ */
 internal fun LinearLayout.section(text: String) =
     with(context) { add(label(text, 18, Text, true), top = 21) }
 
+/**
+ * Добавить пояснение к настройкам.
+ *
+ * @param text Текст пояснения.
+ * @return Текстовый элемент.
+ */
 internal fun LinearLayout.note(text: String) =
     with(context) { add(label(text, 13, Hint), top = 10) }
 
+/**
+ * Создать поле с ограничением длины.
+ *
+ * @param title Название поля.
+ * @param hint Подсказка.
+ * @param value Начальное значение.
+ * @param max Предельная длина.
+ * @param mode Тип ввода Android.
+ * @return Поле редактирования.
+ */
 internal fun LinearLayout.field(
     title: String,
     hint: String,
@@ -63,6 +93,14 @@ internal fun LinearLayout.field(
         )
     }
 
+/**
+ * Показать форму с проверкой ввода и выводом ошибки.
+ *
+ * @param title Заголовок.
+ * @param body Поля формы.
+ * @param saveText Подпись подтверждения.
+ * @param submit Обработчик сохранения.
+ */
 internal fun Main.form(
     title: String,
     body: LinearLayout,
@@ -94,5 +132,3 @@ internal fun Main.form(
         }
     }
 }
-
-internal class DisplayIssue(message: String) : Exception(message)

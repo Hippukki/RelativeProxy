@@ -6,8 +6,12 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 
+/// <remarks>Проверки переноса используют локальный адрес и демонстрационные профили.</remarks>
 internal partial class Runner
 {
+    /// <summary>Подготовить пакет для тестового телефона.</summary>
+    /// <param name="withRules">Признак включения правил.</param>
+    /// <returns>Байты пакета RP1.</returns>
     static byte[] PortableSample(bool withRules)
     {
         return TransferPacket.Encode(new[]
@@ -16,6 +20,8 @@ internal partial class Runner
             new KeyValuePair<string, Profile>("Второй", Sample("http", "10.0.2.2", "8081", "alice", "sample"))
         }, withRules ? TrafficPlan.Sample() : null);
     }
+
+    /// <summary>Проверить допустимые сети и состав пакета передачи.</summary>
     static void CheckPair()
     {
         var addr = new PairNetwork("Home", IPAddress.Parse("192.168.10.13"), IPAddress.Parse("255.255.255.0"));
@@ -41,7 +47,9 @@ internal partial class Runner
         Check(Rejected(() => TransferPacket.Encode(new[] { new KeyValuePair<string, Profile>("Missing", null) }, null)),
             "A deleted profile cancels the transfer");
     }
-    // A real ephemeral certificate, ticket and TLS exchange. No actual user credentials.
+
+    /// <summary>Провести обмен с тестовым телефоном через локальный интерфейс.</summary>
+    /// <returns>Ноль при передаче и единица при отказе.</returns>
     static int LocalPair()
     {
         using (var session = new PairServer(new PairNetwork("local", IPAddress.Loopback, IPAddress.Parse("255.0.0.0"))))
@@ -55,7 +63,11 @@ internal partial class Runner
                     session.Allow();
                 else
                     session.Dispose();
-            }, () => { builds++; return PortableSample(true); });
+            }, () =>
+            {
+                builds++;
+                return PortableSample(true);
+            });
             Console.WriteLine("built=" + builds);
             return ok ? 0 : 1;
         }

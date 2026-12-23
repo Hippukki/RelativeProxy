@@ -4,26 +4,66 @@ using System.Linq;
 
 namespace RelativeProxy
 {
+    /// <summary>Неизменяемый набор проверенных правил маршрутизации.</summary>
     internal sealed class TrafficPlan
     {
-        public const int Limit = 128, MaxBytes = 65536;
-        public static readonly TrafficPlan All = new TrafficPlan(true, Array.Empty<RouteEntry>());
-        public readonly bool DefaultProxy, Split;
+        /// <summary>Общий предел числа правил в обоих списках.</summary>
+        public const int Limit = 128;
 
-        // The editor, stored plan and Chrome packet preserve the user's order.
-        public readonly IReadOnlyList<RouteEntry> Items, Domains, Applications;
+        /// <summary>Предельный размер бинарного представления в байтах.</summary>
+        public const int MaxBytes = 65536;
+
+        /// <summary>Полный туннель без исключений.</summary>
+        public static readonly TrafficPlan All = new TrafficPlan(true, Array.Empty<RouteEntry>());
+
+        /// <summary>Признак проксирования трафика по умолчанию.</summary>
+        public readonly bool DefaultProxy;
+
+        /// <summary>Признак наличия прямого маршрута.</summary>
+        public readonly bool Split;
+
+        /// <summary>Правила в порядке редактора.</summary>
+        public readonly IReadOnlyList<RouteEntry> Items;
+
+        /// <summary>Доменные правила в порядке передачи браузеру.</summary>
+        public readonly IReadOnlyList<RouteEntry> Domains;
+
+        /// <summary>Правила для программ.</summary>
+        public readonly IReadOnlyList<RouteEntry> Applications;
+
+        /// <summary>Домены в порядке уменьшения числа меток.</summary>
         public readonly IReadOnlyList<RouteEntry> DomainsByPriority;
-        public readonly bool BrowserDefault, BrowserUsed;
-        public readonly bool AllAppsProxied, ProxyForUnknownApp;
+
+        /// <summary>Маршрут Chrome при отсутствии подходящего домена.</summary>
+        public readonly bool BrowserDefault;
+
+        /// <summary>Признак наличия у Chrome хотя бы одного пути через прокси.</summary>
+        public readonly bool BrowserUsed;
+
+        /// <summary>Признак проксирования всех приложений вне доменных правил.</summary>
+        public readonly bool AllAppsProxied;
+
+        /// <summary>Выбор прокси при невозможности определить процесс.</summary>
+        public readonly bool ProxyForUnknownApp;
+
+        /// <summary>Признак применения доменных правил в раздельном режиме.</summary>
         public bool UseDomainRules => Split && Domains.Count > 0;
+
+        /// <summary>Краткое название режима для главного окна.</summary>
         public string Label => !Split ? "Всё через прокси" : DefaultProxy ? "С исключениями" : "Только выбранные";
 
+        /// <summary>Проверить суммарное число правил.</summary>
+        /// <param name="count">Размер набора после изменения.</param>
         internal static void CheckLimit(int count)
         {
             if (count > Limit)
                 throw new DisplayError("Для обоих списков действует общий лимит в " + Limit + " правил.");
         }
 
+        /// <summary>Проверить набор и определить приоритеты маршрутов.</summary>
+        /// <param name="useProxy">Выбор прокси по умолчанию.</param>
+        /// <param name="items">Правила в порядке редактора.</param>
+        /// <exception cref="DisplayError">Нарушен лимит, есть дубликаты или нет обязательного правила прокси.</exception>
         public TrafficPlan(bool useProxy, IEnumerable<RouteEntry> items)
         {
             var entries = items.ToArray();
@@ -45,6 +85,10 @@ namespace RelativeProxy
             BrowserUsed = BrowserDefault || Domains.Any(rule => rule.Proxy);
         }
 
+        /// <summary>Найти самое точное правило сайта или приложения.</summary>
+        /// <param name="app">Имя исполняемого файла.</param>
+        /// <param name="domain">Домен назначения.</param>
+        /// <returns>Совпавшее правило либо <see langword="null"/> для маршрута по умолчанию.</returns>
         public RouteEntry Match(string app, string domain)
         {
             if (!string.IsNullOrEmpty(domain))
@@ -57,10 +101,17 @@ namespace RelativeProxy
                 Applications.FirstOrDefault(rule => rule.Name.Equals(app, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>Упаковать правила для хранения или передачи.</summary>
+        /// <returns>Бинарное представление плана.</returns>
         public byte[] Encode() => TrafficPlanCodec.Encode(this);
 
+        /// <summary>Восстановить план из сохранённых данных.</summary>
+        /// <param name="data">Бинарная запись плана.</param>
+        /// <returns>Проверенный набор маршрутов.</returns>
         public static TrafficPlan Decode(byte[] data) => TrafficPlanCodec.Decode(data);
 
+        /// <summary>Подготовить план с вложенными исключениями для проверки.</summary>
+        /// <returns>Демонстрационные правила сайтов и приложений.</returns>
         public static TrafficPlan Sample()
         {
             return new TrafficPlan(false, new[]

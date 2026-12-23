@@ -1,194 +1,55 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
 
 namespace RelativeProxy
 {
-    // This is the entire vocabulary of the log. No free text, URLs, credentials or exception strings.
-    internal enum EventId
-    {
-        AppStart = 1, AppExit, TestHttp, TestHttps, TestOk, StartHttp, StartHttps, UserDisconnect,
-        ElevationCancelled, WorkerConnected, ProxyResolved, ConfigChecked, WfpArmed, ProxyAccepted,
-        TunnelReady, RoutesPending, DnsFailed, TcpFailed, TlsFailed, TlsAuthFailed, RouteCheckFailed,
-        ProbeOk, Online, Degraded, AccessBlocked, ProtectionUnverified, Stopped, RecoveryRequired,
-        RestoreRequested, RestoreOk, RestoreCancelled, RestoreFailed, ExistingBlock, SettingsUnavailable,
-        CredentialReadFailed, CredentialSaveFailed, CredentialDeleteFailed,
-        InvalidProfile, ProxyResolutionFailed, BadProxyResponse, ProxyRejected, ProxyTlsFailed, ProxyNoReply,
-        WorkerStartFailed, WorkerNotReady, WorkerUnverified, EngineMissing, EngineHashMismatch,
-        EngineStartFailed, EngineConfigFailed, EngineExited, EngineStopFailed, AdapterBusy, AdapterTimedOut,
-        AdapterLost, WfpError, WfpUnavailable, WfpConflict, AlreadyRunning, WindowsError, IoError,
-        AccessDenied, OperationFailed, CheckTimedOut, ConnectionFailed, SessionFailed,
-        ConnectRejected, ConnectClosed, ConnectTimeout
-    }
-
-    // Engine output can contain private endpoints. Keep only a recognized failure type
-    // and a valid three-digit HTTP status. Only the monitor thread writes to the pipe.
-    internal sealed class ConnectFailures
-    {
-        const string Marker = "using outbound/http[upstream]: ";
-        const string Status = "unexpected status: ";
-        const int Closed = 1, TimedOut = 2;
-        int pending;
-        long next;
-
-        public void Observe(string line)
-        {
-            if (string.IsNullOrEmpty(line))
-                return;
-            int pos = line.IndexOf(Marker, StringComparison.OrdinalIgnoreCase);
-            if (pos < 0)
-                return;
-            var detail = line.Substring(pos + Marker.Length);
-            int code;
-            if (detail.StartsWith(Status, StringComparison.OrdinalIgnoreCase))
-            {
-                int start = Status.Length;
-                if (detail.Length < start + 3 || (detail.Length > start + 3 && detail[start + 3] != ' ') ||
-                    !int.TryParse(detail.Substring(start, 3), NumberStyles.None, CultureInfo.InvariantCulture, out code) ||
-                    code < 300 || code > 599)
-                    return;
-            }
-            else if (detail.EndsWith("timeout", StringComparison.OrdinalIgnoreCase) ||
-                    detail.EndsWith("deadline exceeded", StringComparison.OrdinalIgnoreCase))
-                code = TimedOut;
-            else if (detail.EndsWith("EOF", StringComparison.OrdinalIgnoreCase) ||
-                    detail.EndsWith("connection reset by peer", StringComparison.OrdinalIgnoreCase) ||
-                    detail.IndexOf("forcibly closed by the remote host", StringComparison.OrdinalIgnoreCase) >= 0)
-                code = Closed;
-            else
-                return;
-            Interlocked.CompareExchange(ref pending, code, 0);
-        }
-
-        public bool TryRead(long now, out Diagnostic data)
-        {
-            int code = Interlocked.Exchange(ref pending, 0);
-            data = default(Diagnostic);
-            if (code == 0 || now < next)
-                return false;
-            next = now + 5000;
-            data = code == Closed ? new Diagnostic(EventId.ConnectClosed) :
-                 code == TimedOut ? new Diagnostic(EventId.ConnectTimeout) :
-                 new Diagnostic(EventId.ConnectRejected, code);
-            return true;
-        }
-    }
-
-    internal struct Diagnostic
-    {
-        public readonly EventId Id;
-        public readonly long Number;
-        public readonly long ElapsedMs;
-        public readonly long NextMs;
-        static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
-        public Diagnostic(EventId id, long number = 0, long elapsedMs = -1, long nextMs = -1)
-        {
-            Id = id;
-            Number = number;
-            ElapsedMs = elapsedMs;
-            NextMs = nextMs;
-        }
-        public string Encode()
-        {
-            return string.Format(Inv, "{0},{1},{2},{3}", (int)Id, Number, ElapsedMs, NextMs);
-        }
-        public static bool TryDecode(string raw, out Diagnostic data)
-        {
-            data = default(Diagnostic);
-            if (string.IsNullOrEmpty(raw) || raw.Length > 80)
-                return false;
-            var parts = raw.Split(',');
-            int id;
-            long code, elapsed, next;
-            const NumberStyles numeric = NumberStyles.AllowLeadingSign;
-            if (parts.Length != 4 || !int.TryParse(parts[0], NumberStyles.None, Inv, out id) || !Enum.IsDefined(typeof(EventId), id)
-                || !long.TryParse(parts[1], numeric, Inv, out code) || code < int.MinValue || code > uint.MaxValue
-                || !long.TryParse(parts[2], numeric, Inv, out elapsed) || elapsed < -1 || elapsed > int.MaxValue
-                || !long.TryParse(parts[3], numeric, Inv, out next) || next < -1 || next > 60000)
-                return false;
-            data = new Diagnostic((EventId)id, code, elapsed, next);
-            return true;
-        }
-        public static Diagnostic FromException(Exception ex)
-        {
-            if (ex is DisplayError known)
-                return known.Diagnostic;
-            if (ex is AggregateException)
-                ex = ex.GetBaseException();
-            if (ex is Win32Exception w)
-                return new Diagnostic(EventId.WindowsError, w.NativeErrorCode);
-            if (ex is UnauthorizedAccessException)
-                return new Diagnostic(EventId.AccessDenied);
-            if (ex is IOException)
-                return new Diagnostic(EventId.IoError, ex.HResult);
-            if (ex is TimeoutException)
-                return new Diagnostic(EventId.CheckTimedOut);
-            return new Diagnostic(EventId.OperationFailed);
-        }
-        public static Diagnostic Probe(RouteResult result, long duration, long next)
-        {
-            EventId id;
-            switch (result)
-            {
-                case RouteResult.Ready:
-                    id = EventId.ProbeOk;
-                    break;
-                case RouteResult.WaitingForRoutes:
-                    id = EventId.RoutesPending;
-                    break;
-                case RouteResult.Dns:
-                    id = EventId.DnsFailed;
-                    break;
-                case RouteResult.Tcp:
-                    id = EventId.TcpFailed;
-                    break;
-                case RouteResult.Tls:
-                    id = EventId.TlsFailed;
-                    break;
-                case RouteResult.TlsHandshake:
-                    id = EventId.TlsAuthFailed;
-                    break;
-                default:
-                    id = EventId.RouteCheckFailed;
-                    break;
-            }
-            return new Diagnostic(id, 0, Math.Max(0, duration), next);
-        }
-        public string Format(DateTime utc)
-        {
-            var line = utc.ToString("yyyy-MM-dd HH:mm:ss.fff'Z' ", Inv) + Id.ToString();
-            if (Number != 0)
-            {
-                line += Id == EventId.WfpError ? " code=0x" + Number.ToString("X8", Inv) : " code=" + Number.ToString(Inv);
-            }
-            if (ElapsedMs >= 0)
-                line += " ms=" + ElapsedMs.ToString(Inv);
-            if (NextMs >= 0)
-                line += " next_ms=" + NextMs.ToString(Inv);
-            return line;
-        }
-    }
-
-    // Only the desktop UI owns a journal. The elevated worker sends typed events over its existing pipe.
+    /// <summary>Локальный журнал подключения с фоновой записью и ротацией.</summary>
     internal sealed class Journal : IDisposable
     {
+        /// <summary>Размер одной части журнала по умолчанию в байтах.</summary>
         public const int LimitBytes = 256 * 1024;
+
+        /// <summary>Число последних событий для окна журнала.</summary>
         const int DisplayCount = 100;
+
+        /// <summary>Кодировка журнала без метки порядка байтов.</summary>
         static readonly Encoding Utf8 = new UTF8Encoding(false);
+
+        /// <summary>Локальная папка журнала.</summary>
         readonly string directory;
+
+        /// <summary>Путь к текущей части журнала.</summary>
         public readonly string FilePath;
+
+        /// <summary>Путь к предыдущей части журнала.</summary>
         readonly string previous;
+
+        /// <summary>Порог ротации в байтах.</summary>
         readonly int limit;
+
+        /// <summary>Строки для показа в окне.</summary>
         readonly Queue<string> recent = new Queue<string>();
+
+        /// <summary>Ограниченная очередь записей для диска.</summary>
         readonly BlockingCollection<string> pending = new BlockingCollection<string>(256);
+
+        /// <summary>Поток последовательной записи событий.</summary>
         readonly Thread writer;
-        volatile bool failed, dropped;
+
+        /// <summary>Признак ошибки доступа к файлу.</summary>
+        volatile bool failed;
+
+        /// <summary>Признак потери записей при переполнении очереди.</summary>
+        volatile bool dropped;
+
+        /// <summary>Признак прекращения приёма событий.</summary>
         int disposed;
+
+        /// <summary>Признак неполной записи журнала на диск.</summary>
         public bool Failed
         {
             get
@@ -196,6 +57,9 @@ namespace RelativeProxy
                 return failed || dropped;
             }
         }
+
+        /// <summary>Найти папку журналов текущего пользователя.</summary>
+        /// <returns>Локальный путь или <see langword="null"/> при недоступности профиля.</returns>
         public static string DefaultDirectory()
         {
             try
@@ -205,6 +69,10 @@ namespace RelativeProxy
             }
             catch { return null; }
         }
+
+        /// <summary>Подготовить очередь и запустить поток записи.</summary>
+        /// <param name="folder">Папка журналов.</param>
+        /// <param name="bytes">Порог ротации в байтах.</param>
         public Journal(string folder, int bytes = LimitBytes)
         {
             directory = folder;
@@ -223,14 +91,23 @@ namespace RelativeProxy
             }
             catch { failed = true; }
         }
+
+        /// <summary>Записать событие без дополнительных полей.</summary>
+        /// <param name="id">Код события.</param>
         public void Add(EventId id)
         {
             Add(new Diagnostic(id));
         }
+
+        /// <summary>Записать безопасную категорию ошибки.</summary>
+        /// <param name="ex">Перехваченное исключение.</param>
         public void Error(Exception ex)
         {
             Add(Diagnostic.FromException(ex));
         }
+
+        /// <summary>Показать событие в журнале и поставить его в очередь записи.</summary>
+        /// <param name="item">Событие с числовыми параметрами.</param>
         public void Add(Diagnostic item)
         {
             if (Volatile.Read(ref disposed) != 0 || !Enum.IsDefined(typeof(EventId), item.Id))
@@ -253,16 +130,24 @@ namespace RelativeProxy
             }
             catch (InvalidOperationException) { dropped = true; }
         }
+
+        /// <summary>Собрать последние события для просмотра.</summary>
+        /// <returns>Строки в хронологическом порядке.</returns>
         public string Snapshot()
         {
             lock (recent)
                 return string.Join("\r\n", recent.ToArray());
         }
+
+        /// <summary>Проверить отсутствие точек повторного анализа.</summary>
+        /// <param name="path">Проверяемый путь.</param>
         static void DenyLink(string path)
         {
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Unexpected link");
         }
+
+        /// <summary>Записывать поступающие события и заменять предыдущую часть при ротации.</summary>
         void WriteLoop()
         {
             foreach (var line in pending.GetConsumingEnumerable())
@@ -293,9 +178,11 @@ namespace RelativeProxy
                     using (var file = new FileStream(FilePath, FileMode.Append, FileAccess.Write, FileShare.Read))
                         file.Write(bytes, 0, bytes.Length);
                 }
-                catch { failed = true; } // A disk problem must never affect network protection or recovery.
+                catch { failed = true; } // Сбой диска не должен прерывать работу сетевой защиты.
             }
         }
+
+        /// <summary>Завершить очередь и ограничить время ожидания записи.</summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0)

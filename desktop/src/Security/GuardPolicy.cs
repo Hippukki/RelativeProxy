@@ -5,17 +5,29 @@ using System.Net.Sockets;
 
 namespace RelativeProxy
 {
+    /// <remarks>Условия разрешающих правил ограничивают подключения по протоколу, адресу, порту или интерфейсу.</remarks>
     internal static partial class Guard
     {
+        /// <summary>Сформировать условие фильтра.</summary>
+        /// <param name="field">Ключ проверяемого поля.</param>
+        /// <param name="type">Тип значения WFP.</param>
+        /// <param name="value">Число или адрес буфера.</param>
+        /// <param name="match">Операция сравнения.</param>
+        /// <returns>Условие сопоставления.</returns>
         static Condition MatchField(Guid field, uint type, ulong value, uint match = Equal)
         {
             return new Condition { Field = field, Match = match, Val = new Value { Type = type, Bits = value } };
         }
 
-        static Rule CreateRule(int number, Guid layer, string purpose, params Condition[] conditions)
+        /// <summary>Создать правило с заданными условиями.</summary>
+        /// <param name="number">Номер правила.</param>
+        /// <param name="layer">Слой WFP.</param>
+        /// <param name="purpose">Назначение фильтра.</param>
+        /// <param name="conditions">Условия разрешения.</param>
+        /// <returns>Разрешение по условиям или блокировка всего слоя при их отсутствии.</returns>
+        static GuardRule CreateRule(int number, Guid layer, string purpose, params Condition[] conditions)
         {
-            // A rule without conditions blocks the whole layer. Exceptions are always scoped.
-            return new Rule
+            return new GuardRule
             {
                 Number = number,
                 Layer = layer,
@@ -25,7 +37,11 @@ namespace RelativeProxy
             };
         }
 
-        internal static Rule[] Policy(IPAddress address, int port)
+        /// <summary>Подготовить начальную политику блокировки.</summary>
+        /// <param name="address">Адрес прокси.</param>
+        /// <param name="port">Порт прокси.</param>
+        /// <returns>Запреты и исключения для обоих семейств адресов.</returns>
+        internal static GuardRule[] Policy(IPAddress address, int port)
         {
             if (!Profile.Allowed(address) || port < 1 || port > 65535)
                 throw new InvalidDataException();
@@ -47,7 +63,7 @@ namespace RelativeProxy
                     MatchField(Protocol, U8, 17), MatchField(LocalPort, U16, 68), MatchField(RemotePort, U16, 67)),
                 CreateRule(7, Layer6, "DHCPv6",
                     MatchField(Protocol, U8, 17), MatchField(LocalPort, U16, 546), MatchField(RemotePort, U16, 547)),
-                // At the transport layer ICMP type/code use the local/remote port keys.
+                // На транспортном уровне WFP сопоставляет тип и код ICMP через поля портов.
                 CreateRule(8, Layer6, "Router solicitation",
                     MatchField(Protocol, U8, 58), MatchField(LocalPort, U16, 133), MatchField(RemotePort, U16, 0)),
                 CreateRule(9, Layer6, "Neighbor solicitation",
@@ -57,7 +73,11 @@ namespace RelativeProxy
             };
         }
 
-        internal static Rule[] TunnelRules(ulong luid)
+        /// <summary>Подготовить разрешения для виртуального адаптера.</summary>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <returns>Пара правил IPv4 и IPv6.</returns>
+        /// <exception cref="System.IO.InvalidDataException">Передан нулевой идентификатор интерфейса.</exception>
+        internal static GuardRule[] TunnelRules(ulong luid)
         {
             if (luid == 0)
                 throw new InvalidDataException();

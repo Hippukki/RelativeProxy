@@ -8,19 +8,25 @@ using System.Text;
 
 namespace RelativeProxy
 {
-    internal sealed class DisplayError : Exception
-    {
-        public readonly Diagnostic Diagnostic;
-        public DisplayError(string text, EventId reason = EventId.OperationFailed, long code = 0) : base(text)
-        {
-            Diagnostic = new Diagnostic(reason, code);
-        }
-    }
-
+    /// <summary>Проверенные параметры подключения к прокси.</summary>
     internal sealed class Profile
     {
-        public readonly string Scheme, Host, User, Password;
+        /// <summary>Протокол соединения с прокси.</summary>
+        public readonly string Scheme;
+
+        /// <summary>Нормализованное имя сервера или IP-адрес.</summary>
+        public readonly string Host;
+
+        /// <summary>Имя пользователя прокси.</summary>
+        public readonly string User;
+
+        /// <summary>Пароль для авторизации на прокси.</summary>
+        public readonly string Password;
+
+        /// <summary>TCP-порт сервера.</summary>
         public readonly int Port;
+
+        /// <summary>Адрес прокси с протоколом и портом без данных входа.</summary>
         public string Address
         {
             get
@@ -29,18 +35,40 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Проверить и сохранить параметры подключения.</summary>
+        /// <param name="scheme">Протокол HTTP или HTTPS в нижнем регистре.</param>
+        /// <param name="host">Имя сервера или IP-адрес.</param>
+        /// <param name="port">Номер порта в десятичной записи.</param>
+        /// <param name="user">Логин без двоеточия.</param>
+        /// <param name="pass">Пароль без управляющих символов.</param>
+        /// <exception cref="DisplayError">Недопустимый протокол, адрес, порт или данные входа.</exception>
         public Profile(string scheme, string host, string port, string user, string pass)
         {
             if (scheme != "http" && scheme != "https")
                 throw new DisplayError("Выберите HTTP или HTTPS.", EventId.InvalidProfile);
+            host = NormalizeHost(host);
+            if (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out int portNumber) || portNumber < 1 || portNumber > 65535)
+                throw new DisplayError("Порт должен быть от 1 до 65535.", EventId.InvalidProfile);
+            ValidateCredentials(user, pass);
+            Scheme = scheme;
+            Host = host;
+            Port = portNumber;
+            User = user;
+            Password = pass;
+        }
+
+        /// <summary>Привести адрес прокси к форме для подключения.</summary>
+        /// <param name="host">Адрес без протокола и порта.</param>
+        /// <returns>Канонический IP-адрес или домен в ASCII.</returns>
+        static string NormalizeHost(string host)
+        {
             host = (host ?? "").Trim();
             if (host.StartsWith("[") && host.EndsWith("]") && host.Contains(":"))
                 host = host.Substring(1, host.Length - 2);
             if (host.Length == 0 || host.Length > 253 || host.IndexOfAny(new[] { '/', '@', '#', '?', '%', '\\' }) >= 0 ||
                 host.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
                 throw BadHost();
-            IPAddress ip;
-            if (IPAddress.TryParse(host, out ip))
+            if (IPAddress.TryParse(host, out var ip))
             {
                 if (ip.AddressFamily == AddressFamily.InterNetwork && ip.ToString() != host)
                     throw BadHost();
@@ -48,38 +76,36 @@ namespace RelativeProxy
                     ip = ip.MapToIPv4();
                 if (!Allowed(ip))
                     throw BadHost();
-                host = ip.ToString();
+                return ip.ToString();
             }
-            else
-            {
-                try
-                {
-                    host = new IdnMapping { UseStd3AsciiRules = true }.GetAscii(host).ToLowerInvariant();
-                }
-                catch (ArgumentException) { throw BadHost(); }
-                if (host.Length > 253 || host == "localhost" || host.All(c => char.IsDigit(c) || c == '.') ||
-                    host.Split('.').Any(x => x.Length == 0 || x.Length > 63 || x.StartsWith("-") || x.EndsWith("-") ||
-                        x.Any(c => !(c >= 'a' && c <= 'z') && !char.IsDigit(c) && c != '-')))
-                    throw BadHost();
-            }
-            int p;
-            if (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out p) || p < 1 || p > 65535)
-                throw new DisplayError("Порт должен быть от 1 до 65535.", EventId.InvalidProfile);
+
+            var name = DnsName.Normalize(host);
+            if (name == null || name == "localhost" || name.All(c => char.IsDigit(c) || c == '.'))
+                throw BadHost();
+            return name;
+        }
+
+        /// <summary>Проверить длину и допустимые символы данных входа.</summary>
+        /// <param name="user">Имя пользователя.</param>
+        /// <param name="pass">Пароль прокси.</param>
+        static void ValidateCredentials(string user, string pass)
+        {
             if (string.IsNullOrWhiteSpace(user) || string.IsNullOrEmpty(pass) || user.Contains(":") ||
                 user.Any(char.IsControl) || pass.Any(char.IsControl) || user.Length > 256 || pass.Length > 768)
                 throw new DisplayError("Проверьте логин и пароль. В логине нельзя использовать двоеточие.", EventId.InvalidProfile);
-            Scheme = scheme;
-            Host = host;
-            Port = p;
-            User = user;
-            Password = pass;
         }
 
+        /// <summary>Подготовить подсказку о формате адреса прокси.</summary>
+        /// <returns>Ошибка проверки профиля.</returns>
         static DisplayError BadHost()
         {
-            return new DisplayError("Введите IP или домен прокси без протокола, порта и пути. Локальный адрес не поддерживается.", EventId.InvalidProfile);
+            return new DisplayError("Введите IP или домен прокси без протокола, порта и пути. Локальный адрес не поддерживается.",
+                EventId.InvalidProfile);
         }
 
+        /// <summary>Проверить пригодность IP-адреса для прокси.</summary>
+        /// <param name="ip">IP-адрес прокси.</param>
+        /// <returns>Истина для адреса, разрешённого политикой клиента.</returns>
         public static bool Allowed(IPAddress ip)
         {
             if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any) ||
@@ -92,7 +118,9 @@ namespace RelativeProxy
             return ip.ScopeId == 0 && !ip.ToString().StartsWith("fd8a:f279:64be:", StringComparison.OrdinalIgnoreCase);
         }
 
-        // Only the proxy name is resolved before the guard is installed. All later dials use its pinned IP.
+        /// <summary>Выбрать адрес прокси перед установкой сетевой блокировки.</summary>
+        /// <returns>Зафиксированный на сеанс IP-адрес с предпочтением IPv4.</returns>
+        /// <exception cref="DisplayError">Не удалось получить подходящий IP-адрес за отведённое время.</exception>
         public IPAddress Resolve()
         {
             IPAddress ip;
@@ -109,10 +137,12 @@ namespace RelativeProxy
                 }
             }
             catch (Exception) { }
-            throw new DisplayError("Не удалось определить IP прокси. Проверьте имя или укажите адрес вручную.", EventId.ProxyResolutionFailed);
+            throw new DisplayError("Не удалось определить IP прокси. Проверьте имя или укажите адрес вручную.",
+                EventId.ProxyResolutionFailed);
         }
 
-        // Serialized only to the private pipe or Windows Credential Manager.
+        /// <summary>Упаковать профиль для защищённого хранилища или канала.</summary>
+        /// <returns>Буфер с данными входа, который вызывающий код очищает после использования.</returns>
         public byte[] Encode()
         {
             using (var stream = new MemoryStream())
@@ -127,6 +157,9 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Прочитать и проверить упакованный профиль.</summary>
+        /// <param name="data">Бинарные данные профиля.</param>
+        /// <returns>Восстановленные параметры подключения.</returns>
         public static Profile Decode(byte[] data)
         {
             if (data.Length > 6000)
@@ -134,7 +167,8 @@ namespace RelativeProxy
             using (var stream = new MemoryStream(data))
             using (var reader = new BinaryReader(stream, new UTF8Encoding(false, true)))
             {
-                var p = new Profile(reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString(), reader.ReadString());
+                var p = new Profile(reader.ReadString(), reader.ReadString(), reader.ReadString(),
+                    reader.ReadString(), reader.ReadString());
                 if (stream.Position != stream.Length)
                     throw new InvalidDataException();
                 return p;

@@ -1,9 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Authentication;
@@ -15,64 +13,48 @@ using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
-    internal sealed class PairNetwork
-    {
-        public readonly IPAddress IP, Mask;
-        public readonly string Name;
-        public PairNetwork(string name, IPAddress ip, IPAddress mask)
-        {
-            IP = ip;
-            Mask = mask;
-            Name = name;
-        }
-        public override string ToString()
-        {
-            return Name + "   ·   " + IP;
-        }
-        public static bool Private(IPAddress ip)
-        {
-            var a = ip.GetAddressBytes();
-            return a.Length == 4 && (a[0] == 10 || a[0] == 192 && a[1] == 168 || a[0] == 172 && a[1] >= 16 && a[1] < 32);
-        }
-        public bool Contains(IPAddress ip)
-        {
-            if (IPAddress.IsLoopback(IP))
-                return IPAddress.IsLoopback(ip); // local, in-process interoperability tests only
-            if (!Private(ip) || IP.Equals(ip))
-                return false;
-            var a = IP.GetAddressBytes();
-            var b = ip.GetAddressBytes();
-            var m = Mask.GetAddressBytes();
-            return Enumerable.Range(0, 4).All(i => (a[i] & m[i]) == (b[i] & m[i]));
-        }
-        public static PairNetwork[] List()
-        {
-            return (from nic in NetworkInterface.GetAllNetworkInterfaces()
-                    where nic.OperationalStatus == OperationalStatus.Up && (nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ||
-                        nic.NetworkInterfaceType == NetworkInterfaceType.Ethernet || nic.NetworkInterfaceType == NetworkInterfaceType.GigabitEthernet)
-                    let props = nic.GetIPProperties()
-                    from ip in props.UnicastAddresses
-                    where Private(ip.Address) && ip.IPv4Mask != null && !ip.IPv4Mask.Equals(IPAddress.Any)
-                    orderby props.GatewayAddresses.Count > 0 descending, nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 descending
-                    select new PairNetwork(nic.Name, ip.Address, ip.IPv4Mask)).ToArray();
-        }
-    }
-
-    // One session per visible dialog. No HTTP, persistent pairing, DNS lookup or firewall changes.
+    /// <summary>Сервер одноразовой передачи профилей и правил на телефон.</summary>
     internal sealed class PairServer : IDisposable
     {
+        /// <summary>Выбранная сеть обмена.</summary>
         readonly PairNetwork network;
+
+        /// <summary>Слушающий сокет текущего сеанса.</summary>
         readonly TcpListener listener;
+
+        /// <summary>Временный сертификат сеанса.</summary>
         readonly X509Certificate2 certificate;
+
+        /// <summary>Одноразовый секрет из QR-кода.</summary>
         readonly byte[] ticket = RandomBytes(32);
+
+        /// <summary>Время работы сервера.</summary>
         readonly Stopwatch clock = new Stopwatch();
+
+        /// <summary>Решение пользователя о передаче.</summary>
         readonly TaskCompletionSource<bool> consent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Блокировка доступа к текущему соединению.</summary>
         readonly object gate = new object();
+
+        /// <summary>Сокет подключившегося телефона.</summary>
         TcpClient pending;
+
+        /// <summary>Таймер завершения сеанса.</summary>
         Timer timer;
+
+        /// <summary>Признак прекращения обмена.</summary>
         volatile bool cancelled;
+
+        /// <summary>Строка RP1 для отображения в QR-коде.</summary>
         public string Qr { get; private set; }
+
+        /// <summary>Оставшееся время действия кода в секундах.</summary>
         public int Remaining => Math.Max(0, 120 - (int)clock.Elapsed.TotalSeconds);
+
+        /// <summary>Создать случайную последовательность для сеанса.</summary>
+        /// <param name="count">Количество байтов.</param>
+        /// <returns>Буфер случайных данных.</returns>
         static byte[] RandomBytes(int count)
         {
             var data = new byte[count];
@@ -80,9 +62,12 @@ namespace RelativeProxy
                 rng.GetBytes(data);
             return data;
         }
+
+        /// <summary>Выпустить временный сертификат для соединения с телефоном.</summary>
+        /// <returns>Сертификат сеанса с закрытым ключом.</returns>
         static X509Certificate2 Identity()
         {
-            // Reimport the temporary PFX so Schannel can reopen the key on .NET Framework.
+            // Повторный импорт PFX позволяет Schannel открыть временный ключ в .NET Framework.
 #if NETFRAMEWORK
             using(var rsa=new RSACng(2048))
 #else
@@ -109,6 +94,9 @@ namespace RelativeProxy
                 }
             }
         }
+
+        /// <summary>Открыть локальный порт и подготовить одноразовый QR-код.</summary>
+        /// <param name="lan">Сеть для приёма соединений.</param>
         public PairServer(PairNetwork lan)
         {
             network = lan;
@@ -124,13 +112,24 @@ namespace RelativeProxy
                 clock.Start();
                 timer = new Timer(_ => Dispose(), null, 120000, Timeout.Infinite);
             }
-            catch { Dispose(); certificate.Dispose(); throw; }
+            catch
+            {
+                Dispose();
+                certificate.Dispose();
+                throw;
+            }
         }
+
+        /// <summary>Подтвердить передачу до истечения срока действия кода.</summary>
         public void Allow()
         {
             if (Remaining > 0 && !cancelled)
                 consent.TrySetResult(true);
         }
+
+        /// <summary>Заполнить буфер из входного потока.</summary>
+        /// <param name="stream">Поток соединения.</param>
+        /// <param name="buffer">Буфер ожидаемой длины.</param>
         static void ReadAll(Stream stream, byte[] buffer)
         {
             int read = 0;
@@ -142,6 +141,10 @@ namespace RelativeProxy
                 read += n;
             }
         }
+
+        /// <summary>Отправить сообщение с длиной в сетевом порядке байтов.</summary>
+        /// <param name="stream">Поток соединения.</param>
+        /// <param name="bytes">Содержимое сообщения.</param>
         static void Frame(Stream stream, byte[] bytes)
         {
             var prefix = BitConverter.GetBytes(IPAddress.HostToNetworkOrder(bytes.Length));
@@ -149,6 +152,11 @@ namespace RelativeProxy
             stream.Write(bytes, 0, bytes.Length);
             stream.Flush();
         }
+
+        /// <summary>Дождаться телефона и передать данные после подтверждения.</summary>
+        /// <param name="showCode">Обработчик отображения шестизначного кода.</param>
+        /// <param name="build">Функция подготовки данных после подтверждения.</param>
+        /// <returns>Истина при подтверждении получения пакета телефоном.</returns>
         public bool Serve(Action<string> showCode, Func<byte[]> build)
         {
             try
@@ -169,43 +177,67 @@ namespace RelativeProxy
                         client.SendTimeout = 6000;
                         using (var tls = new SslStream(client.GetStream(), false))
                         {
-                            try
-                            {
-                                tls.AuthenticateAsServer(certificate, false, SslProtocols.Tls12, false);
-                                var sent = new byte[ticket.Length];
-                                ReadAll(tls, sent);
-                                int diff = 0;
-                                for (int i = 0; i < ticket.Length; i++)
-                                    diff |= sent[i] ^ ticket[i];
-                                if (diff != 0)
-                                    continue;
-                            }
-                            catch (IOException) { continue; }
-                            catch (AuthenticationException) { continue; }
-                            // Consume ticket before prompting. No second client can share this confirmation.
-                            listener.Stop();
-                            var code = (BitConverter.ToUInt32(RandomBytes(4), 0) % 1000000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
-                            Frame(tls, Encoding.ASCII.GetBytes(code));
-                            showCode(code);
-                            if (!consent.Task.GetAwaiter().GetResult() || cancelled || Remaining == 0)
-                                return false;
-                            var bytes = build();
-                            try
-                            {
-                                if (cancelled || Remaining == 0)
-                                    return false;
-                                Frame(tls, bytes);
-                            }
-                            finally { Array.Clear(bytes, 0, bytes.Length); }
-                            return tls.ReadByte() == 1;
+                            if (AcceptTicket(tls))
+                                return SendAfterConsent(tls, showCode, build);
                         }
                     }
                 }
             }
             catch (Exception) { return false; }
-            finally { Dispose(); certificate.Dispose(); Array.Clear(ticket, 0, ticket.Length); }
+            finally
+            {
+                Dispose();
+                certificate.Dispose();
+                Array.Clear(ticket, 0, ticket.Length);
+            }
             return false;
         }
+
+        /// <summary>Установить TLS и сверить одноразовый секрет.</summary>
+        /// <param name="tls">Защищённый поток соединения с телефоном.</param>
+        /// <returns>Истина, если телефон подтвердил секрет из QR-кода.</returns>
+        bool AcceptTicket(SslStream tls)
+        {
+            try
+            {
+                tls.AuthenticateAsServer(certificate, false, SslProtocols.Tls12, false);
+                var sent = new byte[ticket.Length];
+                ReadAll(tls, sent);
+                int diff = 0;
+                for (int i = 0; i < ticket.Length; i++)
+                    diff |= sent[i] ^ ticket[i];
+                return diff == 0;
+            }
+            catch (IOException) { return false; }
+            catch (AuthenticationException) { return false; }
+        }
+
+        /// <summary>Показать код и отправить выбранные данные после согласия.</summary>
+        /// <param name="tls">Защищённый поток соединения с телефоном.</param>
+        /// <param name="showCode">Обработчик отображения шестизначного кода.</param>
+        /// <param name="build">Функция подготовки данных после подтверждения.</param>
+        /// <returns>Истина при получении квитанции до закрытия соединения.</returns>
+        bool SendAfterConsent(SslStream tls, Action<string> showCode, Func<byte[]> build)
+        {
+            // Закрываем вход для других телефонов до запроса подтверждения.
+            listener.Stop();
+            var code = (BitConverter.ToUInt32(RandomBytes(4), 0) % 1000000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+            Frame(tls, Encoding.ASCII.GetBytes(code));
+            showCode(code);
+            if (!consent.Task.GetAwaiter().GetResult() || cancelled || Remaining == 0)
+                return false;
+            var bytes = build();
+            try
+            {
+                if (cancelled || Remaining == 0)
+                    return false;
+                Frame(tls, bytes);
+            }
+            finally { Array.Clear(bytes, 0, bytes.Length); }
+            return tls.ReadByte() == 1;
+        }
+
+        /// <summary>Отменить ожидание подтверждения и закрыть сокеты.</summary>
         public void Dispose()
         {
             lock (gate)

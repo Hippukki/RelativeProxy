@@ -1,3 +1,4 @@
+/** @file Изолированная проверка дат, языка и разрешений геолокации страницы. */
 "use strict";
 const vm = require("node:vm");
 const fs = require("node:fs");
@@ -5,8 +6,19 @@ const path = require("node:path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const verify = require("./data");
+
+/**
+ * Прочитать скрипт расширения.
+ * @param {string} name Имя файла.
+ * @returns {string} Исходный текст.
+ */
 const source = (name) => fs.readFileSync(path.join(__dirname, "../extension", name), "utf8");
 
+/**
+ * Создать контексты страницы и расширения для проверки региона.
+ * @param {Object} [options] Разрешения и доступность API.
+ * @returns {Object} Управление тестовой страницей.
+ */
 function page({ permission = "granted", allow = true, secure = true, position = true } = {}) {
   const calls = { native: 0, request: 0 };
   const status = { state: permission };
@@ -16,18 +28,31 @@ function page({ permission = "granted", allow = true, secure = true, position = 
     languages: ["en-GB", "en"],
     userAgent: "Browser",
     permissions: {
+      /**
+       * Вернуть состояние разрешения геолокации.
+       * @returns {Promise<Object>} Разрешение тестового пользователя.
+       */
       async query() {
         return status;
       },
     },
     geolocation: {
+      /**
+       * Смоделировать решение пользователя о доступе к датчикам.
+       * @param {Function} success Обработчик разрешения.
+       * @param {Function} error Обработчик отказа.
+       */
       getCurrentPosition(success, error) {
         calls.native++;
         status.state = allow ? "granted" : "denied";
         if (!allow) return error({ code: 1 });
         success({ coords: { latitude: 0.1, longitude: 0.2 } });
       },
+
+      /** Принять команду отмены наблюдения. */
       clearWatch() {},
+
+      /** Подменить системное наблюдение за координатами. */
       watchPosition() {},
     },
   };
@@ -38,6 +63,11 @@ function page({ permission = "granted", allow = true, secure = true, position = 
     navigator: { permissions: navigator.permissions },
     chrome: {
       runtime: {
+        /**
+         * Передать запрос координат тестовому расширению.
+         * @param {Object} message Запрос изолированного скрипта.
+         * @returns {Promise<?Object>} Координаты или отсутствие ответа.
+         */
         async sendMessage(message) {
           assert.deepEqual(structuredClone(message), { type: "position" });
           calls.request++;
@@ -46,17 +76,36 @@ function page({ permission = "granted", allow = true, secure = true, position = 
       },
     },
   });
+
+  /**
+   * Выполнить выражение в тестовой странице.
+   * @param {string} js Проверяемый код.
+   * @returns {unknown} Результат выполнения.
+   */
   const run = (js) => vm.runInContext(js, main, { timeout: 2000 });
+
+  /**
+   * Подключить настройки региона в тестовом документе.
+   * @param {string} [country] Код страны.
+   * @param {string} [zone] Часовой пояс.
+   */
   function apply(country = "NL", zone = "Europe/Amsterdam") {
     vm.runInContext(source("position.js"), isolated);
     run(source("data/country/" + country + ".js"));
     run(source("data/zone/" + zone.replaceAll("/", "~") + ".js"));
     assert.equal(run(source("page-region.js")), true);
   }
+
+  /** Восстановить исходные настройки тестового документа. */
   function stop() {
     for (const ctx of [main, isolated])
       vm.runInContext('globalThis[Symbol.for("relative.browser.remove")]?.()', ctx);
   }
+
+  /**
+   * Запросить геопозицию тестовой страницы.
+   * @returns {Promise} Результат запроса координат.
+   */
   const get = () =>
     new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject));
   return { run, apply, stop, navigator, get, calls };

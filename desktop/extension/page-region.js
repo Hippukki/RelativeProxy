@@ -1,3 +1,4 @@
+/** @file Адаптер региональных настроек страницы с восстановлением исходных свойств. */
 "use strict";
 
 // Загружается в MAIN. Только локальные файлы с кодом страны и именем зоны.
@@ -22,6 +23,13 @@
   const languages = Object.freeze([locale, language]);
   const unpatch = [];
   let active = true;
+
+  /**
+   * Заменить свойство и запомнить способ восстановления.
+   * @param {Object} obj Изменяемый объект.
+   * @param {string} key Ключ свойства.
+   * @param {PropertyDescriptor} descriptor Новый дескриптор.
+   */
   function replace(obj, key, descriptor) {
     const prior = Object.getOwnPropertyDescriptor(obj, key);
     Object.defineProperty(obj, key, {
@@ -36,7 +44,16 @@
       else delete obj[key];
     });
   }
+
+  /**
+   * Установить заменяемый метод объекта.
+   * @param {Object} obj Объект-носитель.
+   * @param {string} key Имя метода.
+   * @param {Function} value Реализация.
+   */
   const method = (obj, key, value) => replace(obj, key, { value, writable: true });
+
+  /** Остановить обработчики и вернуть свойства, которые страница не меняла. */
   function reset() {
     active = false;
     for (const restore of unpatch.reverse()) {
@@ -53,10 +70,23 @@
   const day = 86400000;
   const offsetFmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" });
   const nameFmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "long" });
+
+  /**
+   * Извлечь представление часового пояса для даты.
+   * @param {Intl.DateTimeFormat} fmt Формат даты.
+   * @param {number} ms Время Unix в миллисекундах.
+   * @returns {string} Имя или смещение часового пояса.
+   */
   function zoneName(fmt, ms) {
     return fmt.formatToParts(ms).find((x) => x.type === "timeZoneName")?.value || "GMT";
   }
   let lastTime, lastDelta;
+
+  /**
+   * Вычислить смещение выбранной зоны для заданного момента.
+   * @param {number} ms Время Unix в миллисекундах.
+   * @returns {number} Смещение от UTC в миллисекундах.
+   */
   function delta(ms) {
     if (!Number.isFinite(ms)) return NaN;
     if (ms === lastTime) return lastDelta;
@@ -67,12 +97,23 @@
       : 0;
     return lastDelta;
   }
+
+  /**
+   * Перенести местные компоненты времени в поля UTC.
+   * @param {Date} date Исходный момент.
+   * @returns {Date} Вспомогательная дата для чтения компонентов.
+   */
   function localDate(date) {
     const ms = getTime.call(date);
     return new originalDate(ms + delta(ms));
   }
   // Разрешение двусмысленного часа по правилам Date: ранний при повторе,
   // перенос вперёд на длину интервала при пропущенном часе.
+  /**
+   * Преобразовать местное время в момент с учётом перевода часов.
+   * @param {number} wall Местные компоненты, записанные как UTC.
+   * @returns {number} Время Unix в миллисекундах.
+   */
   function instant(wall) {
     if (!Number.isFinite(wall) || Math.abs(wall) > 8640000000000000) return NaN;
     const a = delta(Math.max(-8640000000000000, wall - day));
@@ -81,6 +122,12 @@
     if (delta(wall - b) === b) return wall - b;
     return Math.max(wall - a, wall - b);
   }
+
+  /**
+   * Разобрать дату с учётом явно заданной зоны.
+   * @param {string} text Исходная дата.
+   * @returns {number} Время Unix или NaN при ошибке.
+   */
   function parseLocal(text) {
     const input = String(text).trim();
     // Дата без времени по стандарту уже UTC. Явное смещение тоже оставляем.
@@ -89,9 +136,22 @@
     }
     return parse(input);
   }
+
+  /**
+   * Дополнить число ведущим нулём.
+   * @param {number} n Часть даты или времени.
+   * @returns {string} Запись минимум из двух цифр.
+   */
   function pad(n) {
     return String(n).padStart(2, "0");
   }
+
+  /**
+   * Сформировать местную дату и время для методов Date.
+   * @param {Date} date Исходная дата.
+   * @param {string} [which] Ограничение вывода датой или временем.
+   * @returns {string} Отформатированная дата или время.
+   */
   function asString(date, which) {
     const ms = getTime.call(date);
     if (!Number.isFinite(ms)) return "Invalid Date";
@@ -122,20 +182,46 @@
       ")";
     return which === "time" ? time : d + " " + time;
   }
+
+  /**
+   * Подставить локаль региона при отсутствии явного выбора.
+   * @param {unknown} value Запрошенные локали.
+   * @returns {unknown} Явный выбор или локаль региона.
+   */
   const useLocale = (value) =>
     value === undefined || (Array.isArray(value) && !value.length) ? locale : value;
+
+  /**
+   * Добавить часовой пояс при его отсутствии.
+   * @param {Object} [options] Настройки форматирования.
+   * @returns {?Object} Настройки для Intl.DateTimeFormat.
+   */
   function optionsWithZone(options) {
     if (options === null || options?.timeZone !== undefined) return options;
     return Object.create(options === undefined ? null : Object(options), {
       timeZone: { value: zone, enumerable: true },
     });
   }
+
+  /** Настроить локальные операции Date с сохранением поведения UTC. */
   function installTime() {
     method(originalDate, "parse", parseLocal);
     const dateProxy = new Proxy(originalDate, {
+      /**
+       * Получить текущую дату при вызове Date без оператора new.
+       * @returns {string} Местная дата и время.
+       */
       apply() {
         return asString(new originalDate());
       },
+
+      /**
+       * Создать дату с учётом выбранного часового пояса.
+       * @param {Function} target Исходный конструктор.
+       * @param {Array} args Аргументы вызова.
+       * @param {Function} newTarget Фактический конструктор.
+       * @returns {Date} Экземпляр даты.
+       */
       construct(target, args, newTarget) {
         if (args.length >= 2) args = [instant(originalDate.UTC(...args))];
         else if (typeof args[0] === "string") args = [parseLocal(args[0])];
@@ -182,6 +268,8 @@
       });
     }
   }
+
+  /** Применить языковые настройки к navigator и Intl. */
   function installLanguage() {
     replace(navigator, "language", { get: () => locale });
     replace(navigator, "languages", { get: () => languages });
@@ -198,6 +286,12 @@
     ]) {
       const original = Intl[name];
       if (!original) continue;
+
+      /**
+       * Подставить только недостающие параметры Intl.
+       * @param {Array} args Аргументы конструктора.
+       * @returns {Array} Аргументы с локалью и часовым поясом по умолчанию.
+       */
       function defaults(args) {
         args[0] = useLocale(args[0]);
         if (name === "DateTimeFormat") args[1] = optionsWithZone(args[1]);
@@ -207,9 +301,24 @@
         Intl,
         name,
         new Proxy(original, {
+          /**
+           * Вызвать функцию Intl с локалью по умолчанию.
+           * @param {Function} target Исходная функция.
+           * @param {Object} receiver Получатель вызова.
+           * @param {Array} args Аргументы вызова.
+           * @returns {Object} Результат вызова Intl.
+           */
           apply(target, receiver, args) {
             return Reflect.apply(target, receiver, defaults(args));
           },
+
+          /**
+           * Создать форматтер с параметрами региона.
+           * @param {Function} target Конструктор Intl.
+           * @param {Array} args Аргументы.
+           * @param {Function} newTarget Фактический конструктор.
+           * @returns {Object} Экземпляр Intl.
+           */
           construct(target, args, newTarget) {
             return Reflect.construct(target, defaults(args), newTarget);
           },
@@ -224,6 +333,7 @@
     }
   }
 
+  /** Подключить обработчики получения координат после разрешения пользователя. */
   function installPosition() {
     const geo = navigator.geolocation;
     if (!geo || !navigator.permissions) return;
@@ -233,6 +343,12 @@
     const firstId = 1000000000;
     let sequence = firstId;
     const response = "relative.browser-position-result";
+
+    /**
+     * Завершить запрос геолокации с ошибкой.
+     * @param {number} id Номер запроса.
+     * @param {number} code Код ошибки Geolocation API.
+     */
     function fail(id, code) {
       const call = requests.get(id);
       if (!call) return;
@@ -242,6 +358,11 @@
       if (typeof call.error === "function")
         call.error({ code, message, PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
     }
+
+    /**
+     * Проверить ответ из изолированного контекста и завершить запрос.
+     * @param {CustomEvent} event Событие с ответом в JSON.
+     */
     function receive(event) {
       if (!active || typeof event.detail !== "string") return;
       let reply;
@@ -264,6 +385,17 @@
         return fail(id, 2);
       clearTimeout(call.timer);
       requests.delete(id);
+      call.success(makePosition(latitude, longitude, accuracy));
+    }
+
+    /**
+     * Собрать неизменяемый результат геолокации.
+     * @param {number} latitude Широта в градусах.
+     * @param {number} longitude Долгота в градусах.
+     * @param {number} accuracy Радиус точности в метрах.
+     * @returns {Object} Координаты и метка времени.
+     */
+    function makePosition(latitude, longitude, accuracy) {
       const fields = {
         latitude,
         longitude,
@@ -275,9 +407,7 @@
       };
       const coords = Object.freeze({ ...fields, toJSON: () => ({ ...fields }) });
       const timestamp = originalDate.now();
-      call.success(
-        Object.freeze({ coords, timestamp, toJSON: () => ({ coords: coords.toJSON(), timestamp }) }),
-      );
+      return Object.freeze({ coords, timestamp, toJSON: () => ({ coords: coords.toJSON(), timestamp }) });
     }
     document.addEventListener(response, receive);
     unpatch.push(() => {
@@ -285,6 +415,14 @@
       for (const call of requests.values()) clearTimeout(call.timer);
       requests.clear();
     });
+
+    /**
+     * Запросить разрешение и зарегистрировать ожидание координат.
+     * @param {Function} success Обработчик координат.
+     * @param {Function} [error] Обработчик отказа.
+     * @param {PositionOptions} [options] Ограничения запроса.
+     * @returns {number} Идентификатор для отмены наблюдения.
+     */
     function request(success, error, options) {
       if (typeof success !== "function") throw new TypeError("Expected a geolocation callback");
       const id = ++sequence;
@@ -294,6 +432,8 @@
         setTimeout(() => fail(id, active ? 1 : 2), 0);
         return id;
       }
+
+      /** Запросить координаты у расширения для действующего вызова. */
       const ask = () => {
         if (!active || !requests.has(id)) return;
         call.waiting = true;

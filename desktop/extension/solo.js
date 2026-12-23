@@ -1,7 +1,15 @@
+/** @file Управление самостоятельным режимом в фоновом процессе расширения. */
+/**
+ * План работы прокси без реквизитов авторизации.
+ * @typedef {Object} ProxyPlan
+ * @property {string} script Сценарий PAC для текущего профиля.
+ * @property {boolean} autoRegion Признак запроса региона по IP.
+ * @property {?Object} routes Доменные ограничения или null для всех сайтов.
+ */
 "use strict";
-// This file only runs in the extension service worker. Never send a secret to a tab or native host.
+
+/** Контроллер самостоятельного режима Chrome. */
 const solo = (() => {
-  // Chrome requires proxy at install time. Only the standalone extras can be requested later.
   const required = chrome.runtime.getManifest().optional_permissions;
   const scope = "regular_only",
     own = "controlled_by_this_extension";
@@ -12,17 +20,47 @@ const solo = (() => {
     geoVersion = 0,
     busy = false,
     authAttached = false;
+
+  /**
+   * Поставить операцию в общую очередь настроек и авторизации.
+   * @param {Function} fn Выполняемая операция.
+   * @returns {Promise} Результат операции.
+   */
   const run = (fn) => {
     const job = chain.then(fn);
     chain = job.catch(() => {});
     return job;
   };
+
+  /**
+   * Проверить доступность настроек прокси и разрешений расширения.
+   * @returns {(boolean|Promise<boolean>)} Результат проверки разрешений.
+   */
   const granted = () => !!chrome.proxy?.settings && chrome.permissions.contains({ permissions: required });
+
+  /**
+   * Отклонить команду с понятным пользователю сообщением.
+   * @param {string} userMessage Пояснение к ошибке.
+   */
   function fail(userMessage) {
     throw Object.assign(new Error("Input"), { userMessage });
   }
+
+  /**
+   * Проверить длину и допустимые символы строки.
+   * @param {unknown} s Проверяемое значение.
+   * @param {number} n Максимальная длина.
+   * @returns {boolean} Признак непустой допустимой строки.
+   */
   const text = (s, n) =>
     typeof s === "string" && s.length <= n && !!s.trim() && !/[\u0000-\u001f\u007f-\u009f]/.test(s);
+
+  /**
+   * Нормализовать адрес прокси или домен сайта.
+   * @param {string} value Введённый адрес.
+   * @param {boolean} [site=false] Применять правила для сайта.
+   * @returns {string} Имя узла или пустая строка при ошибке.
+   */
   function hostname(value, site = false) {
     try {
       let raw = value.trim().toLowerCase();
@@ -36,10 +74,7 @@ const solo = (() => {
       if (!raw || /[\\/@#?%\s]/.test(raw)) return "";
       if (raw.includes(":")) {
         if (site) return "";
-        const literal = raw.startsWith("[") ? raw : "[" + raw + "]";
-        if (!/^\[[a-f0-9:.]+\]$/.test(literal)) return "";
-        const ip = new URL("http://" + literal).hostname.slice(1, -1);
-        return ["::", "::1"].includes(ip) ? "" : ip;
+        return ipv6Host(raw);
       }
       const result = new URL("http://" + raw).hostname;
       if (/^[0-9.]+$/.test(result) && (raw !== result || site || /^(0|127)\./.test(result))) return "";
@@ -49,6 +84,25 @@ const solo = (() => {
       return "";
     }
   }
+
+  /**
+   * Привести IPv6-адрес к записи без скобок.
+   * @param {string} raw Подготовленная строка адреса.
+   * @returns {string} Канонический адрес или пустая строка для исключённых адресов.
+   */
+  function ipv6Host(raw) {
+    const literal = raw.startsWith("[") ? raw : "[" + raw + "]";
+    if (!/^\[[a-f0-9:.]+\]$/.test(literal)) return "";
+    const ip = new URL("http://" + literal).hostname.slice(1, -1);
+    return ["::", "::1"].includes(ip) ? "" : ip;
+  }
+
+  /**
+   * Проверить профиль и сохранить прежний вход только для неизменного сервера.
+   * @param {Object} input Поля формы.
+   * @param {Object} [old] Предыдущий профиль.
+   * @returns {Object} Проверенные данные для хранилища.
+   */
   function profile(input, old) {
     const name = input.name?.trim(),
       scheme = input.scheme,
@@ -71,7 +125,12 @@ const solo = (() => {
       fail("Введите логин без двоеточия и пароль. При смене сервера введите их заново.");
     return { name, scheme, host, port, username, password };
   }
-  // Keep the PAC text and region scope together for one operation. Neither needs credentials.
+
+  /**
+   * Подготовить PAC и область региона без данных входа.
+   * @param {Object} bundle Настройки из хранилища.
+   * @returns {?ProxyPlan} План активного профиля или null при его отсутствии.
+   */
   function proxyPlan(bundle) {
     const p = bundle.profiles[bundle.active];
     if (!p) return null;
@@ -89,8 +148,16 @@ const solo = (() => {
       routes: domains.length ? { defaultProxy, domains } : null,
     };
   }
+
+  /**
+   * Собрать сценарий выбора прокси по самому точному доменному правилу.
+   * @param {string} upstream Директива подключения к серверу.
+   * @param {Object[]} domains Правила от наиболее точного к общему.
+   * @param {boolean} defaultProxy Использовать прокси по умолчанию.
+   * @param {boolean} autoRegion Направлять проверку региона через прокси.
+   * @returns {string} Текст функции FindProxyForURL.
+   */
   function pac(upstream, domains, defaultProxy, autoRegion) {
-    // Data literals only. Never put credentials into PAC or append a DIRECT fallback.
     const rows = JSON.stringify(domains.map((r) => [r.name, r.proxy]));
     return (
       "function FindProxyForURL(url,host){var p=" +
@@ -104,6 +171,12 @@ const solo = (() => {
       ";}"
     );
   }
+
+  /**
+   * Сверить текущие настройки Chrome с ожидаемым сценарием.
+   * @param {?ProxyPlan} plan Подготовленный план подключения.
+   * @returns {Promise<boolean>} Признак управления тем же сценарием PAC.
+   */
   async function controlled(plan) {
     if (!plan || !chrome.proxy) return false;
     const current = await chrome.proxy.settings.get({});
@@ -113,6 +186,12 @@ const solo = (() => {
       current.value.pacScript?.data === plan.script
     );
   }
+
+  /**
+   * Применить выбранные ограничения WebRTC.
+   * @param {string} mode Режим off, udp или block.
+   * @returns {Promise<void>} Завершение настройки.
+   */
   async function rtc(mode) {
     const policy = chrome.privacy?.network?.webRTCIPHandlingPolicy;
     const scripts = await chrome.scripting.getRegisteredContentScripts({ ids: [rtcId] });
@@ -139,12 +218,19 @@ const solo = (() => {
       ]);
     if (mode !== "block" && scripts.length) await chrome.scripting.unregisterContentScripts({ ids: [rtcId] });
   }
+
+  /** Отменить поиск региона и отложенные повторы. */
   function stopLookup() {
     ++geoVersion;
     abort?.abort();
     abort = null;
     chrome.alarms.clear(retry).catch(() => {});
   }
+
+  /**
+   * Освободить настройки браузера и сбросить состояние авторизации.
+   * @returns {Promise<void>} Завершение отключения.
+   */
   async function clear() {
     stopLookup();
     if (chrome.proxy) await chrome.proxy.settings.clear({ scope });
@@ -153,6 +239,12 @@ const solo = (() => {
     await chrome.storage.session.remove(["attempts", "authError"]);
     if (standalone) select("standby");
   }
+
+  /**
+   * Включить прокси и проверить применение правил.
+   * @param {Object} bundle Сохранённые профили и настройки.
+   * @returns {Promise<ProxyPlan>} Применённый план.
+   */
   async function activate(bundle) {
     if (isTunnel()) fail("Сначала отключите туннель в Desktop или выберите «С Desktop».");
     const setting = await chrome.proxy.settings.get({});
@@ -179,6 +271,11 @@ const solo = (() => {
       throw e;
     }
   }
+
+  /**
+   * Запустить поиск региона без блокировки очереди авторизации.
+   * @param {ProxyPlan} plan Активный план подключения.
+   */
   function lookup(plan) {
     stopLookup();
     if (!plan.autoRegion) {
@@ -191,7 +288,6 @@ const solo = (() => {
     const waiting = abort;
     const timer = setTimeout(() => waiting.abort(), 9500);
     Promise.resolve(chrome.alarms.create(retry, { periodInMinutes: 10 })).catch(() => {});
-    // Never hold the authentication queue while the proxy may issue a 407 challenge.
     (async () => {
       if (!(await controlled(plan)) || lookupVersion !== geoVersion) return;
       const response = await fetch("https://get.geojs.io/v1/ip/geo.json", {
@@ -203,18 +299,7 @@ const solo = (() => {
       });
       if (!response.ok) throw Error();
       const location = await response.json();
-      const number = (v) => (typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN);
-      const accuracy = number(location.accuracy);
-      const geo = validateRegion(
-        {
-          country: location.country_code,
-          zone: location.timezone,
-          latitude: number(location.latitude),
-          longitude: number(location.longitude),
-          accuracy: accuracy > 0 ? Math.min(accuracy, 20038) * 1000 : 50000,
-        },
-        plan.routes,
-      );
+      const geo = regionFromLocation(location, plan.routes);
       if ((await controlled(plan)) && lookupVersion === geoVersion && standalone) select("ready", geo);
     })()
       .catch(() => {
@@ -222,6 +307,38 @@ const solo = (() => {
       })
       .finally(() => clearTimeout(timer));
   }
+
+  /**
+   * Преобразовать ответ GeoJS в настройки региона.
+   * @param {Object} location Ответ сервиса.
+   * @param {?Object} routes Ограничения по сайтам.
+   * @returns {Object} Проверенный регион с точностью в метрах.
+   */
+  function regionFromLocation(location, routes) {
+    /**
+     * Прочитать числовое поле сервиса.
+     * @param {unknown} v Исходное значение.
+     * @returns {number} Число или NaN при ошибке.
+     */
+    const number = (v) => (typeof v === "number" || (typeof v === "string" && v.trim()) ? Number(v) : NaN);
+    const accuracy = number(location.accuracy);
+    return validateRegion(
+      {
+        country: location.country_code,
+        zone: location.timezone,
+        latitude: number(location.latitude),
+        longitude: number(location.longitude),
+        accuracy: accuracy > 0 ? Math.min(accuracy, 20038) * 1000 : 50000,
+      },
+      routes,
+    );
+  }
+
+  /**
+   * Проверить адрес, активный PAC и повторы авторизации.
+   * @param {Object} details Сведения о запросе авторизации.
+   * @returns {Promise<Object>} Данные для прокси, отказ или пустой ответ.
+   */
   async function handleAuthChallenge(details) {
     if (
       !standalone ||
@@ -252,10 +369,18 @@ const solo = (() => {
     if (!standalone || isTunnel() || !(await controlled(plan))) return { cancel: true };
     return { authCredentials: { username: activeProfile.username, password: activeProfile.password } };
   }
+
+  /**
+   * Отобрать запросы авторизации прокси вне режима инкогнито.
+   * @param {Object} details Событие Chrome.
+   * @param {Function} done Обработчик ответа браузеру.
+   */
   function authListener(details, done) {
     if (details.isProxy !== true || details.incognito) return done({});
     run(() => handleAuthChallenge(details)).then(done, () => done({ cancel: true }));
   }
+
+  /** Зарегистрировать обработчик авторизации один раз. */
   function attach() {
     if (!chrome.webRequest?.onAuthRequired || authAttached) return;
     try {
@@ -265,6 +390,11 @@ const solo = (() => {
       authAttached = true;
     } catch {}
   }
+
+  /**
+   * Вернуть управление подключением клиенту Desktop.
+   * @returns {Promise<void>} Завершение переключения режима.
+   */
   async function modeDesktop() {
     if (standalone) await clear();
     await chrome.storage.local.set({ mode: "desktop" });
@@ -272,6 +402,8 @@ const solo = (() => {
     select(...desktopState);
     connect();
   }
+
+  /** Запланировать выход из самостоятельного режима при запуске туннеля. */
   function desktopStarted() {
     if (busy) return;
     busy = true;
@@ -281,6 +413,11 @@ const solo = (() => {
       .catch(() => select("error"))
       .finally(() => (busy = false));
   }
+
+  /**
+   * Восстановить самостоятельный режим по сохранённым настройкам.
+   * @returns {Promise<void>} Завершение сверки с браузером.
+   */
   async function load() {
     const { mode, soloActive } = await chrome.storage.local.get(["mode", "soloActive"]);
     if (mode !== "solo") return;
@@ -298,6 +435,8 @@ const solo = (() => {
       await clear();
     }
   }
+
+  /** Подключить обработчики разрешений и восстановления состояния. */
   function init() {
     attach();
     chrome.permissions.onAdded.addListener(attach);
@@ -311,6 +450,11 @@ const solo = (() => {
     });
     run(load).catch(() => select("error"));
   }
+
+  /**
+   * Проверить разрешения и включить самостоятельный режим.
+   * @returns {Promise<void>} Готовность к выбору профиля.
+   */
   async function enableStandalone() {
     if (isTunnel()) fail("Desktop уже подключён. Для самостоятельного режима отключите туннель на ПК.");
     if (!(await granted()))
@@ -322,6 +466,11 @@ const solo = (() => {
     select("standby");
   }
 
+  /**
+   * Изменить список профилей или активную запись.
+   * @param {Object} bundle Настройки для обновления.
+   * @param {Object} message Команда редактора профилей.
+   */
   function editProfile(bundle, message) {
     const { index, command } = message;
     const { profiles } = bundle;
@@ -346,6 +495,11 @@ const solo = (() => {
     }
   }
 
+  /**
+   * Заменить или удалить правило нормализованного домена.
+   * @param {Object} rules Набор маршрутов.
+   * @param {Object} message Команда редактора сайтов.
+   */
   function editDomain(rules, message) {
     const name = hostname(message.name, true);
     if (!name) fail("Введите домен или ссылку на сайт.");
@@ -355,6 +509,11 @@ const solo = (() => {
     rules.items = items;
   }
 
+  /**
+   * Применить команду к отключённому профилю.
+   * @param {Object} bundle Настройки для изменения.
+   * @param {Object} message Проверяемая команда.
+   */
   function editSettings(bundle, message) {
     switch (message.command) {
       case "save":
@@ -376,15 +535,50 @@ const solo = (() => {
     }
   }
 
-  // Explicit allowlist. The popup never receives credentials from the vault.
+  /**
+   * Подготовить разрешённые поля для окна расширения.
+   * @param {Object} bundle Локальные настройки.
+   * @param {boolean} enabled Признак активного прокси.
+   * @returns {Object} Снимок профилей и правил без логинов и паролей.
+   */
   function popupState(bundle, enabled) {
     const profiles = bundle.profiles.map(({ name, host, scheme, port }) => ({ name, host, scheme, port }));
     const { active, rules, autoRegion, rtc } = bundle;
     return { mode: "solo", enabled, profiles, active, rules, autoRegion, rtc };
   }
 
+  /**
+   * Обработать команду и сверить итоговое состояние браузера.
+   * @param {Object} message Команда из окна расширения.
+   * @returns {Promise<Object>} Состояние для повторной отрисовки.
+   */
+  async function handleStandaloneCommand(message) {
+    const { command } = message;
+    const bundle = await vault.read();
+    const { soloActive } = await chrome.storage.local.get("soloActive");
+    let plan;
+    if (command === "stop") await clear();
+    else if (command === "start" && !soloActive) plan = await activate(bundle);
+    else if (!["info", "mode", "start"].includes(command)) {
+      if (soloActive) fail("Сначала отключите прокси в Chrome.");
+      editSettings(bundle, message);
+      await vault.save(bundle);
+    }
+
+    const enabled = !!(await chrome.storage.local.get("soloActive")).soloActive;
+    if (enabled && !(await controlled(plan ?? proxyPlan(bundle)))) {
+      await clear();
+      fail("Chrome сменил настройки прокси. Проверьте другие расширения.");
+    }
+    return popupState(bundle, enabled);
+  }
+
+  /**
+   * Выполнить команду с учётом режима и разрешений.
+   * @param {Object} message Запрос из окна расширения.
+   * @returns {Promise<Object>} Новое состояние интерфейса.
+   */
   function request(message) {
-    // All changes and proxy authentication share this queue.
     return run(async () => {
       const { command } = message;
       if (command === "mode") {
@@ -397,23 +591,7 @@ const solo = (() => {
         return { mode: "desktop" };
       }
 
-      const bundle = await vault.read();
-      const { soloActive } = await chrome.storage.local.get("soloActive");
-      let plan;
-      if (command === "stop") await clear();
-      else if (command === "start" && !soloActive) plan = await activate(bundle);
-      else if (!["info", "mode", "start"].includes(command)) {
-        if (soloActive) fail("Сначала отключите прокси в Chrome.");
-        editSettings(bundle, message);
-        await vault.save(bundle);
-      }
-
-      const enabled = !!(await chrome.storage.local.get("soloActive")).soloActive;
-      if (enabled && !(await controlled(plan ?? proxyPlan(bundle)))) {
-        await clear();
-        fail("Chrome сменил настройки прокси. Проверьте другие расширения.");
-      }
-      return popupState(bundle, enabled);
+      return handleStandaloneCommand(message);
     });
   }
 

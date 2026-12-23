@@ -5,41 +5,149 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
+    /// <summary>Главное окно управления прокси и сетевым сеансом.</summary>
     internal sealed partial class MainWindow : DesktopWindow
     {
+        /// <summary>Панель состояния туннеля.</summary>
         readonly TunnelStatus banner;
+
+        /// <summary>Панель адреса выхода и задержки.</summary>
         readonly ConnectionStrip readings;
-        readonly AppButton logs, help, chrome;
+
+        /// <summary>Кнопка журнала.</summary>
+        readonly AppButton logs;
+
+        /// <summary>Кнопка справки о протоколе.</summary>
+        readonly AppButton help;
+
+        /// <summary>Кнопка связи с Chrome.</summary>
+        readonly AppButton chrome;
+
+        /// <summary>Координатор региона браузера.</summary>
         readonly ChromeRegion region = new ChromeRegion();
-        readonly TextBox host, port, user, pass;
+
+        /// <summary>Поле адреса прокси.</summary>
+        readonly TextBox host;
+
+        /// <summary>Поле порта прокси.</summary>
+        readonly TextBox port;
+
+        /// <summary>Поле логина.</summary>
+        readonly TextBox user;
+
+        /// <summary>Поле ввода пароля.</summary>
+        readonly TextBox pass;
+
+        /// <summary>Контейнер поля пароля с управлением видимостью.</summary>
         readonly ServerField secret;
-        readonly AppButton http, https, connect, test, forget, edit, restore, guard;
-        readonly Toggle remember, startup;
+
+        /// <summary>Кнопка выбора HTTP.</summary>
+        readonly AppButton http;
+
+        /// <summary>Кнопка выбора HTTPS.</summary>
+        readonly AppButton https;
+
+        /// <summary>Кнопка управления подключением.</summary>
+        readonly AppButton connect;
+
+        /// <summary>Кнопка проверки прокси.</summary>
+        readonly AppButton test;
+
+        /// <summary>Кнопка удаления данных входа.</summary>
+        readonly AppButton forget;
+
+        /// <summary>Кнопка изменения или возврата профиля.</summary>
+        readonly AppButton edit;
+
+        /// <summary>Кнопка восстановления сети.</summary>
+        readonly AppButton restore;
+
+        /// <summary>Кнопка справки о блокировке.</summary>
+        readonly AppButton guard;
+
+        /// <summary>Выбор сохранения данных входа.</summary>
+        readonly Toggle remember;
+
+        /// <summary>Переключатель автозапуска.</summary>
+        readonly Toggle startup;
+
+        /// <summary>Значок в области уведомлений.</summary>
         readonly NotifyIcon tray;
+
+        /// <summary>Команда подключения в трее.</summary>
         readonly ToolStripMenuItem trayAction;
+
+        /// <summary>Таймер активации окна и обновления региона.</summary>
         readonly System.Windows.Forms.Timer wakeTimer;
+
+        /// <summary>Подсказки элементов главного окна.</summary>
         readonly ToolTip hints = new ToolTip { InitialDelay = 380, ReshowDelay = 150, AutoPopDelay = 6500 };
+
+        /// <summary>Текущее предупреждение в трее.</summary>
         TrayNotice notice;
+
+        /// <summary>Журнал приложения.</summary>
         readonly Journal journal;
+
+        /// <summary>Окно просмотра журнала.</summary>
         JournalWindow journalWindow;
+
+        /// <summary>Состояние сетевого сеанса для интерфейса.</summary>
         readonly SessionStatus connection = new SessionStatus();
+
+        /// <summary>Признак выбора HTTPS.</summary>
         bool tls = true;
-        bool usingSavedLogin, saveLoginOnSuccess;
-        bool isBusy, isDisconnecting, exitRequested, needsRecovery;
+
+        /// <summary>Признак использования сохранённых данных входа.</summary>
+        bool usingSavedLogin;
+
+        /// <summary>Запрос на сохранение профиля после успешного входа.</summary>
+        bool saveLoginOnSuccess;
+
+        /// <summary>Признак выполняемой операции.</summary>
+        bool isBusy;
+
+        /// <summary>Признак ожидания остановки туннеля.</summary>
+        bool isDisconnecting;
+
+        /// <summary>Запрос завершения после отключения.</summary>
+        bool exitRequested;
+
+        /// <summary>Признак необходимости снять оставшиеся фильтры.</summary>
+        bool needsRecovery;
+
+        /// <summary>Последний загруженный профиль.</summary>
         Profile saved;
+
+        /// <summary>Текущий сетевой сеанс.</summary>
         Session session;
 
+        /// <summary>Назначить доступное имя и всплывающую подсказку.</summary>
+        /// <param name="c">Элемент управления.</param>
+        /// <param name="text">Текст подсказки.</param>
         protected override void Hint(Control c, string text)
         {
             c.AccessibleName = text;
             hints.SetToolTip(c, text);
         }
 
+        /// <summary>Создать кнопку действия для последующей компоновки.</summary>
+        /// <param name="label">Текст кнопки.</param>
+        /// <param name="action">Обработчик нажатия.</param>
+        /// <param name="surface">Оформление кнопки.</param>
+        /// <param name="glyph">Значок.</param>
+        /// <param name="size">Размер в пикселях.</param>
+        /// <param name="bold">Признак полужирного начертания.</param>
+        /// <returns>Кнопка, добавленная в окно.</returns>
         AppButton ActionButton(string label, Action action, Surface surface, Glyph glyph = Glyph.None, int size = 14, bool bold = true)
         {
             return ButtonAt(label, 0, 0, 40, 36, action, surface, glyph, size, bold);
         }
 
+        /// <summary>Подготовить главное окно и команды трея.</summary>
+        /// <param name="minimized">Признак запуска в трее.</param>
+        /// <param name="wake">Событие активации из второго экземпляра.</param>
+        /// <param name="events">Журнал приложения.</param>
         public MainWindow(bool minimized, EventWaitHandle wake, Journal events)
         {
             journal = events;
@@ -97,14 +205,23 @@ namespace RelativeProxy
             {
                 startup.Checked = Program.Auto;
             }
-            catch { startup.Enabled = false; journal.Add(EventId.SettingsUnavailable); }
+            catch
+            {
+                startup.Enabled = false;
+                journal.Add(EventId.SettingsUnavailable);
+            }
             startup.Click += (s, e) =>
             {
                 try
                 {
                     Program.Auto = startup.Checked;
                 }
-                catch { journal.Add(EventId.SettingsUnavailable); startup.Checked = !startup.Checked; Warn("Не удалось изменить настройку автозапуска."); }
+                catch
+                {
+                    journal.Add(EventId.SettingsUnavailable);
+                    startup.Checked = !startup.Checked;
+                    Warn("Не удалось изменить настройку автозапуска.");
+                }
             };
             test = ActionButton("Проверить", CheckClicked, Surface.Secondary, Glyph.Pulse, 15);
             connect = ActionButton("Подключить", ConnectClicked, Surface.Main, Glyph.Power, 16);
@@ -119,6 +236,37 @@ namespace RelativeProxy
             Hint(chrome, "Связать Chrome с Desktop для языка, часового пояса и геолокации сайтов");
             restore.TabIndex = 14;
             restore.ForeColor = Theme.Hint;
+            trayAction = new ToolStripMenuItem("Подключить", null, (s, e) => ConnectClicked());
+            trayProfiles = new ToolStripMenuItem("Профили");
+            tray = CreateTrayIcon();
+            wakeTimer = new System.Windows.Forms.Timer { Interval = 400 };
+            wakeTimer.Tick += (s, e) =>
+            {
+                if (wake.WaitOne(0))
+                    ShowWindow();
+                region.Tick();
+                ChromeColor();
+            };
+            ChromeColor();
+            wakeTimer.Start();
+            BindWindowEvents();
+            SetScheme(true);
+            SetStatus("OFF", "Отключено", "Для подключения Windows запросит права администратора.");
+            LoadSettings();
+            CheckPreviousSession();
+            RefreshButtons();
+            ActiveControl = usingSavedLogin || needsRecovery ? (Control)connect : host;
+            if (minimized)
+                Shown += (s, e) => BeginInvoke(new Action(Hide));
+            built = true;
+            ResumeLayout(true);
+            PerformLayout();
+        }
+
+        /// <summary>Создать значок приложения и меню команд подключения.</summary>
+        /// <returns>Значок с настроенным контекстным меню.</returns>
+        NotifyIcon CreateTrayIcon()
+        {
             var menu = new ContextMenuStrip
             {
                 ShowImageMargin = false,
@@ -129,8 +277,6 @@ namespace RelativeProxy
                 Padding = new Padding(Px(4))
             };
             menu.Items.Add("Открыть Relative Proxy", null, (s, e) => ShowWindow());
-            trayAction = new ToolStripMenuItem("Подключить", null, (s, e) => ConnectClicked());
-            trayProfiles = new ToolStripMenuItem("Профили");
             trayProfiles.DropDown.BackColor = Theme.Box;
             trayProfiles.DropDown.Renderer = new ToolStripProfessionalRenderer(new TrayPalette());
             menu.Opening += (s, e) => FillProfiles();
@@ -144,18 +290,14 @@ namespace RelativeProxy
                 if (!(item is ToolStripSeparator))
                     item.Padding = new Padding(Px(8), Px(6), Px(8), Px(6));
             }
-            tray = new NotifyIcon { Icon = Icon, Text = Program.Title, ContextMenuStrip = menu, Visible = true };
-            tray.DoubleClick += (s, e) => ShowWindow();
-            wakeTimer = new System.Windows.Forms.Timer { Interval = 400 };
-            wakeTimer.Tick += (s, e) =>
-            {
-                if (wake.WaitOne(0))
-                    ShowWindow();
-                region.Tick();
-                ChromeColor();
-            };
-            ChromeColor();
-            wakeTimer.Start();
+            var icon = new NotifyIcon { Icon = Icon, Text = Program.Title, ContextMenuStrip = menu, Visible = true };
+            icon.DoubleClick += (s, e) => ShowWindow();
+            return icon;
+        }
+
+        /// <summary>Настроить скрытие окна и защиту поля пароля при потере фокуса.</summary>
+        void BindWindowEvents()
+        {
             FormClosing += (s, e) =>
             {
                 if (e.CloseReason == CloseReason.UserClosing && !exitRequested)
@@ -165,10 +307,18 @@ namespace RelativeProxy
                 }
             };
             Deactivate += (s, e) => secret.Reveal(false);
-            VisibleChanged += (s, e) => { if (!Visible) { secret.Reveal(false); journalWindow?.Hide(); } };
-            SetScheme(true);
-            SetStatus("OFF", "Отключено", "Для подключения Windows запросит права администратора.");
-            LoadSettings();
+            VisibleChanged += (s, e) =>
+            {
+                if (Visible)
+                    return;
+                secret.Reveal(false);
+                journalWindow?.Hide();
+            };
+        }
+
+        /// <summary>Предупредить о блокировке, оставшейся после предыдущего сеанса.</summary>
+        void CheckPreviousSession()
+        {
             try
             {
                 if (Guard.Installed())
@@ -178,18 +328,10 @@ namespace RelativeProxy
                     SetStatus("RECOVER", "Обнаружена блокировка", "Если туннель запущен в другом сеансе, отключите его там. После сбоя нажмите «Восстановить сеть».");
                 }
             }
-            catch { /* The worker verifies WFP again with admin rights. */ }
-            RefreshButtons();
-            ActiveControl = usingSavedLogin || needsRecovery ? (Control)connect : host;
-            if (minimized)
-                Shown += (s, e) => BeginInvoke(new Action(Hide));
-            built = true;
-            ResumeLayout(true);
-            PerformLayout();
+            catch { /* Сетевой процесс повторит проверку WFP с правами администратора. */ }
         }
 
-        // Design units are converted once at the edges of each row. Labels use
-        // their field bounds and controls sharing a row never own the same pixels.
+        /// <summary>Обновить цвет индикатора связи с браузером.</summary>
         void ChromeColor()
         {
             var color = region.Ready ? Theme.Mint : region.Connected ? Theme.Sky : Theme.Soft;
@@ -197,6 +339,7 @@ namespace RelativeProxy
                 chrome.ForeColor = color;
         }
 
+        /// <summary>Открыть окно настройки Chrome.</summary>
         void ShowChrome()
         {
             using (var window = new ChromeWindow(region))
@@ -204,6 +347,7 @@ namespace RelativeProxy
             ChromeColor();
         }
 
+        /// <summary>Показать или активировать окно журнала.</summary>
         void ShowJournal()
         {
             if (journalWindow == null || journalWindow.IsDisposed)
@@ -214,12 +358,14 @@ namespace RelativeProxy
             journalWindow.BringToFront();
         }
 
+        /// <summary>Показать условия выбора протокола прокси.</summary>
         void ProtocolHelp()
         {
             string note = protocolTip.Length > 0 ? protocolTip + "\n\n" : "";
             Prompt.Tell(this, "HTTP или HTTPS?", note + "Протокол определяет, как клиент подключается к прокси. Для HTTPS серверу нужны TLS и действительный сертификат.\n\nЧерез HTTP-прокси можно открывать HTTPS-сайты. Логин и пароль самого прокси передаются без шифрования.");
         }
 
+        /// <summary>Объяснить работу блокировки для текущего режима.</summary>
         void GuardHelp()
         {
             if (plan.Split)
@@ -230,6 +376,7 @@ namespace RelativeProxy
             Prompt.Tell(this, "Блокировка при обрыве", "TCP-соединения и системные DNS-запросы идут через прокси. UDP блокируется, кроме служебных исключений.\n\nПри обрыве прямой доступ остаётся закрытым. Отключение вручную снимает блокировку. После перезагрузки Windows защиту нужно включить заново.");
         }
 
+        /// <summary>Закрыть текущее уведомление.</summary>
         void DismissNotice()
         {
             if (notice != null)
@@ -240,6 +387,7 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Вернуть главное окно из трея и активировать его.</summary>
         void ShowWindow()
         {
             DismissNotice();
@@ -252,12 +400,16 @@ namespace RelativeProxy
             BringToFront();
         }
 
+        /// <summary>Показать предупреждение в главном окне.</summary>
+        /// <param name="message">Пояснение для пользователя.</param>
         void Warn(string message)
         {
             ShowWindow();
             Prompt.Tell(this, "Внимание", message, Notice.Caution);
         }
 
+        /// <summary>Подтвердить смену протокола для сохранённого входа.</summary>
+        /// <param name="secure">Признак подключения по HTTPS.</param>
         void ChooseProtocol(bool secure)
         {
             if (isBusy || tls == secure)
@@ -276,6 +428,8 @@ namespace RelativeProxy
             SetScheme(secure);
         }
 
+        /// <summary>Отметить выбранный протокол в форме.</summary>
+        /// <param name="secure">Признак подключения по HTTPS.</param>
         void SetScheme(bool secure)
         {
             tls = secure;
@@ -285,6 +439,10 @@ namespace RelativeProxy
             https.AccessibleName = secure ? "HTTPS, выбран" : "HTTPS";
         }
 
+        /// <summary>Согласовать статус подключения в окне, трее и расширении.</summary>
+        /// <param name="tag">Код состояния.</param>
+        /// <param name="title">Краткий заголовок.</param>
+        /// <param name="text">Пояснение.</param>
         void SetStatus(string tag, string title, string text)
         {
             region.SetTunnel(tag == "ONLINE");
@@ -304,19 +462,25 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Обновить доступность команд и расположение элементов.</summary>
         void RefreshButtons()
         {
             RefreshNavigation();
+            RefreshLoginControls();
+            RefreshConnectionActions();
+            PerformLayout();
+            Invalidate();
+        }
+
+        /// <summary>Обновить поля входа и подсказки протокола.</summary>
+        void RefreshLoginControls()
+        {
             bool locked = isBusy || usingSavedLogin;
             foreach (var input in new[] { host, port, user, pass })
                 input.ReadOnly = locked;
             remember.Enabled = !locked;
             http.Enabled = https.Enabled = !isBusy;
-            protocolTip = isBusy
-                ? (session == null ? "Смена протокола доступна после завершения операции." :
-                   isDisconnecting ? "Дождитесь отключения туннеля." : "Для смены протокола отключите туннель.")
-                : usingSavedLogin ? "Для смены протокола нажмите «Изменить»."
-                : saved != null ? "Введите логин и пароль. Стрелка отменяет изменения." : "";
+            protocolTip = ProtocolHint();
             string tip = usingSavedLogin ? "Для смены протокола понадобятся логин и пароль." : "";
             hints.SetToolTip(http, tip.Length > 0 ? tip : "До HTTP-прокси пароль передаётся без шифрования");
             hints.SetToolTip(https, tip.Length > 0 ? tip : "Для прокси с поддержкой TLS");
@@ -329,19 +493,42 @@ namespace RelativeProxy
             edit.ForeColor = usingSavedLogin ? Theme.Mint : Theme.Soft;
             Hint(edit, usingSavedLogin ? "Изменить HTTP/HTTPS, адрес, порт или данные входа" : "Вернуть сохранённый вход");
             edit.Enabled = forget.Enabled = !isBusy;
+        }
+
+        /// <summary>Определить причину ограничения выбора протокола.</summary>
+        /// <returns>Текст подсказки или пустая строка.</returns>
+        string ProtocolHint()
+        {
+            if (isBusy && session == null)
+                return "Смена протокола доступна после завершения операции.";
+            if (isBusy)
+                return isDisconnecting ? "Дождитесь отключения туннеля." : "Для смены протокола отключите туннель.";
+            if (usingSavedLogin)
+                return "Для смены протокола нажмите «Изменить».";
+            return saved != null ? "Введите логин и пароль. Стрелка отменяет изменения." : "";
+        }
+
+        /// <summary>Согласовать команды подключения в окне и трее.</summary>
+        void RefreshConnectionActions()
+        {
             restore.Enabled = !isBusy;
             test.Enabled = !isBusy && !needsRecovery;
             bool active = session != null;
             connect.Enabled = !isDisconnecting && (!isBusy || active);
-            connect.Text = isDisconnecting ? "Отключаем…" : active ? "Отключить и вернуть сеть" : needsRecovery ? "Восстановить сеть" : "Подключить";
+            if (isDisconnecting)
+                connect.Text = "Отключаем…";
+            else if (active)
+                connect.Text = "Отключить и вернуть сеть";
+            else
+                connect.Text = needsRecovery ? "Восстановить сеть" : "Подключить";
             connect.Style = needsRecovery ? Surface.Caution : Surface.Main;
             connect.IconGlyph = needsRecovery ? Glyph.Undo : Glyph.Power;
             trayAction.Enabled = connect.Enabled;
             trayAction.Text = connect.Text;
-            PerformLayout();
-            Invalidate();
         }
 
+        /// <summary>Освободить таймеры, окна и значок приложения.</summary>
+        /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing)

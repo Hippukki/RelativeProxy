@@ -3,6 +3,11 @@ package app.relativeproxy
 import android.app.AlertDialog
 import android.widget.LinearLayout
 
+/**
+ * Показать список профилей и команды добавления.
+ *
+ * @param body Контейнер экрана.
+ */
 internal fun Main.renderProfiles(body: LinearLayout) =
     with(body) {
         note("Выберите профиль для подключения или редактирования.")
@@ -16,6 +21,12 @@ internal fun Main.renderProfiles(body: LinearLayout) =
         add(button("Сканировать QR") { scan() }, top = 10)
     }
 
+/**
+ * Предложить выбор, изменение или удаление профиля.
+ *
+ * @param index Номер записи.
+ * @param profile Выбранный профиль.
+ */
 private fun Main.showProfileActions(index: Int, profile: Profile) {
     val actions = arrayOf("Выбрать", "Изменить", "Удалить")
     secureDialog(

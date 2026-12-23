@@ -5,14 +5,38 @@ using JsonObject = System.Collections.Generic.Dictionary<string, object>;
 
 namespace RelativeProxy
 {
+    /// <summary>Сборщик конфигурации sing-box для Windows.</summary>
     internal static partial class TunnelConfig
     {
+        /// <summary>Имя виртуального адаптера Windows.</summary>
         public const string Adapter = "RelativeProxy";
-        public const string V4 = "172.30.217.1", V6 = "fd8a:f279:64be::1", Dns = "172.30.217.2";
-        public const string Resolver = "1.1.1.1", ResolverName = "cloudflare-dns.com";
+
+        /// <summary>Локальный IPv4-адрес туннеля.</summary>
+        public const string V4 = "172.30.217.1";
+
+        /// <summary>Локальный IPv6-адрес туннеля.</summary>
+        public const string V6 = "fd8a:f279:64be::1";
+
+        /// <summary>Виртуальный адрес DNS в туннеле.</summary>
+        public const string Dns = "172.30.217.2";
+
+        /// <summary>Адрес удалённого DNS и проверки выхода.</summary>
+        public const string Resolver = "1.1.1.1";
+
+        /// <summary>Имя сервера для проверки сертификата DNS.</summary>
+        public const string ResolverName = "cloudflare-dns.com";
+
+        /// <summary>Метка выхода через прокси.</summary>
         const string ProxyOutbound = "upstream";
+
+        /// <summary>Метка прямого выхода.</summary>
         const string DirectOutbound = "direct";
 
+        /// <summary>Сформировать конфигурацию ядра для подключения.</summary>
+        /// <param name="profile">Проверенный профиль.</param>
+        /// <param name="proxyAddress">Фиксированный IP-адрес сервера.</param>
+        /// <param name="plan">Правила или <see langword="null"/> для полного туннеля.</param>
+        /// <returns>JSON в UTF-8 с данными входа для стандартного ввода ядра.</returns>
         public static byte[] Build(Profile profile, IPAddress proxyAddress, TrafficPlan plan = null)
         {
             if (!Profile.Allowed(proxyAddress))
@@ -36,9 +60,13 @@ namespace RelativeProxy
                 "dns", BuildDns(resolver, plan), "route", plan.Split ? SplitRoutes(plan) : FullRoutes()));
         }
 
+        /// <summary>Сформировать правило перехвата DNS.</summary>
+        /// <returns>Правило для TCP и UDP на порту 53.</returns>
         static JsonObject DnsRule() =>
             Obj("network", new[] { "udp", "tcp" }, "port", 53, "action", "hijack-dns");
 
+        /// <summary>Направить весь поддерживаемый трафик через прокси.</summary>
+        /// <returns>Правила полного туннеля.</returns>
         static JsonObject FullRoutes()
         {
             var rules = new[]

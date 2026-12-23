@@ -1,12 +1,18 @@
+/** @file Хранилище профилей и правил в IndexedDB текущего профиля Chrome. */
 "use strict";
 
 // Только фоновый обработчик расширения. Профили и правила хранятся как один зашифрованный пакет.
 // Ключ хранится в том же профиле. Доступ к профилю позволяет использовать ключ.
+/** Хранилище данных самостоятельного режима. */
 const vault = (() => {
   const storeName = "credentials";
   const slot = "proxy";
   const encoder = new TextEncoder();
 
+  /**
+   * Открыть базу и при первом запуске создать хранилище.
+   * @returns {Promise<IDBDatabase>} Подключение к IndexedDB.
+   */
   function open() {
     return new Promise((resolve, reject) => {
       const request = indexedDB.open("proxy-login", 1);
@@ -17,6 +23,12 @@ const vault = (() => {
   }
 
   // Дожидаемся фиксации транзакции. Шифрование выполняется вне транзакции.
+  /**
+   * Выполнить операцию и дождаться фиксации транзакции.
+   * @param {IDBTransactionMode} mode Режим доступа.
+   * @param {Function} operation Функция создания запроса.
+   * @returns {Promise} Результат запроса после фиксации.
+   */
   async function access(mode, operation) {
     const db = await open();
     try {
@@ -31,6 +43,11 @@ const vault = (() => {
     }
   }
 
+  /**
+   * Зашифровать и сохранить единый пакет настроек.
+   * @param {Object} bundle Профили, правила и параметры расширения.
+   * @returns {Promise<void>} Завершение записи.
+   */
   async function save(bundle) {
     const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, [
       "encrypt",
@@ -45,6 +62,11 @@ const vault = (() => {
       plain.fill(0);
     }
   }
+
+  /**
+   * Прочитать и расшифровать настройки браузера.
+   * @returns {Promise<Object>} Сохранённый пакет или начальные настройки.
+   */
   async function read() {
     const entry = await access("readonly", (store) => store.get(slot));
     if (!entry)

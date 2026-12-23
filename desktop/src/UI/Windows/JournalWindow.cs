@@ -6,15 +6,35 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
+    /// <summary>Окно последних событий сеанса.</summary>
     internal sealed class JournalWindow : AppWindow
     {
+        /// <summary>Источник локальных событий.</summary>
         readonly Journal journal;
+
+        /// <summary>Поле просмотра и выделения текста.</summary>
         readonly TextBox records;
-        readonly AppButton showFile, copy;
+
+        /// <summary>Кнопка показа файла в проводнике.</summary>
+        readonly AppButton showFile;
+
+        /// <summary>Кнопка копирования видимых записей.</summary>
+        readonly AppButton copy;
+
+        /// <summary>Таймер чтения журнала.</summary>
         readonly Timer timer = new Timer { Interval = 800 };
+
+        /// <summary>Признак неполной записи на диск.</summary>
         bool failed;
+
+        /// <summary>Число тактов до возврата подписи кнопки.</summary>
         int feedback;
+
+        /// <summary>Снимок текста, доступный для копирования.</summary>
         string view = "";
+
+        /// <summary>Создать окно просмотра журнала.</summary>
+        /// <param name="source">Журнал текущего сеанса.</param>
         public JournalWindow(Journal source) : base(680, 534, Theme.Scale(680, 584))
         {
             journal = source;
@@ -46,6 +66,8 @@ namespace RelativeProxy
             timer.Tick += (s, e) => UpdateView();
             timer.Start();
         }
+
+        /// <summary>Скопировать отображаемые записи.</summary>
         void Copy()
         {
             try
@@ -57,8 +79,13 @@ namespace RelativeProxy
                 copy.Text = "Скопировано";
                 copy.IconGlyph = Glyph.Done;
             }
-            catch { Prompt.Tell(this, "Буфер обмена занят", "Повторите копирование или откройте файл журнала.", Notice.Caution); }
+            catch
+            {
+                Prompt.Tell(this, "Буфер обмена занят", "Повторите копирование или откройте файл журнала.", Notice.Caution);
+            }
         }
+
+        /// <summary>Открыть папку и выделить файл журнала.</summary>
         void ShowFile()
         {
             try
@@ -70,8 +97,14 @@ namespace RelativeProxy
                 {
                 }
             }
-            catch { Prompt.Tell(this, "Файл недоступен", "Скопируйте события из окна или проверьте папку %LOCALAPPDATA%\\RelativeProxy\\Logs.", Notice.Caution); }
+            catch
+            {
+                Prompt.Tell(this, "Файл недоступен", "Скопируйте события из окна или проверьте папку %LOCALAPPDATA%\\RelativeProxy\\Logs.",
+                 Notice.Caution);
+            }
         }
+
+        /// <summary>Обновить записи, сохранив текущее выделение пользователя.</summary>
         void UpdateView()
         {
             if (feedback > 0 && --feedback == 0)
@@ -94,6 +127,9 @@ namespace RelativeProxy
             records.ScrollToCaret();
             copy.Enabled = view.Length > 0;
         }
+
+        /// <summary>Нарисовать рамку и состояние записи на диск.</summary>
+        /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -106,6 +142,9 @@ namespace RelativeProxy
                 "Журнал хранится только на этом компьютере.",
                 Area(26, 414, 628, 42), failed ? Theme.Amber : Theme.Hint, 13 * scale);
         }
+
+        /// <summary>Освободить таймер просмотра.</summary>
+        /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing && timer != null)

@@ -5,8 +5,10 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
+/// <remarks>Проверки протокола используют потоки в памяти.</remarks>
 internal partial class Runner
 {
+    /// <summary>Проверить обмен настройками, сообщениями и командой остановки.</summary>
     static void CheckSessionProtocol()
     {
         var originalProfile = Sample();

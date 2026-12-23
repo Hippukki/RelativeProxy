@@ -4,18 +4,38 @@ import java.net.InetAddress
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Android's VPN interface and the sing-box inbound must agree on both address families.
+/** Общие параметры интерфейса Android и входящего адаптера sing-box. */
 internal object Tun {
+    /** Максимальный размер пакета в байтах. */
     const val MTU = 1400
+
+    /** Локальный адрес IPv4. */
     const val IPV4 = "172.30.217.1"
+
+    /** Длина префикса IPv4. */
     const val IPV4_PREFIX = 30
+
+    /** Локальный адрес IPv6. */
     const val IPV6 = "fd8a:f279:64be::1"
+
+    /** Длина префикса IPv6. */
     const val IPV6_PREFIX = 126
+
+    /** Адрес виртуального DNS в туннеле. */
     const val DNS = "172.30.217.2"
 }
 
+/** Адрес удалённого DNS и проверки выхода. */
 internal const val RESOLVER = "1.1.1.1"
 
+/**
+ * Сформировать конфигурацию VPN для sing-box.
+ *
+ * @param profile Проверенный профиль.
+ * @param ip Выбранный адрес прокси.
+ * @param plan Правила маршрутизации.
+ * @return JSON с параметрами подключения и маршрутами.
+ */
 fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
     require(legalIp(ip))
     val upstream =
@@ -61,6 +81,12 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
         .toString()
 }
 
+/**
+ * Настроить удалённый DNS и виртуальные адреса доменов.
+ *
+ * @param domains Домены в порядке приоритета.
+ * @return Раздел DNS для ядра.
+ */
 private fun buildDns(domains: List<Rule>): JSONObject {
     val remote =
         obj(
@@ -100,6 +126,14 @@ private fun buildDns(domains: List<Rule>): JSONObject {
     return dns
 }
 
+/**
+ * Упорядочить системные, доменные и прикладные правила.
+ *
+ * @param defaultProxy Маршрут по умолчанию.
+ * @param domainLevels Домены по убыванию точности.
+ * @param apps Активные приложения Android.
+ * @return Раздел маршрутов с резервным направлением.
+ */
 private fun buildRoutes(
     defaultProxy: Boolean,
     domainLevels: Collection<List<Rule>>,
@@ -108,7 +142,7 @@ private fun buildRoutes(
     val routes = mutableListOf<JSONObject>()
     routes.addSystemRules()
     if (domainLevels.isNotEmpty()) {
-        // Match known names first, then retry after inspecting connections to cached IPs.
+        // Второй проход учитывает имена, распознанные при подключении по адресу из кеша.
         val domainRules = domainLevels.flatMap { routeRules("domain_suffix", it) }
         routes.addAll(domainRules)
         routes.addSniffRules()
@@ -118,7 +152,7 @@ private fun buildRoutes(
 
     val fallbackProxy = defaultProxy || apps.any { it.proxy }
     if (!defaultProxy && fallbackProxy) {
-        // Unknown package names fall through to the proxy.
+        // Если пакет не удалось определить, сохраняем маршрут через прокси.
         routes.rule("package_name_regex" to ".+", "action" to "route", "outbound" to "direct")
     }
     if (fallbackProxy) routes.rule("network" to "udp", "action" to "reject")
@@ -130,10 +164,16 @@ private fun buildRoutes(
     )
 }
 
+/**
+ * Добавить правило ядра.
+ *
+ * @param fields Поля условия и действия.
+ */
 private fun MutableList<JSONObject>.rule(vararg fields: Pair<String, Any>) {
     add(obj(*fields))
 }
 
+/** Добавить перехват DNS и маршрут контрольного запроса. */
 private fun MutableList<JSONObject>.addSystemRules() {
     rule("port" to 53, "network" to JSONArray(listOf("tcp", "udp")), "action" to "hijack-dns")
     rule("network" to "icmp", "action" to "reject")
@@ -146,6 +186,13 @@ private fun MutableList<JSONObject>.addSystemRules() {
     )
 }
 
+/**
+ * Сгруппировать назначения и запретить UDP для проксируемой группы.
+ *
+ * @param key Поле сопоставления ядра.
+ * @param group Правила одинакового приоритета.
+ * @return Последовательность действий ядра.
+ */
 private fun routeRules(key: String, group: List<Rule>) =
     buildList<JSONObject> {
         for ((proxy, list) in group.groupBy { it.proxy }.toSortedMap(reverseOrder())) {
@@ -159,6 +206,7 @@ private fun routeRules(key: String, group: List<Rule>) =
         }
     }
 
+/** Добавить определение домена по протоколу для адресов из кеша. */
 private fun MutableList<JSONObject>.addSniffRules() {
     rule(
         "network" to "tcp",

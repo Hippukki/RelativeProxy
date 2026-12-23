@@ -1,72 +1,38 @@
 using System;
-using System.Net;
-using System.Runtime.InteropServices;
-using System.Security.Authentication;
-using System.Threading;
 
 namespace RelativeProxy
 {
-    internal enum RouteResult
-    {
-        Ready, WaitingForRoutes, Dns, Tcp, Tls, TlsHandshake, LocalError
-    }
-
-    internal static class RouteCheck
-    {
-        [DllImport("iphlpapi.dll", ExactSpelling = true)]
-        static extern uint GetBestInterface(uint address, out uint index);
-        [DllImport("iphlpapi.dll", ExactSpelling = true)]
-        static extern uint ConvertInterfaceIndexToLuid(uint index, out ulong luid);
-
-        // These are the two IPv4 destinations used by the existing health check.
-        // Querying the local routing table does not send any traffic.
-        internal static ulong InterfaceFor(string destination)
-        {
-            uint index;
-            ulong luid;
-            uint address = BitConverter.ToUInt32(IPAddress.Parse(destination).GetAddressBytes(), 0);
-            if (GetBestInterface(address, out index) != 0 || ConvertInterfaceIndexToLuid(index, out luid) != 0)
-                return 0;
-            return luid;
-        }
-
-        public static RouteResult Run(ulong tunnel, CancellationToken cancel)
-        {
-            return Evaluate(tunnel, InterfaceFor, () => Probe.CheckDns(cancel), () => Probe.CheckTls(cancel));
-        }
-
-        internal static RouteResult Evaluate(ulong tunnel, Func<string, ulong> route, Func<bool> dns, Func<bool> tls)
-        {
-            try
-            {
-                if (tunnel == 0 || route(TunnelConfig.Dns) != tunnel || route(TunnelConfig.Resolver) != tunnel)
-                    return RouteResult.WaitingForRoutes;
-                if (!dns())
-                    return RouteResult.Dns;
-                if (route(TunnelConfig.Resolver) != tunnel)
-                    return RouteResult.WaitingForRoutes;
-                return tls() ? RouteResult.Ready : RouteResult.Tls;
-            }
-            catch (AuthenticationException) { return RouteResult.TlsHandshake; }
-            catch (System.Net.Sockets.SocketException) { return RouteResult.Tcp; }
-            catch (TimeoutException) { return RouteResult.Tcp; }
-            catch (System.IO.IOException) { return RouteResult.Tls; }
-            catch (OperationCanceledException) { throw; }
-            catch { return RouteResult.LocalError; }
-        }
-    }
-
-    // One instance per tunnel. Uses elapsed milliseconds, independent of the PC clock.
+    /// <summary>Планировщик проверок доступности туннеля.</summary>
     internal sealed class ConnectionHealth
     {
+        /// <summary>Период ожидания готовности маршрутов в миллисекундах.</summary>
         const int StartupMs = 15000;
-        const int NormalMs = 60000, RetryMs = 15000;
+
+        /// <summary>Интервал штатных проверок в миллисекундах.</summary>
+        const int NormalMs = 60000;
+
+        /// <summary>Интервал повторных проверок при сбое в миллисекундах.</summary>
+        const int RetryMs = 15000;
+
+        /// <summary>Признак начального ожидания маршрутов.</summary>
         bool starting = true;
+
+        /// <summary>Число неудачных проб при запуске.</summary>
         int failures;
+
+        /// <summary>Срок следующей проверки от начала наблюдения в миллисекундах.</summary>
         public long NextMs { get; private set; }
+
+        /// <summary>Текущий код состояния для главного окна.</summary>
         public string Code { get; private set; }
+
+        /// <summary>Пояснение к результату последней проверки.</summary>
         public string Message { get; private set; }
 
+        /// <summary>Обновить состояние и назначить следующую проверку.</summary>
+        /// <param name="result">Результат пробы.</param>
+        /// <param name="now">Время от запуска в миллисекундах.</param>
+        /// <returns>Истина при изменении кода или сообщения.</returns>
         public bool Record(RouteResult result, long now)
         {
             string code, text;

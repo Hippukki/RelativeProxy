@@ -15,41 +15,42 @@ using Microsoft.Win32.SafeHandles;
 
 namespace RelativeProxy
 {
-    internal sealed class Exclusive : IDisposable
-    {
-        readonly Mutex gate;
-        public Exclusive()
-        {
-            gate = new Mutex(false, @"Global\RelativeProxy-894d411c-389f-4f89-9308-62cc4cce5905");
-            try
-            {
-                if (!gate.WaitOne(0))
-                    throw new DisplayError("Туннель уже используется. Отключите его в работающей копии.", EventId.AlreadyRunning);
-            }
-            catch (AbandonedMutexException) { }
-        }
-
-        public void Dispose()
-        {
-            gate.ReleaseMutex();
-            gate.Dispose();
-        }
-    }
-
-    // One instance of the same executable runs elevated for a single session.
-    // The UI owns the pipe. Both peers verify the OS-reported peer PID.
+    /// <summary>Координатор сеанса между главным окном и сетевым процессом.</summary>
+    /// <remarks>Перед передачей профиля обе стороны сверяют идентификаторы процессов.</remarks>
     internal sealed class Session
     {
+        /// <summary>Путь к исполняемому файлу клиента.</summary>
         internal static readonly string Exe = Assembly.GetExecutingAssembly().Location;
+
+        /// <summary>Префикс имени канала сеанса.</summary>
         const string Prefix = "RelativeProxy-";
+
+        /// <summary>Блокировка доступа к каналу и признаку остановки.</summary>
         readonly object sync = new object();
+
+        /// <summary>Канал активного сетевого процесса.</summary>
         NamedPipeServerStream channel;
+
+        /// <summary>Признак запроса остановки до или после установки связи.</summary>
         bool stopRequested;
+
+        /// <summary>Получить PID клиента канала.</summary>
+        /// <param name="handle">Дескриптор сервера.</param>
+        /// <param name="pid">Полученный PID клиента.</param>
+        /// <returns>Истина при успешном запросе.</returns>
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle, out uint pid);
+
+        /// <summary>Получить PID сервера канала.</summary>
+        /// <param name="handle">Дескриптор клиента.</param>
+        /// <param name="pid">Полученный PID сервера.</param>
+        /// <returns>Истина при успешном запросе.</returns>
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle, out uint pid);
 
+        /// <summary>Запустить клиент с правами администратора.</summary>
+        /// <param name="arguments">Аргументы служебного режима.</param>
+        /// <returns>Запущенный процесс или <see langword="null"/> при отсутствии процесса.</returns>
         public static Process Elevate(string arguments)
         {
             return Process.Start(new ProcessStartInfo(Exe, arguments)
@@ -60,12 +61,15 @@ namespace RelativeProxy
             });
         }
 
+        /// <summary>Передать явную команду отключения.</summary>
+        /// <param name="channel">Поток команд сеанса.</param>
         static void SendStop(Stream channel)
         {
             channel.WriteByte(SessionProtocol.Stop);
             channel.Flush();
         }
 
+        /// <summary>Запросить однократное отключение туннеля.</summary>
         public void Disconnect()
         {
             lock (sync)
@@ -82,13 +86,19 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Установить связь с сетевым процессом и принимать сообщения до его остановки.</summary>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
         public void Run(Profile profile, TrafficPlan plan, Action<string, string> report)
         {
             string token = Guid.NewGuid().ToString("N");
             var acl = new PipeSecurity();
             acl.SetAccessRuleProtection(true, false);
-            acl.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
-            acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null), PipeAccessRights.ReadWrite, AccessControlType.Allow));
+            acl.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl,
+                AccessControlType.Allow));
+            acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+                PipeAccessRights.ReadWrite, AccessControlType.Allow));
             using (var pipe = new NamedPipeServerStream(Prefix + token, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
                 PipeOptions.Asynchronous, 8192, 8192, acl))
             {
@@ -122,12 +132,17 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Проверить родительский процесс и принять настройки сеанса.</summary>
+        /// <param name="pid">PID процесса интерфейса.</param>
+        /// <param name="token">Идентификатор канала.</param>
+        /// <returns>Код завершения сетевого процесса.</returns>
         public static int Worker(int pid, string token)
         {
             Guid nonce;
             if (pid <= 0 || !Guid.TryParseExact(token, "N", out nonce))
                 return 3;
-            using (var pipe = new NamedPipeClientStream(".", Prefix + token, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
+            using (var pipe = new NamedPipeClientStream(".", Prefix + token, PipeDirection.InOut,
+                PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
             {
                 pipe.Connect(12000);
                 uint peer;
@@ -148,6 +163,12 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Подготовить блокировку и вести сеанс до команды остановки.</summary>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="stop">Задача чтения команды отключения.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
+        /// <returns>Ноль при штатной остановке, иначе код сбоя.</returns>
         static int RunWorker(Profile profile, TrafficPlan plan, Task<int> stop, Action<string, string> report)
         {
             bool armed = false;
@@ -168,23 +189,7 @@ namespace RelativeProxy
                     }
                     Guard.Arm(ip, profile.Port);
                     armed = true;
-                    try
-                    {
-                        report("GUARD", "Прямой выход закрыт. Проверяем вход на прокси…");
-                        var timing = stop.IsCompleted ? null : Probe.CheckProxy(profile, ip);
-                        if (!stop.IsCompleted)
-                        {
-                            report("AUTH", "Вход выполнен. Запускаем виртуальный адаптер…");
-                            Forward(profile, ip, plan, timing, stop, report);
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        if (!stop.IsCompleted)
-                        {
-                            HoldProtectionUntilStop(ex, stop, report);
-                        }
-                    }
+                    RunProtected(profile, ip, plan, stop, report);
                     if (stop.Result != SessionProtocol.Stop)
                         return 7;
                     Guard.Remove();
@@ -201,10 +206,44 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Проверить вход на прокси и запустить туннель при действующей блокировке.</summary>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <param name="ip">IP-адрес прокси.</param>
+        /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="stop">Задача чтения команды отключения.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
+        static void RunProtected(Profile profile, IPAddress ip, TrafficPlan plan, Task<int> stop,
+            Action<string, string> report)
+        {
+            try
+            {
+                report("GUARD", "Прямой выход закрыт. Проверяем вход на прокси…");
+                var timing = stop.IsCompleted ? null : Probe.CheckProxy(profile, ip);
+                if (!stop.IsCompleted)
+                {
+                    report("AUTH", "Вход выполнен. Запускаем виртуальный адаптер…");
+                    Forward(profile, ip, plan, timing, stop, report);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!stop.IsCompleted)
+                {
+                    HoldProtectionUntilStop(ex, stop, report);
+                }
+            }
+        }
+
+        /// <summary>Проверить доступность адаптера, адрес прокси и настройки ядра.</summary>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
+        /// <returns>Зафиксированный на сеанс IP-адрес прокси.</returns>
         static IPAddress CheckConfiguration(Profile profile, TrafficPlan plan, Action<string, string> report)
         {
             if (Engine.AdapterExists())
-                throw new DisplayError("Имя RelativeProxy занято сетевым адаптером. Проверьте другие запущенные копии.", EventId.AdapterBusy);
+                throw new DisplayError("Имя RelativeProxy занято сетевым адаптером. Проверьте другие запущенные копии.",
+                    EventId.AdapterBusy);
             report("STAGE", "Определяем адрес прокси и проверяем ядро…");
             var clock = Stopwatch.StartNew();
             var ip = profile.Resolve();
@@ -216,9 +255,13 @@ namespace RelativeProxy
             return ip;
         }
 
+        /// <summary>Контролировать блокировку после сбоя до явного отключения.</summary>
+        /// <param name="error">Ошибка операции.</param>
+        /// <param name="stop">Задача чтения команды отключения.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
         static void HoldProtectionUntilStop(Exception error, Task<int> stop, Action<string, string> report)
         {
-            // Never use a crash or a failed login as permission to unlock.
+            // После ошибки блокировка действует до явной команды отключения.
             report("TRACE", Diagnostic.FromException(error).Encode());
             bool? previous = null;
             do
@@ -236,7 +279,15 @@ namespace RelativeProxy
             while (!stop.Wait(5000));
         }
 
-        static void Forward(Profile profile, IPAddress ip, TrafficPlan plan, ProxyTiming timing, Task<int> stop, Action<string, string> report)
+        /// <summary>Запустить ядро и разрешить трафик по выбранным маршрутам.</summary>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <param name="ip">IP-адрес прокси.</param>
+        /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="timing">Результат измерения TCP при входе на прокси.</param>
+        /// <param name="stop">Задача чтения команды отключения.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
+        static void Forward(Profile profile, IPAddress ip, TrafficPlan plan, ProxyTiming timing,
+            Task<int> stop, Action<string, string> report)
         {
             using (var verified = plan.Split ? Engine.OpenVerified() : null)
             using (var engine = new Engine())
@@ -252,7 +303,16 @@ namespace RelativeProxy
             }
         }
 
-        static void MonitorTunnel(Engine engine, Profile profile, IPAddress ip, ProxyTiming timing, Task<int> stop, Action<string, string> report, ulong luid)
+        /// <summary>Контролировать ядро и фильтры во время фоновых проверок.</summary>
+        /// <param name="engine">Работающий процесс сетевого ядра.</param>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <param name="ip">IP-адрес прокси.</param>
+        /// <param name="timing">Результат измерения TCP при входе на прокси.</param>
+        /// <param name="stop">Задача чтения команды отключения.</param>
+        /// <param name="report">Обработчик кода и данных сообщения.</param>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        static void MonitorTunnel(Engine engine, Profile profile, IPAddress ip, ProxyTiming timing,
+            Task<int> stop, Action<string, string> report, ulong luid)
         {
             report("STARTING", "Проверяем маршруты Windows, DNS и TLS через туннель…");
             var watch = Stopwatch.StartNew();
@@ -277,21 +337,14 @@ namespace RelativeProxy
                         if (now >= nextGuard || (health != null && health.IsCompleted))
                         {
                             nextGuard = now + 2500;
-                            if (!Guard.Protected())
-                                throw new DisplayError("Фильтры Windows недоступны. Проверьте службу BFE и восстановите сеть.", EventId.WfpUnavailable);
-                            if (Engine.AdapterLuid() != luid)
-                                throw new DisplayError("Адаптер TUN недоступен. Требуется повторное подключение.", EventId.AdapterLost);
+                            VerifyProtection(luid);
                         }
                         if (health != null && health.IsCompleted)
                         {
                             var result = health.Status == TaskStatus.RanToCompletion ? health.Result : RouteResult.LocalError;
                             if (!stop.IsCompleted)
                             {
-                                bool changed = status.Record(result, now);
-                                report("TRACE", Diagnostic.Probe(result, now - probeStarted, status.NextMs - now).Encode());
-                                if (changed)
-                                    report(status.Code, status.Message);
-                                readings.Checked(result == RouteResult.Ready);
+                                PublishHealth(result, status, now, probeStarted, report, readings);
                             }
                             health = null;
                         }
@@ -308,6 +361,36 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Проверить наличие блокировки и исходного адаптера.</summary>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        static void VerifyProtection(ulong luid)
+        {
+            if (!Guard.Protected())
+                throw new DisplayError("Фильтры Windows недоступны. Проверьте службу BFE и восстановите сеть.", EventId.WfpUnavailable);
+            if (Engine.AdapterLuid() != luid)
+                throw new DisplayError("Адаптер TUN недоступен. Требуется повторное подключение.", EventId.AdapterLost);
+        }
+
+        /// <summary>Обновить состояние и передать результаты проверки.</summary>
+        /// <param name="result">Результат проверки.</param>
+        /// <param name="status">Планировщик проверок.</param>
+        /// <param name="now">Текущее время сеанса в миллисекундах.</param>
+        /// <param name="probeStarted">Начало проверки в миллисекундах.</param>
+        /// <param name="report">Получатель сообщений.</param>
+        /// <param name="readings">Координатор измерений.</param>
+        static void PublishHealth(RouteResult result, ConnectionHealth status, long now, long probeStarted,
+            Action<string, string> report, ConnectionReadings readings)
+        {
+            bool changed = status.Record(result, now);
+            report("TRACE", Diagnostic.Probe(result, now - probeStarted, status.NextMs - now).Encode());
+            if (changed)
+                report(status.Code, status.Message);
+            readings.Checked(result == RouteResult.Ready);
+        }
+
+        /// <summary>Подготовить пояснение к ошибке без раскрытия технических данных.</summary>
+        /// <param name="ex">Перехваченное исключение.</param>
+        /// <returns>Сообщение для пользователя.</returns>
         internal static string SafeMessage(Exception ex)
         {
             if (ex is DisplayError)

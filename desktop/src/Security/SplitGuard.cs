@@ -5,58 +5,57 @@ using System.Runtime.InteropServices;
 
 namespace RelativeProxy
 {
+    /// <remarks>В раздельном режиме исключения приложений устанавливаются на слое авторизации соединений.</remarks>
     internal static partial class Guard
     {
-        // Application identity exists at ALE_AUTH_CONNECT, not OUTBOUND_TRANSPORT.
+        /// <summary>Слой авторизации исходящих подключений IPv4.</summary>
         internal static readonly Guid Connect4 = new Guid("c38d57d1-05a7-4c33-904f-7fbceee60e82");
+
+        /// <summary>Слой авторизации исходящих подключений IPv6.</summary>
         internal static readonly Guid Connect6 = new Guid("4a72393b-319f-44bc-84c3-ba54dcb3b6b4");
+
+        /// <summary>Ключ идентификатора программы в WFP.</summary>
         internal static readonly Guid AppId = new Guid("d78e1e87-8644-4ea5-9437-d809ecefc971");
+
+        /// <summary>Структура сеанса WFP для Windows x64.</summary>
         [StructLayout(LayoutKind.Sequential)]
         struct SessionInfo
         {
+            /// <summary>Идентификатор сеанса.</summary>
             public Guid Key;
+
+            /// <summary>Название и описание сеанса.</summary>
             public Display Display;
-            public uint Flags, Timeout, Pid;
-            public IntPtr Sid, Username;
+
+            /// <summary>Флаги времени жизни сеанса.</summary>
+            public uint Flags;
+
+            /// <summary>Время ожидания блокировки транзакции в миллисекундах.</summary>
+            public uint Timeout;
+
+            /// <summary>Идентификатор процесса.</summary>
+            public uint Pid;
+
+            /// <summary>Идентификатор безопасности пользователя.</summary>
+            public IntPtr Sid;
+
+            /// <summary>Указатель на имя пользователя.</summary>
+            public IntPtr Username;
+
+            /// <summary>Признак сеанса режима ядра.</summary>
             public int Kernel;
         }
 
+        /// <summary>Запросить идентификатор приложения WFP.</summary>
+        /// <param name="path">Полный путь к программе.</param>
+        /// <param name="blob">Адрес буфера идентификатора.</param>
+        /// <returns>Ноль при успехе или код ошибки WFP.</returns>
         [DllImport("fwpuclnt.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
         static extern uint FwpmGetAppIdFromFileName0(string path, out IntPtr blob);
 
-        // Static denies survive a crash. Only the exception for the engine has
-        // dynamic lifetime and disappears when Windows closes the worker session.
-        sealed class EngineLease : IDisposable
-        {
-            IntPtr handle;
-            public void Start(string path)
-            {
-                if (Marshal.SizeOf(typeof(SessionInfo)) != 72 || Marshal.SizeOf(typeof(Blob)) != 16)
-                    throw new InvalidDataException("WFP session");
-                var buf = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SessionInfo)));
-                try
-                {
-                    Marshal.StructureToPtr(new SessionInfo { Flags = 1 }, buf, false);
-                    Check(FwpmEngineOpen0(IntPtr.Zero, 10, IntPtr.Zero, buf, out handle));
-                }
-                finally { Marshal.FreeHGlobal(buf); }
-                Check(FwpmTransactionBegin0(handle, 0));
-                try
-                {
-                    EngineRules(handle, path);
-                    Check(FwpmTransactionCommit0(handle));
-                }
-                catch { FwpmTransactionAbort0(handle); throw; }
-            }
-            public void Dispose()
-            {
-                if (handle == IntPtr.Zero)
-                    return;
-                FwpmEngineClose0(handle);
-                handle = IntPtr.Zero;
-            }
-        }
-
+        /// <summary>Разрешить сетевому ядру открывать исходящие соединения.</summary>
+        /// <param name="h">Дескриптор динамического сеанса.</param>
+        /// <param name="path">Путь к проверенному ядру.</param>
         static void EngineRules(IntPtr h, string path)
         {
             IntPtr id;
@@ -78,9 +77,14 @@ namespace RelativeProxy
             finally { FwpmFreeMemory0(ref id); }
         }
 
-        internal static Rule[] SplitPolicy(IPAddress ip, int port, ulong luid)
+        /// <summary>Перенести политику блокировки на слои авторизации приложений.</summary>
+        /// <param name="ip">IP-адрес прокси.</param>
+        /// <param name="port">Порт прокси.</param>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <returns>Набор правил для раздельной маршрутизации.</returns>
+        internal static GuardRule[] SplitPolicy(IPAddress ip, int port, ulong luid)
         {
-            var rules = new Rule[12];
+            var rules = new GuardRule[12];
             Policy(ip, port).CopyTo(rules, 0);
             TunnelRules(luid).CopyTo(rules, 10);
             foreach (var r in rules)
@@ -88,11 +92,15 @@ namespace RelativeProxy
             return rules;
         }
 
+        /// <summary>Атомарно заменить начальные фильтры и выдать ядру временное разрешение.</summary>
+        /// <param name="luid">Идентификатор TUN.</param>
+        /// <param name="ip">Адрес прокси.</param>
+        /// <param name="port">Порт прокси.</param>
+        /// <param name="engine">Полный путь к ядру.</param>
+        /// <returns>Сеанс, закрытие которого снимает исключение для ядра.</returns>
         public static IDisposable AllowSplit(ulong luid, IPAddress ip, int port, string engine)
         {
             var rules = SplitPolicy(ip, port, luid);
-            // Exchange the full-tunnel start-up filters for the ALE block and
-            // tunnel permits atomically. No physical route is opened on failure.
             Transaction(h =>
             {
                 if (!HasLayer(h) || !HasFilter(h, 1, Block) || !HasFilter(h, 2, Block))
@@ -107,15 +115,43 @@ namespace RelativeProxy
                 foreach (var r in rules)
                     Add(h, r);
             });
-            var lease = new EngineLease();
-            try
-            {
-                lease.Start(engine);
-                return lease;
-            }
-            catch { lease.Dispose(); throw; }
+            return AllowEngine(engine);
         }
 
+        /// <summary>Открыть динамический сеанс для временных разрешений ядра.</summary>
+        /// <param name="path">Путь к проверенному исполняемому файлу.</param>
+        /// <returns>Владелец сеанса на время работы ядра.</returns>
+        static EngineLease AllowEngine(string path)
+        {
+            int size = Marshal.SizeOf(typeof(SessionInfo));
+            if (size != 72 || Marshal.SizeOf(typeof(Blob)) != 16)
+                throw new InvalidDataException("WFP session");
+
+            var handle = IntPtr.Zero;
+            try
+            {
+                var buffer = Marshal.AllocHGlobal(size);
+                try
+                {
+                    Marshal.StructureToPtr(new SessionInfo { Flags = 1 }, buffer, false);
+                    Check(FwpmEngineOpen0(IntPtr.Zero, 10, IntPtr.Zero, buffer, out handle));
+                }
+                finally { Marshal.FreeHGlobal(buffer); }
+
+                Transaction(handle, session => EngineRules(session, path));
+                return new EngineLease(handle);
+            }
+            catch
+            {
+                if (handle != IntPtr.Zero)
+                    FwpmEngineClose0(handle);
+                throw;
+            }
+        }
+
+        /// <summary>Проверить раздельные маршруты с обязательным откатом.</summary>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <param name="path">Полный путь к сетевому ядру.</param>
         public static void CheckSplit(ulong luid, string path)
         {
             var h = Open();

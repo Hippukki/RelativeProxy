@@ -7,8 +7,13 @@ using System.Text;
 
 namespace RelativeProxy
 {
+    /// <summary>Сериализатор JSON для настроек ядра и пакетов переноса.</summary>
+    /// <remarks>Явная запись словарей сохраняет объекты JSON при работе с .NET Framework 4.8.</remarks>
     internal static class JsonData
     {
+        /// <summary>Собрать объект из пар ключей и значений.</summary>
+        /// <param name="entries">Чередующиеся строковые ключи и значения.</param>
+        /// <returns>Словарь свойств объекта.</returns>
         public static Dictionary<string, object> Obj(params object[] entries)
         {
             var obj = new Dictionary<string, object>();
@@ -17,10 +22,14 @@ namespace RelativeProxy
             return obj;
         }
 
+        /// <summary>Сериализовать значение в UTF-8.</summary>
+        /// <param name="value">Дерево данных.</param>
+        /// <returns>Байты JSON без метки порядка байтов.</returns>
         public static byte[] Encode(object value) => Encoding.UTF8.GetBytes(Json(value));
 
-        // Framework 4.8 serializes dictionaries stored in an object as arrays of pairs.
-        // Write the fixed container shapes here and let the built-in serializer escape every string.
+        /// <summary>Записать значение JSON с экранированием строк.</summary>
+        /// <param name="value">Строка, число, логическое значение, словарь или массив.</param>
+        /// <returns>Текст JSON.</returns>
         static string Json(object value)
         {
             if (value is string)

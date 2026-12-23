@@ -1,3 +1,4 @@
+/** @file Проверки команд Chrome, сообщений моста и смены региона. */
 "use strict";
 const vm = require("node:vm");
 const fs = require("node:fs");
@@ -6,6 +7,12 @@ const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const test = require("node:test");
 const assert = require("node:assert/strict");
+
+/**
+ * Прочитать файл клиента.
+ * @param {string} file Путь относительно desktop.
+ * @returns {string} Содержимое файла.
+ */
 const read = (file) => fs.readFileSync(path.join(__dirname, "..", file), "utf8");
 const manifest = JSON.parse(read("extension/manifest.json"));
 const host = JSON.parse(read("bridge/host.json"));
@@ -33,20 +40,45 @@ const jp = {
   accuracy: 35000,
 };
 const tab = { id: 2, url: "https://site.test/" };
+
+/**
+ * Подготовить имитацию события Chrome.
+ * @returns {Object} Регистрация и вызов обработчиков.
+ */
 function event() {
   const handlers = [];
   return {
+    /**
+     * Зарегистрировать тестовый обработчик.
+     * @param {Function} f Функция подписчика.
+     */
     addListener(f) {
       handlers.push(f);
     },
+
+    /**
+     * Передать событие всем подписчикам.
+     * @param {...unknown} args Аргументы события.
+     */
     emit(...args) {
       for (const f of handlers) f(...args);
     },
   };
 }
+
+/**
+ * Дождаться завершения очереди фоновых событий.
+ * @returns {Promise<void>} Завершение нескольких циклов обработки.
+ */
 async function settle() {
   for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
 }
+
+/**
+ * Создать изолированный фоновый обработчик расширения.
+ * @param {boolean} [stale=false] Оставить регистрации от прошлого запуска.
+ * @returns {Object} Состояние и команды тестового браузера.
+ */
 function worker(stale = false) {
   const state = {
     scripts: stale ? [{ id: "region-position" }, { id: "region-page" }] : [],
@@ -66,11 +98,19 @@ function worker(stale = false) {
       onInstalled: event(),
       onStartup: event(),
       onMessage: event(),
+
+      /**
+       * Открыть подмену канала Desktop.
+       * @param {string} name Зарегистрированное имя моста.
+       * @returns {Object} Порт тестового клиента.
+       */
       connectNative(name) {
         assert.equal(name, host.name);
         const port = {
           onMessage: event(),
           onDisconnect: event(),
+
+          /** Сообщить о закрытии порта. */
           disconnect() {
             port.onDisconnect.emit();
           },
@@ -81,20 +121,47 @@ function worker(stale = false) {
     },
     alarms: {
       onAlarm: event(),
+
+      /**
+       * Получить тестовое расписание.
+       * @returns {Promise<Object>} Параметры таймера.
+       */
       async get() {
         return state.alarm;
       },
+
+      /**
+       * Запомнить расписание подключения.
+       * @param {string} name Имя таймера.
+       * @param {Object} opt Настройки таймера.
+       * @returns {Promise<void>} Завершение записи.
+       */
       async create(name, opt) {
         state.alarm = { name, ...opt };
       },
     },
     action: {
+      /**
+       * Запомнить подпись значка.
+       * @param {Object} arg Новая подпись.
+       * @returns {Promise<void>} Завершение обновления.
+       */
       async setBadgeText(arg) {
         state.badge = arg.text;
       },
+
+      /**
+       * Принять запрос изменения цвета значка.
+       * @returns {Promise<void>} Завершение обработки.
+       */
       async setBadgeBackgroundColor() {},
     },
     declarativeNetRequest: {
+      /**
+       * Проверить замену правил сессии.
+       * @param {Object} arg Наборы удаляемых и новых правил.
+       * @returns {Promise<void>} Завершение замены.
+       */
       async updateSessionRules(arg) {
         assert.equal(arg.removeRuleIds[0], 1201);
         assert.equal(arg.removeRuleIds.length, 129);
@@ -103,13 +170,30 @@ function worker(stale = false) {
       },
     },
     scripting: {
+      /**
+       * Выбрать зарегистрированные скрипты.
+       * @param {Object} filter Запрошенные идентификаторы.
+       * @returns {Promise<Object[]>} Активные регистрации.
+       */
       async getRegisteredContentScripts({ ids }) {
         assert.equal(ids.length, 258);
         return state.scripts;
       },
+
+      /**
+       * Снять тестовые регистрации.
+       * @param {Object} filter Идентификаторы скриптов.
+       * @returns {Promise<void>} Завершение операции.
+       */
       async unregisterContentScripts({ ids }) {
         state.scripts = state.scripts.filter((x) => !ids.includes(x.id));
       },
+
+      /**
+       * Добавить скрипты в тестовый браузер.
+       * @param {Object[]} items Регистрации.
+       * @returns {Promise<void>} Завершение регистрации.
+       */
       async registerContentScripts(items) {
         assert.equal(state.scripts.length, 0);
         state.registered++;
@@ -117,15 +201,31 @@ function worker(stale = false) {
         if (state.block) await state.block;
         state.scripts = structuredClone(items);
       },
+
+      /**
+       * Заменить настройки тестовых скриптов.
+       * @param {Object[]} items Новые регистрации.
+       * @returns {Promise<void>} Завершение обновления.
+       */
       async updateContentScripts(items) {
         state.registered++;
         state.scripts = structuredClone(items);
       },
+
+      /**
+       * Запомнить запрос на применение скрипта.
+       * @param {Object} call Параметры выполнения.
+       * @returns {Promise<void>} Завершение обработки.
+       */
       async executeScript(call) {
         state.calls.push(call);
       },
     },
     tabs: {
+      /**
+       * Получить вкладки тестового окна.
+       * @returns {Promise<Object[]>} Открытые вкладки.
+       */
       async query() {
         return [
           tab,
@@ -142,16 +242,36 @@ function worker(stale = false) {
     {
       chrome,
       URL,
+
+      /**
+       * Зарегистрировать управляемый таймер.
+       * @param {Function} fn Обработчик.
+       * @param {number} ms Задержка в миллисекундах.
+       * @returns {number} Номер таймера.
+       */
       setTimeout(fn, ms) {
         state.timers.set(++timer, { fn, ms });
         return timer;
       },
+
+      /**
+       * Удалить таймер по номеру.
+       * @param {number} n Номер таймера.
+       */
       clearTimeout(n) {
         state.timers.delete(n);
       },
     },
     { timeout: 3000 },
   );
+
+  /**
+   * Передать обработчику сообщение тестовой вкладки.
+   * @param {string} type Тип сообщения.
+   * @param {Object} [sender] Параметры отправителя.
+   * @param {string} [url] Адрес документа.
+   * @returns {unknown} Синхронный ответ.
+   */
   function send(type, sender = {}, url) {
     let output;
     chrome.runtime.onMessage.emit(
@@ -375,6 +495,12 @@ test("Popup checks actual tab language and timezone only on demand and handles r
       name,
       {
         dataset: {},
+
+        /**
+         * Сохранить обработчик тестового элемента.
+         * @param {string} type Имя события.
+         * @param {Function} fn Обработчик.
+         */
         addEventListener(type, fn) {
           this[type] = fn;
         },
@@ -387,16 +513,29 @@ test("Popup checks actual tab language and timezone only on demand and handles r
     response = { status: "ready", locale: "nl-NL", zone: "Europe/Amsterdam", country: "NL" };
   const chrome = {
     runtime: {
+      /**
+       * Получить заданный ответ фонового процесса.
+       * @returns {Promise<Object>} Состояние региона.
+       */
       async sendMessage() {
         return response;
       },
     },
     tabs: {
+      /**
+       * Вернуть активную тестовую вкладку.
+       * @returns {Promise<Object[]>} Список вкладок.
+       */
       async query() {
         return [tab];
       },
     },
     scripting: {
+      /**
+       * Проверить аргументы запроса страницы.
+       * @param {Object} call Параметры выполнения.
+       * @returns {Promise<Object[]>} Смоделированный результат сравнения.
+       */
       async executeScript({ target, args, world, func }) {
         assert.equal(target.tabId, 2);
         assert.equal(world, "MAIN");

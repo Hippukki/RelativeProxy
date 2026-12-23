@@ -1,3 +1,4 @@
+/** @file Генерация и проверка локальных справочников стран и часовых поясов. */
 "use strict";
 
 // Перед началом загрузки страницы Chrome умеет запускать только файлы из расширения.
@@ -6,10 +7,24 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const dir = path.join(__dirname, "../extension/data");
+
+/**
+ * Построить содержимое файла с единственной константой.
+ * @param {string} key Вид справочника.
+ * @param {string} value Код страны или имя зоны.
+ * @returns {string} Исходный текст скрипта.
+ */
 function source(key, value) {
   return 'globalThis[Symbol.for("relative.browser.' + key + '")] = ' + JSON.stringify(value) + ";\n";
 }
+
+/** Создать локальные скрипты по данным системного справочника зон. */
 function generate() {
+  /**
+   * Прочитать файл системной базы часовых поясов.
+   * @param {string} name Имя файла.
+   * @returns {string[]} Строки файла.
+   */
   const read = (name) => fs.readFileSync("/usr/share/zoneinfo/" + name, "utf8").split("\n");
   const countries = new Set(
     read("iso3166.tab")
@@ -34,6 +49,7 @@ function generate() {
   }
 }
 
+/** Сверить имена файлов и значения констант в обоих справочниках. */
 function verify() {
   assert.deepEqual(fs.readdirSync(dir).sort(), ["country", "zone"]);
   for (const key of ["country", "zone"]) {

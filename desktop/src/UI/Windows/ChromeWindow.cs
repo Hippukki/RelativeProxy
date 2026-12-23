@@ -1,16 +1,37 @@
-using System;
 using System.Drawing;
 using System.Windows.Forms;
 
 namespace RelativeProxy
 {
+    /// <summary>Окно настройки связи с расширением Chrome.</summary>
     internal sealed class ChromeWindow : AppWindow
     {
+        /// <summary>Координатор публикации региона.</summary>
         readonly ChromeRegion region;
-        readonly AppButton toggle, copyPath, copyAddress;
+
+        /// <summary>Кнопка переключения связи.</summary>
+        readonly AppButton toggle;
+
+        /// <summary>Кнопка копирования пути расширения.</summary>
+        readonly AppButton copyPath;
+
+        /// <summary>Кнопка копирования адреса настроек Chrome.</summary>
+        readonly AppButton copyAddress;
+
+        /// <summary>Таймер обновления состояния.</summary>
         readonly Timer timer = new Timer { Interval = 500 };
+
+        /// <summary>Оставшееся число тактов показа подтверждения.</summary>
         int feedback;
-        string lastTitle, lastDetail;
+
+        /// <summary>Последний показанный заголовок.</summary>
+        string lastTitle;
+
+        /// <summary>Последнее показанное пояснение.</summary>
+        string lastDetail;
+
+        /// <summary>Создать окно настройки расширения.</summary>
+        /// <param name="link">Координатор связи с Chrome.</param>
         public ChromeWindow(ChromeRegion link) : base(536, 498, Theme.Scale(620, 584))
         {
             region = link;
@@ -37,6 +58,8 @@ namespace RelativeProxy
             };
             timer.Start();
         }
+
+        /// <summary>Обновить подписи при изменении связи.</summary>
         void RefreshState()
         {
             string title = region.Title, detail = region.Detail;
@@ -49,6 +72,9 @@ namespace RelativeProxy
             AccessibleDescription = title + ". " + detail;
             Invalidate();
         }
+
+        /// <summary>Поместить в буфер путь или адрес настроек.</summary>
+        /// <param name="folder">Истина для папки расширения, ложь для адреса настроек.</param>
         void Copy(bool folder)
         {
             try
@@ -58,8 +84,14 @@ namespace RelativeProxy
                 copyAddress.Text = folder ? "Адрес" : "Готово";
                 feedback = 4;
             }
-            catch { Prompt.Tell(this, "Буфер обмена занят", "Повторите копирование или откройте папку extension вручную.", Notice.Caution); }
+            catch
+            {
+                Prompt.Tell(this, "Буфер обмена занят", "Повторите копирование или откройте папку extension вручную.",
+                 Notice.Caution);
+            }
         }
+
+        /// <summary>Запросить согласие при включении и изменить состояние связи.</summary>
         void Change()
         {
             bool add = !region.Enabled;
@@ -72,15 +104,30 @@ namespace RelativeProxy
                 region.SetEnabled(add);
                 RefreshState();
             }
-            catch { Prompt.Tell(this, "Связь не изменена", "Проверьте, что рядом с программой есть папки bridge и extension, а настройки Chrome доступны для записи.", Notice.Caution); }
+            catch
+            {
+                Prompt.Tell(this, "Связь не изменена", "Проверьте, что рядом с программой есть папки bridge и extension, а настройки Chrome доступны для записи.",
+                 Notice.Caution);
+            }
         }
+
+        /// <summary>Нарисовать шаг инструкции.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="y">Верхняя граница шага.</param>
+        /// <param name="index">Номер шага.</param>
+        /// <param name="title">Заголовок.</param>
+        /// <param name="body">Пояснение.</param>
         void Step(Graphics g, int y, int index, string title, string body)
         {
             Theme.Circle(g, Px(40), Px(y + 12), Px(13), Theme.Raised);
-            Theme.Write(g, index.ToString(), Area(27, y - 1, 26, 26), Theme.Mint, 13 * scale, true, Theme.Row | TextFormatFlags.HorizontalCenter);
+            Theme.Write(g, index.ToString(), Area(27, y - 1, 26, 26), Theme.Mint, 13 * scale,
+                true, Theme.Row | TextFormatFlags.HorizontalCenter);
             Theme.Write(g, title, Area(66, y - 2, 320, 24), Theme.Text, 14 * scale, true);
             Theme.Write(g, body, Area(66, y + 21, 322, 22), Theme.Soft, 13 * scale);
         }
+
+        /// <summary>Нарисовать состояние и инструкцию по настройке.</summary>
+        /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -98,6 +145,9 @@ namespace RelativeProxy
             Theme.Write(g, "Выберите «С Desktop» в расширении. Подключите прокси на ПК и обновите вкладки.",
                 Area(26, 360, 484, 52), Theme.Soft, 14 * scale, false, Theme.Wrap);
         }
+
+        /// <summary>Остановить таймер окна настройки.</summary>
+        /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing)

@@ -12,15 +12,35 @@ import java.net.SocketAddress
 import javax.imageio.ImageIO
 import org.json.JSONObject
 
+/** Тестовый сокет обмена с Desktop на локальном компьютере. */
 private class LocalSocket : Socket() {
+    /**
+     * Перенаправить тестовый адрес эмулятора на локальный порт.
+     *
+     * @param endpoint Адрес из приглашения.
+     * @param timeout Время ожидания в миллисекундах.
+     */
     override fun connect(endpoint: SocketAddress, timeout: Int) {
         require((endpoint as InetSocketAddress).address.hostAddress == "10.0.2.2")
         super.connect(InetSocketAddress("127.0.0.1", endpoint.port), timeout)
     }
 }
 
+/**
+ * Проверить приоритет доменов и резервное направление.
+ *
+ * @param profile Тестовый профиль.
+ * @param plan Исходные правила.
+ */
 private fun checkRoutes(profile: Profile, plan: Rules) {
     val endpoint = InetAddress.getByName("192.0.2.3")
+
+    /**
+     * Собрать раздел маршрутов для сравнения.
+     *
+     * @param rules Проверяемый план.
+     * @return Раздел маршрутов ядра.
+     */
     fun routeFor(rules: Rules) = JSONObject(config(profile, endpoint, rules)).getJSONObject("route")
 
     val route = routeFor(plan)
@@ -56,6 +76,11 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
     check(mapped.mapped(setOf("com.android.chrome")) == mapped)
 }
 
+/**
+ * Проверить изменения профилей и правил на границах лимитов.
+ *
+ * @param profile Тестовый профиль.
+ */
 private fun checkEdits(profile: Profile) {
     val original = BundleV1(listOf(profile))
     val second = profile.copy(name = "Home")
@@ -86,6 +111,12 @@ private fun checkEdits(profile: Profile) {
     check(atLimit.change(app, previous = atLimit.items.first()).rules.items.size == 128)
 }
 
+/**
+ * Проверить конфигурацию после импорта с компьютера.
+ *
+ * @param profile Переданный профиль.
+ * @param rules Правила после сопоставления приложений.
+ */
 private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
     val configuration = JSONObject(config(profile, InetAddress.getByName("192.0.2.3"), rules))
     val raw = configuration.getJSONObject("route").getJSONArray("rules")
@@ -108,6 +139,11 @@ private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
     check(app.getString("outbound") == "upstream" && "player.exe" !in configuration.toString())
 }
 
+/**
+ * Выполнить проверки модели и обмена с Desktop.
+ *
+ * @param args Необязательные пути к тестовой сборке и изображению QR-кода.
+ */
 fun main(args: Array<String>) {
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")
     checkEdits(profile)

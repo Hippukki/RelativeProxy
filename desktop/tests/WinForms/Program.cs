@@ -5,47 +5,18 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    // Test doubles keep the registry and modal dialogs out of the test process.
-    internal static class UserSettings
-    {
-        public static TrafficPlan Saved
-        {
-            get; private set;
-        }
-
-        public static void Save(TrafficPlan plan)
-        {
-            Saved = plan;
-        }
-    }
-
-    internal enum Notice
-    {
-        Information, Caution
-    }
-
-    internal static class Prompt
-    {
-        public static bool Confirm = true;
-        public static string LastMessage;
-
-        public static bool Ask(Form owner, string title, string text, string action, Notice type = Notice.Caution)
-        {
-            LastMessage = title;
-            return Confirm;
-        }
-
-        public static void Tell(Form owner, string title, string text, Notice type)
-        {
-            LastMessage = text;
-        }
-    }
-
+    /// <summary>Исполнитель тестов формы маршрутов WinForms.</summary>
     internal static class Program
     {
+        /// <summary>Заголовок тестового приложения.</summary>
         public const string Title = "Editor tests";
+
+        /// <summary>Число проверенных условий.</summary>
         private static int checks;
 
+        /// <summary>Проверить состояние формы.</summary>
+        /// <param name="condition">Ожидаемое условие.</param>
+        /// <param name="message">Пояснение при ошибке.</param>
         private static void Check(bool condition, string message)
         {
             if (!condition)
@@ -54,6 +25,10 @@ namespace RelativeProxy
             checks++;
         }
 
+        /// <summary>Открыть невидимое окно редактора.</summary>
+        /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="readOnly">Признак режима просмотра.</param>
+        /// <returns>Подготовленное окно для теста.</returns>
         private static RoutesWindow Open(TrafficPlan plan, bool readOnly = false)
         {
             var window = new RoutesWindow(plan, readOnly) { Opacity = 0 };
@@ -61,21 +36,35 @@ namespace RelativeProxy
             return window;
         }
 
+        /// <summary>Найти доступные на экране кнопки редактора.</summary>
+        /// <param name="window">Окно редактора.</param>
+        /// <returns>Видимые кнопки.</returns>
         private static IEnumerable<AppButton> Buttons(Form window)
         {
             return window.Controls.OfType<AppButton>().Where(button => button.Visible);
         }
 
+        /// <summary>Найти кнопку действия по подписи.</summary>
+        /// <param name="window">Окно редактора.</param>
+        /// <param name="label">Текст кнопки.</param>
+        /// <returns>Кнопка с указанным текстом.</returns>
         private static AppButton Button(Form window, string label)
         {
             return Buttons(window).Single(button => button.Text == label && button.IconGlyph != Glyph.Plus);
         }
 
+        /// <summary>Найти видимое поле редактора.</summary>
+        /// <param name="window">Окно редактора.</param>
+        /// <returns>Активное поле ввода.</returns>
         private static TextBox Input(Form window)
         {
             return window.Controls.OfType<ServerField>().Single(field => field.Visible).Input;
         }
 
+        /// <summary>Ввести правило и нажать кнопку добавления.</summary>
+        /// <param name="window">Окно редактора.</param>
+        /// <param name="text">Ввод пользователя.</param>
+        /// <param name="target">Название целевого списка.</param>
         private static void Add(Form window, string text, string target)
         {
             Input(window).Text = text;
@@ -83,6 +72,7 @@ namespace RelativeProxy
             Buttons(window).Single(button => button.IconGlyph == Glyph.Plus && button.Text == target).PerformClick();
         }
 
+        /// <summary>Проверить добавление, перенос и подтверждение правил.</summary>
         private static void CheckEditing()
         {
             using (var window = Open(TrafficPlan.All))
@@ -120,6 +110,8 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Проверить переходы страниц при изменении списков.</summary>
+        /// <param name="original">Исходный план маршрутов.</param>
         private static void CheckPaging(TrafficPlan original)
         {
             using (var window = Open(original))
@@ -138,6 +130,8 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Проверить запрет изменений при активном туннеле.</summary>
+        /// <param name="plan">Правила маршрутизации.</param>
         private static void CheckReadOnly(TrafficPlan plan)
         {
             using (var window = Open(plan, readOnly: true))
@@ -154,6 +148,7 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Проверить перенос и добавление на пределе числа правил.</summary>
         private static void CheckLimit()
         {
             var rules = Enumerable.Range(0, TrafficPlan.Limit).Select(i => new RouteEntry(false, true, i + ".example"));
@@ -168,6 +163,7 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Запустить тесты редактора с настройками в памяти.</summary>
         [STAThread]
         public static void Main()
         {

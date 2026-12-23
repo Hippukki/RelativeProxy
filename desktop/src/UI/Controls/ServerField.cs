@@ -5,17 +5,40 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
+    /// <summary>Поле ввода с подсказкой, значком и режимом скрытия пароля.</summary>
     internal sealed class ServerField : Panel
     {
+        /// <summary>Масштаб поля.</summary>
         readonly float scale;
+
+        /// <summary>Подсказка для пустого поля.</summary>
         readonly Label cue;
+
+        /// <summary>Значок назначения поля.</summary>
         readonly Glyph glyph;
+
+        /// <summary>Редактор пользовательского значения.</summary>
         public readonly TextBox Input;
+
+        /// <summary>Кнопка показа пароля.</summary>
         public readonly AppButton Eye;
+
+        /// <summary>Перевести размер макета в пиксели.</summary>
+        /// <param name="n">Размер в единицах макета.</param>
+        /// <returns>Размер с учётом масштаба.</returns>
         int Px(float n)
         {
             return (int)Math.Round(n * scale);
         }
+
+        /// <summary>Создать поле ввода.</summary>
+        /// <param name="s">Масштаб.</param>
+        /// <param name="label">Доступное имя поля.</param>
+        /// <param name="placeholder">Подсказка при отсутствии текста.</param>
+        /// <param name="maxLength">Ограничение длины текста.</param>
+        /// <param name="icon">Значок поля.</param>
+        /// <param name="width">Ширина поля.</param>
+        /// <param name="password">Признак ввода пароля.</param>
         public ServerField(float s, string label, string placeholder, int maxLength, Glyph icon, int width, bool password = false)
         {
             scale = s;
@@ -77,6 +100,9 @@ namespace RelativeProxy
             RefreshField();
             PerformLayout();
         }
+
+        /// <summary>Расположить редактор и кнопку показа пароля.</summary>
+        /// <param name="e">Сведения об изменении компоновки.</param>
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
@@ -88,6 +114,9 @@ namespace RelativeProxy
             if (Eye != null)
                 Eye.SetBounds(Width - Px(41), (Height - Px(32)) / 2, Px(32), Px(32));
         }
+
+        /// <summary>Переключить видимость символов пароля.</summary>
+        /// <param name="value">Признак показа открытого текста.</param>
         public void Reveal(bool value)
         {
             if (Eye == null)
@@ -98,6 +127,8 @@ namespace RelativeProxy
             Eye.IconGlyph = show ? Glyph.EyeOff : Glyph.Eye;
             Eye.AccessibleName = show ? "Скрыть пароль" : "Показать пароль";
         }
+
+        /// <summary>Обновить подсказку и оформление поля.</summary>
         void RefreshField()
         {
             cue.Visible = Input.TextLength == 0 && !Input.Focused && !Input.ReadOnly;
@@ -111,12 +142,18 @@ namespace RelativeProxy
             }
             Invalidate();
         }
+
+        /// <summary>Передать фокус редактору при нажатии на поле.</summary>
+        /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseDown(MouseEventArgs e)
         {
             if (!Input.ReadOnly)
                 Input.Focus();
             base.OnMouseDown(e);
         }
+
+        /// <summary>Нарисовать фон, рамку и значок поля.</summary>
+        /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -126,118 +163,6 @@ namespace RelativeProxy
             Theme.Rect(g, Theme.Frame(Width, Height, 1.5f * scale), 10 * scale, Theme.Box,
                 focus ? Theme.Mint : Input.ReadOnly ? Theme.Raised : Theme.Stroke, focus ? 1.5f * scale : scale);
             Theme.Symbol(g, glyph, Px(22), Height * .5f, Px(18), focus ? Theme.Mint : Theme.Hint);
-        }
-    }
-
-    internal sealed class Toggle : CheckBox
-    {
-        readonly float scale;
-        bool hover;
-        public Toggle(float uiScale, string label)
-        {
-            scale = uiScale;
-            AutoSize = false;
-            Text = label;
-            BackColor = Theme.Ink;
-            ForeColor = Theme.Soft;
-            Font = Theme.Font(14 * scale);
-            Cursor = Cursors.Hand;
-            DoubleBuffered = true;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
-        }
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            hover = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
-        protected override void OnGotFocus(EventArgs e)
-        {
-            base.OnGotFocus(e);
-            Invalidate();
-        }
-        protected override void OnLostFocus(EventArgs e)
-        {
-            base.OnLostFocus(e);
-            Invalidate();
-        }
-        protected override void OnCheckedChanged(EventArgs e)
-        {
-            Invalidate();
-            base.OnCheckedChanged(e);
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(BackColor);
-            var fill = Checked ? Theme.Mint : Theme.Rgb(59, 76, 98);
-            if (!Enabled)
-                fill = Theme.Mix(fill, Theme.Ink, .39f);
-            if (Enabled && hover)
-                fill = Theme.Mix(fill, Color.White, .14f);
-            float mid = Height / 2f;
-            Theme.Rect(g, new RectangleF(scale, mid - 10 * scale, 36 * scale, 20 * scale), 10 * scale, fill, Color.Transparent);
-            Theme.Circle(g, (Checked ? 27 : 11) * scale, mid, 7 * scale, Checked ? Theme.Deep : Theme.Text);
-            int x = (int)(47 * scale);
-            var textArea = new Rectangle(x, 0, Width - x, Height);
-            Theme.Write(g, Text, textArea, Enabled ? Theme.Soft : Theme.Hint,
-                Theme.FittedSize(g, Text, textArea.Width, 14 * scale, 12 * scale, false));
-            if (Focused && ShowFocusCues)
-                Theme.Rect(g, new RectangleF(1, 1, Width - 2, Height - 2), 6 * scale, Color.Transparent, Theme.Soft);
-        }
-    }
-
-    internal sealed class TrayPalette : ProfessionalColorTable
-    {
-        public override Color ToolStripDropDownBackground
-        {
-            get
-            {
-                return Theme.Box;
-            }
-        }
-        public override Color MenuBorder
-        {
-            get
-            {
-                return Theme.Stroke;
-            }
-        }
-        public override Color MenuItemSelected
-        {
-            get
-            {
-                return Theme.Raised;
-            }
-        }
-        public override Color MenuItemBorder
-        {
-            get
-            {
-                return Theme.Raised;
-            }
-        }
-        public override Color SeparatorDark
-        {
-            get
-            {
-                return Theme.Stroke;
-            }
-        }
-        public override Color SeparatorLight
-        {
-            get
-            {
-                return Theme.Box;
-            }
         }
     }
 }

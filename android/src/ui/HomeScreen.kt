@@ -4,6 +4,12 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 
+/**
+ * Построить экран подключения и текущих показателей.
+ *
+ * @param body Контейнер экрана.
+ * @return Поле счётчика при активном VPN или null.
+ */
 internal fun Main.renderHome(body: LinearLayout): TextView? =
     with(body) {
         var counter: TextView? = null
@@ -31,6 +37,14 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
         metrics.setPadding(dp(16), dp(11), dp(16), dp(12))
         metrics.background = shape()
         val metricsRow = metrics.add(row())
+
+        /**
+         * Добавить показатель соединения.
+         *
+         * @param title Заголовок.
+         * @param value Отображаемое значение.
+         * @param weight Доля доступной ширины.
+         */
         fun metric(title: String, value: String, weight: Float) {
             val metricColumn = metricsRow.add(column(), 0, weight = weight)
             metricColumn.add(label(title, 12, Hint))

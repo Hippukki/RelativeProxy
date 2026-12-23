@@ -7,22 +7,50 @@ using Microsoft.Win32;
 
 namespace RelativeProxy
 {
-    // Owned by the UI. No session credentials in this component. Fetch only
-    // when a paired Chrome has connected and the worker reports a verified exit.
+    /// <summary>Координатор получения и публикации региона для Chrome.</summary>
+    /// <remarks>Запрашивает регион только при подключённом расширении и подтверждённом выходе через прокси.</remarks>
     internal sealed class ChromeRegion : IDisposable
     {
+        /// <summary>Каталог установки Desktop.</summary>
         static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
+
+        /// <summary>Путь к манифесту Native Messaging.</summary>
         static readonly string Host = Path.Combine(Root, "bridge", "host.json");
+
+        /// <summary>Путь к исполняемому файлу моста.</summary>
         static readonly string Relay = Path.Combine(Root, "bridge", RegionWire.RelayName);
+
+        /// <summary>Каталог расширения Chrome.</summary>
         public static readonly string Extension = Path.Combine(Root, "extension");
+
+        /// <summary>Служба передачи региона подключённым браузерам.</summary>
         RegionPublisher publisher;
+
+        /// <summary>Последние сведения о выходе через прокси.</summary>
         ExitInfo exit;
-        bool online, failed;
+
+        /// <summary>Признак подтверждённой работы туннеля.</summary>
+        bool online;
+
+        /// <summary>Признак ошибки инициализации связи с Chrome.</summary>
+        bool failed;
+
+        /// <summary>Последний результат определения региона.</summary>
         RegionData data;
+
+        /// <summary>Выполняющийся запрос региона.</summary>
         Task<RegionData> request;
+
+        /// <summary>Источник отмены текущего запроса.</summary>
         CancellationTokenSource cancellation;
+
+        /// <summary>Время с момента получения результата.</summary>
         readonly Stopwatch age = new Stopwatch();
+
+        /// <summary>Активные правила для браузера.</summary>
         public TrafficPlan Plan = TrafficPlan.All;
+
+        /// <summary>Признак включённой публикации региона.</summary>
         public bool Enabled
         {
             get
@@ -30,6 +58,8 @@ namespace RelativeProxy
                 return publisher != null;
             }
         }
+
+        /// <summary>Признак подключения хотя бы одного моста.</summary>
         public bool Connected
         {
             get
@@ -37,6 +67,8 @@ namespace RelativeProxy
                 return publisher != null && publisher.Connected;
             }
         }
+
+        /// <summary>Признак готовности региона к использованию браузером.</summary>
         public bool Ready
         {
             get
@@ -44,6 +76,8 @@ namespace RelativeProxy
                 return Connected && data != null && data.Ready;
             }
         }
+
+        /// <summary>Краткое состояние связи для окна настроек.</summary>
         public string Title
         {
             get
@@ -69,6 +103,8 @@ namespace RelativeProxy
                 return "Определяем регион…";
             }
         }
+
+        /// <summary>Пояснение к состоянию связи.</summary>
         public string Detail
         {
             get
@@ -90,16 +126,23 @@ namespace RelativeProxy
                 return Ready ? "Регион передан в Chrome. Обновите открытые вкладки." : "Запрос через туннель. Сетевые настройки не меняются.";
             }
         }
+
+        /// <summary>Проверить путь к манифесту в реестре.</summary>
+        /// <returns>Истина, если зарегистрирована эта установка.</returns>
         static bool Registered()
         {
             using (var key = Registry.CurrentUser.OpenSubKey(RegionWire.RegistryKey))
                 return string.Equals(key?.GetValue("") as string, Host, StringComparison.OrdinalIgnoreCase);
         }
+
+        /// <summary>Проверить наличие манифестов и исполняемого файла моста.</summary>
         static void CheckFiles()
         {
             if (!File.Exists(Relay) || !File.Exists(Host) || !File.Exists(Path.Combine(Extension, "manifest.json")))
                 throw new FileNotFoundException();
         }
+
+        /// <summary>Восстановить связь с Chrome по записи в реестре.</summary>
         public ChromeRegion()
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
@@ -114,6 +157,9 @@ namespace RelativeProxy
             }
             catch { failed = true; }
         }
+
+        /// <summary>Изменить регистрацию моста и состояние публикации.</summary>
+        /// <param name="enable">Желаемое состояние связи.</param>
         public void SetEnabled(bool enable)
         {
             if (enable == Enabled)
@@ -127,7 +173,11 @@ namespace RelativeProxy
                     using (var key = Registry.CurrentUser.CreateSubKey(RegionWire.RegistryKey))
                         key.SetValue("", Host, RegistryValueKind.String);
                 }
-                catch { link.Dispose(); throw; }
+                catch
+                {
+                    link.Dispose();
+                    throw;
+                }
                 publisher = link;
                 failed = false;
             }
@@ -146,6 +196,9 @@ namespace RelativeProxy
             }
             Tick();
         }
+
+        /// <summary>Обновить доступность туннеля и сбросить устаревшие сведения.</summary>
+        /// <param name="active">Признак успешной проверки туннеля.</param>
         public void SetTunnel(bool active)
         {
             if (online == active)
@@ -154,6 +207,9 @@ namespace RelativeProxy
             exit = null;
             Reset();
         }
+
+        /// <summary>Сопоставить новый адрес выхода с сохранённым регионом.</summary>
+        /// <param name="current">Результат проверки выхода или <see langword="null"/> при отсутствии данных.</param>
         public void SetExit(ExitInfo current)
         {
             if (!online)
@@ -164,6 +220,8 @@ namespace RelativeProxy
             exit = current;
             Tick();
         }
+
+        /// <summary>Отменить запрос и очистить опубликованный регион.</summary>
         void Reset()
         {
             if (publisher != null)
@@ -178,6 +236,8 @@ namespace RelativeProxy
             data = null;
             age.Reset();
         }
+
+        /// <summary>Обработать изменение связи или завершение запроса региона.</summary>
         public void Tick()
         {
             if (!Enabled)
@@ -225,6 +285,8 @@ namespace RelativeProxy
                 age.Restart();
             }
         }
+
+        /// <summary>Прекратить публикацию и отменить запрос.</summary>
         public void Dispose()
         {
             Reset();

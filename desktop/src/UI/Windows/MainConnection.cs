@@ -4,14 +4,19 @@ using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
+    /// <remarks>Обработчики подключения согласуют состояние сетевого процесса с интерфейсом.</remarks>
     internal sealed partial class MainWindow
     {
+        /// <summary>Запросить подтверждение передачи данных входа по HTTP.</summary>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <returns>Истина для HTTPS или при согласии пользователя.</returns>
         bool Confirm(Profile profile)
         {
             return profile.Scheme != "http" || Prompt.Ask(this, "Подключение по HTTP",
                 "Логин и пароль прокси передаются без шифрования. Их могут прочитать при перехвате трафика между компьютером и сервером.", "Продолжить по HTTP");
         }
 
+        /// <summary>Проверить прокси без запуска туннеля.</summary>
         async void CheckClicked()
         {
             if (isBusy)
@@ -30,7 +35,11 @@ namespace RelativeProxy
                 journal.Add(new Diagnostic(EventId.TestOk, 0, timer.ElapsedMilliseconds));
                 SetStatus("TEST", "Прокси отвечает", "Прокси принял запрос CONNECT. Туннель отключён.");
             }
-            catch (Exception ex) { journal.Error(ex); SetStatus("ERROR", "Проверка не пройдена", Session.SafeMessage(ex)); }
+            catch (Exception ex)
+            {
+                journal.Error(ex);
+                SetStatus("ERROR", "Проверка не пройдена", Session.SafeMessage(ex));
+            }
             finally
             {
                 isBusy = false;
@@ -38,6 +47,10 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Применить сообщение сетевого процесса к интерфейсу.</summary>
+        /// <param name="kind">Код сообщения.</param>
+        /// <param name="message">Данные сообщения.</param>
+        /// <param name="profile">Профиль текущего подключения.</param>
         void UpdateSession(string kind, string message, Profile profile)
         {
             if (kind == "TRACE")
@@ -79,7 +92,11 @@ namespace RelativeProxy
                         {
                             SaveLogin(profile);
                         }
-                        catch { journal.Add(EventId.CredentialSaveFailed); Warn("Вход выполнен. Windows не удалось сохранить данные."); }
+                        catch
+                        {
+                            journal.Add(EventId.CredentialSaveFailed);
+                            Warn("Вход выполнен. Windows не удалось сохранить данные.");
+                        }
                         saveLoginOnSuccess = false;
                     }
                     SetStatus(kind, "Вход выполнен", message);
@@ -122,19 +139,14 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Выбрать действие подключения с учётом текущего сеанса.</summary>
         async void ConnectClicked()
         {
             if (!Enabled)
                 return;
             if (session != null)
             {
-                if (isDisconnecting)
-                    return;
-                journal.Add(EventId.UserDisconnect);
-                isDisconnecting = true;
-                RefreshButtons();
-                SetStatus("STAGE", "Отключение", "Завершаем сетевой процесс и снимаем блокировку.");
-                session.Disconnect();
+                RequestDisconnect();
                 return;
             }
             if (isBusy)
@@ -164,6 +176,26 @@ namespace RelativeProxy
             }
             if (!Confirm(profile))
                 return;
+            await StartSession(profile);
+        }
+
+        /// <summary>Запросить остановку текущего сеанса.</summary>
+        void RequestDisconnect()
+        {
+            if (isDisconnecting)
+                return;
+            journal.Add(EventId.UserDisconnect);
+            isDisconnecting = true;
+            RefreshButtons();
+            SetStatus("STAGE", "Отключение", "Завершаем сетевой процесс и снимаем блокировку.");
+            session.Disconnect();
+        }
+
+        /// <summary>Запустить сетевой процесс и обработать завершение подключения.</summary>
+        /// <param name="profile">Профиль прокси.</param>
+        /// <returns>Задача на весь срок работы сеанса.</returns>
+        async Task StartSession(Profile profile)
+        {
             isBusy = true;
             isDisconnecting = false;
             connection.BeginSession();
@@ -208,6 +240,7 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Запросить снятие оставшейся блокировки и обновить статус.</summary>
         async void RestoreClicked()
         {
             if (isBusy)
@@ -228,7 +261,11 @@ namespace RelativeProxy
                     SetStatus("RECOVER", "Не удалось восстановить сеть", "Завершите активный туннель или перезагрузите Windows.");
             }
             catch (Win32Exception w) when (w.NativeErrorCode == 1223) { journal.Add(EventId.ElevationCancelled); }
-            catch (Exception ex) { journal.Error(ex); Warn(Session.SafeMessage(ex)); }
+            catch (Exception ex)
+            {
+                journal.Error(ex);
+                Warn(Session.SafeMessage(ex));
+            }
             finally
             {
                 isBusy = false;
@@ -236,6 +273,7 @@ namespace RelativeProxy
             }
         }
 
+        /// <summary>Завершить клиент после подтверждённого отключения.</summary>
         void ExitClicked()
         {
             if (!Enabled || isDisconnecting)
@@ -249,7 +287,8 @@ namespace RelativeProxy
             {
                 ShowWindow();
                 var closing = session;
-                if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. Windows снова сможет подключаться к интернету напрямую.", "Отключить и выйти"))
+                if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. Windows снова сможет подключаться к интернету напрямую.",
+                    "Отключить и выйти"))
                     return;
                 if (session != closing || isDisconnecting)
                     return;

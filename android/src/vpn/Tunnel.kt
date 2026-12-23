@@ -18,30 +18,36 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
-data class Status(
-    val running: Boolean = false,
-    val title: String = "Отключено",
-    val ip: String = "—",
-    val country: String = "—",
-    val delay: String = "—",
-    val detail: String = "",
-)
-
+/** Служба управления VPN и сетевым ядром Android. */
 class Tunnel : VpnService() {
     companion object {
+        /** Действие остановки VPN. */
         const val STOP = "app.relativeproxy.STOP"
+
+        /** Идентификатор канала уведомлений. */
         private const val CHANNEL = "vpn"
+
+        /** Последнее опубликованное состояние VPN. */
         @Volatile
         var state = Status()
             private set
 
+        /** Источник показателей трафика текущего подключения. */
         @Volatile
         internal var meter: Meter? = null
             private set
 
+        /** Последовательный исполнитель операций VPN. */
         private val serial = Executors.newSingleThreadScheduledExecutor()
+
+        /** Признак завершённой настройки libbox. */
         private var initialized = false
 
+        /**
+         * Запустить службу или отправить ей команду остановки.
+         *
+         * @param context Контекст вызывающего компонента.
+         */
         fun toggle(context: Context) {
             val intent = Intent(context, Tunnel::class.java)
             if (state.running) context.startService(intent.setAction(STOP))
@@ -49,15 +55,36 @@ class Tunnel : VpnService() {
         }
     }
 
+    /** Адаптер сетевых функций Android. */
     private var platform: Platform? = null
+
+    /** Сервер управления ядром. */
     private var server: CommandServer? = null
+
+    /** Клиент подписки на статистику. */
     private var stats: CommandClient? = null
+
+    /** Дескриптор открытого VPN-интерфейса. */
     private var tunnel: ParcelFileDescriptor? = null
+
+    /** Запланированная проверка выхода. */
     private var monitor: ScheduledFuture<*>? = null
+
+    /** Адрес и порт для измерения задержки. */
     private var target: InetSocketAddress? = null
+
+    /** Признак начатой остановки службы. */
     @Volatile private var closing = false
+
+    /** Физическая сеть для передачи трафика VPN. */
     @Volatile private var underlying: Network? = null
 
+    /**
+     * Подготовить уведомление с командой отключения.
+     *
+     * @param text Текущее состояние подключения.
+     * @return Уведомление работающей службы.
+     */
     private fun notification(text: String): Notification {
         val content =
             PendingIntent.getActivity(
@@ -85,6 +112,11 @@ class Tunnel : VpnService() {
             .build()
     }
 
+    /**
+     * Обновить экран, уведомление и плитку VPN.
+     *
+     * @param status Новое состояние сеанса.
+     */
     private fun publish(status: Status) {
         if (closing && status.running) return
         state = status
@@ -93,6 +125,14 @@ class Tunnel : VpnService() {
         TileService.requestListeningState(this, ComponentName(this, Quick::class.java))
     }
 
+    /**
+     * Обработать команду запуска или остановки.
+     *
+     * @param intent Команда службы.
+     * @param flags Флаги Android.
+     * @param id Номер запроса запуска.
+     * @return Режим без автоматического перезапуска.
+     */
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
         if (intent?.action == STOP) {
             disconnect()
@@ -109,6 +149,7 @@ class Tunnel : VpnService() {
         return START_NOT_STICKY
     }
 
+    /** Загрузить профиль, запустить ядро и назначить проверку выхода. */
     private fun connect() {
         var failureMessage = "Проверьте сохранённый профиль."
         try {
@@ -147,11 +188,10 @@ class Tunnel : VpnService() {
         }
     }
 
+    /** Подготовить каталоги и однократно настроить libbox. */
     private fun initializeEngine() {
         if (initialized) return
-        // libbox 1.14.10 tries to persist its full configuration for crash reports.
-        // Reserve its snapshot path as a directory before any profile is handed to the
-        // engine.
+        // Каталог на месте файла отчёта не даёт libbox сохранить конфигурацию с паролем.
         val reserved = java.io.File(filesDir, "configuration.json")
         if (reserved.isFile) check(reserved.delete())
         check(reserved.isDirectory || reserved.mkdir())
@@ -169,6 +209,7 @@ class Tunnel : VpnService() {
         initialized = true
     }
 
+    /** Подписаться на суммарные счётчики трафика. */
     private fun startTrafficMeter() {
         runCatching {
             val trafficMeter = Meter()
@@ -186,6 +227,11 @@ class Tunnel : VpnService() {
         }
     }
 
+    /**
+     * Создать интерфейс VPN для двух семейств адресов.
+     *
+     * @return Открытый файловый дескриптор для ядра.
+     */
     internal fun openInterface(): Int {
         check(!closing && prepare(this) == null)
         val builder =
@@ -212,6 +258,11 @@ class Tunnel : VpnService() {
         return descriptor.fd
     }
 
+    /**
+     * Применить новую физическую сеть и запланировать проверку.
+     *
+     * @param network Доступная сеть или null при потере связи.
+     */
     internal fun networkChanged(network: Network?) {
         underlying = network
         serial.execute {
@@ -222,11 +273,17 @@ class Tunnel : VpnService() {
         }
     }
 
+    /**
+     * Заменить запланированную проверку выхода.
+     *
+     * @param seconds Задержка до проверки в секундах.
+     */
     private fun schedule(seconds: Long) {
         monitor?.cancel(false)
         if (!closing) monitor = serial.schedule({ probe() }, seconds, TimeUnit.SECONDS)
     }
 
+    /** Измерить задержку и обновить сведения о выходе. */
     private fun probe() {
         if (closing || tunnel == null) return
         val latency = measureProxyLatency(target)
@@ -247,12 +304,18 @@ class Tunnel : VpnService() {
         }
     }
 
+    /** Запросить однократное завершение VPN. */
     fun disconnect() {
         if (closing) return
         closing = true
         serial.execute { finishVpn("") }
     }
 
+    /**
+     * Освободить ресурсы сеанса и остановить службу.
+     *
+     * @param message Причина остановки или пустая строка.
+     */
     private fun finishVpn(message: String) {
         closing = true
         monitor?.cancel(false)
@@ -271,10 +334,12 @@ class Tunnel : VpnService() {
         stopSelf()
     }
 
+    /** Остановить VPN при отзыве разрешения. */
     override fun onRevoke() {
         disconnect()
     }
 
+    /** Завершить соединение при уничтожении службы. */
     override fun onDestroy() {
         disconnect()
         super.onDestroy()

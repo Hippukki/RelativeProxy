@@ -10,8 +10,14 @@ using System.Threading;
 
 namespace RelativeProxy
 {
+    /// <summary>Служба проверки прокси, DNS и TLS.</summary>
     internal static class Probe
     {
+        /// <summary>Установить TCP-соединение с прокси.</summary>
+        /// <param name="address">Адрес сервера.</param>
+        /// <param name="port">Порт сервера.</param>
+        /// <param name="timing">Сведения о задержке и локальном адресе.</param>
+        /// <returns>Подключённый TCP-клиент.</returns>
         static TcpClient Open(IPAddress address, int port, out ProxyTiming timing)
         {
             var client = new TcpClient(address.AddressFamily) { ReceiveTimeout = 7000, SendTimeout = 7000 };
@@ -24,9 +30,17 @@ namespace RelativeProxy
                 timing = new ProxyTiming((IPEndPoint)client.Client.LocalEndPoint, watch.ElapsedMilliseconds);
                 return client;
             }
-            catch { client.Dispose(); throw; }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
         }
 
+        /// <summary>Согласовать TLS и проверить сертификат сервера.</summary>
+        /// <param name="plain">Открытый транспортный поток.</param>
+        /// <param name="host">Ожидаемое имя узла.</param>
+        /// <returns>Аутентифицированный поток TLS.</returns>
         static SslStream Secure(Stream plain, string host)
         {
             var tls = new SslStream(plain, false);
@@ -36,6 +50,11 @@ namespace RelativeProxy
             return tls;
         }
 
+        /// <summary>Проверить авторизацию и поддержку CONNECT.</summary>
+        /// <param name="p">Проверяемый профиль.</param>
+        /// <param name="endpoint">Адрес прокси.</param>
+        /// <returns>Параметры первоначального TCP-соединения.</returns>
+        /// <exception cref="DisplayError">Проверка прокси завершилась ошибкой.</exception>
         public static ProxyTiming CheckProxy(Profile p, IPAddress endpoint)
         {
             try
@@ -48,51 +67,78 @@ namespace RelativeProxy
                         link = Secure(link, p.Host);
                     using (link)
                     {
-                        string basic = Convert.ToBase64String(Encoding.UTF8.GetBytes(p.User + ":" + p.Password));
-                        string target = TunnelConfig.Resolver + ":443";
-                        byte[] bytes = Encoding.ASCII.GetBytes("CONNECT " + target + " HTTP/1.1\r\nHost: " + target +
-                            "\r\nProxy-Authorization: Basic " + basic + "\r\n\r\n");
-                        try
-                        {
-                            link.Write(bytes, 0, bytes.Length);
-                            link.Flush();
-                        }
-                        finally { Array.Clear(bytes, 0, bytes.Length); }
-                        using (var reader = new StreamReader(link, Encoding.ASCII, false, 1024, true))
-                        {
-                            var s = new StringBuilder();
-                            var end = DateTime.UtcNow.AddSeconds(8);
-                            while (s.Length < 1024 && DateTime.UtcNow < end)
-                            {
-                                int c = reader.Read();
-                                if (c < 0 || c == 10)
-                                    break;
-                                s.Append((char)c);
-                            }
-                            var parts = s.ToString().Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-                            int code;
-                            if (parts.Length < 2 || !parts[0].StartsWith("HTTP/1.") || !int.TryParse(parts[1], out code))
-                                throw new DisplayError("Не удалось прочитать HTTP-ответ. Проверьте протокол и порт.", EventId.BadProxyResponse);
-                            if (code == 407)
-                                throw new DisplayError("Прокси отклонил вход (407). Проверьте логин, пароль и поддержку Basic.", EventId.ProxyRejected, 407);
-                            if (code < 200 || code >= 300)
-                                throw new DisplayError("CONNECT к 1.1.1.1:443 отклонён. Код HTTP " + code + ".", EventId.ProxyRejected, code >= 100 && code <= 599 ? code : 0);
-                        }
+                        SendConnect(link, p);
+                        CheckResponse(link);
                     }
                 }
                 return timing;
             }
             catch (DisplayError) { throw; }
-            catch (AuthenticationException) { throw new DisplayError("Проверка TLS не пройдена. Проверьте имя прокси и его сертификат.", EventId.ProxyTlsFailed); }
-            catch { throw new DisplayError("Прокси не ответил. Проверьте адрес, порт и протокол.", EventId.ProxyNoReply); }
+            catch (AuthenticationException)
+            {
+                throw new DisplayError(
+                "Проверка TLS не пройдена. Проверьте имя прокси и его сертификат.", EventId.ProxyTlsFailed);
+            }
+            catch
+            {
+                throw new DisplayError("Прокси не ответил. Проверьте адрес, порт и протокол.", EventId.ProxyNoReply);
+            }
         }
 
+        /// <summary>Отправить запрос CONNECT с авторизацией.</summary>
+        /// <param name="link">Поток подключения к прокси.</param>
+        /// <param name="p">Профиль подключения.</param>
+        static void SendConnect(Stream link, Profile p)
+        {
+            string basic = Convert.ToBase64String(Encoding.UTF8.GetBytes(p.User + ":" + p.Password));
+            string target = TunnelConfig.Resolver + ":443";
+            byte[] bytes = Encoding.ASCII.GetBytes("CONNECT " + target + " HTTP/1.1\r\nHost: " + target +
+                "\r\nProxy-Authorization: Basic " + basic + "\r\n\r\n");
+            try
+            {
+                link.Write(bytes, 0, bytes.Length);
+                link.Flush();
+            }
+            finally { Array.Clear(bytes, 0, bytes.Length); }
+        }
+
+        /// <summary>Прочитать строку статуса и проверить ответ на CONNECT.</summary>
+        /// <param name="link">Поток подключения к прокси.</param>
+        static void CheckResponse(Stream link)
+        {
+            using (var reader = new StreamReader(link, Encoding.ASCII, false, 1024, true))
+            {
+                var s = new StringBuilder();
+                var end = DateTime.UtcNow.AddSeconds(8);
+                while (s.Length < 1024 && DateTime.UtcNow < end)
+                {
+                    int c = reader.Read();
+                    if (c < 0 || c == 10)
+                        break;
+                    s.Append((char)c);
+                }
+                var parts = s.ToString().Trim().Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                int code;
+                if (parts.Length < 2 || !parts[0].StartsWith("HTTP/1.") || !int.TryParse(parts[1], out code))
+                    throw new DisplayError("Не удалось прочитать HTTP-ответ. Проверьте протокол и порт.", EventId.BadProxyResponse);
+                if (code == 407)
+                    throw new DisplayError("Прокси отклонил вход (407). Проверьте логин, пароль и поддержку Basic.",
+                        EventId.ProxyRejected, 407);
+                if (code < 200 || code >= 300)
+                    throw new DisplayError("CONNECT к 1.1.1.1:443 отклонён. Код HTTP " + code + ".",
+                        EventId.ProxyRejected, code >= 100 && code <= 599 ? code : 0);
+            }
+        }
+
+        /// <summary>Проверить ответ на запрос A через виртуальный DNS.</summary>
+        /// <param name="cancel">Сигнал отмены операции.</param>
+        /// <returns>Истина при получении корректного ответа с записями.</returns>
         public static bool CheckDns(CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();
             try
             {
-                // A cloudflare-dns.com
+                // Запрос A для cloudflare-dns.com.
                 var id = Guid.NewGuid().ToByteArray();
                 var packet = new List<byte> { id[0], id[1], 1, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
                 foreach (var label in TunnelConfig.ResolverName.Split('.'))
@@ -116,9 +162,16 @@ namespace RelativeProxy
                 }
                 return true;
             }
-            catch { cancel.ThrowIfCancellationRequested(); return false; }
+            catch
+            {
+                cancel.ThrowIfCancellationRequested();
+                return false;
+            }
         }
 
+        /// <summary>Проверить TLS через маршрут к контрольному адресу.</summary>
+        /// <param name="cancel">Сигнал отмены операции.</param>
+        /// <returns>Истина при успешной аутентификации сервера.</returns>
         public static bool CheckTls(CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();

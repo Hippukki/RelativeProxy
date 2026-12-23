@@ -1,3 +1,4 @@
+/** @file Посредник между запросом координат страницы и фоновым обработчиком. */
 "use strict";
 
 // Изолированный контекст. Сайт не может вызвать здесь Chrome API.
@@ -7,6 +8,12 @@
   globalThis[remove]?.();
   const eventName = "relative.browser-position-request";
   let active = true;
+
+  /**
+   * Повторно проверить разрешение и передать результат странице.
+   * @param {CustomEvent} event Запрос с идентификатором вызова.
+   * @returns {Promise<void>} Завершение обработки запроса.
+   */
   async function handle(event) {
     if (!active || typeof event.detail !== "string" || !/^-?\d{1,10}$/.test(event.detail)) return;
     const id = Number(event.detail);

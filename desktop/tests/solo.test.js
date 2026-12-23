@@ -1,9 +1,16 @@
+/** @file Проверки настроек, авторизации и переключения самостоятельного режима. */
 "use strict";
 const vm = require("node:vm"),
   fs = require("node:fs"),
   path = require("node:path"),
   test = require("node:test");
 const assert = require("node:assert/strict");
+
+/**
+ * Прочитать файл расширения.
+ * @param {string} name Имя ресурса.
+ * @returns {string} Содержимое файла.
+ */
 const read = (name) => fs.readFileSync(path.join(__dirname, "../extension", name), "utf8");
 const manifest = JSON.parse(read("manifest.json"));
 const profile = {
@@ -16,51 +23,114 @@ const profile = {
 };
 const valid = { country: "JP", zone: "Asia/Tokyo", latitude: 35, longitude: 140, accuracy: 10000 };
 const origin = "chrome-extension://test/";
+
+/**
+ * Подготовить событие с уникальными обработчиками.
+ * @returns {Object} Имитация события Chrome.
+ */
 function event() {
   const listeners = new Set();
   return {
+    /**
+     * Зарегистрировать тестовый обработчик.
+     * @param {Function} f Функция подписчика.
+     */
     addListener(f) {
       listeners.add(f);
     },
+
+    /**
+     * Вызвать подписчиков события.
+     * @param {...unknown} a Аргументы события.
+     * @returns {Array} Результаты обработчиков.
+     */
     emit(...a) {
       return [...listeners].map((f) => f(...a));
     },
   };
 }
+
+/**
+ * Создать тестовое хранилище в памяти.
+ * @returns {Object} Операции чтения, записи и удаления.
+ */
 function storage() {
   const state = {};
   return {
     state,
+
+    /**
+     * Прочитать тестовые настройки.
+     * @param {unknown} keys Ключ или список ключей.
+     * @returns {Promise<Object>} Выбранные настройки.
+     */
     async get(keys) {
       return Object.fromEntries([keys].flat().map((k) => [k, state[k]]));
     },
+
+    /**
+     * Запомнить копию настроек.
+     * @param {Object} o Изменяемые поля.
+     * @returns {Promise<void>} Завершение записи.
+     */
     async set(o) {
       Object.assign(state, structuredClone(o));
     },
+
+    /**
+     * Удалить тестовые записи.
+     * @param {unknown} keys Ключ или список ключей.
+     * @returns {Promise<void>} Завершение удаления.
+     */
     async remove(keys) {
       for (const k of [keys].flat()) delete state[k];
     },
   };
 }
+
+/**
+ * Смоделировать право расширения на изменение настройки.
+ * @returns {Object} Тестовая настройка браузера.
+ */
 function setting() {
   let value = null;
   return {
+    /**
+     * Проверить управление настройкой.
+     * @returns {Promise<Object>} Значение и источник управления.
+     */
     async get() {
       return {
         value,
         levelOfControl: value ? "controlled_by_this_extension" : "controllable_by_this_extension",
       };
     },
+
+    /**
+     * Установить настройку обычного профиля Chrome.
+     * @param {Object} s Область и значение.
+     * @returns {Promise<void>} Завершение записи.
+     */
     async set(s) {
       assert.equal(s.scope, "regular_only");
       value = s.value;
     },
+
+    /**
+     * Сбросить тестовую настройку.
+     * @returns {Promise<void>} Завершение сброса.
+     */
     async clear() {
       value = null;
     },
     current: () => value,
   };
 }
+
+/**
+ * Создать изолированный браузер с хранилищем и сетевыми заглушками.
+ * @returns {Object} Команды и наблюдаемое состояние браузера.
+ */
 function env() {
   const channel = { onDisconnect: event(), onMessage: event() };
   const data = new Map(),
@@ -86,6 +156,12 @@ function env() {
     permissions: {
       onAdded: event(),
       onRemoved: event(),
+
+      /**
+       * Проверить запрос дополнительных разрешений.
+       * @param {Object} opts Набор разрешений.
+       * @returns {Promise<boolean>} Решение тестового пользователя.
+       */
       async contains(opts) {
         assert.deepEqual([...opts.permissions], manifest.optional_permissions);
         return granted;
@@ -97,25 +173,57 @@ function env() {
     webRequest: { onAuthRequired: event() },
     alarms: { async get() {}, async clear() {}, async create() {}, onAlarm: event() },
     tabs: {
+      /**
+       * Получить вкладки тестового окна.
+       * @returns {Promise<Object[]>} Открытые вкладки.
+       */
       async query() {
         return [];
       },
     },
     declarativeNetRequest: {
+      /**
+       * Обновить правила заголовков в памяти.
+       * @param {Object} r Изменения правил.
+       * @returns {Promise<void>} Завершение обновления.
+       */
       async updateSessionRules(r) {
         rules = r.addRules;
       },
     },
     scripting: {
+      /**
+       * Выбрать зарегистрированные скрипты.
+       * @param {Object} filter Запрошенные идентификаторы.
+       * @returns {Promise<Object[]>} Активные регистрации.
+       */
       async getRegisteredContentScripts({ ids }) {
         return ids.map((id) => scripts.get(id)).filter(Boolean);
       },
+
+      /**
+       * Снять тестовые регистрации.
+       * @param {Object} filter Идентификаторы скриптов.
+       * @returns {Promise<void>} Завершение операции.
+       */
       async unregisterContentScripts({ ids }) {
         ids.forEach((id) => scripts.delete(id));
       },
+
+      /**
+       * Добавить скрипты в тестовый браузер.
+       * @param {Object[]} items Регистрации.
+       * @returns {Promise<void>} Завершение регистрации.
+       */
       async registerContentScripts(items) {
         items.forEach((s) => scripts.set(s.id, s));
       },
+
+      /**
+       * Заменить настройки тестовых скриптов.
+       * @param {Object[]} items Новые регистрации.
+       * @returns {Promise<void>} Завершение обновления.
+       */
       async updateContentScripts(items) {
         items.forEach((s) => scripts.set(s.id, s));
       },
@@ -128,29 +236,65 @@ function env() {
     TextEncoder,
     TextDecoder,
     crypto: require("node:crypto").webcrypto,
+
+    /**
+     * Вернуть тестовые данные региона без сети.
+     * @returns {Promise<Object>} Имитация ответа сервиса.
+     */
     async fetch() {
       fetches++;
       return {
         ok: true,
+
+        /**
+         * Прочитать тестовые координаты.
+         * @returns {Promise<Object>} Данные региона.
+         */
         async json() {
           return { country_code: "JP", timezone: "Asia/Tokyo", latitude: "35", longitude: 140, accuracy: 10 };
         },
       };
     },
     indexedDB: {
+      /**
+       * Открыть подмену IndexedDB.
+       * @returns {Object} Запрос открытия.
+       */
       open() {
         const req = {
           result: {
+            /** Завершить тестовое соединение с базой. */
             close() {},
+
+            /**
+             * Создать тестовую транзакцию.
+             * @returns {Object} Подмена транзакции.
+             */
             transaction() {
               const tx = {
+                /**
+                 * Открыть хранилище тестового профиля.
+                 * @returns {Object} Методы доступа к записям.
+                 */
                 objectStore() {
                   return {
+                    /**
+                     * Записать копию зашифрованного пакета.
+                     * @param {Object} item Пакет.
+                     * @param {string} key Ключ записи.
+                     * @returns {Object} Запрос записи.
+                     */
                     put(item, key) {
                       data.set(key, structuredClone(item));
                       queueMicrotask(() => tx.oncomplete());
                       return {};
                     },
+
+                    /**
+                     * Прочитать пакет из тестовой базы.
+                     * @param {string} key Ключ записи.
+                     * @returns {Object} Запрос с результатом.
+                     */
                     get(key) {
                       queueMicrotask(() => tx.oncomplete());
                       return { result: data.get(key) };
@@ -166,15 +310,34 @@ function env() {
         return req;
       },
     },
+
+    /**
+     * Загрузить локальные скрипты в контекст теста.
+     * @param {...string} names Имена файлов.
+     */
     importScripts(...names) {
       for (const name of names) vm.runInContext(read(name), ctx);
     },
+
+    /**
+     * Подменить создание таймера.
+     * @returns {number} Условный номер таймера.
+     */
     setTimeout() {
       return 1;
     },
+
+    /** Принять команду отмены тестового таймера. */
     clearTimeout() {},
   });
   vm.runInContext(read("worker.js"), ctx);
+
+  /**
+   * Передать команду от окна расширения.
+   * @param {string} command Команда.
+   * @param {Object} [args] Аргументы команды.
+   * @returns {Promise<Object>} Ответ фонового обработчика.
+   */
   const api = (command, args = {}) =>
     new Promise((resolve) => {
       chrome.runtime.onMessage.emit(
@@ -183,6 +346,13 @@ function env() {
         (v) => resolve(structuredClone(v)),
       );
     });
+
+  /**
+   * Воспроизвести запрос авторизации прокси.
+   * @param {string} id Идентификатор запроса.
+   * @param {Object} [extra] Изменения свойств события.
+   * @returns {Promise<Object>} Решение обработчика авторизации.
+   */
   const auth = (id, extra = {}) =>
     new Promise((resolve) => {
       chrome.webRequest.onAuthRequired.emit(
@@ -201,10 +371,17 @@ function env() {
     local,
     session,
     scripts,
+
+    /** Выдать тестовому расширению дополнительные разрешения. */
     grant() {
       granted = true;
       chrome.permissions.onAdded.emit({ permissions: manifest.optional_permissions });
     },
+
+    /**
+     * Создать демонстрационный профиль в самостоятельном режиме.
+     * @returns {Promise<Object>} Состояние после сохранения.
+     */
     async create() {
       this.grant();
       assert.equal((await api("mode", { mode: "solo" })).mode, "solo");
@@ -212,9 +389,13 @@ function env() {
       assert.equal(s.profiles.length, 1);
       return s;
     },
+
+    /** Число запросов региона. */
     get fetches() {
       return fetches;
     },
+
+    /** Активные правила заголовков. */
     get rules() {
       return rules;
     },

@@ -7,7 +7,9 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 
+/** Плитка быстрых настроек для управления VPN. */
 class Quick : TileService() {
+    /** Синхронизировать плитку с состоянием службы. */
     override fun onStartListening() {
         val status = Tunnel.state
         qsTile?.apply {
@@ -18,12 +20,14 @@ class Quick : TileService() {
         }
     }
 
+    /** Дождаться разблокировки устройства и обработать нажатие. */
     override fun onClick() {
         if (isLocked) {
             unlockAndRun { tap() }
         } else tap()
     }
 
+    /** Переключить VPN или открыть настройку подключения. */
     private fun tap() {
         if (
             Tunnel.state.running ||

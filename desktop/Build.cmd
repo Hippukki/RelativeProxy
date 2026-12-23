@@ -1,4 +1,5 @@
 @echo off
+rem Собрать клиент и мост Chrome, затем скопировать файлы в каталог запуска.
 setlocal
 cd /d "%~dp0"
 echo Close Relative Proxy Desktop and Chrome before building.

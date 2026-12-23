@@ -3,6 +3,11 @@ package app.relativeproxy
 import android.app.AlertDialog
 import android.widget.LinearLayout
 
+/**
+ * Показать маршрут по умолчанию и оба списка исключений.
+ *
+ * @param body Контейнер экрана.
+ */
 internal fun Main.renderRoutes(body: LinearLayout) =
     with(body) {
         note(
@@ -50,6 +55,12 @@ internal fun Main.renderRoutes(body: LinearLayout) =
         )
     }
 
+/**
+ * Открыть меню действий с правилом.
+ *
+ * @param title Отображаемое имя.
+ * @param entry Выбранное правило.
+ */
 private fun Main.showRuleActions(title: String, entry: Rule) {
     val move = if (entry.proxy) "Перенести в «Напрямую»" else "Перенести в «Через прокси»"
     val actions = mutableListOf(move, "Удалить")
@@ -65,6 +76,12 @@ private fun Main.showRuleActions(title: String, entry: Rule) {
     )
 }
 
+/**
+ * Запросить подтверждение переноса и сохранить изменение.
+ *
+ * @param rule Новое правило.
+ * @param previous Заменяемое правило.
+ */
 private fun Main.changeRule(rule: Rule, previous: Rule? = null) {
     val change =
         try {
@@ -78,6 +95,11 @@ private fun Main.changeRule(rule: Rule, previous: Rule? = null) {
     else save(next)
 }
 
+/**
+ * Запросить домен и добавить нормализованное правило.
+ *
+ * @param proxy Признак подключения через прокси.
+ */
 private fun Main.addDomain(proxy: Boolean) {
     val fields = column()
     val field = fields.field("Домен или ссылка", "example.org", "", 2048)
@@ -92,6 +114,12 @@ private fun Main.addDomain(proxy: Boolean) {
     }
 }
 
+/**
+ * Предложить выбор установленной программы.
+ *
+ * @param proxy Признак проксирования.
+ * @param previous Заменяемое правило.
+ */
 private fun Main.selectApplication(proxy: Boolean, previous: Rule?) {
     val list = installed.entries.sortedBy { it.value.lowercase() }
     secureDialog(

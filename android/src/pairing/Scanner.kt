@@ -17,13 +17,28 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
+/** Экран сканирования приглашения RP1. */
 class Scanner : Activity(), SurfaceHolder.Callback {
+    /** Открытая задняя камера. */
     private var camera: Camera? = null
+
+    /** Поверхность предварительного просмотра. */
     private lateinit var preview: SurfaceView
+
+    /** Последовательный исполнитель распознавания кадров. */
     private val worker = Executors.newSingleThreadExecutor()
+
+    /** Защита от одновременной обработки нескольких кадров. */
     private val reading = AtomicBoolean(false)
+
+    /** Признак видимого экрана. */
     private var active = false
 
+    /**
+     * Создать защищённый экран сканирования.
+     *
+     * @param state Сохранённое состояние экрана.
+     */
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -51,29 +66,51 @@ class Scanner : Activity(), SurfaceHolder.Callback {
         setContentView(root)
     }
 
+    /** Возобновить захват изображения. */
     override fun onResume() {
         super.onResume()
         active = true
         open()
     }
 
+    /** Приостановить чтение и освободить камеру. */
     override fun onPause() {
         active = false
         release()
         super.onPause()
     }
 
+    /** Завершить фоновое распознавание. */
     override fun onDestroy() {
         worker.shutdownNow()
         super.onDestroy()
     }
 
+    /**
+     * Открыть камеру при готовности поверхности.
+     *
+     * @param holder Поверхность просмотра.
+     */
     override fun surfaceCreated(holder: SurfaceHolder) = open()
 
+    /**
+     * Сохранить настройки предпросмотра при изменении поверхности.
+     *
+     * @param holder Поверхность просмотра.
+     * @param fmt Формат пикселей.
+     * @param w Ширина.
+     * @param h Высота.
+     */
     override fun surfaceChanged(holder: SurfaceHolder, fmt: Int, w: Int, h: Int) = Unit
 
+    /**
+     * Освободить камеру при уничтожении поверхности.
+     *
+     * @param holder Удаляемая поверхность.
+     */
     override fun surfaceDestroyed(holder: SurfaceHolder) = release()
 
+    /** Снять обработчик кадров и закрыть камеру. */
     private fun release() {
         camera?.run {
             runCatching {
@@ -85,6 +122,7 @@ class Scanner : Activity(), SurfaceHolder.Callback {
         camera = null
     }
 
+    /** Подготовить камеру и вписать изображение в область просмотра. */
     private fun open() {
         if (!active || camera != null || !preview.holder.surface.isValid) return
         try {
@@ -117,35 +155,7 @@ class Scanner : Activity(), SurfaceHolder.Callback {
                     FrameLayout.LayoutParams(width, (width / aspect).toInt(), Gravity.CENTER)
             }
             c.setPreviewDisplay(preview.holder)
-            c.setPreviewCallback { buffer, _ ->
-                if (buffer != null && reading.compareAndSet(false, true) && !worker.isShutdown)
-                    worker.execute {
-                        val text =
-                            runCatching {
-                                    val src =
-                                        PlanarYUVLuminanceSource(
-                                            buffer,
-                                            size.width,
-                                            size.height,
-                                            0,
-                                            0,
-                                            size.width,
-                                            size.height,
-                                            false,
-                                        )
-                                    QRCodeReader().decode(BinaryBitmap(HybridBinarizer(src))).text
-                                }
-                                .getOrNull()
-                        if (text != null && text.startsWith("RP1|") && text.length <= 128)
-                            runOnUiThread {
-                                if (active && !isFinishing) {
-                                    setResult(RESULT_OK, Intent().putExtra("qr", text))
-                                    finish()
-                                }
-                            }
-                        else reading.set(false)
-                    }
-            }
+            c.setPreviewCallback { buffer, _ -> scanFrame(buffer, size) }
             c.startPreview()
         } catch (e: Exception) {
             release()
@@ -157,5 +167,50 @@ class Scanner : Activity(), SurfaceHolder.Callback {
                 .show()
             finish()
         }
+    }
+
+    /**
+     * Распознать очередной кадр в фоне и вернуть приглашение.
+     *
+     * @param buffer Данные кадра NV21.
+     * @param size Размер кадра.
+     */
+    private fun scanFrame(buffer: ByteArray?, size: Camera.Size) {
+        if (buffer == null || worker.isShutdown || !reading.compareAndSet(false, true)) return
+        worker.execute {
+            val text = runCatching { decode(buffer, size) }.getOrNull()
+            if (text == null || !text.startsWith("RP1|") || text.length > 128) {
+                reading.set(false)
+                return@execute
+            }
+            runOnUiThread {
+                if (active && !isFinishing) {
+                    setResult(RESULT_OK, Intent().putExtra("qr", text))
+                    finish()
+                }
+            }
+        }
+    }
+
+    /**
+     * Прочитать QR-код по яркостному каналу.
+     *
+     * @param buffer Данные кадра.
+     * @param size Размер изображения.
+     * @return Текст распознанного кода.
+     */
+    private fun decode(buffer: ByteArray, size: Camera.Size): String {
+        val source =
+            PlanarYUVLuminanceSource(
+                buffer,
+                size.width,
+                size.height,
+                0,
+                0,
+                size.width,
+                size.height,
+                false,
+            )
+        return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(source))).text
     }
 }

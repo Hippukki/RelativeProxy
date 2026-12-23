@@ -1,10 +1,23 @@
+/** @file Фоновый обработчик региона браузера и односторонних сообщений Desktop. */
+/**
+ * Область применения региона в Chrome.
+ * @typedef {Object} RegionGroup
+ * @property {?string} include Домен с поддоменами или null для всех узлов.
+ * @property {string[]} exclude Поддеревья с прямым подключением.
+ */
 "use strict";
 
-// The native bridge only supplies region snapshots. Standalone control is separate.
 const ids = ["region-position", "region-page"];
 const ruleId = 1201;
 const maxDomains = 128;
 const allRuleIds = Array.from({ length: maxDomains + 1 }, (_, i) => ruleId + i);
+
+/**
+ * Составить идентификатор скрипта для группы доменов.
+ * @param {string} id Базовое имя.
+ * @param {number} i Индекс группы.
+ * @returns {string} Идентификатор регистрации.
+ */
 const scriptId = (id, i) => (i ? id + "-" + i : id);
 const allIds = allRuleIds.flatMap((_, i) => ids.map((id) => scriptId(id, i)));
 const host = "com.relativeproxy.region";
@@ -18,7 +31,12 @@ let pagesPatched = false;
 let generation = 0,
   queue = Promise.resolve();
 
-// Proxy hostnames can have a single label. Site rules must be DNS suffixes.
+/**
+ * Проверить метки имени сервера или сайта.
+ * @param {string} name Имя в ASCII.
+ * @param {boolean} site Проверять доменный суффикс сайта.
+ * @returns {boolean} Признак допустимого имени.
+ */
 function validDnsName(name, site) {
   if (name.length > 253) return false;
   const labels = name.split(".");
@@ -26,7 +44,14 @@ function validDnsName(name, site) {
   return labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
 }
 
-// Only the desktop wire format uses a sign in front of each domain.
+/**
+ * Преобразовать знаки маршрутов Desktop в правила доменов.
+ * @param {Object} packet Сообщение Desktop.
+ * @param {string} packet.state Режим региона.
+ * @param {boolean} packet.defaultProxy Маршрут Chrome по умолчанию.
+ * @param {string[]} packet.domains Имена с префиксом направления.
+ * @returns {?Object} Область действия или null для всех сайтов.
+ */
 function desktopScope({ state, defaultProxy, domains }) {
   if (state !== "scoped") return null;
   if (!Array.isArray(domains) || domains.length > maxDomains) throw Error("Scope");
@@ -39,8 +64,13 @@ function desktopScope({ state, defaultProxy, domains }) {
   };
 }
 
-// Each included domain gets its own exclusions. A narrower proxy rule can
-// re-enable a subtree inside a direct exception. No URL history is collected.
+/**
+ * Сгруппировать домены так, чтобы точное правило могло отменить родительское.
+ * @param {Object} scope Правила региона.
+ * @param {boolean} scope.defaultProxy Выбор прокси по умолчанию.
+ * @param {Object[]} scope.domains Доменные правила.
+ * @returns {RegionGroup[]} Группы включений с прямыми исключениями.
+ */
 function scopeFor({ defaultProxy, domains }) {
   if (typeof defaultProxy !== "boolean" || !domains.length || domains.length > maxDomains)
     throw Error("Scope");
@@ -60,10 +90,31 @@ function scopeFor({ defaultProxy, domains }) {
   if (!groups.length) throw Error("Empty region scope");
   return groups;
 }
+
+/**
+ * Проверить принадлежность имени доменной ветви.
+ * @param {string} name Проверяемый узел.
+ * @param {string} root Корневой домен.
+ * @returns {boolean} Признак совпадения домена или поддомена.
+ */
 const under = (name, root) => name === root || name.endsWith("." + root);
+
+/**
+ * Проверить домен с учётом исключений группы.
+ * @param {RegionGroup} group Группа доменов.
+ * @param {string} name Имя узла.
+ * @returns {boolean} Признак применения региона.
+ */
 function inGroup(group, name) {
   return (!group.include || under(name, group.include)) && !group.exclude.some((x) => under(name, x));
 }
+
+/**
+ * Определить применимость региона к адресу.
+ * @param {?Object} geo Параметры региона.
+ * @param {string} url Адрес документа.
+ * @returns {boolean} Признак подходящей страницы HTTP или HTTPS.
+ */
 function usesRegion(geo, url) {
   if (!geo || !url) return false;
   try {
@@ -74,6 +125,13 @@ function usesRegion(geo, url) {
     return false;
   }
 }
+
+/**
+ * Проверить параметры региона и подобрать локаль.
+ * @param {Object} packet Географические данные.
+ * @param {?Object} scope Ограничения по доменам.
+ * @returns {Object} Проверенный регион для регистрации в браузере.
+ */
 function validateRegion(packet, scope) {
   const { country, zone, latitude, longitude, accuracy } = packet;
   if (
@@ -108,6 +166,11 @@ function validateRegion(packet, scope) {
   };
 }
 
+/**
+ * Заменить правила заголовка Accept-Language.
+ * @param {?Object} geo Регион или null для удаления правил.
+ * @returns {Promise<void>} Завершение обновления правил.
+ */
 function languageHeader(geo) {
   const addRules = geo
     ? geo.groups.map((g, i) => ({
@@ -147,6 +210,11 @@ function languageHeader(geo) {
   return chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: allRuleIds, addRules });
 }
 
+/**
+ * Проверить возможность работы с открытой вкладкой.
+ * @param {chrome.tabs.Tab} tab Сведения о вкладке.
+ * @returns {boolean} Признак доступной обычной веб-страницы.
+ */
 function eligible(tab) {
   if (!tab || !Number.isInteger(tab.id) || tab.id < 0 || tab.incognito || tab.discarded) return false;
   const url = tab.url || tab.pendingUrl || "";
@@ -158,6 +226,11 @@ function eligible(tab) {
 
 // При регистрации Chrome принимает путь к локальному JS-файлу.
 // Два файла с константами выбираются из комплекта расширения.
+/**
+ * Подготовить регистрации локальных скриптов для каждой группы.
+ * @param {Object} geo Проверенные параметры региона.
+ * @returns {Object[]} Описания скриптов для двух контекстов страницы.
+ */
 function scripts(geo) {
   return geo.groups.flatMap((group, i) => {
     const common = {
@@ -184,46 +257,62 @@ function scripts(geo) {
   });
 }
 
-// Do not block new profiles or restoring other tabs on an unresponsive document.
+/**
+ * Обновить подходящие вкладки независимо друг от друга.
+ * @param {?Object} geo Выбранный регион.
+ * @param {number} version Номер изменения настроек.
+ * @returns {Promise<void>} Завершение попыток обновления.
+ */
 async function updateOpenTabs(geo, version) {
   const tabs = (await chrome.tabs.query({})).filter(eligible);
   if (version !== generation) return;
   if (!geo) pagesPatched = false;
-  await Promise.allSettled(
-    tabs.map(async (tab) => {
-      const target = { tabId: tab.id, allFrames: true };
-      if (version !== generation) return;
-      if (!geo || geo.scoped) {
-        await Promise.allSettled(
-          ["MAIN", "ISOLATED"].map((world) =>
-            chrome.scripting.executeScript({
-              target,
-              world,
-              injectImmediately: true,
-              func: () => {
-                globalThis[Symbol.for("relative.browser.remove")]?.();
-              },
-            }),
-          ),
-        );
-      }
-      // With domain rules, only let Chrome apply the registered scripts on navigation.
-      // Avoid a race where an existing tab navigates to a direct site before injection.
-      if (geo && !geo.scoped) {
-        for (const script of scripts(geo)) {
-          if (version !== generation) return;
-          await chrome.scripting.executeScript({
-            target,
-            world: script.world,
-            files: script.js,
-            injectImmediately: true,
-          });
-        }
-      }
-    }),
-  );
+  await Promise.allSettled(tabs.map((tab) => updateTab(tab, geo, version)));
 }
 
+/**
+ * Снять прежние настройки и применить общий регион к вкладке.
+ * @param {chrome.tabs.Tab} tab Целевая вкладка.
+ * @param {?Object} geo Выбранный регион.
+ * @param {number} version Номер изменения настроек.
+ * @returns {Promise<void>} Завершение обновления вкладки.
+ */
+async function updateTab(tab, geo, version) {
+  const target = { tabId: tab.id, allFrames: true };
+  if (version !== generation) return;
+  if (!geo || geo.scoped) {
+    await Promise.allSettled(
+      ["MAIN", "ISOLATED"].map((world) =>
+        chrome.scripting.executeScript({
+          target,
+          world,
+          injectImmediately: true,
+          func: () => {
+            globalThis[Symbol.for("relative.browser.remove")]?.();
+          },
+        }),
+      ),
+    );
+  }
+  // При доменных правилах ждём навигации, чтобы не применить регион к прямому сайту.
+  if (geo && !geo.scoped) {
+    for (const script of scripts(geo)) {
+      if (version !== generation) return;
+      await chrome.scripting.executeScript({
+        target,
+        world: script.world,
+        files: script.js,
+        injectImmediately: true,
+      });
+    }
+  }
+}
+
+/**
+ * Согласовать зарегистрированные скрипты с текущим регионом.
+ * @param {?Object} geo Регион или null для снятия регистраций.
+ * @returns {Promise<number>} Число прежних регистраций.
+ */
 async function register(geo) {
   const api = chrome.scripting;
   const existing = await api.getRegisteredContentScripts({ ids: allIds });
@@ -237,6 +326,12 @@ async function register(geo) {
   return existing.length;
 }
 
+/**
+ * Удалить правила и вернуть вкладкам исходные настройки.
+ * @param {number} version Номер изменения настроек.
+ * @param {boolean} force Принудительно очистить открытые вкладки.
+ * @returns {Promise<void>} Завершение удаления правил.
+ */
 async function restore(version, force) {
   const result = await Promise.allSettled([languageHeader(null), register(null)]);
   if (force || result[1].value || result[1].status === "rejected") pagesPatched = true;
@@ -244,6 +339,10 @@ async function restore(version, force) {
   if (result.some((r) => r.status === "rejected")) throw new Error("Failed to restore");
 }
 
+/**
+ * Показать состояние на значке расширения.
+ * @param {string} next Код состояния.
+ */
 function show(next) {
   status = next;
   const ok = next === "ready" || next === "proxy";
@@ -256,11 +355,16 @@ function show(next) {
     .catch(() => {});
 }
 
+/**
+ * Поставить смену региона в очередь и отменить устаревшие обновления.
+ * @param {string} state Новое состояние.
+ * @param {?Object} [geo] Проверенные параметры региона.
+ */
 function select(state, geo = null) {
   const key = JSON.stringify([state, geo]);
   if (selected === key) return;
   selected = key;
-  // Refuse coordinate requests immediately, even while Chrome is updating rules.
+  // Сразу прекращаем выдачу координат, пока Chrome меняет правила.
   active = null;
   const version = ++generation;
   show(geo ? "pending" : state);
@@ -292,12 +396,28 @@ function select(state, geo = null) {
 
 let desktopState = ["starting", null];
 let standalone = false;
+
+/**
+ * Сохранить состояние Desktop и разрешить конфликт режимов.
+ * @param {string} next Состояние клиента.
+ * @param {?Object} [geo] Данные региона.
+ */
 function desktopEvent(next, geo = null) {
   desktopState = [next, geo];
   if (!standalone) select(next, geo);
   else if (isTunnel()) solo.desktopStarted();
 }
+
+/**
+ * Проверить, управляет ли Desktop соединением.
+ * @returns {boolean} Признак активного туннеля.
+ */
 const isTunnel = () => ["pending", "ready", "mismatch", "unavailable", "direct"].includes(desktopState[0]);
+
+/**
+ * Разобрать сообщение моста и сбросить недостоверный регион.
+ * @param {Object} packet Снимок состояния Desktop.
+ */
 function receiveDesktopPacket(packet) {
   if (packet?.state === "ready" || packet?.state === "scoped") {
     try {
@@ -311,6 +431,7 @@ function receiveDesktopPacket(packet) {
   }
 }
 
+/** Открыть канал Native Messaging и начать контроль связи. */
 function connect() {
   if (port) return;
   let channel;
@@ -321,6 +442,8 @@ function connect() {
     return;
   }
   port = channel;
+
+  /** Перезапустить таймер ожидания следующего сообщения. */
   const restartWatchdog = () => {
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
@@ -339,7 +462,6 @@ function connect() {
     port = null;
     desktopEvent("unlinked");
   });
-  // The host sends snapshots automatically. It does not accept commands from Chrome.
   channel.onMessage.addListener((packet) => {
     if (port !== channel) return;
     restartWatchdog();
@@ -347,6 +469,11 @@ function connect() {
   });
 }
 
+/**
+ * Выбрать координаты прокси для разрешённого адреса.
+ * @param {string} url Адрес запрашивающего документа.
+ * @returns {?Object} Координаты и точность либо null при недоступности.
+ */
 function positionFor(url) {
   const secure = /^https:\/\/|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(url || "");
   return active && secure && usesRegion(active, url)
@@ -354,7 +481,14 @@ function positionFor(url) {
     : null;
 }
 
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
+/**
+ * Проверить отправителя и направить запрос обработчику.
+ * @param {Object} message Запрос расширения.
+ * @param {chrome.runtime.MessageSender} sender Источник сообщения.
+ * @param {Function} reply Канал ответа.
+ * @returns {boolean|undefined} Истина, если ответ придёт асинхронно.
+ */
+function handleMessage(message, sender, reply) {
   if (sender.id !== chrome.runtime.id) return;
   if (message?.type === "position" && eligible(sender.tab)) {
     reply(positionFor(sender.url));
@@ -370,21 +504,34 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message?.type === "retry") connect();
-  if (["status", "retry"].includes(message?.type)) {
-    if (active?.scoped && message.url && !usesRegion(active, message.url)) reply({ status: "bypass" });
-    else reply({ status, locale: active?.locale, zone: active?.zone, country: active?.country });
-  }
-});
+  if (["status", "retry"].includes(message?.type)) reply(popupStatus(message.url));
+}
+
+/**
+ * Подготовить состояние для текущей вкладки.
+ * @param {string} [url] Адрес сайта.
+ * @returns {Object} Состояние региона или признак прямого подключения.
+ */
+function popupStatus(url) {
+  if (active?.scoped && url && !usesRegion(active, url)) return { status: "bypass" };
+  return { status, locale: active?.locale, zone: active?.zone, country: active?.country };
+}
+
+chrome.runtime.onMessage.addListener(handleMessage);
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === retryName) connect();
 });
+
+/**
+ * Восстановить связь и назначить периодическое переподключение.
+ * @returns {Promise<void>} Завершение настройки таймера.
+ */
 async function start() {
   connect();
   if (!(await chrome.alarms.get(retryName))) await chrome.alarms.create(retryName, { periodInMinutes: 1 });
 }
 chrome.runtime.onStartup.addListener(start);
 chrome.runtime.onInstalled.addListener(start);
-// A restarted worker must never assume that the previous tunnel is still online.
 select("starting");
 if (typeof importScripts === "function") {
   importScripts("vault.js", "solo.js");

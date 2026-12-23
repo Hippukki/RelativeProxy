@@ -5,41 +5,89 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    internal enum Glyph
-    {
-        None, Logo, Minimize, Close, Info, Server, Port, User, Key, Eye, EyeOff,
-        Lock, Edit, Remove, Pulse, Power, Shield, Undo, Warn, Done, File, Copy, Folder,
-        Maximize, Restore, Expand, Collapse, Globe, Pin, Signal, Apps, Routes, Plus, Left, Right
-    }
-    internal enum Surface
-    {
-        Main, Secondary, Bare, Choice, ChoiceOn, Danger, Caution, Close
-    }
-
+    /// <summary>Палитра и средства рисования интерфейса.</summary>
     internal static class Theme
     {
-        public static readonly Color Ink = Rgb(12, 18, 30), Box = Rgb(20, 29, 44), Raised = Rgb(30, 43, 61),
-            Stroke = Rgb(47, 62, 81), Text = Rgb(244, 248, 255), Soft = Rgb(189, 203, 222), Hint = Rgb(143, 161, 185),
-            Mint = Rgb(64, 238, 197), Deep = Rgb(4, 45, 43), Amber = Rgb(255, 191, 110), Rose = Rgb(255, 134, 148),
-            Sky = Rgb(112, 187, 255);
+        /// <summary>Основной фон.</summary>
+        public static readonly Color Ink = Rgb(12, 18, 30);
+
+        /// <summary>Фон панелей.</summary>
+        public static readonly Color Box = Rgb(20, 29, 44);
+
+        /// <summary>Фон выделенных элементов.</summary>
+        public static readonly Color Raised = Rgb(30, 43, 61);
+
+        /// <summary>Цвет границ.</summary>
+        public static readonly Color Stroke = Rgb(47, 62, 81);
+
+        /// <summary>Основной цвет текста.</summary>
+        public static readonly Color Text = Rgb(244, 248, 255);
+
+        /// <summary>Цвет второстепенного текста.</summary>
+        public static readonly Color Soft = Rgb(189, 203, 222);
+
+        /// <summary>Цвет подсказок.</summary>
+        public static readonly Color Hint = Rgb(143, 161, 185);
+
+        /// <summary>Цвет основного действия и успешного состояния.</summary>
+        public static readonly Color Mint = Rgb(64, 238, 197);
+
+        /// <summary>Цвет текста на ярком фоне.</summary>
+        public static readonly Color Deep = Rgb(4, 45, 43);
+
+        /// <summary>Цвет предупреждения.</summary>
+        public static readonly Color Amber = Rgb(255, 191, 110);
+
+        /// <summary>Цвет ошибки.</summary>
+        public static readonly Color Rose = Rgb(255, 134, 148);
+
+        /// <summary>Цвет информационного акцента.</summary>
+        public static readonly Color Sky = Rgb(112, 187, 255);
+
+        /// <summary>Создать непрозрачный цвет.</summary>
+        /// <param name="r">Красная составляющая.</param>
+        /// <param name="g">Зелёная составляющая.</param>
+        /// <param name="b">Синяя составляющая.</param>
+        /// <returns>Цвет RGB.</returns>
         public static Color Rgb(int r, int g, int b)
         {
             return Color.FromArgb(r, g, b);
         }
+
+        /// <summary>Смешать два цвета.</summary>
+        /// <param name="a">Начальный цвет.</param>
+        /// <param name="b">Конечный цвет.</param>
+        /// <param name="t">Доля конечного цвета от нуля до единицы.</param>
+        /// <returns>Промежуточный цвет.</returns>
         public static Color Mix(Color a, Color b, float t)
         {
             return Rgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
         }
+
+        /// <summary>Создать шрифт интерфейса.</summary>
+        /// <param name="size">Размер в пикселях.</param>
+        /// <param name="bold">Признак полужирного начертания.</param>
+        /// <returns>Шрифт, который нужно освободить после рисования.</returns>
         public static Font Font(float size, bool bold = false)
         {
             return new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
         }
+
+        /// <summary>Подобрать масштаб по плотности экрана и рабочей области.</summary>
+        /// <param name="width">Ширина макета.</param>
+        /// <param name="height">Высота макета.</param>
+        /// <returns>Коэффициент масштабирования.</returns>
         public static float Scale(int width, int height)
         {
             var area = Screen.PrimaryScreen.WorkingArea;
             using (var g = Graphics.FromHwnd(IntPtr.Zero))
                 return Math.Min(g.DpiX / 96f, Math.Min((area.Width - 16) / (float)width, (area.Height - 16) / (float)height));
         }
+
+        /// <summary>Построить контур со скруглёнными углами.</summary>
+        /// <param name="r">Границы фигуры.</param>
+        /// <param name="radius">Радиус скругления.</param>
+        /// <returns>Замкнутый графический контур.</returns>
         public static GraphicsPath Round(RectangleF r, float radius)
         {
             var p = new GraphicsPath();
@@ -51,12 +99,25 @@ namespace RelativeProxy
             p.CloseFigure();
             return p;
         }
-        // GDI+ centers the stroke on the path. Account for the last pixel on both axes.
+
+        /// <summary>Вычислить границы рамки с учётом толщины линии.</summary>
+        /// <param name="w">Ширина области.</param>
+        /// <param name="h">Высота области.</param>
+        /// <param name="stroke">Толщина обводки.</param>
+        /// <returns>Контурный прямоугольник внутри элемента.</returns>
         public static RectangleF Frame(int w, int h, float stroke)
         {
             float m = (1 + Math.Max(1f, stroke)) / 2;
             return new RectangleF(m, m, Math.Max(1, w - 1 - 2 * m), Math.Max(1, h - 1 - 2 * m));
         }
+
+        /// <summary>Нарисовать прямоугольник со скруглением.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="r">Границы фигуры.</param>
+        /// <param name="radius">Радиус углов.</param>
+        /// <param name="fill">Цвет заливки.</param>
+        /// <param name="border">Цвет рамки.</param>
+        /// <param name="stroke">Толщина обводки.</param>
         public static void Rect(Graphics g, RectangleF r, float radius, Color fill, Color border, float stroke = 1f)
         {
             using (var path = Round(r, radius))
@@ -69,24 +130,65 @@ namespace RelativeProxy
                         g.DrawPath(p, path);
             }
         }
+
+        /// <summary>Нарисовать заполненный круг.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="x">Координата по горизонтали.</param>
+        /// <param name="y">Координата по вертикали.</param>
+        /// <param name="radius">Радиус в пикселях.</param>
+        /// <param name="color">Цвет рисования.</param>
         public static void Circle(Graphics g, float x, float y, float radius, Color color)
         {
             using (var b = new SolidBrush(color))
                 g.FillEllipse(b, x - radius, y - radius, 2 * radius, 2 * radius);
         }
+
+        /// <summary>Провести отрезок.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="c">Цвет линии.</param>
+        /// <param name="x">Начальная абсцисса.</param>
+        /// <param name="y">Начальная ордината.</param>
+        /// <param name="x2">Конечная абсцисса.</param>
+        /// <param name="y2">Конечная ордината.</param>
+        /// <param name="weight">Толщина линии.</param>
         public static void Line(Graphics g, Color c, float x, float y, float x2, float y2, float weight = 1f)
         {
             using (var p = new Pen(c, weight))
                 g.DrawLine(p, x, y, x2, y2);
         }
+
+        /// <summary>Базовые параметры вывода текста без полей и мнемоник.</summary>
         public const TextFormatFlags Base = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix;
+
+        /// <summary>Однострочный вывод с многоточием.</summary>
         public const TextFormatFlags Row = Base | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+
+        /// <summary>Перенос текста по словам.</summary>
         public const TextFormatFlags Wrap = Base | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis;
-        public static void Write(Graphics g, string value, Rectangle bounds, Color c, float size, bool bold = false, TextFormatFlags flags = Row)
+
+        /// <summary>Нарисовать текст в заданных границах.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="value">Текст для вывода.</param>
+        /// <param name="bounds">Область текста.</param>
+        /// <param name="c">Цвет символов.</param>
+        /// <param name="size">Размер шрифта в пикселях.</param>
+        /// <param name="bold">Полужирное начертание.</param>
+        /// <param name="flags">Параметры расположения и переноса.</param>
+        public static void Write(Graphics g, string value, Rectangle bounds, Color c, float size,
+            bool bold = false, TextFormatFlags flags = Row)
         {
             using (var f = Font(size, bold))
                 TextRenderer.DrawText(g, value, f, bounds, c, flags);
         }
+
+        /// <summary>Подобрать размер шрифта по ширине строки.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="value">Измеряемый текст.</param>
+        /// <param name="width">Доступная ширина.</param>
+        /// <param name="size">Исходный размер шрифта.</param>
+        /// <param name="min">Минимальный размер шрифта.</param>
+        /// <param name="bold">Полужирное начертание.</param>
+        /// <returns>Размер шрифта в пикселях.</returns>
         public static float FittedSize(Graphics g, string value, int width, float size, float min, bool bold = true)
         {
             using (var f = Font(size, bold))
@@ -95,6 +197,14 @@ namespace RelativeProxy
                 return measured <= width ? size : Math.Max(min, size * (width - 2f) / measured);
             }
         }
+
+        /// <summary>Нарисовать значок относительно его центра.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="glyph">Вид значка.</param>
+        /// <param name="cx">Абсцисса центра.</param>
+        /// <param name="cy">Ордината центра.</param>
+        /// <param name="size">Сторона значка в пикселях.</param>
+        /// <param name="color">Цвет линий.</param>
         public static void Symbol(Graphics g, Glyph glyph, float cx, float cy, float size, Color color)
         {
             if (glyph == Glyph.None)
@@ -106,7 +216,8 @@ namespace RelativeProxy
             using (var p = new Pen(color, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
                 Action<float, float, float, float> line = (x, y, x2, y2) => g.DrawLine(p, x, y, x2, y2);
-                Action<float, float, float, float> box = (x, y, w, h) => Rect(g, new RectangleF(x, y, w, h), 2, Color.Transparent, color, 1.8f);
+                Action<float, float, float, float> box = (x, y, w, h) => Rect(
+                    g, new RectangleF(x, y, w, h), 2, Color.Transparent, color, 1.8f);
                 switch (glyph)
                 {
                     case Glyph.Logo:
@@ -243,7 +354,8 @@ namespace RelativeProxy
                         line(12, 14, 12, 17);
                         break;
                     case Glyph.Edit:
-                        g.DrawPolygon(p, new[] { new Point(3, 21), new Point(4, 16), new Point(17, 3), new Point(21, 7), new Point(8, 20) });
+                        g.DrawPolygon(p, new[] { new Point(3, 21), new Point(4, 16), new Point(17, 3),
+                            new Point(21, 7), new Point(8, 20) });
                         line(14, 6, 18, 10);
                         break;
                     case Glyph.Remove:
@@ -256,7 +368,8 @@ namespace RelativeProxy
                         line(14, 10, 14, 17);
                         break;
                     case Glyph.Pulse:
-                        g.DrawLines(p, new[] { new Point(1, 12), new Point(6, 12), new Point(10, 3), new Point(14, 21), new Point(18, 12), new Point(23, 12) });
+                        g.DrawLines(p, new[] { new Point(1, 12), new Point(6, 12), new Point(10, 3),
+                            new Point(14, 21), new Point(18, 12), new Point(23, 12) });
                         break;
                     case Glyph.Power:
                         p.Width = 2.25f;
@@ -264,7 +377,8 @@ namespace RelativeProxy
                         g.DrawArc(p, 3, 3, 18, 18, -48, 276);
                         break;
                     case Glyph.Shield:
-                        g.DrawLines(p, new[] { new Point(3, 11), new Point(3, 6), new Point(12, 2), new Point(21, 6), new Point(21, 11) });
+                        g.DrawLines(p, new[] { new Point(3, 11), new Point(3, 6), new Point(12, 2),
+                            new Point(21, 6), new Point(21, 11) });
                         g.DrawBezier(p, 3, 11, 3, 16, 7, 20, 12, 22);
                         g.DrawBezier(p, 21, 11, 21, 16, 17, 20, 12, 22);
                         line(8, 12, 11, 15);
@@ -299,242 +413,13 @@ namespace RelativeProxy
                         line(2, 16, 4, 16);
                         break;
                     case Glyph.Folder:
-                        g.DrawPolygon(p, new[] { new Point(2, 4), new Point(9, 4), new Point(12, 7), new Point(22, 7), new Point(22, 20), new Point(2, 20) });
+                        g.DrawPolygon(p, new[] { new Point(2, 4), new Point(9, 4), new Point(12, 7),
+                            new Point(22, 7), new Point(22, 20), new Point(2, 20) });
                         line(2, 10, 22, 10);
                         break;
                 }
             }
             g.Restore(saved);
-        }
-    }
-
-    // Borderless client area. Windows still handles mouse capture, dragging and Alt+F4.
-    internal class AppWindow : Form
-    {
-        protected readonly float scale;
-        protected int Px(float n)
-        {
-            return (int)Math.Round(n * scale);
-        }
-        protected Rectangle Area(float x, float y, float w, float h)
-        {
-            return Rectangle.FromLTRB(Px(x), Px(y), Px(x + w), Px(y + h));
-        }
-        protected T Place<T>(T c, int x, int y, int w, int h) where T : Control
-        {
-            c.Bounds = Area(x, y, w, h);
-            Controls.Add(c);
-            return c;
-        }
-        protected AppButton ButtonAt(string label, int x, int y, int w, int h, Action action,
-            Surface surface = Surface.Bare, Glyph glyph = Glyph.None, int size = 14, bool bold = true)
-        {
-            var button = Place(new AppButton(scale, label, surface, glyph, size, bold), x, y, w, h);
-            button.Click += (s, e) => action();
-            return button;
-        }
-        protected virtual int DragHeight
-        {
-            get
-            {
-                return 58;
-            }
-        }
-        protected AppWindow(int width, int height, float uiScale = 0)
-        {
-            scale = uiScale == 0 ? Theme.Scale(width, height) : uiScale;
-            FormBorderStyle = FormBorderStyle.None;
-            AutoScaleMode = AutoScaleMode.None;
-            AutoSize = false;
-            MaximizeBox = false;
-            DoubleBuffered = true;
-            ResizeRedraw = true;
-            BackColor = Theme.Ink;
-            ForeColor = Theme.Text;
-            Text = Program.Title;
-            Font = Theme.Font(Px(14));
-            ClientSize = new Size(Px(width), Px(height));
-            StartPosition = FormStartPosition.CenterScreen;
-            ShowInTaskbar = false;
-        }
-        protected override void WndProc(ref Message m)
-        {
-            base.WndProc(ref m);
-            if (m.Msg == 0x84 && m.Result == (IntPtr)1 && DragHeight > 0)
-            {
-                var point = PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
-                if (point.Y >= 0 && point.Y < Px(DragHeight))
-                    m.Result = (IntPtr)2;
-            }
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var p = new Pen(Theme.Stroke))
-                e.Graphics.DrawRectangle(p, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-        }
-    }
-
-    internal sealed class AppButton : Button
-    {
-        readonly float scale;
-        bool hover, pressed;
-        Surface style;
-        Glyph icon;
-        public Surface Style
-        {
-            get
-            {
-                return style;
-            }
-            set
-            {
-                style = value;
-                Invalidate();
-            }
-        }
-        public Glyph IconGlyph
-        {
-            get
-            {
-                return icon;
-            }
-            set
-            {
-                icon = value;
-                Invalidate();
-            }
-        }
-        public AppButton(float s, string text, Surface surface, Glyph glyph, int size = 14, bool bold = true)
-        {
-            scale = s;
-            Text = text;
-            style = surface;
-            icon = glyph;
-            AutoSize = false;
-            UseMnemonic = false;
-            FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
-            UseVisualStyleBackColor = false;
-            Cursor = Cursors.Hand;
-            BackColor = Theme.Ink;
-            ForeColor = Theme.Soft;
-            Font = Theme.Font(size * s, bold);
-            DoubleBuffered = true;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.OptimizedDoubleBuffer |
-                ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-        }
-        protected override void OnMouseEnter(EventArgs e)
-        {
-            hover = true;
-            Invalidate();
-            base.OnMouseEnter(e);
-        }
-        protected override void OnMouseLeave(EventArgs e)
-        {
-            hover = pressed = false;
-            Invalidate();
-            base.OnMouseLeave(e);
-        }
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            pressed = true;
-            Invalidate();
-            base.OnMouseDown(e);
-        }
-        protected override void OnMouseUp(MouseEventArgs e)
-        {
-            pressed = false;
-            Invalidate();
-            base.OnMouseUp(e);
-        }
-        protected override void OnGotFocus(EventArgs e)
-        {
-            base.OnGotFocus(e);
-            Invalidate();
-        }
-        protected override void OnLostFocus(EventArgs e)
-        {
-            base.OnLostFocus(e);
-            Invalidate();
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            // ButtonBase may suppress WM_ERASEBKGND and OnPaintBackground on Windows.
-            // Every state, including disabled and transparent-looking corners, owns all pixels.
-            var g = e.Graphics;
-            g.Clear(BackColor);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            Color fill = BackColor, stroke = Color.Transparent, fg = ForeColor;
-            switch (style)
-            {
-                case Surface.Main:
-                    fill = Theme.Mint;
-                    fg = Theme.Deep;
-                    break;
-                case Surface.Caution:
-                    fill = Theme.Amber;
-                    fg = Theme.Ink;
-                    break;
-                case Surface.Danger:
-                    fill = Theme.Rose;
-                    fg = Theme.Ink;
-                    break;
-                case Surface.Secondary:
-                    fill = Theme.Box;
-                    fg = Theme.Text;
-                    stroke = Theme.Stroke;
-                    break;
-                case Surface.Choice:
-                    fg = Theme.Hint;
-                    break;
-                case Surface.ChoiceOn:
-                    fill = Theme.Rgb(26, 67, 68);
-                    fg = Theme.Mint;
-                    break;
-            }
-            if (!Enabled)
-            {
-                if (style != Surface.ChoiceOn)
-                {
-                    fg = Theme.Rgb(111, 131, 154);
-                    if (fill != BackColor)
-                        fill = Theme.Box;
-                }
-            }
-            else if (hover || pressed)
-            {
-                fill = style == Surface.Close ? Theme.Rgb(170, 58, 77) : Theme.Mix(fill, pressed ? Theme.Hint : Color.White, pressed ? .20f : .08f);
-                if (style == Surface.Bare || style == Surface.Close)
-                    fg = Theme.Text;
-            }
-            var frame = Theme.Frame(Width, Height, scale);
-            Theme.Rect(g, frame, (Height > 40 * scale ? 11 : 8) * scale, fill, stroke, scale);
-            if (Focused && ShowFocusCues)
-            {
-                frame.Inflate(-3 * scale, -3 * scale);
-                Theme.Rect(g, frame, 6 * scale, Color.Transparent, fg, Math.Max(1f, scale));
-            }
-            int labelWidth = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(g, Text, Font, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
-            int iconSize = icon == Glyph.None ? 0 : (int)Math.Round((style == Surface.ChoiceOn || style == Surface.Choice ? 15 : Font.Size / scale < 14 ? 17 : 19) * scale);
-            int gap = labelWidth > 0 && iconSize > 0 ? (int)(7 * scale) : 0;
-            int pad = (int)Math.Round(6 * scale);
-            int room = Width - iconSize - gap - 2 * pad;
-            float size = labelWidth > room && room > 0 ? Math.Max(11 * scale, Font.Size * (room - 1f) / labelWidth) : Font.Size;
-            if (size != Font.Size)
-                labelWidth = room;
-            int left = Math.Max(pad, (Width - labelWidth - iconSize - gap) / 2);
-            Theme.Symbol(g, icon, left + iconSize * .5f, Height * .5f, iconSize, fg);
-            if (labelWidth > 0)
-            {
-                int start = left + iconSize + gap;
-                var area = new Rectangle(start, 0, Math.Max(1, Width - start - pad), Height);
-                if (size == Font.Size)
-                    TextRenderer.DrawText(g, Text, Font, area, fg, Theme.Row);
-                else
-                    Theme.Write(g, Text, area, fg, size, Font.Bold, Theme.Row | TextFormatFlags.HorizontalCenter);
-            }
         }
     }
 }

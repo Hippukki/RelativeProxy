@@ -11,11 +11,25 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Хранилище профилей и маршрутов с ключом Android Keystore. */
 object Vault {
+    /** Имя ключа первой версии хранилища. */
     private const val ALIAS = "relative.profiles.v1"
 
+    /**
+     * Найти файл настроек вне резервного копирования.
+     *
+     * @param c Контекст приложения.
+     * @return Файл с атомарной заменой содержимого.
+     */
     private fun file(c: Context) = AtomicFile(File(c.noBackupFilesDir, "profiles.v1"))
 
+    /**
+     * Получить ключ хранилища.
+     *
+     * @param create Разрешить создание ключа при его отсутствии.
+     * @return Ключ шифрования настроек.
+     */
     private fun key(create: Boolean): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let {
@@ -36,6 +50,12 @@ object Vault {
         return generator.generateKey()
     }
 
+    /**
+     * Расшифровать и проверить сохранённые настройки.
+     *
+     * @param c Контекст приложения.
+     * @return Сохранённые данные или пустой набор при первом запуске.
+     */
     @Synchronized
     fun load(c: Context): BundleV1 {
         val f = file(c)
@@ -51,6 +71,12 @@ object Vault {
         }
     }
 
+    /**
+     * Зашифровать и атомарно заменить настройки.
+     *
+     * @param c Контекст приложения.
+     * @param data Новые профили и маршруты.
+     */
     @Synchronized
     fun save(c: Context, data: BundleV1) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -75,6 +101,11 @@ object Vault {
         }
     }
 
+    /**
+     * Удалить локальные настройки и ключ приложения.
+     *
+     * @param c Контекст приложения.
+     */
     @Synchronized
     fun reset(c: Context) {
         file(c).delete()

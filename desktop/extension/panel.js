@@ -1,15 +1,28 @@
+/** @file Редактор профилей и доменных правил во всплывающем окне. */
 "use strict";
 (() => {
+  /**
+   * Найти элемент панели по идентификатору.
+   * @param {string} id Идентификатор элемента.
+   * @returns {HTMLElement} Элемент панели.
+   */
   const $ = (id) => document.getElementById(id);
   const permissions = chrome.runtime.getManifest().optional_permissions;
   let state,
     editing = null,
     waiting = false;
+
+  /**
+   * Показать пояснение или скрыть сообщение об ошибке.
+   * @param {string} [text] Текст ошибки.
+   */
   function showError(text = "") {
     $("error").hidden = !text;
     $("error").textContent = text;
     if (text) window.scrollTo(0, 0);
   }
+
+  /** Обновить подсказку для выбранного протокола. */
   function scheme() {
     const insecure = $("scheme").value === "http";
     $("tip").className = insecure ? "hint warn" : "hint";
@@ -17,6 +30,11 @@
       ? "HTTP передаёт логин и пароль прокси без шифрования."
       : "Прокси должен поддерживать TLS и иметь действительный сертификат.";
   }
+
+  /**
+   * Открыть профиль или закрыть форму ввода.
+   * @param {?number} i Индекс, −1 для добавления или null для закрытия.
+   */
   function editor(i) {
     editing = i;
     const p = state?.profiles?.[i];
@@ -34,6 +52,11 @@
     scheme();
     if (i !== null) $("name").focus();
   }
+
+  /**
+   * Согласовать кнопки и поля с ответом фонового процесса.
+   * @param {Object} s Снимок состояния без данных входа.
+   */
   function displayState(s) {
     const changed = !state || state.mode !== s.mode;
     state = s;
@@ -63,8 +86,21 @@
     $("count").textContent = s.rules.items.length;
     $("rtc").value = s.rtc;
     $("autoRegion").checked = s.autoRegion;
+    renderRules(s.rules.items);
+    for (const el of document.querySelectorAll(
+      "#routing input,#routing select,#routing button,#options select,#options input,#profiles,#edit,#add",
+    ))
+      el.disabled = s.enabled;
+    if (!p) editor(-1);
+  }
+
+  /**
+   * Построить строки правил с командами переноса и удаления.
+   * @param {Object[]} items Правила в порядке редактора.
+   */
+  function renderRules(items) {
     $("rules").replaceChildren();
-    for (const { name, proxy } of s.rules.items) {
+    for (const { name, proxy } of items) {
       const row = document.createElement("div");
       row.className = "row";
       const text = document.createElement("span");
@@ -81,12 +117,14 @@
       row.append(text, btn, x);
       $("rules").append(row);
     }
-    for (const el of document.querySelectorAll(
-      "#routing input,#routing select,#routing button,#options select,#options input,#profiles,#edit,#add",
-    ))
-      el.disabled = s.enabled;
-    if (!p) editor(-1);
   }
+
+  /**
+   * Отправить команду и обновить интерфейс после ответа.
+   * @param {string} command Код действия.
+   * @param {Object} [params] Параметры команды.
+   * @returns {Promise<void>} Завершение обработки ответа.
+   */
   async function action(command, params = {}) {
     if (waiting) return;
     waiting = true;

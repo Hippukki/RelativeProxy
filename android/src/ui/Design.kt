@@ -11,21 +11,58 @@ import android.view.*
 import android.widget.*
 import kotlin.math.*
 
+/** Основной фон. */
 const val Ink = 0xff0c121e.toInt()
+
+/** Фон панели. */
 const val Panel = 0xff151f2f.toInt()
+
+/** Цвет контура. */
 const val Border = 0xff29384c.toInt()
+
+/** Цвет основного действия. */
 const val Mint = 0xff40eec5.toInt()
+
+/** Основной цвет текста. */
 const val Text = 0xfff4f8ff.toInt()
+
+/** Цвет пояснений. */
 const val Soft = 0xffb2c2d7.toInt()
+
+/** Цвет подсказок. */
 const val Hint = 0xff93a7c0.toInt()
+
+/** Цвет ошибки. */
 const val Rose = 0xffff98a7.toInt()
+
+/** Цвет текста на ярком фоне. */
 const val Deep = 0xff052c2c.toInt()
+
+/** Фон выбранной строки. */
 const val Selected = 0xff153e3d.toInt()
+
+/** Заполнение доступного размера. */
 const val Full = -1
+
+/** Размер по содержимому. */
 const val Auto = -2
 
+/**
+ * Перевести независимые от плотности единицы в пиксели.
+ *
+ * @param n Размер в dp.
+ * @return Округлённое число пикселей.
+ */
 fun Context.dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
 
+/**
+ * Создать скруглённый фон.
+ *
+ * @param c Цвет заливки.
+ * @param radius Радиус углов в dp.
+ * @param stroke Цвет контура или ноль.
+ * @return Фон элемента.
+ */
 fun Context.shape(c: Int = Panel, radius: Int = 16, stroke: Int = Border) =
     GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()
@@ -33,10 +70,32 @@ fun Context.shape(c: Int = Panel, radius: Int = 16, stroke: Int = Border) =
         if (stroke != 0) setStroke(dp(1), stroke)
     }
 
+/**
+ * Создать вертикальный контейнер.
+ *
+ * @return Колонка элементов.
+ */
 fun Context.column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
+/**
+ * Создать горизонтальный контейнер.
+ *
+ * @return Строка с выравниванием по центру.
+ */
 fun Context.row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
 
+/**
+ * Разместить дочерний элемент.
+ *
+ * @param T Тип элемента.
+ * @param v Добавляемый элемент.
+ * @param w Ширина.
+ * @param h Высота.
+ * @param top Верхний отступ в dp.
+ * @param left Левый отступ в dp.
+ * @param weight Вес при распределении места.
+ * @return Размещённый элемент.
+ */
 fun <T : View> LinearLayout.add(
     v: T,
     w: Int = Full,
@@ -55,6 +114,15 @@ fun <T : View> LinearLayout.add(
     return v
 }
 
+/**
+ * Создать текстовую подпись.
+ *
+ * @param value Содержимое.
+ * @param size Размер шрифта.
+ * @param c Цвет текста.
+ * @param strong Признак выделения.
+ * @return Настроенная подпись.
+ */
 fun Context.label(value: String, size: Int = 14, c: Int = Soft, strong: Boolean = false) =
     TextView(this).apply {
         text = value
@@ -64,6 +132,14 @@ fun Context.label(value: String, size: Int = 14, c: Int = Soft, strong: Boolean 
         if (strong) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
 
+/**
+ * Настроить фон, фокус и реакцию на нажатие.
+ *
+ * @param v Элемент управления.
+ * @param fill Цвет заливки.
+ * @param outline Цвет контура.
+ * @param action Действие при нажатии.
+ */
 fun Context.pressable(v: View, fill: Int, outline: Int, action: () -> Unit) {
     v.background =
         RippleDrawable(ColorStateList.valueOf(0x3340eec5), shape(fill, 14, outline), null)
@@ -72,6 +148,15 @@ fun Context.pressable(v: View, fill: Int, outline: Int, action: () -> Unit) {
     v.setOnClickListener { action() }
 }
 
+/**
+ * Создать кнопку с доступной для чтения подписью.
+ *
+ * @param title Надпись.
+ * @param primary Признак основного действия.
+ * @param color Цвет текста.
+ * @param click Обработчик нажатия.
+ * @return Текстовый элемент с ролью кнопки.
+ */
 fun Context.button(
     title: String,
     primary: Boolean = false,
@@ -85,6 +170,12 @@ fun Context.button(
     pressable(v, if (primary) Mint else Panel, if (primary) 0 else Border, click)
     v.accessibilityDelegate =
         object : View.AccessibilityDelegate() {
+            /**
+             * Указать роль кнопки для средств доступности.
+             *
+             * @param host Элемент интерфейса.
+             * @param info Сведения об элементе.
+             */
             override fun onInitializeAccessibilityNodeInfo(
                 host: View,
                 info: android.view.accessibility.AccessibilityNodeInfo,
@@ -96,6 +187,12 @@ fun Context.button(
     return v
 }
 
+/**
+ * Открыть диалог с защитой содержимого от снимков экрана.
+ *
+ * @param builder Настройки диалога.
+ * @return Открытый диалог.
+ */
 fun Activity.secureDialog(builder: AlertDialog.Builder): AlertDialog {
     val d = builder.create()
     d.window?.apply {
@@ -106,6 +203,11 @@ fun Activity.secureDialog(builder: AlertDialog.Builder): AlertDialog {
     return d
 }
 
+/**
+ * Учесть системные панели, вырезы и клавиатуру.
+ *
+ * @param view Корневой элемент экрана.
+ */
 fun Activity.insets(view: View) {
     if (Build.VERSION.SDK_INT >= 30) {
         window.setDecorFitsSystemWindows(false)
@@ -119,81 +221,5 @@ fun Activity.insets(view: View) {
             v.setPadding(edges.left, edges.top, edges.right, edges.bottom)
             i
         }
-    }
-}
-
-class Orbit(c: Context) : View(c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val u = minOf(h / 148f, w / 247f)
-        if (u <= 0) return
-        val clip = Path()
-        clip.addRoundRect(0f, 0f, w, h, 20 * u, 20 * u, Path.Direction.CW)
-        canvas.clipPath(clip)
-        p.shader =
-            LinearGradient(
-                0f,
-                0f,
-                w,
-                h,
-                0xff192838.toInt(),
-                0xff0f4048.toInt(),
-                Shader.TileMode.CLAMP,
-            )
-        canvas.drawRect(0f, 0f, w, h, p)
-        canvas.translate(w - 50 * u, h + 3 * u)
-        canvas.scale(u, u)
-        p.shader = RadialGradient(0f, -52f, 119f, 0x443fecc8, 0x0040eec5, Shader.TileMode.CLAMP)
-        canvas.drawCircle(0f, -52f, 119f, p)
-        p.shader = null
-        p.color = 0x664fe7cf
-        for (lat in -84..84 step 3) {
-            val a = Math.toRadians(lat.toDouble())
-            for (lon in -88..88 step 4) {
-                val b = Math.toRadians(lon.toDouble())
-                val x = (102 * cos(a) * sin(b)).toFloat()
-                val y = (102 * sin(a)).toFloat()
-                if (sin(a * 7 + b * 4) + sin(b * 5 - a * 2) + cos(b * 8 + a * 3) < -.8) continue
-                canvas.drawCircle(
-                    .93f * x + .37f * y,
-                    -.37f * x + .93f * y,
-                    if (x < -68) 0.6f else 1.04f,
-                    p,
-                )
-            }
-        }
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1f
-        p.color = 0x5548e8d2
-        canvas.drawCircle(0f, 0f, 102f, p)
-        for (i in 0..2) {
-            val path = Path()
-            path.moveTo(-124f, -25f - 25 * i)
-            path.cubicTo(-70f, -126f - 15 * i, -15f, -96f + 40 * i, 67f, -34f - 44 * i)
-            p.color = if (i == 1) 0x9945f5d2.toInt() else 0x5545dfcf
-            canvas.drawPath(path, p)
-            val m = PathMeasure(path, false)
-            val xy = FloatArray(2)
-            m.getPosTan(m.length * (.22f + .24f * i), xy, null)
-            p.style = Paint.Style.FILL
-            p.shader =
-                RadialGradient(
-                    xy[0],
-                    xy[1],
-                    13f,
-                    0xa03fedcd.toInt(),
-                    0x003fedcd,
-                    Shader.TileMode.CLAMP,
-                )
-            p.color = Color.WHITE
-            canvas.drawCircle(xy[0], xy[1], 13f, p)
-            p.shader = null
-            canvas.drawCircle(xy[0], xy[1], 2.35f, p)
-            p.style = Paint.Style.STROKE
-        }
-        p.style = Paint.Style.FILL
     }
 }

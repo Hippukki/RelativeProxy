@@ -4,17 +4,42 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    // Keep the borderless title bar. The maximized window respects the taskbar,
-    // F11 uses the current monitor, and Esc returns to the preceding window mode.
+    /// <summary>Основа главного окна с поддержкой трея и полного экрана.</summary>
     internal class DesktopWindow : AppWindow
     {
+        /// <summary>Режим отображения окна.</summary>
         enum DisplayMode
         {
-            Normal, Maximized, Full
+            /// <summary>Обычное окно.</summary>
+            Normal,
+            /// <summary>Окно в пределах рабочей области.</summary>
+            Maximized,
+            /// <summary>Полный экран текущего монитора.</summary>
+            Full
         }
-        DisplayMode mode, previous;
+
+        /// <summary>Активный режим окна.</summary>
+        DisplayMode mode;
+
+        /// <summary>Режим перед переходом на полный экран.</summary>
+        DisplayMode previous;
+
+        /// <summary>Положение и размер обычного окна.</summary>
         Rectangle normalBounds;
-        readonly AppButton minimize, maximize, fullScreen, close;
+
+        /// <summary>Кнопка сворачивания в трей.</summary>
+        readonly AppButton minimize;
+
+        /// <summary>Кнопка разворачивания и восстановления окна.</summary>
+        readonly AppButton maximize;
+
+        /// <summary>Кнопка полноэкранного режима.</summary>
+        readonly AppButton fullScreen;
+
+        /// <summary>Кнопка скрытия окна.</summary>
+        readonly AppButton close;
+
+        /// <summary>Высота заголовка в единицах макета.</summary>
         protected int TitleHeight
         {
             get
@@ -22,6 +47,8 @@ namespace RelativeProxy
                 return Math.Min(72, Math.Max(54, (int)(ClientSize.Height / scale * .096f)));
             }
         }
+
+        /// <summary>Высота доступной для перетаскивания области.</summary>
         protected override int DragHeight
         {
             get
@@ -29,6 +56,8 @@ namespace RelativeProxy
                 return mode == DisplayMode.Normal ? TitleHeight : 0;
             }
         }
+
+        /// <summary>Левая граница блока системных кнопок.</summary>
         protected int WindowButtonLeft
         {
             get
@@ -36,6 +65,8 @@ namespace RelativeProxy
                 return fullScreen.Left;
             }
         }
+
+        /// <summary>Создать окно с собственными кнопками управления.</summary>
         protected DesktopWindow() : base(760, 812, Theme.Scale(620, 644))
         {
             var area = Screen.PrimaryScreen.WorkingArea;
@@ -54,10 +85,16 @@ namespace RelativeProxy
             UpdateGlyphs();
             Resize += (s, e) => { if (WindowState == FormWindowState.Minimized) Hide(); };
         }
+
+        /// <summary>Назначить элементу доступное имя.</summary>
+        /// <param name="c">Элемент интерфейса.</param>
+        /// <param name="label">Описание действия.</param>
         protected virtual void Hint(Control c, string label)
         {
             c.AccessibleName = label;
         }
+
+        /// <summary>Обновить подсказки кнопок окна.</summary>
         protected void WindowHints()
         {
             Hint(minimize, minimize.AccessibleName);
@@ -65,6 +102,8 @@ namespace RelativeProxy
             Hint(maximize, maximize.AccessibleName);
             Hint(fullScreen, fullScreen.AccessibleName);
         }
+
+        /// <summary>Согласовать значки кнопок с режимом окна.</summary>
         void UpdateGlyphs()
         {
             bool wide = mode == DisplayMode.Maximized, full = mode == DisplayMode.Full;
@@ -73,6 +112,9 @@ namespace RelativeProxy
             fullScreen.IconGlyph = full ? Glyph.Collapse : Glyph.Expand;
             fullScreen.AccessibleName = full ? "Выйти из полноэкранного режима (Esc)" : "На весь экран (F11)";
         }
+
+        /// <summary>Разместить системные кнопки в заголовке.</summary>
+        /// <param name="e">Сведения об изменении компоновки.</param>
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
@@ -84,6 +126,8 @@ namespace RelativeProxy
             minimize.SetBounds(end - Px(124), y, Px(40), Px(38));
             fullScreen.SetBounds(end - Px(182), y, Px(40), Px(38));
         }
+
+        /// <summary>Вернуть окно в видимую область монитора.</summary>
         protected void RestoreFromTray()
         {
             if (WindowState == FormWindowState.Minimized)
@@ -93,6 +137,10 @@ namespace RelativeProxy
             else
                 Bounds = VisibleBounds(Bounds);
         }
+
+        /// <summary>Ограничить размеры и положение рабочей областью.</summary>
+        /// <param name="target">Желаемые границы.</param>
+        /// <returns>Скорректированные границы окна.</returns>
         Rectangle VisibleBounds(Rectangle target)
         {
             var area = Screen.FromRectangle(target).WorkingArea;
@@ -102,11 +150,16 @@ namespace RelativeProxy
             target.Y = Math.Min(area.Bottom - target.Height, Math.Max(area.Top, target.Y));
             return target;
         }
+
+        /// <summary>Подогнать развёрнутое окно к монитору.</summary>
         void SizeToMonitor()
         {
             var screen = Screen.FromControl(this);
             Bounds = mode == DisplayMode.Full ? screen.Bounds : screen.WorkingArea;
         }
+
+        /// <summary>Изменить режим с сохранением прежних границ.</summary>
+        /// <param name="next">Новый режим окна.</param>
         void SetMode(DisplayMode next)
         {
             if (mode == next)
@@ -122,10 +175,14 @@ namespace RelativeProxy
             WindowHints();
             Invalidate(true);
         }
+
+        /// <summary>Переключить обычный и развёрнутый режимы.</summary>
         void ToggleMaximize()
         {
             SetMode(mode == DisplayMode.Maximized ? DisplayMode.Normal : DisplayMode.Maximized);
         }
+
+        /// <summary>Перейти на полный экран или вернуть прежний режим.</summary>
         void ToggleFull()
         {
             if (mode == DisplayMode.Full)
@@ -136,6 +193,11 @@ namespace RelativeProxy
                 SetMode(DisplayMode.Full);
             }
         }
+
+        /// <summary>Обработать F11 и выход по Escape.</summary>
+        /// <param name="msg">Сообщение клавиатуры.</param>
+        /// <param name="keys">Нажатые клавиши.</param>
+        /// <returns>Истина для обработанной команды.</returns>
         protected override bool ProcessCmdKey(ref Message msg, Keys keys)
         {
             if (keys == Keys.F11 || (keys == Keys.Escape && mode == DisplayMode.Full))
@@ -145,6 +207,9 @@ namespace RelativeProxy
             }
             return base.ProcessCmdKey(ref msg, keys);
         }
+
+        /// <summary>Вернуть размер окна при двойном щелчке по заголовку.</summary>
+        /// <param name="e">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
             if (e.Button == MouseButtons.Left && e.Y < Px(TitleHeight) && mode != DisplayMode.Normal)
@@ -157,6 +222,9 @@ namespace RelativeProxy
             }
             base.OnMouseDoubleClick(e);
         }
+
+        /// <summary>Обработать смену монитора и определение границ для растягивания окна.</summary>
+        /// <param name="m">Сообщение Windows.</param>
         protected override void WndProc(ref Message m)
         {
             const int WM_NCHITTEST = 0x84, WM_NCLBUTTONDBLCLK = 0xA3, WM_DISPLAYCHANGE = 0x7e;
@@ -178,13 +246,20 @@ namespace RelativeProxy
             }
             if (m.Msg != WM_NCHITTEST || mode != DisplayMode.Normal)
                 return;
+            HitTestBorder(ref m);
+        }
+
+        /// <summary>Определить сторону окна для изменения размера мышью.</summary>
+        /// <param name="m">Сообщение Windows с координатами указателя и кодом области.</param>
+        void HitTestBorder(ref Message m)
+        {
             var point = PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
             if (!ClientRectangle.Contains(point))
                 return;
             int margin = Px(7);
             bool left = point.X < margin, right = point.X >= Width - margin;
             bool top = point.Y < margin, bottom = point.Y >= Height - margin;
-            // Windows hit test values HTLEFT..HTBOTTOMRIGHT.
+            // Коды границ окна Windows от HTLEFT до HTBOTTOMRIGHT.
             if (top)
                 m.Result = (IntPtr)(left ? 13 : right ? 14 : 12);
             else if (bottom)
@@ -192,6 +267,9 @@ namespace RelativeProxy
             else if (left || right)
                 m.Result = (IntPtr)(left ? 10 : 11);
         }
+
+        /// <summary>Нарисовать разделитель системных кнопок.</summary>
+        /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);

@@ -4,18 +4,31 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    internal enum Notice
-    {
-        Information, Success, Caution, Error
-    }
-
+    /// <summary>Модальное окно сообщения или подтверждения.</summary>
     internal sealed class Prompt : AppWindow
     {
-        readonly string heading, body;
+        /// <summary>Заголовок сообщения.</summary>
+        readonly string heading;
+
+        /// <summary>Пояснение пользователю.</summary>
+        readonly string body;
+
+        /// <summary>Цвет индикатора.</summary>
         readonly Color accent;
+
+        /// <summary>Значок типа уведомления.</summary>
         readonly Glyph glyph;
-        readonly AppButton primary, secondary;
+
+        /// <summary>Кнопка основного действия.</summary>
+        readonly AppButton primary;
+
+        /// <summary>Кнопка отмены.</summary>
+        readonly AppButton secondary;
+
+        /// <summary>Высота текста в единицах макета.</summary>
         readonly int bodyHeight;
+
+        /// <summary>Высота области перетаскивания.</summary>
         protected override int DragHeight
         {
             get
@@ -23,6 +36,12 @@ namespace RelativeProxy
                 return 63;
             }
         }
+
+        /// <summary>Подготовить окно с учётом длины текста.</summary>
+        /// <param name="title">Заголовок.</param>
+        /// <param name="text">Текст сообщения.</param>
+        /// <param name="type">Вид уведомления.</param>
+        /// <param name="action">Подпись подтверждения или <see langword="null"/> для сообщения.</param>
         internal Prompt(string title, string text, Notice type, string action = null)
             : base(480, 360, Theme.Scale(620, 584))
         {
@@ -50,11 +69,15 @@ namespace RelativeProxy
             else
                 CancelButton = close;
             var surface = !confirm ? Surface.Main : type == Notice.Error ? Surface.Danger : type == Notice.Caution ? Surface.Caution : Surface.Main;
-            primary = ButtonAt(action ?? "Понятно", confirm ? 194 : 290, buttons, confirm ? 260 : 164, 44, () => DialogResult = DialogResult.OK, surface);
+            primary = ButtonAt(action ?? "Понятно", confirm ? 194 : 290, buttons, confirm ? 260 : 164,
+                44, () => DialogResult = DialogResult.OK, surface);
             primary.DialogResult = DialogResult.OK;
             ActiveControl = secondary ?? primary;
             AcceptButton = secondary ?? primary;
         }
+
+        /// <summary>Нарисовать значок, заголовок и текст сообщения.</summary>
+        /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -65,6 +88,14 @@ namespace RelativeProxy
             Theme.Write(g, heading, Area(25, 65, 429, 32), Theme.Text, Theme.FittedSize(g, heading, Px(429), 21 * scale, 17 * scale), true);
             Theme.Write(g, body, Area(26, 104, 428, bodyHeight), Theme.Soft, 15 * scale, false, Theme.Wrap);
         }
+
+        /// <summary>Запросить подтверждение действия.</summary>
+        /// <param name="owner">Родительское окно.</param>
+        /// <param name="title">Заголовок.</param>
+        /// <param name="text">Текст вопроса.</param>
+        /// <param name="action">Подпись подтверждения.</param>
+        /// <param name="type">Вид уведомления.</param>
+        /// <returns>Истина только при явном подтверждении.</returns>
         public static bool Ask(Form owner, string title, string text, string action, Notice type = Notice.Caution)
         {
             using (var dialog = new Prompt(title, text, type, action))
@@ -78,72 +109,15 @@ namespace RelativeProxy
                 return dialog.ShowDialog() == DialogResult.OK;
             }
         }
+
+        /// <summary>Показать сообщение пользователю.</summary>
+        /// <param name="owner">Родительское окно.</param>
+        /// <param name="title">Заголовок.</param>
+        /// <param name="text">Текст сообщения.</param>
+        /// <param name="type">Вид уведомления.</param>
         public static void Tell(Form owner, string title, string text, Notice type = Notice.Information)
         {
             Ask(owner, title, text, null, type);
-        }
-    }
-
-    // One non-activating tray warning per status change. Never steals the keyboard.
-    internal sealed class TrayNotice : AppWindow
-    {
-        readonly Timer timer = new Timer { Interval = 9000 };
-        readonly string heading, body;
-        protected override int DragHeight
-        {
-            get
-            {
-                return 0;
-            }
-        }
-        protected override bool ShowWithoutActivation
-        {
-            get
-            {
-                return true;
-            }
-        }
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                var p = base.CreateParams;
-                p.ExStyle |= 0x08000000 | 0x80;
-                return p;
-            }
-        }
-        public TrayNotice(string title, string text, Action open)
-            : base(398, 156, Theme.Scale(600, 600))
-        {
-            heading = title;
-            body = text;
-            AccessibleName = title;
-            AccessibleDescription = text;
-            StartPosition = FormStartPosition.Manual;
-            TopMost = true;
-            Cursor = Cursors.Hand;
-            var area = Screen.PrimaryScreen.WorkingArea;
-            Location = new Point(area.Right - Width - Px(16), area.Bottom - Height - Px(16));
-            var close = ButtonAt("", 350, 9, 34, 34, Close, Surface.Close, Glyph.Close);
-            close.AccessibleName = "Закрыть уведомление";
-            Click += (s, e) => { Close(); open(); };
-            timer.Tick += (s, e) => Close();
-            timer.Start();
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            var g = e.Graphics;
-            Theme.Symbol(g, Glyph.Logo, Px(31), Px(27), Px(22), Theme.Text);
-            Theme.Write(g, Program.Title, Area(52, 12, 268, 30), Theme.Soft, 13 * scale, true);
-            Theme.Write(g, heading, Area(20, 46, 360, 30), Theme.Amber, 18 * scale, true);
-            Theme.Write(g, body, Area(20, 82, 360, 64), Theme.Soft, 14 * scale, false, Theme.Wrap);
-        }
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing && timer != null)
-                timer.Dispose();
-            base.Dispose(disposing);
         }
     }
 }

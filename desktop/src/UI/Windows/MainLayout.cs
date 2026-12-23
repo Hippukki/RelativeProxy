@@ -4,13 +4,38 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
+    /// <remarks>Компоновка выбирается по доступной ширине и высоте окна.</remarks>
     internal sealed partial class MainWindow
     {
+        /// <summary>Признак готовности элементов к размещению.</summary>
         bool built;
-        Rectangle schemeArea, profileLabel, section, protocolNote;
-        string protocolTip = "";
-        int contentLeft, contentRight, ruleY;
 
+        /// <summary>Область выбора протокола.</summary>
+        Rectangle schemeArea;
+
+        /// <summary>Область подписи профиля.</summary>
+        Rectangle profileLabel;
+
+        /// <summary>Границы секции параметров.</summary>
+        Rectangle section;
+
+        /// <summary>Область подсказки протокола.</summary>
+        Rectangle protocolNote;
+
+        /// <summary>Причина недоступности переключения протокола.</summary>
+        string protocolTip = "";
+
+        /// <summary>Левая граница содержимого в пикселях.</summary>
+        int contentLeft;
+
+        /// <summary>Правая граница содержимого в пикселях.</summary>
+        int contentRight;
+
+        /// <summary>Вертикальная координата разделителя.</summary>
+        int ruleY;
+
+        /// <summary>Разместить панели и поля по размеру окна.</summary>
+        /// <param name="e">Сведения об изменении компоновки.</param>
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
@@ -67,6 +92,11 @@ namespace RelativeProxy
             Invalidate();
         }
 
+        /// <summary>Расположить поля подключения.</summary>
+        /// <param name="x">Левый край секции.</param>
+        /// <param name="y">Верхний край секции.</param>
+        /// <param name="width">Ширина секции.</param>
+        /// <param name="h">Высота секции.</param>
         void LayoutFields(int x, int y, int width, int h)
         {
             int gap = 18, col = (width - gap) / 2, right = x + col + gap, end = x + width, portWidth = Math.Max(136, width / 4);
@@ -101,6 +131,10 @@ namespace RelativeProxy
             connect.Bounds = Area(x + testWidth + gap, y + h - buttonHeight, width - testWidth - gap, buttonHeight);
         }
 
+        /// <summary>Нарисовать подпись над полем.</summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="field">Поле ввода.</param>
+        /// <param name="text">Подпись.</param>
         void FieldLabel(Graphics g, Control field, string text)
         {
             int labelH = Px(ClientSize.Height < Px(680) ? 21 : 25);
@@ -108,6 +142,8 @@ namespace RelativeProxy
                 Theme.Soft, 14 * scale);
         }
 
+        /// <summary>Нарисовать заголовки и пояснения формы.</summary>
+        /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -119,7 +155,8 @@ namespace RelativeProxy
             using (var face = Theme.Font(20 * scale, true))
             {
                 var width = TextRenderer.MeasureText(g, "Relative Proxy", face, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
-                TextRenderer.DrawText(g, "Relative Proxy", face, new Rectangle(titleX, middle - Px(20), width + Px(6), Px(40)), Theme.Text, Theme.Row);
+                TextRenderer.DrawText(g, "Relative Proxy", face, new Rectangle(titleX, middle - Px(20), width + Px(6), Px(40)),
+                    Theme.Text, Theme.Row);
                 int versionX = titleX + width + Px(12);
                 if (versionX + Px(60) < logs.Left)
                     Theme.Write(g, "v0.6.2", new Rectangle(versionX, middle - Px(18), Px(60), Px(39)), Theme.Hint, 13 * scale);

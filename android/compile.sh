@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# Shared by the APK build and the unsigned CI compilation check.
+# Скомпилировать ресурсы и исходники для сборки APK или проверки без подписи.
+# Первый аргумент задаёт абсолютный путь к android.jar для API 35.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")"
 root=$PWD
 cd .cache
 sdk=${1:?"Pass the absolute path to Android 35 android.jar"}
+
 mkdir -p gen out
 aapt2 compile --dir "$root/res" -o out/compiled.zip
 aapt2 link -I "$sdk" --manifest "$root/AndroidManifest.xml" -o out/base.apk --java gen out/compiled.zip
 javac --release 8 -d out gen/app/relativeproxy/R.java
+
 kotlinc/bin/kotlinc "$root"/src/*/*.kt \
     -cp "$sdk:$root/libs/box.jar:zxing.jar:out" \
     -jvm-target 1.8 -d main.jar

@@ -1,4 +1,11 @@
+/** @file Отображение состояния и проверка региона открытой страницы. */
 "use strict";
+
+/**
+ * Найти элемент окна по идентификатору.
+ * @param {string} id Идентификатор элемента.
+ * @returns {HTMLElement} Элемент окна.
+ */
 const byId = (id) => document.getElementById(id);
 const messages = {
   standby: ["Отключено", "Выберите профиль для подключения."],
@@ -31,6 +38,11 @@ const messages = {
 let last,
   profile,
   revision = 0;
+
+/**
+ * Обновить состояние и сбросить устаревший результат проверки.
+ * @param {Object} state Ответ фонового обработчика.
+ */
 function display(state) {
   const key = JSON.stringify(state);
   if (last === key) return;
@@ -56,6 +68,12 @@ function display(state) {
   byId("retry").hidden = status !== "unlinked";
   byId("actions").hidden = !ready;
 }
+
+/**
+ * Запросить состояние для активной вкладки.
+ * @param {string} [type] Команда проверки или переподключения.
+ * @returns {Promise<void>} Завершение обновления.
+ */
 async function check(type = "status") {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -65,6 +83,26 @@ async function check(type = "status") {
     display({ status: "error" });
   }
 }
+
+/**
+ * Сформировать пояснение о совпадении языка и часового пояса.
+ * @param {boolean[]} matches Результаты проверки языка и пояса.
+ * @returns {string} Сообщение для пользователя.
+ */
+function comparisonText([language, timeZone]) {
+  if (language && timeZone) return "Язык и часовой пояс страницы совпадают с выбранным регионом.";
+  const difference = language
+    ? "Часовой пояс отличается."
+    : timeZone
+      ? "Язык отличается."
+      : "Язык и часовой пояс отличаются.";
+  return difference + " Обновите вкладку и проверьте снова.";
+}
+
+/**
+ * Сравнить регион активного документа с ожидаемым.
+ * @returns {Promise<void>} Завершение проверки страницы.
+ */
 async function inspectTab() {
   if (profile?.status !== "ready") return;
   const version = ++revision;
@@ -90,14 +128,7 @@ async function inspectTab() {
     if (!Array.isArray(matches) || matches.length !== 2 || !matches.every((x) => typeof x === "boolean"))
       throw Error();
     ok = matches[0] && matches[1];
-    const what = matches[0]
-      ? "Часовой пояс отличается."
-      : matches[1]
-        ? "Язык отличается."
-        : "Язык и часовой пояс отличаются.";
-    text = ok
-      ? "Язык и часовой пояс страницы совпадают с выбранным регионом."
-      : what + " Обновите вкладку и проверьте снова.";
+    text = comparisonText(matches);
   } catch {
     text = "Нет доступа к странице. Откройте HTTP- или HTTPS-сайт и проверьте разрешения расширения.";
   }

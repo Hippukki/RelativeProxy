@@ -3,6 +3,11 @@ package app.relativeproxy
 import android.text.InputType
 import android.widget.Switch
 
+/**
+ * Открыть форму создания или изменения профиля.
+ *
+ * @param index Индекс записи или −1 для нового профиля.
+ */
 internal fun Main.editProfile(index: Int) {
     if (!editable()) return
     val profile = data.profiles.getOrNull(index)
@@ -20,6 +25,8 @@ internal fun Main.editProfile(index: Int) {
             top = 6,
         )
     val help = fields.add(label("", 13))
+
+    /** Обновить пояснение при переключении HTTPS. */
     fun showProtocolHint() {
         help.text =
             if (tls.isChecked) "Сервер должен поддерживать TLS и иметь действительный сертификат."

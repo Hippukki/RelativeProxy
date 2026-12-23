@@ -5,12 +5,29 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
+    /// <summary>Панель состояния туннеля с картой и пояснением.</summary>
     internal sealed class TunnelStatus : Control
     {
+        /// <summary>Масштаб панели.</summary>
         readonly float scale;
-        string title = "", detail = "", category = "";
+
+        /// <summary>Заголовок состояния.</summary>
+        string title = "";
+
+        /// <summary>Пояснение к состоянию.</summary>
+        string detail = "";
+
+        /// <summary>Подпись текущего режима.</summary>
+        string category = "";
+
+        /// <summary>Цвет признака состояния.</summary>
         Color accent = Theme.Hint;
+
+        /// <summary>Изображение фона для текущего размера панели.</summary>
         Bitmap art;
+
+        /// <summary>Создать панель состояния.</summary>
+        /// <param name="s">Масштаб интерфейса.</param>
         public TunnelStatus(float s)
         {
             scale = s;
@@ -20,6 +37,12 @@ namespace RelativeProxy
             AccessibleRole = AccessibleRole.StatusBar;
             TabStop = false;
         }
+
+        /// <summary>Обновить режим, заголовок и пояснение.</summary>
+        /// <param name="code">Код состояния.</param>
+        /// <param name="heading">Заголовок.</param>
+        /// <param name="body">Пояснение.</param>
+        /// <param name="warning">Признак предупреждения.</param>
         public void Set(string code, string heading, string body, bool warning)
         {
             title = heading;
@@ -32,10 +55,16 @@ namespace RelativeProxy
             AccessibleDescription = detail;
             Invalidate();
         }
+
+        /// <summary>Перевести размер в пиксели.</summary>
+        /// <param name="n">Размер в единицах макета.</param>
+        /// <returns>Масштабированный размер.</returns>
         int P(float n)
         {
             return (int)Math.Round(n * scale);
         }
+
+        /// <summary>Признак вертикальной компоновки.</summary>
         bool Stacked
         {
             get
@@ -43,6 +72,8 @@ namespace RelativeProxy
                 return Width < P(550) && Height > P(155);
             }
         }
+
+        /// <summary>Высота карты в текущей компоновке.</summary>
         float WorldHeight
         {
             get
@@ -50,6 +81,9 @@ namespace RelativeProxy
                 return Stacked ? Math.Min(Height * .58f, P(136)) : Math.Min(Height, Width * .239f);
             }
         }
+
+        /// <summary>Обновить фон при изменении размера и нарисовать состояние.</summary>
+        /// <param name="e">Контекст и область перерисовки.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
@@ -84,9 +118,12 @@ namespace RelativeProxy
             }
             Theme.Write(g, detail, box, Theme.Rgb(198, 218, 231), bodySize * scale, false, Theme.Wrap);
         }
-        // Render the globe once at high resolution, then crop at a constant aspect
-        // ratio. Repainting while dragging an edge doesn't recalculate the map.
+
+        /// <summary>Сохранённое изображение карты высокого разрешения.</summary>
         Bitmap world;
+
+        /// <summary>Нарисовать фон панели и видимую часть карты.</summary>
+        /// <param name="g">Контекст рисования.</param>
         void PaintArt(Graphics g)
         {
             g.Clear(Theme.Ink);
@@ -136,7 +173,9 @@ namespace RelativeProxy
                     g.DrawPath(edge, path);
             }
         }
-        // Simplified silhouettes for the visible hemisphere. Coordinates are longitude and latitude.
+        // Очертания материков заданы парами долготы и широты.
+
+        /// <summary>Контуры материков в географических координатах.</summary>
         static readonly int[][] Shapes ={
             new[]{-17,15, -12,27, -5,36, 10,37, 15,33, 23,32, 32,31, 39,18, 45,11, 51,12, 49,5,
                   42,-2, 39,-12, 35,-18, 35,-25, 26,-34, 17,-34, 11,-17, 14,-4, 8,4, -5,5, -12,9},
@@ -152,6 +191,11 @@ namespace RelativeProxy
             new[]{-82,12, -62,9, -49,1, -35,-6, -45,-22, -66,-53, -73,-46, -80,-12},
             new[]{47,-14,50,-12,48,-23,44,-25}, new[]{47,46, 51,48, 54,40, 52,36,48,39}
         };
+
+        /// <summary>Проверить попадание точки в контур суши.</summary>
+        /// <param name="lon">Долгота.</param>
+        /// <param name="lat">Широта.</param>
+        /// <returns>Истина для точки на суше.</returns>
         static bool Land(double lon, double lat)
         {
             bool land = false;
@@ -167,6 +211,9 @@ namespace RelativeProxy
             }
             return land;
         }
+
+        /// <summary>Нарисовать карту по географическим контурам.</summary>
+        /// <param name="g">Контекст рисования.</param>
         static void DrawWorld(Graphics g)
         {
             const float cx = 459, cy = 124, r = 106;
@@ -217,6 +264,9 @@ namespace RelativeProxy
                 Theme.Circle(g, pt.X, pt.Y, 2.1f, Color.White);
             }
         }
+
+        /// <summary>Освободить изображения панели.</summary>
+        /// <param name="disposing">Истина при явном освобождении управляемых ресурсов.</param>
         protected override void Dispose(bool disposing)
         {
             if (disposing && art != null)

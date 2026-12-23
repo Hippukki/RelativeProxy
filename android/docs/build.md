@@ -43,7 +43,8 @@ bash test.sh "$PWD/../desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/tests/t
 | [src/ui](../src/ui/) | `Main.kt` управляет навигацией, разрешениями и сохранением данных. Экраны и формы находятся в отдельных файлах |
 | [src/pairing/ImportCoordinator.kt](../src/pairing/ImportCoordinator.kt) | Получение пакета, отмена сеанса и подтверждение импорта |
 | `src/pairing/Scanner.kt`, `src/pairing/PairClient.kt` | Камера, распознавание QR-кода и получение пакета по TLS |
-| `src/model/Model.kt`, `src/storage/Vault.kt` | Валидация, сопоставление приложений, хранение профилей |
+| [src/model](../src/model/) | `Profile.kt` и `Rule.kt` проверяют данные. `Rules.kt` сопоставляет приложения, `BundleV1.kt` читает и объединяет пакеты |
+| [src/storage/Vault.kt](../src/storage/Vault.kt) | Шифрование и хранение локальных профилей и маршрутов |
 | `src/routing/Config.kt` | Конфигурация DNS и маршрутов для sing-box |
 | [src/vpn](../src/vpn/) | VpnService, выбор сетевого интерфейса, проверка выхода, определение приложения и плитка быстрых настроек |
 | `tests/Contract.kt` | Тесты модели и протокола обмена |
