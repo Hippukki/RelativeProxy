@@ -219,6 +219,10 @@ internal partial class Runner
                 Check(entries.Length == 300 && entries.First().Contains("ms=18 "), "Last 300 only");
                 Check(log.Entries(ref cursor).SequenceEqual(entries), "Paused reader catches up after history rolls over");
                 Check(log.Entries(ref cursor).Length == 0, "Resume without duplicates");
+
+                // Экспорт ждёт все записи в очереди. Время ожидания в Dispose ограничено.
+                var export = log.ExportAsync(Path.Combine(dir, "rotation.log")).GetAwaiter().GetResult();
+                Check(File.ReadLines(export).Last() == entries.Last(), "Export includes the latest event after rotation");
             }
             var files = Directory.GetFiles(dir, "relative-proxy.*");
             Check(files.Length == 2 && files.All(f => new FileInfo(f).Length <= 600), "Rolling files bounded");
