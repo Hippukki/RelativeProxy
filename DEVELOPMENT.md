@@ -25,6 +25,28 @@
 
 Локальный архив содержит `desktop/engine/sing-box.exe` и `desktop/zxing.dll`. Исполняемый файл sing-box исключён из Git. После клонирования [подготовьте сетевой модуль](desktop/engine/README.md) перед первым запуском Desktop. Для Android включены привязки `libs/box.jar`. Исходники и лицензии сторонних компонентов находятся в каталогах `licenses/` соответствующих клиентов. Подробности и контрольные суммы указаны в [THIRD_PARTY.txt](desktop/THIRD_PARTY.txt) и [описании сборки Android](android/docs/build.md).
 
+## Выпуск в GitHub Releases
+
+[Client checks and packages](.github/workflows/checks.yml) запускает проверки при изменениях в ветках и pull request. Пуш в `main`, ветки `release/*` и ручной запуск оставляют пакеты в Actions на 14 дней. APK из этих запусков подписаны временным ключом.
+
+Для [публикации](https://github.com/Hippukki/RelativeProxy/releases) создайте новый тег вида `vX.Y.Z` на проверенном коммите из `main`. Номер выпуска относится ко всему комплекту. У каждого клиента своя версия. При обновлении Desktop проверьте версии в `desktop/src/Application/Program.cs`, для Chrome — `version` в манифесте расширения, для Android — `versionName` и возрастающий `versionCode` в `android/AndroidManifest.xml`.
+
+Например, для выпуска `v0.7.1` после успешной сборки нужного коммита выполните
+
+~~~bash
+git fetch origin main
+git tag -a v0.7.1 origin/main
+git push origin refs/tags/v0.7.1
+~~~
+
+В редакторе укажите, что изменилось для пользователей. Текст аннотации попадёт в описание релиза. После отправки тега Actions повторно проверит клиенты, соберёт установщик и ZIP для Windows, ZIP для Chrome и два APK, сверит подписи и опубликует комплект с общим `SHA256SUMS.txt`. При сбое внешнего сервиса повторите неудачные задания в Actions. Для исправления кода используйте новый тег. Опубликованные файлы повторный запуск не заменяет.
+
+### Подпись Android
+
+Для подписания используется окружение GitHub Actions `release` с правилом доступа только для тегов `v*.*.*`. В нём нужны два секрета — `RP_ANDROID_KEYSTORE_BASE64` с содержимым файла PKCS#12 в Base64 и `RP_ANDROID_KEYSTORE_PASSWORD` с его паролем. Для восстановления используйте резервную копию того же ключа. Новый ключ нарушит совместимость обновлений.
+
+На время сборки Actions передаёт пути к ключу и паролю в [build.sh](android/build.sh) через `RP_KEYSTORE` и `RP_PASSFILE`. Без секретов выпуск остановится. Перед публикацией [скрипт подготовки](.github/scripts/prepare-release.py) сверяет подписи обоих APK с [отпечатком сертификата выпуска](android/docs/build.md#сборка-apk).
+
 ## Быстрые проверки
 
 Из корня репозитория в PowerShell с .NET SDK 10 и Node.js 24

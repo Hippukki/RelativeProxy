@@ -2,6 +2,8 @@
 
 Клиенты HTTP- и HTTPS-прокси для Windows, Chrome и Android. Выберите, какие сайты и приложения будут подключаться через прокси, а какие — напрямую.
 
+**[Скачать последний выпуск](https://github.com/Hippukki/RelativeProxy/releases/latest)** · Установщик и переносимая версия Windows, расширение Chrome, APK для ARM64 и x86_64. В каждом выпуске есть файл `SHA256SUMS.txt` для проверки загрузок.
+
 [Windows](desktop/README.md) · [Chrome](desktop/extension/README.md) · [Android](android/README.md) · [Сборка и тесты](DEVELOPMENT.md)
 
 <p align="center">
@@ -16,7 +18,7 @@
 | --- | --- | --- |
 | Управлять подключениями на всём компьютере или выбрать отдельные программы | [Relative Proxy Desktop](desktop/README.md) | Windows 10 или 11 x64, .NET Framework 4.8 |
 | Подключить только браузер или настроить язык, часовой пояс и геолокацию сайтов по IP прокси | [Расширение для Chrome](desktop/extension/README.md) | Chrome 119 или новее на компьютере |
-| Настроить маршруты на телефоне и перенести профили с ПК по QR-коду | [Relative Proxy для Android](android/README.md) | Android 10 или новее, устройство ARM64 для готового APK |
+| Настроить маршруты на телефоне и перенести профили с ПК по QR-коду | [Relative Proxy для Android](android/README.md) | Android 10 или новее, ARM64 или x86_64 |
 
 Для подключения нужен собственный прокси с поддержкой CONNECT и авторизации по логину и паролю. Укажите адрес сервера, порт и данные входа. Прокси-сервер в комплект не входит.
 

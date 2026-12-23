@@ -1,6 +1,8 @@
 name: Client checks and packages
 on:
   push:
+    branches: ['**']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
   workflow_dispatch:
 
@@ -38,7 +40,8 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
-      - uses: actions/setup-java@v5
+      - &java
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -55,7 +58,10 @@ jobs:
 
   windows-packages:
     needs: [desktop, android]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')))
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/heads/release/') || (github.ref_type == 'tag' && github.event.created)))
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -90,24 +96,92 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 21
-      - name: Build and verify both APKs with one temporary test key
+      - *java
+      - &build-apks
+        name: Build and verify both APKs
         working-directory: android
         run: |
           bash build.sh arm64-v8a
           bash build.sh x86_64
           cd build
           sha256sum *.apk > SHA256SUMS.txt
-          echo 'Test key valid for this run only. Updates require the same signing key.' >> "$GITHUB_STEP_SUMMARY"
+      - run: echo 'Test key valid for this run only. Updates require the same signing key.' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: RelativeProxy-Android-test
-          path: |
+          path: &apks |
             android/build/*.apk
             android/build/SHA256SUMS.txt
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  android-release:
+    needs: [desktop, android]
+    if: &release github.event_name == 'push' && github.ref_type == 'tag' && github.event.created
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check that the release commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - *java
+      - name: Prepare the Android signing key
+        shell: bash
+        env:
+          KEYSTORE: ${{ secrets.RP_ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.RP_ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          printf '%s' "${KEYSTORE:?Missing Android keystore}" | base64 --decode > "$RUNNER_TEMP/android.p12"
+          printf '%s' "${PASSWORD:?Missing Android password}" > "$RUNNER_TEMP/android.pass"
+          echo "RP_KEYSTORE=$RUNNER_TEMP/android.p12" >> "$GITHUB_ENV"
+          echo "RP_PASSFILE=$RUNNER_TEMP/android.pass" >> "$GITHUB_ENV"
+      - *build-apks
+      - name: Remove the signing key
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/android.p12" "$RUNNER_TEMP/android.pass"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RelativeProxy-Android-release
+          path: *apks
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    needs: [windows-packages, android-release]
+    if: *release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: packages
+      - name: Verify the packages and prepare release assets
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          python3 .github/scripts/prepare-release.py
+          if [[ "$(git cat-file -t "$GITHUB_REF")" == tag ]]; then
+            echo >> release-notes.md
+            git for-each-ref "$GITHUB_REF" --format='%(contents:subject)%0a%0a%(contents:body)' >> release-notes.md
+          fi
+      - name: Publish the complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF" --jq .sha)" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag \
+            --title "Relative Proxy $GITHUB_REF_NAME" --notes-file release-notes.md
