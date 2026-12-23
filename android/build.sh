@@ -17,9 +17,9 @@ bash "$root/compile.sh" "$sdk"
 
 java -cp r8.jar com.android.tools.r8.D8 --min-api 29 --lib "$sdk" --output dex main.jar kotlinc/lib/kotlin-stdlib.jar annotations.jar zxing.jar "$root/libs/box.jar"
 
-# Добавить байт-код и нативную библиотеку выбранной архитектуры.
-python3 - "$abi" <<'PY'
-"""Дополнить пакет ресурсов кодом приложения и библиотекой libbox."""
+# Добавить байт-код, нативную библиотеку выбранной архитектуры и лицензии.
+python3 - "$abi" "$root" <<'PY'
+"""Дополнить пакет ресурсов кодом приложения, библиотекой libbox и лицензиями."""
 
 import glob
 import shutil
@@ -27,11 +27,16 @@ import sys
 import zipfile
 from pathlib import Path
 
+android = Path(sys.argv[2])
 shutil.copyfile("out/base.apk", "out/unsigned.apk")
 with zipfile.ZipFile("out/unsigned.apk", "a", compression=8, compresslevel=5) as archive:
     for dex in glob.glob("dex/classes*.dex"):
         archive.write(dex, Path(dex).name)
     archive.write("libbox.so", f"lib/{sys.argv[1]}/libbox.so")
+    for name in ("NOTICE.txt", "LICENSE"):
+        archive.write(android.parent / name, f"assets/licenses/{name}")
+    for name in ("sing-box-COPYING", "kotlin-LICENSE", "zxing-LICENSE"):
+        archive.write(android / "licenses" / name, f"assets/licenses/{name}")
 PY
 zipalign -P 16 -f 4 out/unsigned.apk out/aligned.apk
 

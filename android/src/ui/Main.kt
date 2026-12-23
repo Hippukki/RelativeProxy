@@ -353,14 +353,31 @@ class Main : Activity() {
                             "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. Прямые подключения используют IP вашей сети. Системные DNS-запросы идут через прокси к Cloudflare по HTTPS.\n\nРаз в минуту приложение проверяет IP и страну выхода через 1.1.1.1. Пинг показывает время TCP-подключения к прокси. Счётчики учитывают весь туннель.\n\nПрофили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
                         )
                     3 -> openJournal()
-                    else ->
-                        info(
-                            "Relative Proxy " +
-                                packageManager.getPackageInfo(packageName, 0).versionName,
-                            "Клиент HTTP- и HTTPS-прокси для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или переносите профили с ПК по QR-коду.\n\nСетевой модуль — sing-box 1.14.10 (GPLv3+).\nСканер QR-кодов — ZXing (Apache 2.0).\n\nЛицензии доступны в архиве исходного кода.",
-                        )
+                    else -> about()
                 }
             }
+        )
+    }
+
+    /** Показать сведения о приложении и дать доступ к условиям лицензии без сети. */
+    private fun about() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        secureDialog(
+            AlertDialog.Builder(this)
+                .setTitle("Relative Proxy $version")
+                .setMessage(
+                    "Клиент HTTP- и HTTPS-прокси для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или переносите профили с ПК по QR-коду.\n\n" +
+                        "© 2026 Hippukki. Программу можно изменять и распространять по GNU GPL версии 3 или более поздней. Гарантии не предоставляются.\n\n" +
+                        "Сетевой модуль — sing-box 1.14.10 (GPLv3+).\nСканер QR-кодов — ZXing (Apache 2.0)."
+                )
+                .setNeutralButton("Лицензия") { _, _ ->
+                    val text =
+                        listOf("NOTICE.txt", "LICENSE").joinToString("\n\n") { name ->
+                            assets.open("licenses/$name").bufferedReader().use { it.readText() }
+                        }
+                    info("Лицензия Relative Proxy", text)
+                }
+                .setPositiveButton("Понятно", null)
         )
     }
 

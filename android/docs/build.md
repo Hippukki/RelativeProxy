@@ -1,6 +1,6 @@
 # Сборка Relative Proxy для Android
 
-[Руководство приложения](../README.md) · [Протокол обмена](transfer.md) · [Лицензия](../LICENSE)
+[Руководство приложения](../README.md) · [Протокол обмена](transfer.md) · [Лицензия](../../LICENSE) · [Дополнительные условия](../../NOTICE.txt)
 
 ## Окружение
 
@@ -51,6 +51,8 @@ bash test.sh "$PWD/../desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/tests/t
 | `tests/Contract.kt` | Тесты модели и протокола обмена |
 
 ## Зависимости и лицензии
+
+Перед подписью `build.sh` помещает в `assets/licenses/` файлы `LICENSE` и `NOTICE.txt` из корня репозитория, а также уведомление sing-box и лицензии Kotlin и ZXing. Для сборки сохраните структуру репозитория.
 
 - **[sing-box 1.14.10](https://github.com/SagerNet/sing-box/releases/tag/v1.14.10)** распространяется по GPL-3.0-or-later. Текст лицензии находится в [LICENSE](../LICENSE). Уведомление и архив исходников модуля с `go.mod`, `go.sum` и `cmd/internal/build_libbox` находятся в [licenses](../licenses/). Для сборки ядра из исходников предусмотрена цель `make lib_android` с Android NDK и Go.
 - **Нативная библиотека.** Из официального APK SFA под выбранную архитектуру извлекается только `libbox.so`. Контрольные суммы APK зафиксированы в `prepare.py`. Интерфейс SFA в приложение не включён.

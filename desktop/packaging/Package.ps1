@@ -97,6 +97,11 @@ foreach ($file in 'CheckFiles.cmd', 'CheckGuard.cmd', 'RestoreNetwork.cmd', 'REA
 foreach ($directory in 'licenses', 'docs', 'extension') {
     Copy-Item -LiteralPath "$desktop/$directory" -Recurse -Destination $portable
 }
+# Папка расширения также распространяется отдельно от Desktop.
+$repository = Split-Path -Parent $desktop
+foreach ($destination in $portable, "$portable/extension") {
+    Copy-Item -LiteralPath "$repository/LICENSE", "$repository/NOTICE.txt" -Destination $destination
+}
 Copy-Item -LiteralPath "$desktop/engine/LICENSE", "$desktop/engine/README.md" -Destination "$portable/engine"
 
 $engine = "$portable/engine/sing-box.exe"
@@ -125,5 +130,8 @@ if (!$PortableOnly) {
 Write-Checksums $stage $artifacts
 foreach ($file in $artifacts + "$stage/SHA256SUMS.txt") {
     Copy-Item -LiteralPath $file -Destination $output
+}
+if ($env:GITHUB_OUTPUT) {
+    "extension=$portable/extension" >> $env:GITHUB_OUTPUT
 }
 Write-Output "Windows packages: $output"

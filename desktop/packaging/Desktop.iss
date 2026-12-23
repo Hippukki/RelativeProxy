@@ -5,6 +5,9 @@
 [Setup]
 AppId={{86455E19-4090-434E-84BD-038E870ED4C8}
 AppName=Relative Proxy Desktop
+AppPublisher=Hippukki
+AppCopyright=Copyright (C) 2026 Hippukki
+AppPublisherURL=https://github.com/Hippukki/RelativeProxy
 AppVersion={#AppVersion}
 DefaultDirName={autopf}\Relative Proxy Desktop
 DisableProgramGroupPage=yes

@@ -13,6 +13,7 @@
     <Version>0.6.2</Version>
     <Description>Связь Relative Proxy Desktop с расширением Chrome</Description>
     <Product>Relative Proxy Desktop</Product>
+    <Copyright>Copyright (C) 2026 Hippukki</Copyright>
     <ApplicationIcon>../src/relative.ico</ApplicationIcon>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>

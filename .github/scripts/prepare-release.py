@@ -35,6 +35,15 @@ def copy_packages(folder, names):
         shutil.copyfile(folder / name, RELEASE / name)
 
 
+def verify_license(archive, directory):
+    """Сверить лицензию и дополнительные условия в ZIP или APK с исходниками выпуска."""
+    for name in ("LICENSE", "NOTICE.txt"):
+        packaged = archive.read(f"{directory}/{name}").decode("utf-8")
+        # У Windows и Linux могут различаться окончания строк.
+        if packaged.replace("\r\n", "\n") != Path(name).read_text(encoding="utf-8"):
+            raise ValueError(f"{name} в {archive.filename} отличается от файла в репозитории")
+
+
 def verify_apk(path, abi):
     """Проверить подпись выпуска и наличие сетевой библиотеки для архитектуры abi."""
     signer = shutil.which("apksigner")
@@ -45,6 +54,7 @@ def verify_apk(path, abi):
         raise ValueError(f"Неожиданный сертификат подписи в {path}")
     with ZipFile(path) as apk:
         apk.getinfo(f"lib/{abi}/libbox.so")
+        verify_license(apk, "assets/licenses")
 
 
 def main():
@@ -53,6 +63,8 @@ def main():
     (portable,) = WINDOWS.glob("RelativeProxyDesktop-*-win-x64.zip")
     desktop = portable.name.removeprefix("RelativeProxyDesktop-").removesuffix("-win-x64.zip")
     installer = f"{portable.stem}-Setup.exe"
+    with ZipFile(portable) as package:
+        verify_license(package, portable.stem)
     copy_packages(WINDOWS, [installer, portable.name])
 
     chrome = json.loads((CHROME / "manifest.json").read_text(encoding="utf-8"))["version"]
@@ -61,6 +73,8 @@ def main():
         for path in sorted(CHROME.rglob("*")):
             if path.is_file():
                 archive.write(path, Path("extension") / path.relative_to(CHROME))
+    with ZipFile(RELEASE / extension) as archive:
+        verify_license(archive, "extension")
 
     manifest = ElementTree.parse("android/AndroidManifest.xml").getroot()
     android = manifest.attrib["{http://schemas.android.com/apk/res/android}versionName"]
@@ -87,6 +101,8 @@ def main():
 **Android.** При переходе с тестовой сборки сначала сохраните данные профилей. Из-за смены подписи потребуется удалить старое приложение вместе с его настройками.
 
 [Контрольные суммы SHA-256]({url}/SHA256SUMS.txt) · [Инструкции по установке]({repo}/tree/{tag}#readme)
+
+[Исходники выпуска]({repo}/tree/{tag}) · [GPL-3.0-or-later]({repo}/blob/{tag}/LICENSE) · [Авторство и дополнительные условия]({repo}/blob/{tag}/NOTICE.txt)
 """
     Path("release-notes.md").write_text(notes, encoding="utf-8")
 

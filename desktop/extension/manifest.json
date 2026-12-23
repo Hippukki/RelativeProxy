@@ -1,6 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Relative Proxy",
+  "homepage_url": "https://github.com/Hippukki/RelativeProxy",
   "version": "0.6.2",
   "minimum_chrome_version": "119",
   "description": "HTTP- и HTTPS-прокси с авторизацией и правилами для сайтов. Язык, часовой пояс и геолокация по IP прокси.",

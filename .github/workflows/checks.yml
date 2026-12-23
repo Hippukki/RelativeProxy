@@ -76,6 +76,7 @@ jobs:
       - run: dotnet build desktop/bridge/RegionHost.csproj -c Release -p:DebugType=None
       - run: dotnet build desktop/tests/Tests.csproj -c Release
       - name: Check sing-box and create portable ZIP and installer
+        id: package
         shell: pwsh
         run: ./desktop/packaging/Package.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -88,7 +89,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RelativeProxy-Chrome
-          path: desktop/extension/
+          path: ${{ steps.package.outputs.extension }}
           if-no-files-found: error
           retention-days: 14
 
