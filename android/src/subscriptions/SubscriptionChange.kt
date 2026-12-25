@@ -20,6 +20,19 @@ private constructor(
     val affected: List<String> = emptyList(),
     val error: String? = null,
 ) {
+    /** Только снятые с выбора узлы, от которых зависели активный выбор или правила. */
+    val unresolved: List<ConnectionRecord> by lazy {
+        val references = next.referenced()
+        removed.filter { it.id == next.activeId || it.id in references }
+    }
+
+    /** Переназначить только явно выбранные пользователем записи до сохранения. */
+    fun resolve(replacements: Map<String, String>): ClientSettings {
+        val removedIds = unresolved.mapTo(mutableSetOf()) { it.id }
+        require(replacements.keys.all { it in removedIds })
+        return next.applyReplacements(replacements)
+    }
+
     companion object {
         /** Найти повторный импорт в пределах устройства по URL без фрагмента. */
         fun find(data: ClientSettings, url: String): SubscriptionRecord? {
@@ -58,6 +71,11 @@ private constructor(
             now: Long,
         ): SubscriptionChange {
             val error = preview.error(now)
+            if (
+                error != null &&
+                    current.subscriptions.none { it.id == selected.id && it.url == selected.url }
+            )
+                return SubscriptionChange(current, error = error)
             if (error != null)
                 return SubscriptionChange(
                     failure(
@@ -113,13 +131,16 @@ private constructor(
             val missing = old.filterNot { it.id in used }
             val partial = preview.items.any { it.damaged }
             val removed = if (partial) emptyList() else missing
+            val affected = current.affected(removed.map { it.id }.toSet()).map { it.name }
             val result =
                 "Получено " +
                     fresh.size +
                     " из " +
                     preview.items.size +
                     (if (partial) ". Ответ неполный, прежние серверы сохранены." else "") +
-                    (if (removed.isNotEmpty()) ". Выведено из выбора " + removed.size + "." else "")
+                    (if (removed.isNotEmpty()) ". Выведено из выбора " + removed.size + "."
+                    else "") +
+                    (if (affected.isNotEmpty()) " Проверьте назначения в «Маршрутах»." else "")
             val updated =
                 selected.copy(
                     lastAttempt = now,
@@ -139,12 +160,7 @@ private constructor(
                             fresh +
                             (if (partial) missing else emptyList()),
                 )
-            return SubscriptionChange(
-                next,
-                incoming.size - linked.size,
-                removed,
-                current.affected(removed.map { it.id }.toSet()).map { it.name },
-            )
+            return SubscriptionChange(next, incoming.size - linked.size, removed, affected)
         }
 
         /** Ключ узла без отображаемого имени и положения в списке. */

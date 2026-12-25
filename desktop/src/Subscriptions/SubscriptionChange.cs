@@ -28,6 +28,11 @@ namespace RelativeProxy
         public readonly ConnectionRecord[] Removed;
 
         /// <summary>
+        /// Отозванные профили, которым можно назначить явную замену до сохранения.
+        /// </summary>
+        public readonly ConnectionRecord[] Unresolved = Array.Empty<ConnectionRecord>();
+
+        /// <summary>
         /// Группы, которым может потребоваться новое назначение.
         /// </summary>
         public readonly string[] Affected;
@@ -68,6 +73,23 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Применить решения пользователя к копии. Для остальных узлов сохраняются исходные ключи.
+        /// </summary>
+        /// <param name="replacements">Замены отозванных серверов, выбранные в предпросмотре.</param>
+        /// <returns>Новая ревизия для сохранения после подтверждения.</returns>
+        public ClientSettings Resolve(IReadOnlyDictionary<string, string> replacements)
+        {
+            if (replacements.Count == 0)
+                return Next;
+            var removed = new HashSet<string>(Unresolved.Select(item => item.Id));
+            ClientSettings.Require(replacements.All(pair => removed.Contains(pair.Key) && pair.Value != null));
+            var result = Next.Copy();
+            ConnectionActions.Apply(result, replacements);
+            result.Validate();
+            return result;
+        }
+
+        /// <summary>
         /// Составить список изменений. Имена, порядковые номера и географические метки не служат ключами.
         /// </summary>
         /// <param name="current">Действующая версия настроек.</param>
@@ -83,7 +105,7 @@ namespace RelativeProxy
             Error = preview.Error(now);
             if (Error != null)
             {
-                if (existing != null)
+                if (existing != null && existing.Url == selected.Url)
                 {
                     existing.Result = Error;
                     existing.LastAttempt = now;
@@ -124,12 +146,15 @@ namespace RelativeProxy
                 incoming.AddRange(missing);
             else
                 Removed = missing;
-            Affected = ConnectionActions.Affected(Next, Removed.Select(r => r.Id)).Select(g => g.Name).ToArray();
+            Affected = ConnectionActions.Affected(Next, Removed.Select(item => item.Id)).Select(group => group.Name).ToArray();
+            var referenced = ConnectionActions.Referenced(Next);
+            Unresolved = Removed.Where(item => referenced.Contains(item.Id) || item.Id == Next.ActiveId).ToArray();
             Next.Connections.RemoveAll(c => c.Source == source.Id);
             Next.Connections.AddRange(incoming);
             source.Result = "Получено " + (preview.Available - duplicates) + " из " + preview.Items.Count +
                 (partial ? ". Ответ неполный, прежние серверы сохранены." : "") +
-                (Removed.Length == 0 ? "" : ". Выведено из выбора " + Removed.Length + ".");
+                (Removed.Length == 0 ? "" : ". Выведено из выбора " + Removed.Length + ".") +
+                (Unresolved.Length == 0 ? "" : " Проверьте назначения в «Маршрутах».");
             Next.Validate();
         }
 

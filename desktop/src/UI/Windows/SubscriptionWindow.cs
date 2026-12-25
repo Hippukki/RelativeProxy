@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -110,12 +111,13 @@ namespace RelativeProxy
                             return;
                         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                         var change = new SubscriptionChange(data, source, preview, now);
-                        if (Preview(form, change, preview, now))
+                        var approved = Preview(form, change, preview, now);
+                        if (approved != null)
                         {
-                            UserSettings.Save(change.Next);
+                            UserSettings.Save(approved);
                             form.DialogResult = DialogResult.OK;
                         }
-                        else if (change.Error != null && old != null)
+                        else if (change.Error != null && old != null && old.Url == source.Url)
                         {
                             UserSettings.Save(change.Next);
                             form.DialogResult = DialogResult.OK;
@@ -129,7 +131,7 @@ namespace RelativeProxy
                         if (token.IsCancellationRequested || form.IsDisposed)
                             return;
                         error.Text = ex is DisplayError ? ex.Message : "Не удалось обработать подписку. Проверьте адрес и повторите.";
-                        if (source != null && data.Subscriptions.Any(s => s.Id == source.Id))
+                        if (source != null && data.Subscriptions.Any(saved => saved.Id == source.Id && saved.Url == source.Url))
                         {
                             try
                             {
@@ -164,8 +166,8 @@ namespace RelativeProxy
         /// <param name="change">Предварительные последствия сохранения.</param>
         /// <param name="preview">Разобранный ответ поставщика.</param>
         /// <param name="now">Текущее время UTC в секундах Unix.</param>
-        /// <returns>Истина только при явном подтверждении совместимого списка.</returns>
-        static bool Preview(Form owner, SubscriptionChange change, SubscriptionPreview preview, long now)
+        /// <returns>Подтверждённый снимок или отсутствие при ошибке либо отмене.</returns>
+        static ClientSettings Preview(Form owner, SubscriptionChange change, SubscriptionPreview preview, long now)
         {
             using (var dialog = new EditorWindow("Состав подписки",
                 change.Error != null ? "Понятно" : "Применить", 660, 680))
@@ -196,8 +198,64 @@ namespace RelativeProxy
                 if (preview.Expires.HasValue)
                     page.Note("Срок действия · " + DateTimeOffset.FromUnixTimeSeconds(preview.Expires.Value).LocalDateTime.ToString("g"),
                         preview.Expires <= now ? Theme.Amber : Theme.Soft);
-                return dialog.ShowDialog(owner) == DialogResult.OK && change.Error == null;
+                var replacements = new Dictionary<string, string>();
+                if (change.Unresolved.Length != 0)
+                    ReplacementChoices(page, change, replacements, now);
+
+                ClientSettings approved = null;
+                dialog.Submit = () =>
+                {
+                    if (change.Error == null)
+                        approved = change.Resolve(replacements);
+                    return true;
+                };
+                return dialog.ShowDialog(owner) == DialogResult.OK ? approved : null;
             }
+        }
+
+        /// <summary>
+        /// Дать выбрать явную замену только тем серверам, от которых зависят назначения.
+        /// </summary>
+        /// <param name="page">Область предпросмотра.</param>
+        /// <param name="change">Проверенный ответ поставщика.</param>
+        /// <param name="replacements">Выбор по каждому отозванному подключению.</param>
+        /// <param name="now">Момент проверки срока действия.</param>
+        static void ReplacementChoices(PageColumn page, SubscriptionChange change,
+            IDictionary<string, string> replacements, long now)
+        {
+            var next = change.Next;
+            var expired = new HashSet<string>(next.Subscriptions.Where(source => source.Expired(now)).Select(source => source.Id));
+            var choices = next.Connections.Where(item => !expired.Contains(item.Source)).ToArray();
+            var missing = page.Choice("Сервер больше не предложен",
+                change.Unresolved.Select(item => RouteText.Profile(next, item)).ToArray());
+            var replacement = page.Choice("Чем заменить во всех связанных группах",
+                new[] { "Без замены" }.Concat(choices.Select(item => RouteText.Profile(next, item))).ToArray());
+            var summary = page.Note("", Theme.Amber);
+
+            void Describe()
+            {
+                var old = change.Unresolved[missing.SelectedIndex];
+                replacements.TryGetValue(old.Id, out var selected);
+                replacement.SelectedIndex = Array.FindIndex(choices, item => item.Id == selected) + 1;
+                var targets = ConnectionActions.Affected(next, new[] { old.Id }).Select(group => group.Name).ToList();
+                if (next.ActiveId == old.Id)
+                    targets.Add("активное подключение");
+                summary.Text = "Затронуты · " + string.Join(", ", targets) + ". " +
+                    "Выбрано замен · " + replacements.Count + ". Прокси может расходовать платный пакет. " +
+                    "Без замены используются только оставшиеся разрешённые серверы. Если их нет, передача остановится.";
+            }
+
+            missing.SelectionChangeCommitted += (sender, args) => Describe();
+            replacement.SelectionChangeCommitted += (sender, args) =>
+            {
+                var previous = change.Unresolved[missing.SelectedIndex].Id;
+                if (replacement.SelectedIndex == 0)
+                    replacements.Remove(previous);
+                else
+                    replacements[previous] = choices[replacement.SelectedIndex - 1].Id;
+                Describe();
+            };
+            Describe();
         }
     }
 }

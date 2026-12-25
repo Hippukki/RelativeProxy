@@ -177,6 +177,12 @@ namespace RelativeProxy
             try
             {
                 var profile = ReadInput();
+                if (original != null)
+                {
+                    var existing = settings.Connections.Single(connection => connection.Slot == original.Id);
+                    if (TrafficStorage.Closed(settings).Contains(existing.Id))
+                        throw new DisplayError("Проверка остановлена по лимиту. Откройте раздел «Трафик».");
+                }
                 if (profile.Scheme == "http" && !Prompt.Ask(this, "Проверка HTTP",
                     "Пароль передаётся до прокси без шифрования.", "Проверить"))
                     return;

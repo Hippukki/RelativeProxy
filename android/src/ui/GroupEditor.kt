@@ -317,14 +317,8 @@ internal fun Main.editGroup(original: RouteGroup? = null) {
             failure = "stop"
             backup = null
         }
-        if (
-            failure == "backup" &&
-                (eligible.none { it.id == backup } ||
-                    target == "pool" && backup in members ||
-                    target == "profile" && reference == backup ||
-                    target == "active" && snapshot.activeId == backup)
-        )
-            throw DisplayIssue("Укажите резерв, отличный от основного выхода.")
+        if (failure == "backup" && eligible.none { it.id == backup })
+            throw DisplayIssue("Выберите доступный резерв.")
         val item =
             RouteGroup(
                 title,
@@ -337,6 +331,8 @@ internal fun Main.editGroup(original: RouteGroup? = null) {
                 paused.isChecked,
                 always.isChecked,
             )
+        if (next.overlapsBackup(item))
+            throw DisplayIssue("Укажите резерв, отличный от основного выхода.")
         next =
             if (isDefault) next.copy(rest = item)
             else

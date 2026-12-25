@@ -202,6 +202,15 @@ internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
         say((e as? DisplayIssue)?.message ?: "Проверьте правила и каталог.")
         return
     }
+    val conflict = draft.allGroups.find { !it.paused && draft.overlapsBackup(it) }
+    if (conflict != null) {
+        say(
+            "В группе «" +
+                conflict.name +
+                "» резерв совпадает с основным выходом. Выберите другой сервер."
+        )
+        return
+    }
     val changedPools = draft.pools.filterNot { it in before.pools }.map { it.id }.toSet()
     val plan = SessionPlan(draft)
     val catalog = ServiceCatalog.read(draft.catalog)
@@ -212,7 +221,8 @@ internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
             if (
                 g in before.allGroups &&
                     g.ref !in changedPools &&
-                    before.catalog == draft.catalog &&
+                    (before.catalog ?: ServiceCatalog.builtIn) ==
+                        (draft.catalog ?: ServiceCatalog.builtIn) &&
                     g.id != focus &&
                     before.single == draft.single
             )

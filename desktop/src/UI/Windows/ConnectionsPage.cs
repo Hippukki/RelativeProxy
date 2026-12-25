@@ -400,8 +400,7 @@ namespace RelativeProxy
             if (!Prompt.Ask(FindForm(), "Удалить подписку?", message, "Удалить", Notice.Error))
                 return;
             var next = data.Copy();
-            foreach (var id in ids)
-                ConnectionActions.Remove(next, id, null);
+            ConnectionActions.Apply(next, ids.ToDictionary(id => id, id => (string)null));
             next.Subscriptions.RemoveAll(s => s.Id == source.Id);
             UserSettings.Save(next);
             Reload();

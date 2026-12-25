@@ -137,14 +137,15 @@ internal fun Main.checkSubscription(source: SubscriptionRecord, automatic: Boole
                 val message =
                     (result.exceptionOrNull() as? DisplayIssue)?.message
                         ?: "Не удалось прочитать список. Проверьте формат и количество записей."
-                if (data.subscriptions.any { it.id == source.id })
+                if (data.subscriptions.any { it.id == source.id && it.url == source.url })
                     save(SubscriptionChange.failure(previous, source.id, message, now))
                 journal.warning("SubscriptionFailed")
                 if (!automatic) info("Подписка не обновлена", message)
                 return@runOnUiThread
             }
             if (automatic || change.error != null) {
-                if (data.subscriptions.any { it.id == source.id }) save(change.next)
+                if (data.subscriptions.any { it.id == source.id && it.url == source.url })
+                    save(change.next)
                 if (change.error != null) journal.warning("SubscriptionFailed")
                 else journal.info("SubscriptionUpdated")
                 if (automatic) return@runOnUiThread
@@ -178,14 +179,42 @@ internal fun Main.checkSubscription(source: SubscriptionRecord, automatic: Boole
                 append("\n" + lines.joinToString("\n\n"))
             }
             if (change.error != null) info("Состав подписки", message)
-            else
-                confirm("Состав подписки", message, "Применить") {
-                    if (save(change.next)) {
-                        connectionChecks.clear()
-                        journal.info("SubscriptionUpdated")
-                        navigate(PROFILES_PAGE)
-                    }
-                }
+            else reviewSubscription(change, message, now)
+        }
+    }
+}
+
+/** Согласовать замену отозванных серверов, не меняя другие назначения источника. */
+private fun Main.reviewSubscription(change: SubscriptionChange, message: String, now: Long) {
+    val draft = change.next
+    val body = column()
+    val replacements = mutableMapOf<String, String>()
+    if (change.unresolved.isNotEmpty()) {
+        val expired = draft.subscriptions.filter { it.expired(now) }.map { it.id }.toSet()
+        val choices =
+            listOf("" to "Без замены") +
+                draft.connections
+                    .filterNot { it.source in expired }
+                    .map { it.id to draft.display(it) }
+        body.section("Серверы без однозначной замены")
+        body.note(
+            "Выбор затронет все связанные группы и может изменить расход платного пакета. Без замены останутся только ранее разрешённые серверы. Если их нет, передача остановится."
+        )
+        chooseMapping(
+            body,
+            "Сопоставить подключения",
+            change.unresolved.associate { it.id to it.name },
+            choices,
+            replacements,
+        )
+    }
+    body.note(message)
+    form("Состав подписки", body, "Применить") {
+        val next = change.resolve(replacements)
+        if (save(next)) {
+            connectionChecks.clear()
+            journal.info("SubscriptionUpdated")
+            navigate(PROFILES_PAGE)
         }
     }
 }
@@ -199,15 +228,14 @@ internal fun Main.removeSource(source: SubscriptionRecord) {
             if (affected.isEmpty()) ""
             else " Будут приостановлены группы «" + affected.joinToString("», «") + "»."
     confirm("Удалить подписку?", text, "Удалить") {
-        val keys = affected.map { it.id }.toSet()
-        val next =
-            data.copy(
-                connections = data.connections.filterNot { it.id in ids },
-                subscriptions = data.subscriptions.filterNot { it.id == source.id },
-                activeId = data.activeId?.takeUnless { it in ids },
-                groups = data.groups.map { if (it.id in keys) it.copy(paused = true) else it },
-                rest = if (data.rest.id in keys) data.rest.copy(paused = true) else data.rest,
-            )
-        if (save(next)) navigate(PROFILES_PAGE)
+        try {
+            val next =
+                data
+                    .applyReplacements(ids.associateWith { null })
+                    .copy(subscriptions = data.subscriptions.filterNot { it.id == source.id })
+            if (save(next)) navigate(PROFILES_PAGE)
+        } catch (error: DisplayIssue) {
+            say(error.message.orEmpty())
+        }
     }
 }
