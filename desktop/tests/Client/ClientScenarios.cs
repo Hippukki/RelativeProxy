@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -63,6 +64,11 @@ namespace RelativeProxy
         static void CheckGroupEditor()
         {
             var initial = Example();
+            initial.Groups.Add(new RouteGroup
+            {
+                Id = "docs", Name = "Документы", Target = "pool", Reference = "europe",
+                Items = { new RouteMember("domain", "documentation.example") }
+            });
             ClientSettings proposed = null;
             bool Preview(ClientSettings draft, string key)
             {
@@ -78,6 +84,9 @@ namespace RelativeProxy
                 pin.SelectedIndex = pin.Items.IndexOf("Только Финляндия");
                 if (pin.SelectedIndex < 0 || form.Submit())
                     throw new InvalidOperationException("Review cancellation must retain the draft");
+                var changed = RouteReview.ChangedGroups(initial, proposed, video.Id, null).Select(group => group.Id);
+                if (!changed.SequenceEqual(new[] { "video", "docs" }))
+                    throw new InvalidOperationException("Review must show both users of the edited pool and exclude other groups");
                 var live = new SessionPlan(proposed);
                 var stream = live.Routes.Single(route => route.Id == video.Id);
                 if (stream.Servers.Single() != "fi" || initial.Pools.Single().Country != null ||
@@ -140,6 +149,40 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Проверить выбор группы и сброс предыдущего результата при изменениях в форме прогноза.
+        /// </summary>
+        static void CheckRouteInspector()
+        {
+            var data = Example();
+            TrafficStorage.Reset(new TrafficDay { Day = TrafficDates.Key(DateTime.Today) });
+            var checks = new Dictionary<string, ExitReading>();
+            var exits = new Dictionary<string, string>();
+            using (var form = new RouteInspector(data, null, false, checks, exits, Array.Empty<RouteObservation>()))
+            {
+                var fields = form.Body.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<TextBox>());
+                var host = fields.Single(field => field.AccessibleName.StartsWith("Сайт"));
+                var app = fields.Single(field => field.AccessibleName.StartsWith("Программа"));
+                host.Text = "www.youtube.com";
+                if (form.Selected?.Id != "video" || !form.Apply.Enabled)
+                    throw new InvalidOperationException("Video subdomain must open the video rule");
+                app.Text = "bank.exe";
+                if (form.Selected?.Id != "bank")
+                    throw new InvalidOperationException("Direct application exception must override the domain");
+                app.Clear();
+                host.Text = "similar-youtube.com";
+                if (form.Selected?.Id != ExitRoute.Default)
+                    throw new InvalidOperationException("A similar domain must keep the default rule");
+                host.Clear();
+                if (form.Selected != null || form.Apply.Enabled)
+                    throw new InvalidOperationException("Clearing the fields must discard the previous selection");
+                host.Text = "chatgpt.com";
+                host.Text = "invalid host";
+                if (form.Selected != null || form.Apply.Enabled)
+                    throw new InvalidOperationException("Invalid input must never reopen the previous rule");
+            }
+        }
+
+        /// <summary>
         /// Отрисовать окна без запуска реального туннеля, записи профилей и регистрации расширения.
         /// </summary>
         /// <param name="args">Необязательный каталог для снимков с вымышленными данными.</param>
@@ -171,6 +214,7 @@ namespace RelativeProxy
             Application.SetCompatibleTextRenderingDefault(false);
             CheckGroupEditor();
             CheckSubscriptionEditor();
+            CheckRouteInspector();
             string folder = args.Length == 1 ? Path.GetFullPath(args[0]) : null;
             if (folder != null)
                 Directory.CreateDirectory(folder);
@@ -202,7 +246,7 @@ namespace RelativeProxy
                 using (var form = new MainWindow(false, wake, log, 1f))
                     form.CheckEmpty(folder);
             }
-            Console.WriteLine("Group and subscription editors, four sections, shortcuts, 100/125/150/200% layout, partial failure, resumed exits and empty state passed.");
+            Console.WriteLine("Route inspector, group and subscription editors, four sections, shortcuts, 100/125/150/200% layout, partial failure, resumed exits and empty state passed.");
         }
     }
 }

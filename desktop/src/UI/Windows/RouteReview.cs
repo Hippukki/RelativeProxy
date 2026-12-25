@@ -45,8 +45,8 @@ namespace RelativeProxy
         /// <param name="next">Проверяемый черновик.</param>
         /// <param name="preferred">Редактируемая группа при наличии.</param>
         /// <param name="running">Признак работы сетевой сессии.</param>
-        /// <returns>Истина при подтверждённом изменении.</returns>
         /// <param name="editedProfile">Ключ явно изменённого подключения для проверки зависимых маршрутов.</param>
+        /// <returns>Истина при подтверждённом изменении.</returns>
         public static bool Confirm(Form owner, ClientSettings before, ClientSettings next, string preferred, bool running,
             string editedProfile = null)
         {
@@ -57,13 +57,6 @@ namespace RelativeProxy
                 throw new DisplayError("В группе «" + conflictGroup.Name + "» резерв совпадает с основным выходом. Выберите другой сервер.");
             var plan = new SessionPlan(next);
             var catalog = ServiceCatalog.Read(next.Catalog);
-            var prior = before.AllGroups.ToDictionary(g => g.Id);
-            var oldPools = before.Pools.ToDictionary(p => p.Id);
-            var changedPools = new HashSet<string>(next.Pools.Where(p =>
-                !oldPools.TryGetValue(p.Id, out var previous) || !Same(previous, p)).Select(p => p.Id));
-            var affected = new HashSet<string>();
-            if (editedProfile != null)
-                affected.UnionWith(ConnectionActions.Affected(next, new[] { editedProfile }).Select(g => g.Id));
             using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", 632, 650))
             {
                 var body = form.Body;
@@ -75,35 +68,75 @@ namespace RelativeProxy
                 }
                 if (before.Single && !next.Single)
                     body.Note("Режим одного подключения сменится работой по правилам.", Theme.Amber);
-                foreach (var group in next.AllGroups)
-                {
-                    if (prior.TryGetValue(group.Id, out var old) && Same(group, old) &&
-                        !changedPools.Contains(group.Reference) && (before.Catalog ?? ServiceCatalog.BuiltIn) == (next.Catalog ?? ServiceCatalog.BuiltIn) && group.Id != preferred &&
-                        before.Single == next.Single && !affected.Contains(group.Id) &&
-                        (group.Target != "active" || before.ActiveId == next.ActiveId))
-                        continue;
-                    if (next.Single && !group.AlwaysDirect)
-                        continue;
-                    body.Note(group.Name + " → " + RouteText.Target(next, group), Theme.Text, 16, true);
-                    if (group.Items.Count > 0)
-                        body.Note("Состав · " + RouteText.Items(catalog, group));
-                    body.Note(RouteText.Failure(next, group));
-                    var route = plan.Routes.FirstOrDefault(r => r.Id == group.Id);
-                    if (group.Target == "pool" && route != null && route.Servers.Length > 0)
-                        body.Note("Разрешены · " + string.Join(", ", route.Servers.Select(plan.Describe)));
-                    bool paid = route != null && route.Servers.Any(id => plan.Servers[id].IsProxy);
-                    if (paid)
-                        body.Note("В этом назначении разрешён прокси. Его трафик может расходовать платный пакет.", Theme.Amber);
-                    if (route != null && route.Servers.Length == 0 && !route.AllowDirect)
-                        body.Note("Нет разрешённого выхода. Соединения остановятся.", Theme.Rose);
-                }
-                foreach (var old in before.Groups.Where(g => next.Groups.All(n => n.Id != g.Id)))
+                foreach (var group in ChangedGroups(before, next, preferred, editedProfile))
+                    DescribeGroup(body, group, plan, catalog);
+                var remaining = new HashSet<string>(next.Groups.Select(group => group.Id));
+                foreach (var old in before.Groups.Where(group => !remaining.Contains(group.Id)))
                     body.Note("Удаляется «" + old.Name + "». Для её записей будут действовать оставшиеся правила.", Theme.Amber);
                 body.Note(running ?
                     "Сейчас работают прежние назначения. Изменения вступят в силу при следующем подключении. Отключение всего туннеля вернёт обычные сетевые маршруты." :
                     "Применится при подключении. Смена сервера может прервать уже открытую передачу.", Theme.Soft);
                 return form.ShowDialog(owner) == DialogResult.OK;
             }
+        }
+
+        /// <summary>
+        /// Найти назначения, на которые повлияет сохранение, включая общие наборы и активный профиль.
+        /// </summary>
+        /// <param name="before">Сохранённые назначения.</param>
+        /// <param name="next">Проверяемый черновик.</param>
+        /// <param name="preferred">Редактируемая группа при наличии.</param>
+        /// <param name="editedProfile">Ключ изменённого подключения.</param>
+        /// <returns>Группы предпросмотра в порядке редактора.</returns>
+        internal static IEnumerable<RouteGroup> ChangedGroups(ClientSettings before, ClientSettings next,
+            string preferred, string editedProfile)
+        {
+            var prior = before.AllGroups.ToDictionary(group => group.Id);
+            var oldPools = before.Pools.ToDictionary(pool => pool.Id);
+            var changedPools = new HashSet<string>(next.Pools.Where(pool =>
+                !oldPools.TryGetValue(pool.Id, out var previous) || !Same(previous, pool)).Select(pool => pool.Id));
+            var affected = new HashSet<string>();
+            if (editedProfile != null)
+                affected.UnionWith(ConnectionActions.Affected(next, new[] { editedProfile }).Select(group => group.Id));
+
+            bool catalogChanged = (before.Catalog ?? ServiceCatalog.BuiltIn) != (next.Catalog ?? ServiceCatalog.BuiltIn);
+            bool showAll = catalogChanged || before.Single != next.Single;
+            foreach (var group in next.AllGroups)
+            {
+                if (next.Single && !group.AlwaysDirect)
+                    continue;
+
+                bool profileChanged = affected.Contains(group.Id) || group.Target == "active" && before.ActiveId != next.ActiveId;
+                bool poolChanged = group.Target == "pool" && changedPools.Contains(group.Reference);
+                if (showAll || group.Id == preferred || profileChanged || poolChanged ||
+                    !prior.TryGetValue(group.Id, out var old) || !Same(group, old))
+                    yield return group;
+            }
+        }
+
+        /// <summary>
+        /// Показать назначение, разрешённые резервы, риск расхода и отсутствие выхода.
+        /// </summary>
+        /// <param name="body">Область предпросмотра.</param>
+        /// <param name="group">Затронутая группа.</param>
+        /// <param name="plan">Маршруты после применения изменений.</param>
+        /// <param name="catalog">Состав сервисов нового снимка.</param>
+        static void DescribeGroup(PageColumn body, RouteGroup group, SessionPlan plan, ServiceCatalog catalog)
+        {
+            body.Note(group.Name + " → " + RouteText.Target(plan.Settings, group), Theme.Text, 16, true);
+            if (group.Items.Count > 0)
+                body.Note("Состав · " + RouteText.Items(catalog, group));
+            body.Note(RouteText.Failure(plan.Settings, group));
+
+            var route = plan.Routes.FirstOrDefault(item => item.Id == group.Id);
+            if (route == null)
+                return;
+            if (group.Target == "pool" && route.Servers.Length > 0)
+                body.Note("Разрешены · " + string.Join(", ", route.Servers.Select(plan.Describe)));
+            if (route.Servers.Any(id => plan.Servers[id].IsProxy))
+                body.Note("В этом назначении разрешён прокси. Его трафик может расходовать платный пакет.", Theme.Amber);
+            if (route.Servers.Length == 0 && !route.AllowDirect)
+                body.Note("Нет разрешённого выхода. Соединения остановятся.", Theme.Rose);
         }
 
         /// <summary>
