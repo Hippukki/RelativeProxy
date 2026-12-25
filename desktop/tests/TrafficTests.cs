@@ -15,10 +15,31 @@ using System.Text;
 internal partial class Runner
 {
     /// <summary>
+    /// Проверить перевод размера пакета в байты без скрытого округления и границы полей формы.
+    /// </summary>
+    static void CheckLimitInput()
+    {
+        foreach (var text in new[] { "2,4", "2.4" })
+        {
+            var limit = TrafficLimit.FromInput("paid", text, "31", "100", false);
+            Check(limit.Bytes == 2_400_000_000L && limit.Day == 31 && limit.Warn == 100 && !limit.Stop,
+                "Preserve the exact decimal budget and warning action");
+        }
+        Check(TrafficLimit.FromInput("paid", "0.000000001", "1", "1", true).Bytes == 1, "Single byte");
+        Check(TrafficLimit.FromInput("paid", "1000000", "1", "1", true).Bytes == 1_000_000_000_000_000L,
+            "Largest supported budget");
+        foreach (var text in new[] { "0", "1.0000000001", "1000000.000000001", "1e3", "1.2.3", "999999999999999999", "-1", " " })
+            Check(Rejected(() => TrafficLimit.FromInput("paid", text, "1", "80", true)), "No rounding or invalid amounts");
+        Check(Rejected(() => TrafficLimit.FromInput("paid", "2", "32", "80", true)), "Invalid billing day");
+        Check(Rejected(() => TrafficLimit.FromInput("paid", "2", "1", "0", true)), "Invalid warning percent");
+    }
+
+    /// <summary>
     /// Проверить расчёт периода, итог двух серверов, предупреждения и восстановление счётчиков.
     /// </summary>
     static void CheckTraffic()
     {
+        CheckLimitInput();
         var original = new ClientSettings();
         original.SetLegacyRules(new TrafficPlan(false, new[] { new RouteEntry(true, true, "demo.exe") }));
         var login = original.WithLogin(Sample(), null, false);

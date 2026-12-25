@@ -8,8 +8,41 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** Проверить целые байты, локальный разделитель, допустимые день периода и порог. */
+private fun checkLimitInput() {
+    for (text in listOf("2,4", "2.4")) {
+        val limit = TrafficLimit.fromInput("paid", text, "31", "100", false)
+        check(limit == TrafficLimit("paid", 2_400_000_000L, 31, 100, false))
+    }
+    check(TrafficLimit.fromInput("paid", "0.000000001", "1", "1", true).bytes == 1L)
+    check(TrafficLimit.fromInput("paid", "1000000", "1", "1", true).bytes == 1_000_000_000_000_000L)
+    for (text in
+        listOf(
+            "0",
+            "1.0000000001",
+            "1000000.000000001",
+            "1e3",
+            "1.2.3",
+            "999999999999999999",
+            "-1",
+            " ",
+        )) check(
+        runCatching { TrafficLimit.fromInput("paid", text, "1", "80", true) }.exceptionOrNull()
+            is DisplayIssue
+    )
+    check(
+        runCatching { TrafficLimit.fromInput("paid", "2", "32", "80", true) }.exceptionOrNull()
+            is DisplayIssue
+    )
+    check(
+        runCatching { TrafficLimit.fromInput("paid", "2", "1", "0", true) }.exceptionOrNull()
+            is DisplayIssue
+    )
+}
+
 /** Проверить даты, сохранение истории и лимита после переключений и перезапуска процесса. */
 internal fun checkTraffic() {
+    checkLimitInput()
     val leap = LocalDate.of(2028, 2, 29)
     check(TrafficDates.period(leap, 31) == leap)
     check(TrafficDates.period(LocalDate.of(2028, 3, 29), 31) == leap)

@@ -261,7 +261,7 @@ namespace RelativeProxy
             {
                 var body = form.Body;
                 var number = body.Input("Объём пакета в ГБ · 1 ГБ = 1 000 000 000 байт",
-                    ((current?.Bytes ?? 10000000000L) / 1000000000m).ToString(CultureInfo.CurrentCulture), 18);
+                    ((current?.Bytes ?? 10 * TrafficLimit.BytesPerGigabyte) / (decimal)TrafficLimit.BytesPerGigabyte).ToString(CultureInfo.CurrentCulture), 18);
                 var start = body.Input("День начала периода · от 1 до 31", (current?.Day ?? 1).ToString(), 2);
                 var percent = body.Input("Предупредить при расходе, %", (current?.Warn ?? 80).ToString(), 3);
                 var stop = body.Check("Остановить все передачи профиля при 100%", current?.Stop ?? true);
@@ -277,12 +277,7 @@ namespace RelativeProxy
                     string effect = "Лимит будет снят. История сохранится.";
                     if (remove?.Checked != true)
                     {
-                        if (!decimal.TryParse(number.Text.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
-                            CultureInfo.InvariantCulture, out var gb) || gb < .000000001m || gb > 1000000m ||
-                            !int.TryParse(start.Text, out int day) || day < 1 || day > 31 ||
-                            !int.TryParse(percent.Text, out int warning) || warning < 1 || warning > 100)
-                            throw new DisplayError("Проверьте размер, день от 1 до 31 и порог от 1 до 100%.");
-                        var limit = new TrafficLimit { Profile = c.Id, Bytes = (long)(gb * 1000000000m), Day = day, Warn = warning, Stop = stop.Checked };
+                        var limit = TrafficLimit.FromInput(c.Id, number.Text, start.Text, percent.Text, stop.Checked);
                         var seed = TrafficStorage.Archive.Seed(new[] { limit }, DateTime.Today).Single();
                         effect = Summary(limit, seed) + ". " + (limit.Stop ?
                             "При исчерпании остановятся все передачи этого профиля." : "Только предупреждение. Прокси продолжит работу.");
