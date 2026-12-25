@@ -74,6 +74,14 @@ internal partial class Runner
         Check(Rejected(() => new ServerSpec("xhttp", "test.example", 443, "demo")), "No conversion of unknown transport");
         Check(Rejected(() => TunnelConfig.Managed(new Dictionary<string, ServerSpec>(), DemoRoutes(true), ports)),
             "No unresolved server references at execution");
+        foreach (var reserved in new[] { ExitRoute.Direct, ExitRoute.Block, ExitRoute.Default })
+        {
+            var invalid = DemoServers();
+            invalid.Add(reserved, servers["paid"]);
+            Check(Rejected(() => new ExitRoute("video", new[] { reserved })), "Reserved names cannot be profile references");
+            Check(Rejected(() => TunnelConfig.Managed(invalid, DemoRoutes(false), ports)),
+                "Reserved names cannot create extra selectors");
+        }
         var policy = Guard.ConnectPolicy(Guard.BasePolicy(), 1234);
         Check(policy.Count(r => !r.Allow) == 2 && policy.All(r => r.Number >= 1 && r.Number <= 12) &&
             policy.All(r => r.Layer == Guard.Connect4 || r.Layer == Guard.Connect6), "WFP protection and recovery range");

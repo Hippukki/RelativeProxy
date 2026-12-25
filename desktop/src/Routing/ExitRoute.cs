@@ -30,6 +30,24 @@ namespace RelativeProxy
         public const string Block = "stopped";
 
         /// <summary>
+        /// Префикс селектора группы в цепочке соединения.
+        /// </summary>
+        public const string RoutePrefix = "via-";
+
+        /// <summary>
+        /// Префикс конечного выхода, на который списывается трафик.
+        /// </summary>
+        public const string OutboundPrefix = "out-";
+
+        /// <summary>
+        /// Получить метку назначения для селектора маршрута и служебной проверки.
+        /// </summary>
+        /// <param name="id">Идентификатор профиля, прямого выхода или остановки.</param>
+        /// <returns>Общий ограничитель профиля либо встроенная метка ядра.</returns>
+        public static string SelectionTag(string id) =>
+            id == Direct || id == Block ? id : "cap-" + id;
+
+        /// <summary>
         /// Постоянный идентификатор маршрута.
         /// </summary>
         public readonly string Id;
@@ -67,7 +85,7 @@ namespace RelativeProxy
         /// <summary>
         /// Метка селектора маршрута в сетевом ядре.
         /// </summary>
-        public string Tag => "via-" + Id;
+        public string Tag => RoutePrefix + Id;
 
         /// <summary>
         /// Признак маршрута, которому доступен только прямой выход.
@@ -87,6 +105,18 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Исключить совпадение идентификатора сервера со встроенными выходами и общим маршрутом.
+        /// </summary>
+        /// <param name="id">Проверяемый ключ сервера.</param>
+        /// <returns>Идентификатор, безопасный для выбора через ограничитель.</returns>
+        public static string ProfileToken(string id)
+        {
+            if (id == Block || id == Direct || id == Default)
+                throw new InvalidDataException("Reserved exit id");
+            return Token(id);
+        }
+
+        /// <summary>
         /// Сохранить разрешённые выходы и нормализованные условия одного маршрута.
         /// </summary>
         /// <param name="id">Постоянный идентификатор.</param>
@@ -101,7 +131,7 @@ namespace RelativeProxy
             bool legacyFallback = false)
         {
             Id = Token(id);
-            Servers = servers.Select(Token).Distinct().ToArray();
+            Servers = servers.Select(ProfileToken).Distinct().ToArray();
             AllowDirect = allowDirect;
             AlwaysDirect = alwaysDirect;
             LegacyFallback = legacyFallback;

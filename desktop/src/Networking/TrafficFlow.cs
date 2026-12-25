@@ -53,10 +53,12 @@ namespace RelativeProxy
         /// <param name="entry">Параметры, предоставленные ядром.</param>
         public TrafficFlow(Connection entry)
         {
-            var via = entry.ChainList.FirstOrDefault(tag => tag.StartsWith("via-", StringComparison.Ordinal));
-            Group = via?.Substring(4);
+            var via = entry.ChainList.FirstOrDefault(tag => tag.StartsWith(ExitRoute.RoutePrefix, StringComparison.Ordinal));
+            Group = via?.Substring(ExitRoute.RoutePrefix.Length);
             var target = entry.Outbound;
-            Exit = target.StartsWith("out-", StringComparison.Ordinal) ? target.Substring(4) :
+            Exit = target.StartsWith(ExitRoute.OutboundPrefix, StringComparison.Ordinal)
+                ? target.Substring(ExitRoute.OutboundPrefix.Length)
+                :
                 target == ExitRoute.Direct ? ExitRoute.Direct : null;
             Service = entry.Inbound != "tun-in";
             if (Service)

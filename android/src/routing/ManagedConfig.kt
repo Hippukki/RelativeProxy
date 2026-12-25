@@ -3,21 +3,8 @@
 
 package app.relativeproxy
 
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.security.SecureRandom
-import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
-
-/** Одноразовые реквизиты локального входа для проверок. */
-internal class ProbePort {
-    /** Свободный порт loopback для проверок текущего сеанса. */
-    val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
-    /** Временный пароль для локальных измерений выхода. */
-    val secret =
-        Base64.getEncoder().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
-}
 
 /** Создать селектор с закрытыми выходами до восстановления состояния лимита и проверки связи. */
 private fun selector(tag: String, members: List<String>, direct: Boolean = false) =
@@ -71,106 +58,24 @@ internal fun managedConfig(
         routes.distinctBy { it.id }.size == routes.size &&
             routes.flatMap { it.servers }.all { it in servers }
     )
-    val outbounds =
-        JSONArray()
-            .put(obj("type" to "block", "tag" to ExitRoute.BLOCK))
-            .put(obj("type" to "direct", "tag" to "direct", "domain_resolver" to "bootstrap"))
-    for ((id, spec) in servers) {
-        require(ExitRoute.validTag(id))
-        outbounds.put(spec.outbound("out-$id"))
-        outbounds.put(selector("cap-$id", listOf("out-$id")))
-    }
-    for (r in routes) {
-        val members = r.servers.map { "cap-$it" }.toMutableList()
-        if (r.allowDirect) members.add(ExitRoute.DIRECT)
-        outbounds.put(selector(r.tag, members, r.directOnly))
-    }
+    val outbounds = managedOutbounds(servers, routes)
     val rules = mutableListOf<JSONObject>()
-    val targets = servers.keys.map { "cap-$it" }.toMutableList()
+    val targets = servers.keys.map(ExitRoute::selectionTag).toMutableList()
     if (routes.any { it.allowDirect }) targets.add(ExitRoute.DIRECT)
     val inbounds = JSONArray().put(tunInbound())
     probeInput(probe, targets, rules)?.let { inbounds.put(it) }
     rules.addSystemRules(pinProbe = false)
-    fun tcpOnly(r: ExitRoute) = !r.allowDirect && r.servers.all { servers.getValue(it).isProxy }
-    fun MutableList<JSONObject>.route(field: String, names: List<String>, r: ExitRoute) {
-        if (names.isEmpty()) return
-        if (tcpOnly(r))
-            rule(
-                field to JSONArray(names),
-                "network" to "udp",
-                "action" to "reject",
-                "no_drop" to true,
-            )
-        rule(field to JSONArray(names), "action" to "route", "outbound" to r.tag)
-    }
-    routes.filter { it.alwaysDirect }.forEach { rules.route("package_name", it.applications, it) }
-    val names = routes.flatMap { r -> r.domains.map { it to r } }
-    val dns =
-        buildDns(
-            names.map { Rule("domain", it.first, false) },
-            !rest.allowDirect,
-            rest.tag,
-            routes.any { it.applications.isNotEmpty() },
-        )
-    val resolvers = dns.getJSONArray("servers").put(resolverFor("bootstrap"))
-    for (r in routes.filter { it.domains.isNotEmpty() }) resolvers.put(
-        resolverFor("dns-${r.id}", r.tag)
-    )
-    if (names.isNotEmpty()) {
-        val domainRules = mutableListOf<JSONObject>()
-        val levels = names.groupBy { it.first.count { c -> c == '.' } }.toSortedMap(reverseOrder())
-        for (level in levels.values) {
-            for ((owner, group) in level.groupBy { it.second }) {
-                val hosts = group.map { it.first }
-                dns.getJSONArray("rules")
-                    .put(
-                        obj(
-                            "domain_suffix" to JSONArray(hosts),
-                            "action" to "route",
-                            "server" to "dns-${owner.id}",
-                        )
-                    )
-                domainRules.route("domain_suffix", hosts, owner)
-            }
-        }
-        rules.addAll(domainRules)
-        rules.addSniffRules()
-        names.filter { !it.second.allowDirect }.forEach { rules.restoreName(it.first) }
-        rules.addAll(domainRules)
-    }
+
+    routes
+        .filter { it.alwaysDirect }
+        .forEach { rules.addRoute("package_name", it.applications, it, servers) }
+    val dns = rules.addDomainRules(servers, routes, rest)
     routes
         .filterNot { it.alwaysDirect }
-        .forEach { rules.route("package_name", it.applications, it) }
-    val legacy = routes.singleOrNull { it.legacyFallback }
-    if (legacy != null) {
-        if (tcpOnly(legacy))
-            rules.rule(
-                "type" to "logical",
-                "mode" to "and",
-                "rules" to
-                    JSONArray(
-                        listOf(
-                            obj("package_name_regex" to ".+", "invert" to true),
-                            obj("network" to "udp"),
-                        )
-                    ),
-                "action" to "reject",
-                "no_drop" to true,
-            )
-        rules.rule(
-            "package_name_regex" to ".+",
-            "invert" to true,
-            "action" to "route",
-            "outbound" to legacy.tag,
-        )
-    } else if (routes.any { it.applications.isNotEmpty() && !it.directOnly })
-        rules.rule(
-            "package_name_regex" to ".+",
-            "invert" to true,
-            "action" to "reject",
-            "no_drop" to true,
-        )
-    if (tcpOnly(rest)) rules.rule("network" to "udp", "action" to "reject", "no_drop" to true)
+        .forEach { rules.addRoute("package_name", it.applications, it, servers) }
+    rules.addUnknownAppRules(routes, servers)
+    if (rest.tcpOnly(servers))
+        rules.rule("network" to "udp", "action" to "reject", "no_drop" to true)
     return obj(
             "inbounds" to inbounds,
             "outbounds" to outbounds,
@@ -184,6 +89,126 @@ internal fun managedConfig(
                 ),
         )
         .toString()
+}
+
+/** Связать группы с общим ограничителем каждого используемого профиля. */
+private fun managedOutbounds(servers: Map<String, ServerSpec>, routes: List<ExitRoute>): JSONArray {
+    val outbounds =
+        JSONArray()
+            .put(obj("type" to "block", "tag" to ExitRoute.BLOCK))
+            .put(
+                obj("type" to "direct", "tag" to ExitRoute.DIRECT, "domain_resolver" to "bootstrap")
+            )
+    for ((id, spec) in servers) {
+        require(ExitRoute.validProfile(id))
+        val outbound = ExitRoute.OUTBOUND_PREFIX + id
+        outbounds.put(spec.outbound(outbound))
+        outbounds.put(selector(ExitRoute.selectionTag(id), listOf(outbound)))
+    }
+    for (route in routes) {
+        val members = route.servers.map(ExitRoute::selectionTag).toMutableList()
+        if (route.allowDirect) members.add(ExitRoute.DIRECT)
+        outbounds.put(selector(route.tag, members, route.directOnly))
+    }
+    return outbounds
+}
+
+/** Определить маршрут, где все разрешённые выходы поддерживают только TCP. */
+private fun ExitRoute.tcpOnly(profiles: Map<String, ServerSpec>) =
+    !allowDirect && servers.all { profiles.getValue(it).isProxy }
+
+/** Добавить условие маршрута и при необходимости остановить UDP до перехода к общему правилу. */
+private fun MutableList<JSONObject>.addRoute(
+    field: String,
+    names: List<String>,
+    route: ExitRoute,
+    servers: Map<String, ServerSpec>,
+) {
+    if (names.isEmpty()) return
+    if (route.tcpOnly(servers))
+        rule(field to JSONArray(names), "network" to "udp", "action" to "reject", "no_drop" to true)
+    rule(field to JSONArray(names), "action" to "route", "outbound" to route.tag)
+}
+
+/**
+ * Обработать домены от самого точного совпадения к общему и повторить правила после распознавания.
+ */
+private fun MutableList<JSONObject>.addDomainRules(
+    servers: Map<String, ServerSpec>,
+    routes: List<ExitRoute>,
+    rest: ExitRoute,
+): JSONObject {
+    val names = routes.flatMap { route -> route.domains.map { domain -> domain to route } }
+    val dns =
+        buildDns(
+            names.map { Rule("domain", it.first, false) },
+            !rest.allowDirect,
+            rest.tag,
+            routes.any { it.applications.isNotEmpty() },
+        )
+    val resolvers = dns.getJSONArray("servers").put(resolverFor("bootstrap"))
+    for (route in routes.filter { it.domains.isNotEmpty() }) {
+        resolvers.put(resolverFor("dns-${route.id}", route.tag))
+    }
+    if (names.isEmpty()) return dns
+
+    val domainRules = mutableListOf<JSONObject>()
+    val levels = names.groupBy { (domain, _) -> domain.count { symbol -> symbol == '.' } }
+    for (level in levels.toSortedMap(reverseOrder()).values) {
+        for ((owner, group) in level.groupBy { it.second }) {
+            val hosts = group.map { it.first }
+            dns.getJSONArray("rules")
+                .put(
+                    obj(
+                        "domain_suffix" to JSONArray(hosts),
+                        "action" to "route",
+                        "server" to "dns-${owner.id}",
+                    )
+                )
+            domainRules.addRoute("domain_suffix", hosts, owner, servers)
+        }
+    }
+    addAll(domainRules)
+    addSniffRules()
+    names.filterNot { it.second.allowDirect }.forEach { restoreName(it.first) }
+    addAll(domainRules)
+    return dns
+}
+
+/** Сохранить выбор прежнего режима для неизвестного приложения или исключить обход защиты. */
+private fun MutableList<JSONObject>.addUnknownAppRules(
+    routes: List<ExitRoute>,
+    servers: Map<String, ServerSpec>,
+) {
+    val legacy = routes.singleOrNull { it.legacyFallback }
+    if (legacy != null) {
+        if (legacy.tcpOnly(servers))
+            rule(
+                "type" to "logical",
+                "mode" to "and",
+                "rules" to
+                    JSONArray(
+                        listOf(
+                            obj("package_name_regex" to ".+", "invert" to true),
+                            obj("network" to "udp"),
+                        )
+                    ),
+                "action" to "reject",
+                "no_drop" to true,
+            )
+        rule(
+            "package_name_regex" to ".+",
+            "invert" to true,
+            "action" to "route",
+            "outbound" to legacy.tag,
+        )
+    } else if (routes.any { it.applications.isNotEmpty() && !it.directOnly })
+        rule(
+            "package_name_regex" to ".+",
+            "invert" to true,
+            "action" to "reject",
+            "no_drop" to true,
+        )
 }
 
 /** Собрать вход для проверки одного выхода без открытия VPN и без системных маршрутов. */

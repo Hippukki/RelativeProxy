@@ -32,8 +32,7 @@ internal data class ConnectionRecord(
         get() = source == null && slot > 0
 
     init {
-        checkId(id)
-        require(id !in setOf(ExitRoute.DIRECT, ExitRoute.BLOCK, ExitRoute.DEFAULT))
+        require(ExitRoute.validProfile(id))
         checkLabel(name, if (manual) Profile.NAME_LIMIT else 128)
         require(slot in 0..BundleV1.PROFILE_LIMIT && (!manual || server.isProxy))
         if (source != null) {

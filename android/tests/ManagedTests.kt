@@ -70,6 +70,11 @@ internal fun testConfig(bankRule: Boolean = false): String {
         return managedConfig(servers, routes + bank, port)
     }
     check(runCatching { managedConfig(servers - "b", routes, port) }.isFailure)
+    for (reserved in listOf(ExitRoute.DIRECT, ExitRoute.BLOCK, ExitRoute.DEFAULT)) {
+        val invalid = servers + (reserved to servers.getValue("paid"))
+        check(runCatching { ExitRoute("video", listOf(reserved)) }.isFailure)
+        check(runCatching { managedConfig(invalid, routes, port) }.isFailure)
+    }
     return managedConfig(servers, routes, port)
 }
 
