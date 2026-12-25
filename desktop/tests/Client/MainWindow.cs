@@ -89,6 +89,27 @@ namespace RelativeProxy
         {
             PrepareWindow();
             CaptureFrame(folder, "idle");
+            CheckLiveGroups(folder);
+            CheckPendingSettings();
+            CheckBudgetDisplay(folder);
+            CheckHeldSession();
+            CheckNavigation(folder);
+        }
+
+        /// <summary>
+        /// Прочитать доступную подпись карточки по имени группы.
+        /// </summary>
+        /// <param name="prefix">Имя группы в примере.</param>
+        /// <returns>Текст карточки для экранного диктора.</returns>
+        string Selected(string prefix) => overview.Controls.OfType<OverviewCard>()
+            .Single(card => card.AccessibleName.StartsWith(prefix + " ·", StringComparison.Ordinal)).AccessibleName;
+
+        /// <summary>
+        /// Проверить независимость групп при смене сервера, отказе и восстановлении.
+        /// </summary>
+        /// <param name="folder">Необязательный каталог для снимков с вымышленными данными.</param>
+        void CheckLiveGroups(string folder)
+        {
             session = new Session();
             runningSettings = settings.Copy();
             isBusy = true;
@@ -101,8 +122,6 @@ namespace RelativeProxy
             UpdateSession("ONLINE", "Выбранные подключения проверены.");
             RefreshButtons();
             CaptureFrame(folder, "online");
-            string Selected(string prefix) => overview.Controls.OfType<OverviewCard>()
-                .Single(c => c.AccessibleName.StartsWith(prefix + " ·", StringComparison.Ordinal)).AccessibleName;
             Require(Selected("Видео").Contains("Франкфурт") && Selected("Работа").Contains("Рабочий"),
                 "Each group needs its own exit");
             UpdateSession("ROUTE", "video|fi|Основной сервер недоступен");
@@ -121,6 +140,13 @@ namespace RelativeProxy
             RefreshOverview(true);
             Require(!connection.IsWarning && Selected("Видео").Contains("Франкфурт"), "Recovery must clear the warning");
             CaptureFrame(folder, "recovered");
+        }
+
+        /// <summary>
+        /// Сохранить отложенный режим и убедиться, что активные назначения не изменились.
+        /// </summary>
+        void CheckPendingSettings()
+        {
             var changed = settings.Copy();
             changed.Single = true;
             OnSettingsSaved(changed);
@@ -129,7 +155,13 @@ namespace RelativeProxy
             settings = runningSettings.Copy();
             pendingSettings = false;
             RefreshButtons();
-            CheckBudgetDisplay(folder);
+        }
+
+        /// <summary>
+        /// Проверить состояние при отказе ядра и подготовить отключённое окно для навигации.
+        /// </summary>
+        void CheckHeldSession()
+        {
             UpdateSession("HELD", "Сетевое ядро остановлено. Защита действует.");
             Require(connection.GuardActive && checks.Count == 0 && Selected("Видео").Contains("Остановлено"),
                 "No stale successful check after an engine failure");
@@ -141,6 +173,14 @@ namespace RelativeProxy
             capped.Clear();
             SetStatus("OFF", "Отключено", "Действует обычная сеть.");
             RefreshButtons();
+        }
+
+        /// <summary>
+        /// Открыть все разделы с клавиатуры на обычном и ограниченном рабочем столе.
+        /// </summary>
+        /// <param name="folder">Необязательный каталог для снимков с вымышленными данными.</param>
+        void CheckNavigation(string folder)
+        {
             var msg = new Message();
             foreach (bool compact in new[] { false, true })
             {

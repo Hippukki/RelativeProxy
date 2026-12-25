@@ -79,6 +79,16 @@ internal partial class Runner
     /// </summary>
     static void CheckHealth()
     {
+        CheckRouteReadiness();
+        CheckRecoveryTiming();
+        CheckProbeCancellation();
+    }
+
+    /// <summary>
+    /// Не отправлять пакеты до готовности маршрутов и различать этапы сетевого отказа.
+    /// </summary>
+    static void CheckRouteReadiness()
+    {
         const ulong tun = 0x100000026UL;
         int sent = 0;
         Func<bool> attempt = () =>
@@ -109,6 +119,13 @@ internal partial class Runner
         })
             == RouteResult.TlsHandshake, "TLS authentication failure");
         Check(RouteCheck.Evaluate(tun, _ => tun, attempt, attempt) == RouteResult.Ready && sent == 2, "Both probes completed");
+    }
+
+    /// <summary>
+    /// Проверить паузы между повторами и выход из состояния частичной недоступности.
+    /// </summary>
+    static void CheckRecoveryTiming()
+    {
         var c = new ConnectionHealth();
         Check(c.NextMs == 0 && c.Code == null, "No online state on creation");
         Check(c.Record(RouteResult.WaitingForRoutes, 200) && c.Code == "STARTING" && c.NextMs == 700, "Wait for Windows");
@@ -139,6 +156,13 @@ internal partial class Runner
         Check(fast.Code == "ONLINE", "No artificial delay");
         fast.Record(RouteResult.Tls, 1200);
         Check(fast.Code == "DEGRADED", "No warmup once connected");
+    }
+
+    /// <summary>
+    /// Прервать проверки DNS и TLS при отключении.
+    /// </summary>
+    static void CheckProbeCancellation()
+    {
         bool cancelled = false;
         try
         {
@@ -188,59 +212,91 @@ internal partial class Runner
         Directory.CreateDirectory(dir);
         try
         {
-            string target;
-            var unsafeText = "Proxy-Authorization: Basic token-example\r\nsecret-user:secret-password@proxy.test:8080/hello 198.51.100.15";
-            using (var log = new Journal(dir))
-            {
-                log.Add(EventId.AppStart);
-                log.Error(new DisplayError(unsafeText, EventId.ProxyRejected, 407));
-                log.Error(new IOException(unsafeText));
-                log.Error(new Exception(unsafeText));
-                log.Error(new System.ComponentModel.Win32Exception(1223, unsafeText));
-                log.Add(new Diagnostic(EventId.WfpError, 0x80320009));
-                log.Add(probe);
-                log.Add(new Diagnostic((EventId)99999));
-                var current = string.Join("\r\n", log.Entries());
-                Check(log.Entries().Length == 7, "Reject unknown event");
-                Check(current.Contains("ProxyRejected code=407") && current.Contains("WindowsError code=1223") &&
-                    current.Contains("WfpError code=0x80320009") && current.Contains("DnsFailed ms=6137 next_ms=1000"), "Error codes preserved");
-                target = log.FilePath;
-            }
-            var disk = File.ReadAllText(target);
-            Check(disk.Contains("AppStart") && disk.Contains("DnsFailed"), "Flushed to disk");
-            foreach (string secret in new[] { "Proxy-Authorization", "secret-user", "secret-password",
-                "token-example", "proxy.test", "hello", "198.51.100.15", "8080" })
-                Check(!disk.Contains(secret), "Sanitized journal");
-            using (var log = new Journal(dir, 600))
-            {
-                long cursor = 0;
-                log.Add(EventId.AppStart);
-                log.Entries(ref cursor);
-                for (int i = 0; i < 318; i++)
-                    log.Add(new Diagnostic(EventId.TcpFailed, 0, i, 15000));
-                var entries = log.Entries();
-                Check(entries.Length == 300 && entries.First().Contains("ms=18 "), "Last 300 only");
-                Check(log.Entries(ref cursor).SequenceEqual(entries), "Paused reader catches up after history rolls over");
-                Check(log.Entries(ref cursor).Length == 0, "Resume without duplicates");
-
-                // Экспорт ждёт все записи в очереди. Время ожидания в Dispose ограничено.
-                var export = log.ExportAsync(Path.Combine(dir, "rotation.log")).GetAwaiter().GetResult();
-                Check(File.ReadLines(export).Last() == entries.Last(), "Export includes the latest event after rotation");
-            }
-            var files = Directory.GetFiles(dir, "relative-proxy.*");
-            Check(files.Length == 2 && files.All(f => new FileInfo(f).Length <= 600), "Rolling files bounded");
-            Check(File.ReadAllText(target).Contains("ms=317 "), "Latest event in current file");
-            var unavailable = new Journal(target);
-            unavailable.Add(EventId.Online);
-            unavailable.Dispose();
-            Check(unavailable.Failed && unavailable.Entries().Single().Contains("Online"), "Non-fatal disk failure with in-memory view");
-            unavailable.Dispose();
-            var tail = File.ReadAllText(target);
-            using (var log = new Journal(dir))
-                log.Add(EventId.AppExit);
-            Check(File.ReadAllText(target).StartsWith(tail), "Append on subsequent runs");
+            string target = CheckJournalSanitization(dir, probe);
+            CheckJournalRotation(dir, target);
+            CheckJournalDiskError(dir, target);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>
+    /// Записать ошибки разных источников и исключить попадание реквизитов в файл.
+    /// </summary>
+    /// <param name="dir">Временный каталог журнала.</param>
+    /// <param name="probe">Проверенное диагностическое событие.</param>
+    /// <returns>Текущий файл для последующих проверок ротации.</returns>
+    static string CheckJournalSanitization(string dir, Diagnostic probe)
+    {
+        string target;
+        var unsafeText = "Proxy-Authorization: Basic token-example\r\nsecret-user:secret-password@proxy.test:8080/hello 198.51.100.15";
+        using (var log = new Journal(dir))
+        {
+            log.Add(EventId.AppStart);
+            log.Error(new DisplayError(unsafeText, EventId.ProxyRejected, 407));
+            log.Error(new IOException(unsafeText));
+            log.Error(new Exception(unsafeText));
+            log.Error(new System.ComponentModel.Win32Exception(1223, unsafeText));
+            log.Add(new Diagnostic(EventId.WfpError, 0x80320009));
+            log.Add(probe);
+            log.Add(new Diagnostic((EventId)99999));
+            var current = string.Join("\r\n", log.Entries());
+            Check(log.Entries().Length == 7, "Reject unknown event");
+            Check(current.Contains("ProxyRejected code=407") && current.Contains("WindowsError code=1223") &&
+                current.Contains("WfpError code=0x80320009") && current.Contains("DnsFailed ms=6137 next_ms=1000"), "Error codes preserved");
+            target = log.FilePath;
+        }
+        var disk = File.ReadAllText(target);
+        Check(disk.Contains("AppStart") && disk.Contains("DnsFailed"), "Flushed to disk");
+        foreach (string secret in new[] { "Proxy-Authorization", "secret-user", "secret-password",
+            "token-example", "proxy.test", "hello", "198.51.100.15", "8080" })
+            Check(!disk.Contains(secret), "Sanitized journal");
+        return target;
+    }
+
+    /// <summary>
+    /// Проверить ограничение памяти, продолжение чтения и полноту экспорта после ротации.
+    /// </summary>
+    /// <param name="dir">Временный каталог журнала.</param>
+    /// <param name="target">Путь к текущему файлу.</param>
+    static void CheckJournalRotation(string dir, string target)
+    {
+        using (var log = new Journal(dir, 600))
+        {
+            long cursor = 0;
+            log.Add(EventId.AppStart);
+            log.Entries(ref cursor);
+            for (int i = 0; i < 318; i++)
+                log.Add(new Diagnostic(EventId.TcpFailed, 0, i, 15000));
+            var entries = log.Entries();
+            Check(entries.Length == 300 && entries.First().Contains("ms=18 "), "Last 300 only");
+            Check(log.Entries(ref cursor).SequenceEqual(entries), "Paused reader catches up after history rolls over");
+            Check(log.Entries(ref cursor).Length == 0, "Resume without duplicates");
+
+            // Экспорт ждёт все записи в очереди. Время ожидания в Dispose ограничено.
+            var export = log.ExportAsync(Path.Combine(dir, "rotation.log")).GetAwaiter().GetResult();
+            Check(File.ReadLines(export).Last() == entries.Last(), "Export includes the latest event after rotation");
+        }
+        var files = Directory.GetFiles(dir, "relative-proxy.*");
+        Check(files.Length == 2 && files.All(f => new FileInfo(f).Length <= 600), "Rolling files bounded");
+        Check(File.ReadAllText(target).Contains("ms=317 "), "Latest event in current file");
+    }
+
+    /// <summary>
+    /// Убедиться, что отказ записи оставляет журнал в памяти и не обнуляет прежний файл.
+    /// </summary>
+    /// <param name="dir">Временный каталог журнала.</param>
+    /// <param name="target">Путь к текущему файлу.</param>
+    static void CheckJournalDiskError(string dir, string target)
+    {
+        var unavailable = new Journal(target);
+        unavailable.Add(EventId.Online);
+        unavailable.Dispose();
+        Check(unavailable.Failed && unavailable.Entries().Single().Contains("Online"), "Non-fatal disk failure with in-memory view");
+        unavailable.Dispose();
+        var tail = File.ReadAllText(target);
+        using (var log = new Journal(dir))
+            log.Add(EventId.AppExit);
+        Check(File.ReadAllText(target).StartsWith(tail), "Append on subsequent runs");
     }
 
     /// <summary>
@@ -266,6 +322,17 @@ internal partial class Runner
     {
         var result = SampleRegion();
         Check(result.Ready && result.Country == "NL" && result.Zone == "Europe/Amsterdam", "Valid region");
+        CheckRegionResponse(result);
+        CheckRegionLookup();
+        CheckRegionFrames(result);
+    }
+
+    /// <summary>
+    /// Проверить привязку к текущему адресу и допустимые значения региона.
+    /// </summary>
+    /// <param name="result">Проверенный ответ для Нидерландов.</param>
+    static void CheckRegionResponse(RegionData result)
+    {
         using (var doc = JsonDocument.Parse(result.Packet))
         {
             var j = doc.RootElement;
@@ -293,6 +360,13 @@ internal partial class Runner
         Check(SampleRegion(SampleJson.PadRight(4097)) == RegionData.Failed, "Reject oversized response");
         Check(RegionData.Parse(null, ExitInfo.Decode("203.0.113.42,NL")) == RegionData.Failed, "Missing response");
         Check(RegionData.Parse(Encoding.UTF8.GetBytes(SampleJson), null) == RegionData.Failed, "Missing verified IP");
+    }
+
+    /// <summary>
+    /// Отклонить запрос без действующего туннеля и поддержать отмену проверки.
+    /// </summary>
+    static void CheckRegionLookup()
+    {
         Check(RegionData.Fetch(ExitInfo.Decode("203.0.113.42,NL"), 0, CancellationToken.None) == RegionData.Failed,
             "No request without a tunnel");
         bool cancelled = false;
@@ -302,6 +376,14 @@ internal partial class Runner
         }
         catch (OperationCanceledException) { cancelled = true; }
         Check(cancelled, "Abort region lookup on disconnect");
+    }
+
+    /// <summary>
+    /// Проверить ограничение размера, кодировку и порядок передачи кадров Native Messaging.
+    /// </summary>
+    /// <param name="result">Сведения о подтверждённом регионе.</param>
+    static void CheckRegionFrames(RegionData result)
+    {
         var first = RegionWire.Frame(result.Packet);
         var second = RegionWire.Frame(RegionWire.Offline);
         using (var stream = new MemoryStream(first.Concat(second).ToArray()))
@@ -341,6 +423,18 @@ internal partial class Runner
     /// </summary>
     static void CheckReadings()
     {
+        var sample = CheckExitFormat();
+        CheckExitLookup(sample);
+        CheckReadingUpdates(sample);
+        CheckEmptyPing();
+    }
+
+    /// <summary>
+    /// Проверить код страны, адрес и разбор служебных сообщений.
+    /// </summary>
+    /// <returns>Вымышленный валидный ответ для следующих проверок.</returns>
+    static ExitInfo CheckExitFormat()
+    {
         const string address = "203.0.113.42";
         var sample = ExitInfo.Parse("fl=00\r\nip=" + address + "\r\ncolo=LHR\r\nloc=NL\r\nwarp=off\r\n");
         Check(sample.Address == address && sample.Country == "NL", "IP and loc, not the PoP");
@@ -362,6 +456,15 @@ internal partial class Runner
         foreach (string bad in new[]{null,"","203.0.113.42","203.0.113.42,DE,0","user@203.0.113.42,FR",
             "198.51.100.23\r\n|ONLINE,US",new string('x',60)})
             Check(ExitInfo.Decode(bad) == null, "Reject bad IPC");
+        return sample;
+    }
+
+    /// <summary>
+    /// Получать сведения о выходе только по подтверждённому маршруту.
+    /// </summary>
+    /// <param name="sample">Вымышленный ответ с IP и кодом страны.</param>
+    static void CheckExitLookup(ExitInfo sample)
+    {
         int calls = 0;
         var cancel = CancellationToken.None;
         Func<ExitInfo> fetch = () =>
@@ -380,66 +483,91 @@ internal partial class Runner
         }
         catch (OperationCanceledException) { cancelled = true; }
         Check(cancelled && calls == 2, "Cancelled before lookup");
-        using (var stop = new CancellationTokenSource())
+    }
+
+    /// <summary>
+    /// Проверить первое и повторное измерения и отбрасывание устаревших результатов.
+    /// </summary>
+    /// <param name="sample">Вымышленный ответ с IP и кодом страны.</param>
+    static void CheckReadingUpdates(ExitInfo sample)
+    {
+        using var stop = new CancellationTokenSource();
+        int pings = 0, lookups = 0;
+        var messages = new System.Collections.Generic.List<string>();
+        Action<string, string> publish = (code, text) => messages.Add(code + "|" + text);
+        var metrics = new ConnectionReadings(18, _ =>
         {
-            int pings = 0, lookups = 0;
-            var msgs = new System.Collections.Generic.List<string>();
-            Action<string, string> publish = (code, text) => msgs.Add(code + "|" + text);
-            var metrics = new ConnectionReadings(18, _ =>
-            {
-                lookups++;
-                return sample;
-            }, _ =>
-            {
-                pings++;
-                return 67;
-            }, stop.Token);
-            metrics.Checked(false);
+            lookups++;
+            return sample;
+        }, _ =>
+        {
+            pings++;
+            return 67;
+        }, stop.Token);
+        metrics.Checked(false);
+        metrics.Publish(publish);
+        Check(messages.Count == 0 && pings == 0 && lookups == 0, "No stats while offline");
+        metrics.Checked(true);
+        Check(SpinWait.SpinUntil(() =>
+        {
             metrics.Publish(publish);
-            Check(msgs.Count == 0 && pings == 0 && lookups == 0, "No stats while offline");
-            metrics.Checked(true);
-            Check(SpinWait.SpinUntil(() =>
-            {
-                metrics.Publish(publish);
-                return msgs.Count == 2;
-            }, 4000), "Nonblocking first update");
-            Check(msgs.Contains("PING|18") && msgs.Contains("EXIT_IP|203.0.113.42,NL") &&
-                pings == 0 && lookups == 1, "Use original proxy socket timing");
+            return messages.Count == 2;
+        }, 4000), "Nonblocking first update");
+        Check(messages.Contains("PING|18") && messages.Contains("EXIT_IP|203.0.113.42,NL") &&
+            pings == 0 && lookups == 1, "Use original proxy socket timing");
+        metrics.Publish(publish);
+        Check(messages.Count == 2, "No repeated samples");
+        messages.Clear();
+        metrics.Checked(true);
+        Check(SpinWait.SpinUntil(() =>
+        {
             metrics.Publish(publish);
-            Check(msgs.Count == 2, "No repeated samples");
-            msgs.Clear();
-            metrics.Checked(true);
-            Check(SpinWait.SpinUntil(() =>
-            {
-                metrics.Publish(publish);
-                return msgs.Count == 2;
-            }, 4000), "Periodic update");
-            Check(msgs.Contains("PING|67") && pings == 1 && lookups == 2, "Refresh both");
-            msgs.Clear();
-            metrics.Checked(true);
-            metrics.Checked(false);
-            metrics.Publish(publish);
-            Check(msgs.Count == 0, "Stale results discarded");
-            var unavailable = new ConnectionReadings(0, _ => throw new IOException(), _ => throw new TimeoutException(), stop.Token);
-            unavailable.Checked(true);
-            Check(SpinWait.SpinUntil(() =>
-            {
-                unavailable.Publish(publish);
-                return msgs.Count == 2;
-            }, 4000), "Optional checks finite");
-            Check(msgs.Contains("EXIT_IP|-") && msgs.Contains("PING|-"), "Local lookup failure");
-            msgs.Clear();
-            metrics.Checked(true);
-            stop.Cancel();
-            metrics.Publish(publish);
-            Check(msgs.Count == 0, "Stop discards pending readings");
-        }
+            return messages.Count == 2;
+        }, 4000), "Periodic update");
+        Check(messages.Contains("PING|67") && pings == 1 && lookups == 2, "Refresh both");
+        messages.Clear();
+        metrics.Checked(true);
+        metrics.Checked(false);
+        metrics.Publish(publish);
+        Check(messages.Count == 0, "Stale results discarded");
+        CheckMissingReadings(stop.Token, publish, messages);
+        metrics.Checked(true);
+        stop.Cancel();
+        metrics.Publish(publish);
+        Check(messages.Count == 0, "Stop discards pending readings");
+    }
+
+    /// <summary>
+    /// Показать отсутствие измерений после ошибки или тайм-аута.
+    /// </summary>
+    /// <param name="cancel">Сигнал отключения.</param>
+    /// <param name="publish">Получатель событий измерения.</param>
+    /// <param name="messages">Список фактически опубликованных данных.</param>
+    static void CheckMissingReadings(CancellationToken cancel, Action<string, string> publish,
+        System.Collections.Generic.List<string> messages)
+    {
+        var unavailable = new ConnectionReadings(0, _ => throw new IOException(), _ => throw new TimeoutException(), cancel);
+        unavailable.Checked(true);
+        Check(SpinWait.SpinUntil(() =>
+        {
+            unavailable.Publish(publish);
+            return messages.Count == 2;
+        }, 4000), "Optional checks finite");
+        Check(messages.Contains("EXIT_IP|-") && messages.Contains("PING|-"), "Local lookup failure");
+        messages.Clear();
+    }
+
+    /// <summary>
+    /// Проверить, что измерение TCP-задержки не отправляет авторизацию или полезную нагрузку.
+    /// </summary>
+    static void CheckEmptyPing()
+    {
         using (var server = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
         {
             server.Start();
             using (var client = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork))
             {
-                int ms = ProxyTiming.Connect(client, IPAddress.Loopback, ((IPEndPoint)server.LocalEndpoint).Port, cancel);
+                int ms = ProxyTiming.Connect(client, IPAddress.Loopback, ((IPEndPoint)server.LocalEndpoint).Port, CancellationToken.None);
                 Check(ms >= 1 && ms < 5000, "Loopback TCP timing");
             }
             using (var socket = server.AcceptTcpClient())
