@@ -4,12 +4,32 @@
 using RelativeProxy;
 using RelativeProxy.EngineApi;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
 /// <remarks>Приёмочные сценарии каталога, групп, приоритетов и переключения серверов.</remarks>
 internal partial class Runner
 {
+    /// <summary>
+    /// Проверить, что быстрый платный резерв не опережает первичные проверки и не обходит лимит.
+    /// </summary>
+    /// <param name="plan">Сеанс с явно заданным платным резервом.</param>
+    /// <param name="route">Маршрут видео через два основных сервера.</param>
+    static void CheckBackupPriority(SessionPlan plan, ExitRoute route)
+    {
+        var partial = new Dictionary<string, int> { ["a"] = 0, ["paid"] = 3 };
+        Check(plan.Choose(route, partial, null, null, 0).Pending, "Wait for the other primary before a paid backup");
+        partial["b"] = 75;
+        Check(plan.Choose(route, partial, "paid", null, 0).Selected == "b", "Return to a recovered primary");
+        partial.Remove("paid");
+        partial["b"] = 0;
+        Check(plan.Choose(route, partial, null, null, 0).Pending, "Wait for the selected backup measurement");
+        partial["paid"] = 3;
+        var blocked = new HashSet<string> { "a", "b" };
+        Check(plan.Choose(route, partial, null, blocked, 0).Selected == ExitRoute.Block, "Limits do not trigger failover");
+    }
+
     /// <summary>
     /// Создать данные групп с вымышленными ключами, одинаковыми на Windows и Android.
     /// </summary>
@@ -86,7 +106,7 @@ internal partial class Runner
         var work = plan.Routes.Single(r => r.Id == "work");
         Check(video.Servers.SequenceEqual(new[] { "a", "b" }) && !video.AllowDirect, "VPN-only selection");
         Check(plan.Estimate("a").Contains("0 ГБ") && plan.Estimate("paid").Contains("около 1 ГБ"), "Cost estimate");
-        var latency = new System.Collections.Generic.Dictionary<string, int> { ["a"] = 42, ["b"] = 50, ["paid"] = 16 };
+        var latency = new Dictionary<string, int> { ["a"] = 42, ["b"] = 50, ["paid"] = 16 };
         Check(plan.Choose(video, latency, null, null, 0).Selected == "a", "Fastest permitted exit");
         latency["b"] = 41;
         Check(plan.Choose(video, latency, "a", null, 0).Selected == "a", "Small changes do not break a stream");
@@ -103,8 +123,8 @@ internal partial class Runner
         pinned.Pools[0].Country = "FI";
         var fi = new SessionPlan(pinned);
         Check(fi.Routes.Single(r => r.Id == "video").Servers.SequenceEqual(new[] { "b" }), "Country pin");
-        Check(fi.Choose(fi.Routes[0], new System.Collections.Generic.Dictionary<string, int> { ["b"] = 20 }, null,
-            null, 0, new System.Collections.Generic.Dictionary<string, string> { ["b"] = "SE" }).Selected == "stopped",
+        Check(fi.Choose(fi.Routes[0], new Dictionary<string, int> { ["b"] = 20 }, null,
+            null, 0, new Dictionary<string, string> { ["b"] = "SE" }).Selected == "stopped",
             "Measured country differs from subscription label");
         Check(fi.Index.Match(null, "twitch.tv").Group.Reference == fi.Index.Match(null, "youtube.com").Group.Reference,
             "One country changes two services");
@@ -112,11 +132,12 @@ internal partial class Runner
         backup.Groups[0].Failure = "backup";
         backup.Groups[0].Backup = "paid";
         var fallback = new SessionPlan(backup);
-        var fallbackVideo = fallback.Routes.Single(r => r.Id == "video");
+        var fallbackVideo = fallback.Routes.Single(route => route.Id == "video");
+        CheckBackupPriority(fallback, fallbackVideo);
         latency["a"] = 0;
         latency["paid"] = 8;
         Check(fallback.Choose(fallbackVideo, latency, "b", null, 0).Selected == "paid", "Explicit paid backup");
-        var capped = new System.Collections.Generic.HashSet<string> { "paid" };
+        var capped = new HashSet<string> { "paid" };
         Check(fallback.Choose(fallbackVideo, latency, "paid", capped, 0).Selected == "stopped", "Cap wins");
         var direct = data.Copy();
         direct.Groups[0].Failure = "direct";
@@ -147,7 +168,7 @@ internal partial class Runner
         var strict = BusinessPlan();
         strict.Groups[0].Failure = "immediate";
         var strictPlan = new SessionPlan(strict);
-        var pending = new System.Collections.Generic.Dictionary<string, int>();
+        var pending = new Dictionary<string, int>();
         Check(strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Pending, "No false failure before first probe");
         pending["a"] = 0;
         Check(!strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Pending, "Failed attempt ends the pending stage");

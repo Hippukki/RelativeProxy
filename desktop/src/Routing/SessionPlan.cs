@@ -48,6 +48,11 @@ namespace RelativeProxy
         readonly Dictionary<string, SubscriptionRecord> sources;
 
         /// <summary>
+        /// Наборы разрешённых серверов по постоянным ключам.
+        /// </summary>
+        readonly Dictionary<string, ServerPool> pools;
+
+        /// <summary>
         /// Профили, которые могут сопоставляться с выбранным маршрутом.
         /// </summary>
         readonly Dictionary<string, ConnectionRecord> records;
@@ -60,6 +65,7 @@ namespace RelativeProxy
         {
             settings.Validate();
             Settings = settings;
+            pools = settings.Pools.ToDictionary(pool => pool.Id);
             sources = settings.Subscriptions.ToDictionary(s => s.Id);
             records = settings.Connections.ToDictionary(c => c.Id);
             var active = settings.Single
@@ -107,46 +113,65 @@ namespace RelativeProxy
         /// <summary>
         /// Выбрать разрешённые ссылки без автоматического включения новых серверов поставщика.
         /// </summary>
-        /// <param name="g">Правило или общий маршрут.</param>
+        /// <param name="group">Правило или общий маршрут.</param>
         /// <returns>Разрешённые серверы и условия одного маршрута.</returns>
-        ExitRoute Build(RouteGroup g)
+        ExitRoute Build(RouteGroup group)
         {
-            var ids = new List<string>();
-            bool direct = false;
-            if (!g.Paused)
+            var pool = PoolFor(group);
+            var servers = PrimaryServers(group, pool);
+            bool direct = !group.Paused && (group.Target == "direct" || servers.Count > 0 && group.Failure == "direct");
+            if (servers.Count > 0 && group.Failure == "backup" && records.TryGetValue(group.Backup, out var backup))
             {
-                switch (g.Target)
+                if (pool?.Country == null || backup.Country == pool.Country)
+                    servers.Add(backup.Id);
+            }
+
+            var items = conditions[group.Id].Select(rule => rule.Member).ToList();
+            var domains = items.Where(item => item.Kind == "domain").Select(item => item.Name);
+            var applications = items.Where(item => item.Kind == "windows").Select(item => item.Name).ToArray();
+            bool legacy = group.Id == "v1-proxy" && Settings.LegacyRoutes && applications.Length > 0;
+            return new ExitRoute(group.Id, servers, direct, domains, applications, group.AlwaysDirect, legacy);
+        }
+
+        /// <summary>
+        /// Найти набор только у маршрута с соответствующим назначением.
+        /// </summary>
+        /// <param name="group">Правило или общий маршрут.</param>
+        /// <returns>Выбранный набор или отсутствие при другом назначении либо удалении.</returns>
+        ServerPool PoolFor(RouteGroup group) =>
+            group.Target == "pool" && group.Reference != null && pools.TryGetValue(group.Reference, out var pool)
+                ? pool : null;
+
+        /// <summary>
+        /// Отобрать существующие серверы с учётом закрепления и приостановки.
+        /// </summary>
+        /// <param name="group">Правило или общий маршрут.</param>
+        /// <param name="pool">Набор разрешённых серверов при выборе группы.</param>
+        /// <returns>Профили в порядке выбора пользователя до добавления резерва.</returns>
+        List<string> PrimaryServers(RouteGroup group, ServerPool pool)
+        {
+            var servers = new List<string>();
+            if (group.Paused)
+                return servers;
+            if (group.Target == "active" || group.Target == "profile")
+            {
+                var id = group.Target == "active" ? Settings.ActiveId : group.Reference;
+                if (id != null && records.ContainsKey(id))
+                    servers.Add(id);
+            }
+            else if (pool != null)
+            {
+                foreach (var id in pool.Members)
                 {
-                    case "direct":
-                        direct = true;
-                        break;
-                    case "active":
-                    case "profile":
-                        var key = g.Target == "active" ? Settings.ActiveId : g.Reference;
-                        if (key != null && records.ContainsKey(key))
-                            ids.Add(key);
-                        break;
-                    case "pool":
-                        var pool = Settings.Pools.Find(p => p.Id == g.Reference);
-                        if (pool != null)
-                            ids.AddRange(pool.Members.Where(id => records.ContainsKey(id) &&
-                                (pool.Pin == null || pool.Pin == id) &&
-                                (pool.Country == null || pool.Country == records[id].Country)));
-                        break;
-                }
-                if (ids.Count > 0 && g.Failure == "direct")
-                    direct = true;
-                if (ids.Count > 0 && g.Failure == "backup" && records.ContainsKey(g.Backup))
-                {
-                    var country = g.Target == "pool" ? Settings.Pools.Find(p => p.Id == g.Reference)?.Country : null;
-                    if (country == null || records[g.Backup].Country == country)
-                        ids.Add(g.Backup);
+                    if (!records.TryGetValue(id, out var profile))
+                        continue;
+                    if (pool.Pin != null && pool.Pin != id)
+                        continue;
+                    if (pool.Country == null || pool.Country == profile.Country)
+                        servers.Add(id);
                 }
             }
-            var items = conditions[g.Id].Select(r => r.Member).ToList();
-            return new ExitRoute(g.Id, ids, direct, items.Where(i => i.Kind == "domain").Select(i => i.Name),
-                items.Where(i => i.Kind == "windows").Select(i => i.Name), g.AlwaysDirect,
-                g.Id == "v1-proxy" && Settings.LegacyRoutes && items.Any(i => i.Kind == "windows"));
+            return servers;
         }
     }
 }

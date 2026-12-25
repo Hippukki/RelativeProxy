@@ -124,6 +124,7 @@ internal fun checkGroups() {
     check(plan.choose(paid, latency, "paid", emptySet(), 0).selected == "paid")
     val backup =
         SessionPlan(data.copy(groups = listOf(video.copy(failure = "backup", backup = "paid"))))
+    checkBackupPriority(backup)
     check(backup.choose(backup.routes.first(), latency, "a", emptySet(), 0).selected == "paid")
     check(
         backup.choose(backup.routes.first(), latency, "paid", setOf("paid"), 0).selected ==
@@ -182,4 +183,18 @@ internal fun checkGroups() {
     tracker.record("two", sample(), 4, 100, true)
     check(bytes == 208L && tracker.last("r1.googlevideo.com", null)?.exit == "b")
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** Убедиться, что платный резерв не опережает первичные проверки и не обходит лимит. */
+private fun checkBackupPriority(plan: SessionPlan) {
+    val route = plan.routes.first()
+    val partial = mutableMapOf("a" to 0, "paid" to 3)
+    check(plan.choose(route, partial, null, emptySet(), 0).pending)
+    partial["b"] = 75
+    check(plan.choose(route, partial, "paid", emptySet(), 0).selected == "b")
+    partial.remove("paid")
+    partial["b"] = 0
+    check(plan.choose(route, partial, null, emptySet(), 0).pending)
+    partial["paid"] = 3
+    check(plan.choose(route, partial, null, setOf("a", "b"), 0).selected == ExitRoute.BLOCK)
 }
