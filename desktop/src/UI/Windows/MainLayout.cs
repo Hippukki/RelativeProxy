@@ -128,11 +128,8 @@ namespace RelativeProxy
             int side = width < 820 ? 181 : width < 1000 ? 195 : 216;
             int inset = width < 820 ? 8 : 14;
             int start = TitleHeight + (height > 700 ? 22 : 10);
-            int step = height > 700 ? 54 : height < 520 ? 39 : 46;
             int navWidth = side - 2 * inset;
             divider = Px(side);
-            for (int i = 0; i < navigation.Length; i++)
-                navigation[i].Bounds = Area(inset, start + i * step, navWidth, step - 6);
             int y = height - (height < 520 ? 44 : height < 650 ? 56 : 76);
             int secondary = height > 690 ? 44 : height < 520 ? 34 : 39;
             startup.Bounds = Area(inset + 8, y, navWidth - 10, 36);
@@ -141,6 +138,12 @@ namespace RelativeProxy
                 y -= secondary;
                 button.Bounds = Area(inset, y, navWidth, secondary - 3);
             }
+
+            // Windows может ограничить даже минимальное окно рабочей областью удалённого экрана.
+            int preferredStep = height > 700 ? 54 : 46;
+            int step = Math.Min(preferredStep, (y - start - 14) / navigation.Length);
+            for (int index = 0; index < navigation.Length; index++)
+                navigation[index].Bounds = Area(inset, start + index * step, navWidth, Math.Max(1, step - 6));
 
             int margin = width < 820 ? 16 : 28;
             int body = Math.Min(1120, width - side - 2 * margin);

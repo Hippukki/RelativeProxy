@@ -50,7 +50,7 @@ namespace RelativeProxy
             Require(page.Visible && page.Left > divider && page.Right <= ClientSize.Width && page.Bottom <= ClientSize.Height,
                 "The page must fit inside the content area: " + label);
             Require(!page.HorizontalScroll.Visible, "Unexpected horizontal scrolling: " + label);
-            Require(navigation.All(n => n.Right < divider && n.Top > 0) && navigation.Last().Bottom < logs.Top,
+            Require(navigation.All(n => n.Right < divider && n.Top > 0) && navigation.Last().Bottom + Px(14) < logs.Top,
                 "Navigation overlaps secondary actions at " + label + ", divider=" + divider +
                 ", menu=" + string.Join(" / ", navigation.Select(n => n.Bounds.ToString())) + ", logs=" + logs.Bounds);
             Require(verify.Left > contentLeft && verify.Right <= WindowButtonLeft, "The title action overlaps window controls");
@@ -141,6 +141,13 @@ namespace RelativeProxy
                     Require(ProcessCmdKey(ref msg, key) && section == target && page != null, "Keyboard navigation " + target);
                     CaptureFrame(folder, (compact ? "small-" : "page-") + target);
                 }
+            }
+            if (scale == 2f)
+            {
+                MinimumSize = Size.Empty;
+                ClientSize = new Size(1044, 788);
+                Navigate(DesktopPage.Home);
+                CaptureFrame(folder, "limited-desktop");
             }
         }
     }
