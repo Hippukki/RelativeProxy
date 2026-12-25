@@ -13,8 +13,6 @@ internal fun Main.renderRoutes(body: LinearLayout) =
     with(body) {
         val snapshot = editing
         val catalog = ServiceCatalog.read(snapshot.catalog)
-        add(button("＋  Добавить маршрут", true) { editGroup() }, top = 12)
-        add(button("Проверить маршрут", false, Mint) { verifyRoute() }, top = 8)
         if (Tunnel.state.running)
             note(
                 if (applied.revision == snapshot.revision)
@@ -29,28 +27,39 @@ internal fun Main.renderRoutes(body: LinearLayout) =
             )
         }
         val names = applied.connections.associate { it.id to it.name }
-        /** Показать сохранённое назначение и фактический выход текущего сеанса. */
-        fun rowFor(group: RouteGroup) {
-            val current = Tunnel.state.selections[group.id]
-            val active = current?.let { "\nСейчас · " + activeExit(it, names) }.orEmpty()
-            val target = snapshot.target(group)
-            val text =
-                if (group.id == ExitRoute.DEFAULT) target
-                else members(group, catalog) + "\n→ " + target
-            item(group.name, text + active, current != null && current != ExitRoute.BLOCK) {
-                if (group.id == ExitRoute.DEFAULT) editGroup(group)
-                else showRouteActions(snapshot, group)
+        /** Различить запланированное назначение и фактически работающий сервер. */
+        fun showRules(groups: List<RouteGroup>) {
+            if (groups.isEmpty()) return
+            val list = card(7)
+            for (group in groups) {
+                val current = Tunnel.state.selections[group.id]
+                val subtitle =
+                    if (group.id == ExitRoute.DEFAULT) "Без своего правила"
+                    else members(group, catalog)
+                val badge =
+                    routeLine(list, group, subtitle, snapshot.ruleLabel(group)) {
+                        if (group.id == ExitRoute.DEFAULT) editGroup(group)
+                        else showRouteActions(snapshot, group)
+                    }
+                if (current != null) {
+                    badge.visibility = android.view.View.VISIBLE
+                    badge.text = "Сейчас · " + activeExit(current, names)
+                    badge.setTextColor(if (current == ExitRoute.BLOCK) Rose else Soft)
+                }
             }
         }
-        rowFor(snapshot.rest)
-        section("Группы и исключения")
-        if (snapshot.groups.isEmpty())
-            note(
-                "Для одного подключения группы не нужны. Выберите несколько сервисов, если у них общий выход."
-            )
-        snapshot.groups.forEach(::rowFor)
-        item("Каталог сервисов", "Состав, ограничения и обновление · версия " + catalog.version) {
-            showCatalog(catalog, true)
+        showRules(listOf(snapshot.rest))
+        heading(
+            "Группы сервисов",
+            link("Каталог", R.drawable.ic_layers) { showCatalog(catalog, true) },
+        )
+        val groups = snapshot.groups.filterNot { it.alwaysDirect }
+        if (groups.isEmpty()) note("Нажмите «Добавить», чтобы выбрать сервисы с общим выходом.")
+        showRules(groups)
+        val exceptions = snapshot.groups.filter { it.alwaysDirect }
+        if (exceptions.isNotEmpty()) {
+            section("Особые правила")
+            showRules(exceptions)
         }
         exclusions(body, snapshot)
         undoRoutes?.let { old ->
@@ -70,7 +79,7 @@ internal fun Main.renderRoutes(body: LinearLayout) =
                 top = 10,
             )
         }
-        note(
+        notice(
             "Всегда напрямую → самый точный домен → приложение → остальной трафик. При невозможности определить программу защищённое соединение может быть остановлено."
         )
     }
@@ -92,6 +101,12 @@ private fun Main.showRouteActions(snapshot: ClientSettings, group: RouteGroup) {
             "Проверить маршрут" to { verifyRoute(group) },
             "Удалить" to { reviewRoutes(snapshot.copy(groups = snapshot.groups - group)) },
         ),
+        members(group, ServiceCatalog.read(snapshot.catalog)) +
+            "\n" +
+            snapshot.target(group) +
+            "\n" +
+            snapshot.failure(group),
+        listOf(R.drawable.ic_edit, R.drawable.ic_search, R.drawable.ic_close),
     )
 }
 

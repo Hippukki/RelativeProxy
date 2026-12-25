@@ -4,7 +4,6 @@
 package app.relativeproxy
 
 import android.text.InputType
-import android.widget.Switch
 
 /**
  * Открыть форму создания или изменения профиля.
@@ -17,27 +16,21 @@ internal fun Main.editProfile(index: Int) {
     val fields = column()
     val name =
         fields.field("Название", "Рабочий профиль", profile?.name.orEmpty(), Profile.NAME_LIMIT)
-    val tls =
-        fields.add(
-            Switch(this).apply {
-                text = "HTTPS"
-                isChecked = profile?.scheme != "http"
-                minHeight = dp(49)
-                setTextColor(Text)
-            },
-            top = 6,
-        )
-    val help = fields.add(label("", 13))
-
-    /** Обновить пояснение при переключении HTTPS. */
+    var tls = profile?.scheme != "http"
+    val help = label("", 13)
+    /** Показать последствия выбранного протокола до ввода реквизитов. */
     fun showProtocolHint() {
         help.text =
-            if (tls.isChecked) "Сервер должен поддерживать TLS и иметь действительный сертификат."
+            if (tls) "Нужны TLS и действительный сертификат сервера."
             else "HTTP передаёт логин и пароль прокси без шифрования."
-        help.setTextColor(if (tls.isChecked) Soft else Rose)
+        help.setTextColor(if (tls) Soft else Rose)
     }
+    fields.segments(listOf("HTTP", "HTTPS"), if (tls) 1 else 0) { scheme ->
+        tls = scheme == 1
+        showProtocolHint()
+    }
+    fields.add(help, top = 8)
     showProtocolHint()
-    tls.setOnCheckedChangeListener { _, _ -> showProtocolHint() }
     val host = fields.field("Адрес сервера", "proxy.example.com", profile?.host.orEmpty(), 253)
     val port =
         fields.field(
@@ -47,7 +40,16 @@ internal fun Main.editProfile(index: Int) {
             5,
             InputType.TYPE_CLASS_NUMBER,
         )
-    val login = fields.field("Логин", "Имя пользователя", profile?.username.orEmpty(), 256)
+    val login =
+        fields.field(
+            "Логин",
+            "Имя пользователя",
+            profile?.username.orEmpty(),
+            256,
+            InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_VARIATION_PASSWORD or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+        )
     val password =
         fields.field(
             "Пароль",
@@ -63,13 +65,13 @@ internal fun Main.editProfile(index: Int) {
             try {
                 Profile(
                     title,
-                    if (tls.isChecked) "https" else "http",
+                    if (tls) "https" else "http",
                     server(host.text.toString()),
                     port.text.toString().toInt(),
                     login.text.toString(),
                     password.text.toString(),
                 )
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 throw DisplayIssue(
                     "Заполните все поля. Адрес без схемы, порт от 1 до 65535, логин без двоеточия."
                 )

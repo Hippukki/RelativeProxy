@@ -72,7 +72,20 @@ class Main : Activity() {
     internal var connectionPage = 0
 
     /** Период экрана трафика. */
-    internal var trafficRange = 0
+    internal var trafficRange = 2
+
+    /** Направление расчётного месяца при наличии нескольких пакетов. */
+    internal var billingProfile: String? = null
+
+    /** Текущая разбивка, общая для выбора периода и направления. */
+    internal var trafficBreakdown = 0
+
+    /** Иллюстрация на время жизни окна, переиспользуемая при обновлениях сети. */
+    internal val orbitArt by lazy {
+        assets.open("orbit.png").use { stream ->
+            requireNotNull(android.graphics.BitmapFactory.decodeStream(stream))
+        }
+    }
 
     /** Выбранное направление для детализации. */
     internal var trafficDirection = "proxy"
@@ -287,8 +300,10 @@ class Main : Activity() {
      * @param destination Индекс целевого раздела.
      */
     internal fun navigate(destination: Int) {
+        val changed = page != destination
         page = destination
         render()
+        if (changed) contentScroll?.showSection()
     }
 
     /**
@@ -364,7 +379,7 @@ class Main : Activity() {
         val scroll = container.add(ScrollView(this), height = 0, weight = 1f)
         contentScroll = scroll
         val body = column()
-        body.setPadding(dp(16), dp(10), dp(16), dp(18))
+        body.setPadding(dp(16), dp(5), dp(16), dp(18))
         scroll.addView(body)
         renderHeader(body)
         counter = null
@@ -375,7 +390,11 @@ class Main : Activity() {
                 PROFILES_PAGE -> renderProfiles(body)
                 ROUTES_PAGE -> renderRoutes(body)
                 TRAFFIC_PAGE -> renderTraffic(body)
-                else -> counter = renderHome(body)
+                else -> {
+                    val action = connectionAction()
+                    counter = renderHome(body, action)
+                    dockAction(container, scroll, action)
+                }
             }
         if (!vaultUnavailable) navigation(container, page)
         setContentView(root)
@@ -389,17 +408,43 @@ class Main : Activity() {
      */
     private fun renderHeader(body: LinearLayout) {
         val header = body.add(row())
+        header.minimumHeight = dp(50)
         if (page == HOME_PAGE) {
-            header.add(ImageView(this).apply { setImageResource(R.drawable.mark) }, dp(32), dp(32))
-            header.add(label("Relative Proxy", 21, Text, true), 0, left = 10, weight = 1f)
+            header.add(ImageView(this).apply { setImageResource(R.drawable.mark) }, dp(29), dp(29))
+            header.add(label("Relative Proxy", 18, Text, true), 0, left = 8, weight = 1f)
         } else {
-            header.add(label(sectionNames[page], 23, Text, true), 0, weight = 1f)
+            header.add(label(sectionNames[page], 21, Text, true), 0, weight = 1f)
         }
-        header.add(
-            button("•••", false, Mint) { options() }
-                .apply { contentDescription = "Настройки и справка" },
-            dp(48),
-        )
+        if (!vaultUnavailable && (page == HOME_PAGE || page == ROUTES_PAGE)) {
+            header.add(
+                iconAction(R.drawable.ic_search, "Проверить маршрут") { verifyRoute() },
+                dp(48),
+                dp(48),
+            )
+        }
+        if (vaultUnavailable || page == HOME_PAGE)
+            header.add(
+                iconAction(R.drawable.ic_dots, "Настройки и справка") { options() },
+                dp(48),
+                dp(48),
+            )
+        else if (page == PROFILES_PAGE || page == ROUTES_PAGE) {
+            val add =
+                button(if (largeText) "" else "Добавить", true) {
+                        if (page == PROFILES_PAGE) addConnection() else editGroup()
+                    }
+                    .icon(R.drawable.ic_plus, Deep)
+            add.contentDescription =
+                if (page == PROFILES_PAGE) "Добавить подключение" else "Добавить маршрут"
+            if (largeText) add.setPadding(dp(15), dp(12), dp(15), dp(12))
+            header.add(add, Auto, left = 5)
+        } else {
+            header.add(
+                iconAction(R.drawable.ic_refresh, "Обновить статистику") { navigate(TRAFFIC_PAGE) },
+                dp(48),
+                dp(48),
+            )
+        }
     }
 
     /**
@@ -443,50 +488,58 @@ class Main : Activity() {
     /** Показать настройки и справочную информацию. */
     private fun options() {
         val items =
-            arrayOf(
+            listOf(
                 "Блокировка при обрыве",
                 "Плитка быстрых настроек",
                 "Подключение и данные",
                 "Журнал подключений",
                 "О приложении",
             )
-        secureDialog(
-            AlertDialog.Builder(this).setTitle("Настройки").setItems(items) { _, index ->
-                when (index) {
-                    0 ->
-                        confirm(
-                            "Блокировка при обрыве",
-                            "В настройках VPN выберите Relative Proxy. Включите постоянную работу VPN и блокировку соединений без VPN. Блокировка может помешать импорту с ПК при отключённом VPN.",
-                            "Открыть настройки",
-                        ) {
-                            runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-                                .onFailure { say("Откройте настройки VPN в Android.") }
-                        }
-                    1 ->
-                        if (Build.VERSION.SDK_INT >= 33) {
-                            getSystemService(android.app.StatusBarManager::class.java)
-                                .requestAddTileService(
-                                    android.content.ComponentName(this, Quick::class.java),
-                                    "Relative Proxy",
-                                    android.graphics.drawable.Icon.createWithResource(
-                                        this,
-                                        R.drawable.mark,
-                                    ),
-                                    mainExecutor,
-                                ) {}
-                        } else
-                            say(
-                                "Откройте панель быстрых настроек и добавьте плитку Relative Proxy."
-                            )
-                    2 ->
-                        info(
-                            "Подключение и данные",
-                            "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. Прямые подключения используют IP вашей сети. Для DNS и проверок используется Cloudflare.\n\nКаждый выход проверяется отдельно. Задержка включает проверочный HTTPS-запрос через выбранный сервер. Статистика не видит передачи исключённых из VPN приложений.\n\nПрофили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
-                        )
-                    3 -> openJournal()
-                    else -> about()
-                }
+        /** Открыть выбранную команду из общего меню управления. */
+        fun open(index: Int) {
+            when (index) {
+                0 ->
+                    confirm(
+                        "Блокировка при обрыве",
+                        "В настройках VPN выберите Relative Proxy. Включите постоянную работу VPN и блокировку соединений без VPN. Блокировка может помешать импорту с ПК при отключённом VPN.",
+                        "Открыть настройки",
+                    ) {
+                        runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                            .onFailure { say("Откройте настройки VPN в Android.") }
+                    }
+                1 ->
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        getSystemService(android.app.StatusBarManager::class.java)
+                            .requestAddTileService(
+                                android.content.ComponentName(this, Quick::class.java),
+                                "Relative Proxy",
+                                android.graphics.drawable.Icon.createWithResource(
+                                    this,
+                                    R.drawable.mark,
+                                ),
+                                mainExecutor,
+                            ) {}
+                    } else say("Откройте панель быстрых настроек и добавьте плитку Relative Proxy.")
+                2 ->
+                    info(
+                        "Подключение и данные",
+                        "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. Прямые подключения используют IP вашей сети. Для DNS и проверок используется Cloudflare.\n\nКаждый выход проверяется отдельно. Задержка включает проверочный HTTPS-запрос через выбранный сервер. Статистика не видит передачи исключённых из VPN приложений.\n\nПрофили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
+                    )
+                3 -> openJournal()
+                else -> about()
             }
+        }
+        menu(
+            "Настройки",
+            items.mapIndexed { index, title -> title to { open(index) } },
+            icons =
+                listOf(
+                    R.drawable.ic_shield,
+                    R.drawable.ic_home,
+                    R.drawable.ic_globe,
+                    R.drawable.ic_doc,
+                    R.drawable.ic_info,
+                ),
         )
     }
 

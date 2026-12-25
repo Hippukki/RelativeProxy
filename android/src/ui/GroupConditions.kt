@@ -52,59 +52,97 @@ internal class GroupConditions(
     /** Получить исходные условия одного типа. */
     private fun names(kind: String) = original.filter { it.kind == kind }.map { it.name }
 
-    /** Разместить элементы в порядке заполнения и вернуть поле ручных правил. */
+    /** Показать заполненные дополнительные условия и оставить пустые поля свёрнутыми. */
     private fun addFields() =
         with(screen) {
-            body.section("Что направить")
             addServices()
-            addApplications()
-            body.add(alwaysDirect, top = 10)
-            body
-                .field(
-                    "Домены с поддоменами",
-                    "По одному в строке",
-                    names("domain").joinToString("\n"),
-                    65536,
-                    InputType.TYPE_CLASS_TEXT or
-                        InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                )
-                .apply {
-                    setSingleLine(false)
-                    minLines = 2
-                    maxLines = 6
-                }
+            val extras = body.add(if (largeText) column() else row())
+            addApplications(extras)
+            val domainBox = body.add(column())
+            val initial = names("domain")
+            val input =
+                domainBox
+                    .field(
+                        "Домены с поддоменами",
+                        "По одному в строке",
+                        initial.joinToString("\n"),
+                        65536,
+                        InputType.TYPE_CLASS_TEXT or
+                            InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
+                    )
+                    .apply {
+                        setSingleLine(false)
+                        minLines = 2
+                        maxLines = 6
+                    }
+            domainBox.visibility = if (initial.isEmpty()) View.GONE else View.VISIBLE
+            extras.add(
+                link("Свои домены", R.drawable.ic_plus) {
+                    domainBox.visibility = View.VISIBLE
+                    input.requestFocus()
+                },
+                if (largeText) Full else 0,
+                weight = if (largeText) 0f else 1f,
+            )
+            body.add(alwaysDirect, top = 5)
+            input
         }
 
-    /** Обновить список выбранных сервисов без повторной загрузки каталога. */
+    /** Синхронизировать видимые флажки и общий поиск без записи промежуточного выбора. */
     private fun addServices() =
         with(screen) {
-            val summary = body.add(label("", 14, Mint), top = 8)
-            /** Показать список выбранных сервисов текущего черновика. */
+            val checks = mutableMapOf<String, CheckBox>()
+            val options = catalog.services.map { it.id to it.name }
+            val header = body.add(row(), top = 8)
+            header.add(label("Сервисы", 16, Text, true), 0, weight = 1f)
+            header.add(link("Состав") { showCatalog(catalog, false) }, Auto)
+            val list = body.add(column())
+            val selection = body.add(label("", 13, Mint))
+
+            /** Не скрывать выбранные элементы расширенного каталога. */
             fun refresh() {
-                summary.text =
-                    services.joinToString { catalog.get(it).name }.ifEmpty { "Сервисы не выбраны" }
+                checks.forEach { (key, box) -> box.isChecked = key in services }
+                val extra = services.filterNot { it in checks }
+                selection.text = extra.joinToString { catalog.get(it).name }
+                selection.visibility = if (extra.isEmpty()) View.GONE else View.VISIBLE
             }
-            refresh()
-            body.add(
-                button("Выбрать сервисы") {
-                    val options = catalog.services.map { it.id to it.name }
+
+            header.add(
+                iconAction(R.drawable.ic_search, "Поиск сервисов") {
                     pick("Сервисы", options, services) { chosen ->
                         services.clear()
                         services += chosen
                         refresh()
                     }
                 },
-                top = 7,
+                dp(48),
+                dp(48),
             )
-            body.add(
-                button("Посмотреть состав наборов", color = Mint) { showCatalog(catalog, false) },
-                top = 5,
-            )
+            val columns = if (largeText) 1 else 2
+            for (pair in options.take(6).chunked(columns)) {
+                val line = list.add(row())
+                for ((key, title) in pair) {
+                    val toggle =
+                        CheckBox(this).apply {
+                            text = title
+                            setTextColor(Text)
+                            textSize = 14f
+                            minHeight = dp(44)
+                            isChecked = key in services
+                            setOnCheckedChangeListener { _, checked ->
+                                if (checked) services += key else services -= key
+                            }
+                        }
+                    line.add(toggle, 0, weight = 1f)
+                    checks[key] = toggle
+                }
+            }
+            refresh()
         }
 
     /** Предложить установленные пакеты и сохранить прежние записи для удалённых приложений. */
-    private fun addApplications() =
+    private fun addApplications(extras: LinearLayout) =
         with(screen) {
             val summary = body.add(label("", 14, Soft), top = 9)
             val packages =
@@ -113,15 +151,16 @@ internal class GroupConditions(
                     .map { it.key to (it.value + "\n" + it.key) } +
                     applications.filterNot { it in installed }.map { it to "$it (не установлено)" }
             refreshApplications(summary)
-            body.add(
-                button("Выбрать приложения") {
+            extras.add(
+                link("Приложения", R.drawable.ic_home) {
                     pick("Приложения Android", packages, applications) { chosen ->
                         applications.clear()
                         applications += chosen
                         refreshApplications(summary)
                     }
                 },
-                top = 8,
+                if (largeText) Full else 0,
+                weight = if (largeText) 0f else 1f,
             )
 
             for (item in unresolved.toList()) {
@@ -139,10 +178,12 @@ internal class GroupConditions(
 
     /** Показывать понятное имя вместо служебного идентификатора, когда приложение установлено. */
     private fun refreshApplications(summary: TextView) {
-        summary.text =
-            applications
-                .joinToString { screen.installed[it] ?: it }
-                .ifEmpty { "Приложения не выбраны" }
+        summary.text = applications.joinToString { screen.installed[it] ?: it }
+        summary.visibility = if (applications.isEmpty()) View.GONE else View.VISIBLE
+        alwaysDirect.visibility =
+            if (applications.isNotEmpty() || unresolved.isNotEmpty() || alwaysDirect.isChecked)
+                View.VISIBLE
+            else View.GONE
     }
 
     /** Проверить домены, не включая пользовательский ввод в текст ошибки. */

@@ -3,13 +3,27 @@
 
 <resources>
   <style name="Relative" parent="@android:style/Theme.Material.NoActionBar">
-    <item name="android:windowBackground">#0C121E</item>
-    <item name="android:colorBackground">#0C121E</item>
-    <item name="android:colorAccent">#40EEC5</item>
-    <item name="android:statusBarColor">#0C121E</item>
-    <item name="android:navigationBarColor">#0C121E</item>
+    <item name="android:windowBackground">#0C1320</item>
+    <item name="android:colorBackground">#0C1320</item>
+    <item name="android:colorAccent">#51E5C4</item>
+    <item name="android:statusBarColor">#0C1320</item>
+    <item name="android:navigationBarColor">#0C1320</item>
     <item name="android:fontFamily">sans</item>
+    <item name="android:textColorPrimary">#F3F7FF</item>
+    <item name="android:textColorSecondary">#A1B1C8</item>
+    <item name="android:colorControlActivated">#51E5C4</item>
+    <item name="android:colorControlNormal">#A1B1C8</item>
+    <item name="android:alertDialogTheme">@style/RelativeDialog</item>
     <item name="android:windowNoTitle">true</item>
     <item name="android:windowLightStatusBar">false</item>
+  </style>
+  <style name="RelativeDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+    <item name="android:colorBackground">#0C1320</item>
+    <item name="android:colorAccent">#51E5C4</item>
+    <item name="android:textColorPrimary">#F3F7FF</item>
+    <item name="android:textColorSecondary">#A1B1C8</item>
+    <item name="android:windowMinWidthMajor">62%</item>
+    <item name="android:windowMinWidthMinor">94%</item>
+    <item name="android:backgroundDimAmount">0.72</item>
   </style>
 </resources>

@@ -84,19 +84,35 @@ internal class TrafficArchive(
         return seeds
     }
 
-    /** Восстановить суммы и отметки в единственном проходе по нужному периоду. */
+    /**
+     * Восстановить суммы и отметки в единственном проходе по нужному периоду.
+     *
+     * @param limits Настроенные ограничения.
+     * @param today Текущая местная дата.
+     * @param overview Необязательная пустая сводка для показа расхода за ту же дату.
+     * @return Состояния пакетов в исходном порядке.
+     */
     @Synchronized
-    fun seed(limits: List<TrafficLimit>, today: LocalDate): List<TrafficSeed> {
+    fun seed(
+        limits: List<TrafficLimit>,
+        today: LocalDate,
+        overview: TrafficOverview? = null,
+    ): List<TrafficSeed> {
         val seeds = limits.map { TrafficSeed(it.profile, TrafficDates.period(today, it.day)) }
         val map = seeds.associateBy { it.profile }
         val markers = seeds.associateBy { it.mark }
-        var day = seeds.minOfOrNull { it.period } ?: return emptyList()
+        if (seeds.isEmpty() && overview == null) return emptyList()
+        var day = seeds.minOfOrNull { it.period } ?: today
         while (!day.isAfter(today)) {
             try {
                 val current = get(day)
                 for (row in current.rows.values) {
-                    val seed = map[row.key.profile] ?: continue
-                    if (!day.isBefore(seed.period)) seed.used = Math.addExact(seed.used, row.total)
+                    val seed = map[row.key.profile]?.takeUnless { day.isBefore(it.period) }
+                    if (seed != null) {
+                        seed.recorded = true
+                        seed.used = Math.addExact(seed.used, row.total)
+                    }
+                    overview?.add(day, row, seed)
                 }
                 current.alerts.forEach { markers[it]?.warned = true }
             } catch (_: Exception) {

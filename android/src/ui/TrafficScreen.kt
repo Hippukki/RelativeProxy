@@ -4,15 +4,20 @@
 package app.relativeproxy
 
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 /** Отобразить собственный расход пакета с учётом даты начала периода и доступности истории. */
 internal fun TrafficSeed.summary(limit: TrafficLimit): String {
     if (unavailable)
         return "История недоступна · " +
             if (limit.stop) "подключение приостановлено" else "расход неизвестен"
+    if (!recorded && used == 0L)
+        return "Пакет " + TrafficDates.format(limit.bytes) + " · нет данных о расходе"
     val amount = TrafficDates.format(used) + " из " + TrafficDates.format(limit.bytes)
     return amount +
         when {
@@ -30,10 +35,14 @@ internal fun Main.renderTraffic(body: LinearLayout) {
     val budgets = data.limits.filter { it.profile in names }
     val from = selectTrafficPeriod(body, today, budgets, names)
     val days = runCatching { archive.range(from, today) }.getOrNull()
-    if (days == null) body.note("Не удалось прочитать историю. Проверьте доступ к хранилищу.")
-    else showTraffic(body, days, names)
+    val selected =
+        if (days == null) {
+            body.notice("Не удалось прочитать историю. Проверьте доступ к хранилищу.", Rose)
+            emptyList()
+        } else showTraffic(body, days, names)
 
     showBudgets(body, budgets, archive.seed(budgets, today))
+    if (selected.isNotEmpty()) showBreakdown(body, selected)
     for (source in data.subscriptions) body.item(source.name, "Данные поставщика") {
         info(source.name, source.summary())
     }
@@ -42,7 +51,6 @@ internal fun Main.renderTraffic(body: LinearLayout) {
             "Служебные запросы учитываются при наличии данных. Трафик приложений вне VPN не учтён. " +
             "Счётчик провайдера может отличаться."
     )
-    body.add(button("Обновить") { navigate(TRAFFIC_PAGE) }, top = 12)
 }
 
 /** Выбрать календарный или расчётный период и вернуть первую дату графика. */
@@ -52,66 +60,120 @@ private fun Main.selectTrafficPeriod(
     budgets: List<TrafficLimit>,
     names: Map<String, String>,
 ): LocalDate {
-    val ranges = mutableListOf("Сегодня", "Последние 7 дней")
-    if (budgets.isEmpty()) ranges += "Текущий месяц"
-    else ranges += budgets.map { "Период · " + names.getValue(it.profile) }
-    trafficRange = trafficRange.coerceIn(0, ranges.lastIndex)
-    val from =
-        when (trafficRange) {
-            0 -> today
-            1 -> today.minusDays(6)
-            else ->
-                TrafficDates.period(
-                    today,
-                    if (budgets.isEmpty()) 1 else budgets[trafficRange - 2].day,
-                )
-        }
-    body.item(ranges[trafficRange], "С $from по $today") {
-        val choices =
-            ranges.mapIndexed { index, label ->
-                label to
-                    {
-                        trafficRange = index
-                        navigate(TRAFFIC_PAGE)
-                    }
-            }
-        menu("Выберите период", choices)
+    val billing = budgets.find { it.profile == billingProfile } ?: budgets.firstOrNull()
+    billingProfile = billing?.profile
+    val start = TrafficDates.period(today, billing?.day ?: 1)
+    val period =
+        if (billing == null) "Месяц" else "С " + start.format(DateTimeFormatter.ofPattern("dd.MM"))
+    body.segments(listOf("Сегодня", "7 дней", period), trafficRange) { choice ->
+        trafficRange = choice
+        navigate(TRAFFIC_PAGE)
     }
-    return from
+    if (trafficRange == 0) return today
+    if (trafficRange == 1) return today.minusDays(6)
+    if (billing != null && budgets.size > 1) {
+        body.item("Расчётный период", names.getValue(billing.profile)) {
+            val choices =
+                budgets.map { limit ->
+                    names.getValue(limit.profile) to
+                        {
+                            billingProfile = limit.profile
+                            trafficProfile = null
+                            navigate(TRAFFIC_PAGE)
+                        }
+                }
+            menu("Период профиля", choices)
+        }
+    }
+    return start
 }
 
-/** Показать суммы направлений за один период до применения фильтра профиля. */
+/** Показать суммы по всем направлениям до применения фильтра профиля. */
 private fun Main.showTraffic(
     body: LinearLayout,
     days: List<TrafficDay>,
     names: Map<String, String>,
-) {
+): List<TrafficRow> {
     val directions = days.flatMap { it.rows.values }.groupBy { it.key.direction }
-    val sections = listOf("proxy" to "Прокси", "vpn" to "VPN", "direct" to "Напрямую")
-    for ((key, name) in sections) {
-        val amount = directions[key]?.sumOf { it.total }
-        body.item(name, TrafficDates.format(amount), trafficDirection == key) {
-            trafficDirection = key
-            trafficProfile = null
-            navigate(TRAFFIC_PAGE)
-        }
+    val sections = mapOf("proxy" to "Прокси", "vpn" to "VPN", "direct" to "Напрямую")
+    val grid = body.add(if (largeText) column() else row(), top = 12)
+    for ((key, title) in sections) {
+        val total = directions[key]?.sumOf { it.total }
+        metric(grid, key, title, TrafficDates.format(total))
     }
-
     val rows = directions[trafficDirection].orEmpty()
-    selectTrafficProfile(body, rows.map { it.key.profile }.distinct(), names)
-    showTrafficChart(body, days)
+    val profiles = rows.map { it.key.profile }.distinct().toMutableList()
+    trafficProfile?.takeIf { it !in profiles && it in names }?.let(profiles::add)
+    selectTrafficProfile(body, profiles, names)
     val selected = rows.filter { trafficProfile == null || it.key.profile == trafficProfile }
     if (selected.isEmpty()) {
-        body.note("Нет данных за выбранный период.")
-        return
+        body.notice("За выбранный период нет данных.")
+        return selected
+    }
+    val server = selected.map { it.key.profile }.distinct().singleOrNull()
+    val profile = data.connections.find { it.id == server }
+    val title =
+        if (profile == null) sections.getValue(trafficDirection)
+        else profile.name + " · " + profile.server.description
+    showTrafficChart(body, title, days, selected)
+    return selected
+}
+
+/** Выбрать цвет направления без зависимости от его позиции. */
+private fun trafficAccent(key: String) =
+    when (key) {
+        "proxy" -> Amber
+        "vpn" -> Sky
+        else -> Mint
     }
 
-    val received = TrafficDates.format(selected.sumOf { it.down })
-    val sent = TrafficDates.format(selected.sumOf { it.up })
-    body.note("↓ Получено $received    ↑ Отправлено $sent")
-    body.trafficDetails("По группам", selected) { it.label }
-    body.trafficDetails("По сервисам", selected) { it.service }
-    body.trafficDetails("По приложениям", selected) { it.app?.let { pkg -> installed[pkg] ?: pkg } }
+/** Разместить сравнение трёх направлений в ряд или крупными строками. */
+private fun Main.metric(grid: LinearLayout, key: String, title: String, amount: String) {
+    val accent = trafficAccent(key)
+    val selected = trafficDirection == key
+    val first = grid.childCount == 0
+    val panel =
+        if (largeText) grid.add(row(), top = if (first) 0 else 6)
+        else grid.add(column(), 0, left = if (first) 0 else 6, weight = 1f)
+    panel.setPadding(dp(9), dp(10), dp(8), dp(10))
+    panel.minimumHeight = dp(if (largeText) 56 else 72)
+    panel.isSelected = selected
+    panel.contentDescription = "$title · $amount"
+    pressable(panel, Panel, if (selected) accent else Border) {
+        trafficDirection = key
+        trafficProfile = null
+        navigate(TRAFFIC_PAGE)
+    }
+    val legend = panel.add(row(), if (largeText) 0 else Full, weight = if (largeText) 1f else 0f)
+    legend.add(View(this).apply { background = shape(accent, 2, 0) }, dp(7), dp(7))
+    legend.add(label(title, 12, accent), 0, left = 4, weight = 1f)
+    val number = label(amount, if (largeText) 14 else 17, Text, true)
+    if (!largeText) {
+        number.setSingleLine(true)
+        number.setAutoSizeTextTypeUniformWithConfiguration(
+            11,
+            17,
+            1,
+            android.util.TypedValue.COMPLEX_UNIT_SP,
+        )
+        number.minHeight = dp(23)
+    }
+    panel.add(number, if (largeText) Auto else Full, top = if (largeText) 0 else 6)
+}
+
+/** Вывести ровно один разрез одного и того же расхода. */
+private fun Main.showBreakdown(body: LinearLayout, rows: List<TrafficRow>) {
+    body.segments(listOf("Группы", "Сервисы", "Приложения"), trafficBreakdown) { choice ->
+        trafficBreakdown = choice
+        navigate(TRAFFIC_PAGE)
+    }
+    body.trafficDetails(rows) { key ->
+        when (trafficBreakdown) {
+            0 -> key.label
+            1 -> key.service
+            else -> key.app?.let { installed[it] ?: it }
+        }
+    }
 }
 
 /** Сбросить фильтр при смене периода, если прежний профиль в нём отсутствует. */
@@ -120,7 +182,7 @@ private fun Main.selectTrafficProfile(
     candidates: List<String>,
     names: Map<String, String>,
 ) {
-    if (trafficProfile !in candidates || candidates.size < 2) trafficProfile = null
+    if (trafficProfile !in candidates) trafficProfile = null
     if (candidates.size < 2) return
     /** Найти название профиля для фильтра, включая записи удалённых подключений. */
     fun label(id: String?) =
@@ -142,7 +204,12 @@ private fun Main.selectTrafficProfile(
 }
 
 /** Сохранить даты без наблюдений на оси времени без подстановки нулевого расхода. */
-private fun Main.showTrafficChart(body: LinearLayout, days: List<TrafficDay>) {
+private fun Main.showTrafficChart(
+    body: LinearLayout,
+    title: String,
+    days: List<TrafficDay>,
+    rows: List<TrafficRow>,
+) {
     val chart =
         days.map { day ->
             val items =
@@ -152,22 +219,44 @@ private fun Main.showTrafficChart(body: LinearLayout, days: List<TrafficDay>) {
                 }
             day.day to if (items.isEmpty()) null else items.sumOf { it.total }
         }
-    val accent =
-        when (trafficDirection) {
-            "vpn" -> 0xff80b8ff.toInt()
-            "proxy" -> 0xffffc178.toInt()
-            else -> Mint
-        }
-    body.add(TrafficChart(this, chart, accent), height = dp(154), top = 13)
+    val accent = trafficAccent(trafficDirection)
+    val panel = body.card(13)
+    panel.setPadding(dp(14), dp(13), dp(14), dp(13))
+    val heading = panel.add(if (largeText) column() else row())
+    val total = TrafficDates.format(rows.sumOf { it.total })
+    heading.add(
+        label(title, 14, Text, true).limitLines(2),
+        if (largeText) Full else 0,
+        weight = if (largeText) 0f else 1f,
+    )
+    val reading = heading.add(label(total, 14, accent, true), Auto, left = if (largeText) 0 else 5)
+    reading.maxWidth = dp(if (largeText) 240 else 155)
+    if (days.size > 1)
+        panel.add(
+            TrafficChart(this, chart, accent) { amount -> reading.text = amount ?: total },
+            height = dp(168),
+            top = 10,
+        )
+    val received = TrafficDates.format(rows.sumOf { it.down })
+    val sent = TrafficDates.format(rows.sumOf { it.up })
+    val footer = panel.add(if (largeText) column() else row(), top = 9)
+    footer.add(
+        label("↓  $received", 13, Text, true).apply { contentDescription = "Получено $received" },
+        if (largeText) Full else 0,
+        weight = if (largeText) 0f else 1f,
+    )
+    footer.add(
+        label("↑  $sent", 13, Text, true).apply {
+            gravity = if (largeText) Gravity.START else Gravity.END
+            contentDescription = "Отправлено $sent"
+        },
+        if (largeText) Full else 0,
+        weight = if (largeText) 0f else 1f,
+    )
 }
 
 /** Сгруппировать один и тот же объём по выбранному признаку и сохранить строки без разбивки. */
-private fun LinearLayout.trafficDetails(
-    name: String,
-    selected: List<TrafficRow>,
-    key: (TrafficKey) -> String?,
-) {
-    section(name)
+private fun LinearLayout.trafficDetails(selected: List<TrafficRow>, key: (TrafficKey) -> String?) {
     if (selected.none { key(it.key) != null }) {
         note("Нет данных для разбивки.")
         return
@@ -191,7 +280,7 @@ private fun Main.showBudgets(
     budgets: List<TrafficLimit>,
     usage: List<TrafficSeed>,
 ) {
-    body.section("Лимиты подключений")
+    if (budgets.size > 1) body.section("Лимиты подключений")
     val seeds = usage.associateBy { it.profile }
     val limits = budgets.associateBy { it.profile }
     val proxies = data.connections.filter { it.server.isProxy }
@@ -199,13 +288,22 @@ private fun Main.showBudgets(
     for (proxy in proxies) {
         val limit = limits[proxy.id]
         val caption = if (limit == null) "Задать лимит" else seeds.getValue(proxy.id).summary(limit)
-        body.item(proxy.name, caption) { editLimit(proxy, limit) }
+        val panel = body.card(12).listRow { editLimit(proxy, limit) }
+        panel.tile(R.drawable.ic_stats, Amber)
+        val labels = panel.add(column(), 0, left = 10, weight = 1f)
+        labels.add(label(proxy.name, 14, Text, true))
+        labels.add(label(caption, 12, Soft), top = 4)
+        panel.add(symbol(R.drawable.ic_chev, Hint), dp(14), dp(14), left = 5)
     }
 }
 
 /** Объяснить последствия редактирования ограничений всех зависимых групп. */
 private fun Main.editLimit(profile: ConnectionRecord, current: TrafficLimit?) {
     val fields = column()
+    if (current != null) {
+        val seed = Vault.traffic(this).seed(listOf(current), LocalDate.now()).single()
+        fields.notice(seed.summary(current))
+    }
     val number =
         fields.field(
             "Размер пакета в ГБ",

@@ -21,6 +21,12 @@ internal data class TrafficSeed(
     var warned: Boolean = false,
     var unavailable: Boolean = false,
 ) {
+    /**
+     * Для профиля за период есть хотя бы одна запись. Используется только при показе локальной
+     * истории.
+     */
+    var recorded = false
+
     /** Ключ однократного предупреждения, сохраняемый независимо от имени сервера. */
     val mark
         get() = "$profile/$period"

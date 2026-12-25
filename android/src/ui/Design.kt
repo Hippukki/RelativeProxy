@@ -15,34 +15,46 @@ import android.widget.*
 import kotlin.math.*
 
 /** Основной фон. */
-const val Ink = 0xff0c121e.toInt()
+const val Ink = 0xff0c1320.toInt()
 
 /** Фон панели. */
-const val Panel = 0xff151f2f.toInt()
+const val Panel = 0xff131e2e.toInt()
 
 /** Цвет контура. */
-const val Border = 0xff29384c.toInt()
+const val Border = 0xff253348.toInt()
 
 /** Цвет основного действия. */
-const val Mint = 0xff40eec5.toInt()
+const val Mint = 0xff51e5c4.toInt()
 
 /** Основной цвет текста. */
-const val Text = 0xfff4f8ff.toInt()
+const val Text = 0xfff3f7ff.toInt()
 
 /** Цвет пояснений. */
-const val Soft = 0xffb2c2d7.toInt()
+const val Soft = 0xffa1b1c8.toInt()
 
 /** Цвет подсказок. */
-const val Hint = 0xff93a7c0.toInt()
+const val Hint = 0xff8ea2be.toInt()
 
 /** Цвет ошибки. */
-const val Rose = 0xffff98a7.toInt()
+const val Rose = 0xffffa59a.toInt()
 
 /** Цвет текста на ярком фоне. */
-const val Deep = 0xff052c2c.toInt()
+const val Deep = 0xff062825.toInt()
 
 /** Фон выбранной строки. */
-const val Selected = 0xff153e3d.toInt()
+const val Selected = 0xff173338.toInt()
+
+/** Выход через VPN и информационные блоки. */
+internal const val Sky = 0xff77b7ff.toInt()
+
+/** Прокси, расход пакета и предупреждения. */
+internal const val Amber = 0xffffc788.toInt()
+
+/** Контур интерактивного поля. */
+internal const val Outline = 0xff31435b.toInt()
+
+/** Фон выбранной вкладки внутри переключателя. */
+internal const val Raised = 0xff24384d.toInt()
 
 /** Заполнение доступного размера. */
 const val Full = -1
@@ -131,8 +143,9 @@ fun Context.label(value: String, size: Int = 14, color: Int = Soft, strong: Bool
         text = value
         textSize = size.toFloat()
         setTextColor(color)
-        setLineSpacing(dp(2).toFloat(), 1f)
-        if (strong) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        includeFontPadding = false
+        setLineSpacing(dp(1).toFloat(), 1f)
+        if (strong) typeface = Typeface.create("sans-serif", Typeface.BOLD)
     }
 
 /**
@@ -145,7 +158,11 @@ fun Context.label(value: String, size: Int = 14, color: Int = Soft, strong: Bool
  */
 fun Context.pressable(view: View, fill: Int, outline: Int, action: () -> Unit) {
     view.background =
-        RippleDrawable(ColorStateList.valueOf(0x3340eec5), shape(fill, 14, outline), null)
+        RippleDrawable(
+            ColorStateList.valueOf(0x3351e5c4),
+            shape(fill, 11, outline),
+            shape(Color.WHITE, 11, 0),
+        )
     view.isClickable = true
     view.isFocusable = true
     view.setOnClickListener { action() }
@@ -166,11 +183,12 @@ fun Context.button(
     color: Int = if (primary) Deep else Text,
     click: () -> Unit,
 ): TextView {
-    val buttonView = label(title, if (primary) 17 else 15, color, true)
+    val buttonView = label(title, 14, color, true)
     buttonView.gravity = Gravity.CENTER
-    buttonView.minHeight = dp(if (primary) 55 else 48)
-    buttonView.setPadding(dp(10), dp(10), dp(10), dp(10))
-    pressable(buttonView, if (primary) Mint else Panel, if (primary) 0 else Border, click)
+    buttonView.minHeight = dp(48)
+    buttonView.setPadding(dp(12), dp(9), dp(12), dp(9))
+    pressable(buttonView, if (primary) Mint else Panel, if (primary) 0 else Outline, click)
+    buttonView.setTextColor(enabledColors(color))
     buttonView.accessibilityDelegate =
         object : View.AccessibilityDelegate() {
             /**
@@ -201,9 +219,11 @@ fun Activity.secureDialog(builder: AlertDialog.Builder): AlertDialog {
     dialog.window?.apply {
         addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        setBackgroundDrawable(shape(Panel, 22, Border))
+        setBackgroundDrawable(shape(Ink, 20, Outline))
     }
     dialog.show()
+    styleDialog(dialog)
+    dialog.keepActionsVisible()
     return dialog
 }
 

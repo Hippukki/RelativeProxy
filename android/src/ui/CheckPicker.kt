@@ -25,7 +25,9 @@ internal fun Main.pick(
 ) {
     val column = column()
     column.setPadding(dp(18), 0, dp(18), 0)
-    val search = column.field("Поиск", "Введите название", "", 128)
+    val search = column.field("", "Поиск по названию", "", 128)
+    search.contentDescription = "Поиск"
+    search.icon(R.drawable.ic_search, Hint)
     val status = column.add(label("", 13, Soft), top = 10)
     val list =
         column.add(
@@ -33,6 +35,9 @@ internal fun Main.pick(
                 choiceMode =
                     if (single) ListView.CHOICE_MODE_SINGLE else ListView.CHOICE_MODE_MULTIPLE
                 isSaveEnabled = false
+                divider = android.graphics.drawable.ColorDrawable(Border)
+                dividerHeight = dp(1)
+                selector = android.graphics.drawable.ColorDrawable(Raised)
             },
             height = minOf(dp(360), resources.displayMetrics.heightPixels / 3),
             top = 8,
@@ -40,7 +45,8 @@ internal fun Main.pick(
     val chosen = selected.toMutableSet()
     /** Обновить число отмеченных записей с учётом скрытых поиском. */
     fun count() {
-        status.text = "Выбрано ${chosen.size} из ${items.size}"
+        status.text =
+            if (list.count == 0) "Совпадений нет" else "Выбрано ${chosen.size} из ${items.size}"
     }
     /** Показать подходящие элементы, сохраняя отметки полного списка. */
     fun filter(query: String) {
@@ -75,11 +81,12 @@ internal fun Main.pick(
                 .setPositiveButton("Выбрать", null)
         )
     dialog.getButton(-1).setOnClickListener {
-        if (single && chosen.size != 1) {
+        val answer = items.map { it.first }.filter { it in chosen }
+        if (single && answer.size != 1) {
             say("Выберите вариант.")
             return@setOnClickListener
         }
-        submit(items.map { it.first }.filter { it in chosen })
+        submit(answer)
         dialog.dismiss()
     }
 }

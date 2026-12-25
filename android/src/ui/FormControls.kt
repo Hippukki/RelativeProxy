@@ -36,14 +36,46 @@ internal fun EditText.watchText(changed: (String) -> Unit) {
 }
 
 /** Открыть список команд с заранее заданными действиями. */
-internal fun Main.menu(title: String, items: List<Pair<String, () -> Unit>>) {
-    secureDialog(
-        AlertDialog.Builder(this).setTitle(title).setItems(items.map { it.first }.toTypedArray()) {
-            _,
-            index ->
-            items[index].second()
-        }
-    )
+internal fun Main.menu(
+    title: String,
+    items: List<Pair<String, () -> Unit>>,
+    details: String? = null,
+    icons: List<Int> = emptyList(),
+) {
+    if (items.size > 12 && details == null) {
+        secureDialog(
+            AlertDialog.Builder(this).setTitle(title).setItems(
+                items.map { it.first }.toTypedArray()
+            ) { _, index ->
+                items[index].second()
+            }
+        )
+        return
+    }
+    val content = column()
+    content.setPadding(dp(18), 0, dp(18), dp(12))
+    if (details != null) content.notice(details)
+    val rows = content.card()
+    lateinit var dialog: AlertDialog
+    items.forEachIndexed { index, (caption, command) ->
+        val item =
+            rows.listRow {
+                dialog.dismiss()
+                command()
+            }
+        val accent = if (caption.startsWith("Удалить")) Rose else Text
+        icons.getOrNull(index)?.let { item.tile(it, if (index % 2 == 0) Mint else Sky) }
+        val left = if (index < icons.size) 10 else 1
+        item.add(label(caption, 14, accent, true), 0, left = left, weight = 1f)
+        item.add(symbol(R.drawable.ic_chev, Hint), dp(15), dp(15), left = 5)
+    }
+    dialog =
+        secureDialog(
+            AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(ScrollView(this).apply { addView(content) })
+                .setNegativeButton("Закрыть", null)
+        )
 }
 
 /**
@@ -62,7 +94,8 @@ internal fun LinearLayout.item(
 ) =
     with(context) {
         val container = add(row(), top = 10)
-        container.setPadding(dp(16), dp(13), dp(16), dp(13))
+        container.setPadding(dp(14), dp(12), dp(12), dp(12))
+        container.minimumHeight = dp(56)
         pressable(
             container,
             if (accent) Selected else Panel,
@@ -70,9 +103,14 @@ internal fun LinearLayout.item(
             click,
         )
         val labels = container.add(column(), 0, weight = 1f)
-        labels.add(label(title, 16, if (accent) Mint else Text, true))
+        labels.add(label(title, 15, if (accent) Mint else Text, true))
         if (subtitle.isNotEmpty()) labels.add(label(subtitle, 13, Soft), top = 3)
-        container.add(label("›", 25, if (accent) Mint else Hint), Auto, left = 12)
+        container.add(
+            symbol(R.drawable.ic_chev, if (accent) Mint else Hint),
+            dp(15),
+            dp(15),
+            left = 9,
+        )
     }
 
 /**
@@ -82,7 +120,7 @@ internal fun LinearLayout.item(
  * @return Элемент заголовка.
  */
 internal fun LinearLayout.section(text: String) =
-    with(context) { add(label(text, 18, Text, true), top = 21) }
+    with(context) { add(label(text, 16, Text, true), top = 17) }
 
 /**
  * Добавить пояснение к настройкам.
@@ -111,7 +149,7 @@ internal fun LinearLayout.field(
     mode: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
 ): EditText =
     with(context) {
-        add(label(title, 13, Soft), top = 10)
+        if (title.isNotEmpty()) add(label(title, 13, Soft, true), top = 12)
         add(
             EditText(context).apply {
                 setSingleLine(true)
@@ -121,7 +159,12 @@ internal fun LinearLayout.field(
                 setHintTextColor(Hint)
                 this.hint = hint
                 textSize = 16f
-                background = shape(Ink, 11)
+                minHeight = dp(48)
+                background =
+                    android.graphics.drawable.StateListDrawable().apply {
+                        addState(intArrayOf(android.R.attr.state_focused), shape(Panel, 10, Mint))
+                        addState(intArrayOf(), shape(Panel, 10, Outline))
+                    }
                 isSaveEnabled = false
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
                 filters = arrayOf(InputFilter.LengthFilter(max))
@@ -147,6 +190,7 @@ internal fun Main.form(
 ) {
     body.setPadding(dp(20), dp(6), dp(20), dp(8))
     val errorLabel = body.add(label("", 14, Rose), top = 6)
+    errorLabel.visibility = View.GONE
     val dialog =
         secureDialog(
             AlertDialog.Builder(this)
@@ -160,6 +204,7 @@ internal fun Main.form(
             submit()
             dialog.dismiss()
         } catch (error: Exception) {
+            errorLabel.visibility = View.VISIBLE
             errorLabel.text =
                 if (error is DisplayIssue) error.message else "Проверьте значения и длину полей."
             errorLabel.post {

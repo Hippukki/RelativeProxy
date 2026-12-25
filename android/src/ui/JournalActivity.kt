@@ -41,6 +41,12 @@ class JournalActivity : Activity() {
     /** Индекс выбранного уровня. */
     private var selected = 0
 
+    /** Одна команда выбора уровня для узкого экрана или крупного шрифта. */
+    private var compactFilter: TextView? = null
+
+    /** Уровни в том же порядке, что у пользовательских подписей. */
+    private val levels = listOf(null, Severity.INFO, Severity.WARNING, Severity.ERROR)
+
     /** Последнее событие в отображённом снимке. */
     private var latest: LogRow? = null
 
@@ -78,13 +84,26 @@ class JournalActivity : Activity() {
             ),
         )
         val header = body.add(row())
-        header.add(button("‹") { finish() }.apply { contentDescription = "Назад" }, dp(48))
-        header.add(label("Журнал подключений", 20, Text, true), 0, left = 12, weight = 1f)
+        header.add(
+            iconAction(R.drawable.ic_chev, "Назад") { finish() }.apply { rotation = 180f },
+            dp(48),
+            dp(48),
+        )
+        header.add(
+            label(if (largeText) "Журнал" else "Журнал подключений", 20, Text, true),
+            0,
+            left = 5,
+            weight = 1f,
+        )
         body.add(label("До 300 последних событий  ·  Время в UTC", 13, Hint), top = 10)
         addFilters(body)
         addEventList(body)
         hint = body.add(label("", 13, Soft), top = 10)
-        export = body.add(button("Сохранить журнал", true) { chooseFile() }, top = 10)
+        export =
+            body.add(
+                button("Сохранить журнал", true) { chooseFile() }.icon(R.drawable.ic_doc, Deep),
+                top = 10,
+            )
         setContentView(root)
         update(true)
     }
@@ -95,6 +114,14 @@ class JournalActivity : Activity() {
      * @param body Контейнер журнала.
      */
     private fun addFilters(body: LinearLayout) {
+        if (largeText) {
+            compactFilter =
+                body.add(
+                    button("Уровень событий") { chooseLevel() }.icon(R.drawable.ic_settings, Mint),
+                    top = 10,
+                )
+            return
+        }
         val tabs = body.add(row(), top = 14)
         labels.forEachIndexed { index, text ->
             val filter =
@@ -120,6 +147,25 @@ class JournalActivity : Activity() {
                 )
             )
         }
+    }
+
+    /** Сохранить доступ к счётчику каждого уровня без переноса названия внутри слова. */
+    private fun chooseLevel() {
+        val records = journal.entries()
+        val options =
+            labels.mapIndexed { index, text ->
+                val count =
+                    if (index == 0) records.size else records.count { it.level == levels[index] }
+                "$text · $count"
+            }
+        secureDialog(
+            AlertDialog.Builder(this).setTitle("Уровень событий").setItems(
+                options.toTypedArray()
+            ) { _, index ->
+                selected = index
+                update(true)
+            }
+        )
     }
 
     /**
@@ -159,7 +205,6 @@ class JournalActivity : Activity() {
         val records = journal.entries()
         if (!force && latest == records.firstOrNull()) return
         latest = records.firstOrNull()
-        val levels = listOf(null, Severity.INFO, Severity.WARNING, Severity.ERROR)
         filters.forEachIndexed { index, button ->
             val color = levels[index]?.accent ?: Mint
             val count =
@@ -171,6 +216,7 @@ class JournalActivity : Activity() {
             button.isSelected = selected == index
         }
         adapter.rows = records.filter { selected == 0 || it.level == levels[selected] }
+        compactFilter?.text = "Фильтр · " + labels[selected] + " · " + adapter.rows.size
         adapter.notifyDataSetChanged()
         if (force) list.setSelection(0)
     }

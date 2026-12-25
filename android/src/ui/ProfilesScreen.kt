@@ -4,7 +4,7 @@
 package app.relativeproxy
 
 import android.app.AlertDialog
-import android.widget.CheckBox
+import android.view.Gravity
 import android.widget.LinearLayout
 import java.text.DateFormat
 import java.util.Date
@@ -12,77 +12,74 @@ import java.util.Date
 /** Добавить подписку, одиночный профиль или настройки с ПК. */
 internal fun Main.addConnection() {
     if (!editable()) return
-    secureDialog(
-        AlertDialog.Builder(this).setTitle("Добавить подключение").setItems(
-            arrayOf("По ссылке подписки", "HTTP или HTTPS вручную", "Перенос по QR с ПК")
-        ) { _, option ->
-            when (option) {
-                0 -> subscription()
-                1 -> editProfile(-1)
-                else -> scan()
-            }
-        }
+    menu(
+        "Добавить подключение",
+        listOf(
+            "По ссылке подписки" to { subscription() },
+            "Прокси вручную · HTTP или HTTPS" to { editProfile(-1) },
+            "Сканировать QR с ПК" to { scan() },
+        ),
+        icons = listOf(R.drawable.ic_link, R.drawable.ic_box, R.drawable.ic_qr),
     )
 }
 
 /** Ограничить число одновременно созданных строк, сохраняя поиск по всему каталогу. */
 private const val PROFILES_PER_PAGE = 25
 
-/** Показать фильтры и обновлять только список, чтобы ввод не терял фокус. */
-internal fun Main.renderProfiles(body: LinearLayout) =
-    with(body) {
-        add(button("＋  Добавить подключение", true) { addConnection() }, top = 14)
-        val sources = data.subscriptions.associateBy { it.id }
-        showSources(body, sources.values)
-        val search = field("Серверы и прокси", "Название, страна", connectionSearch, 128)
-        val only =
-            add(
-                CheckBox(this@renderProfiles).apply {
-                    text = "Только избранные"
-                    isChecked = onlyFavorites
-                    setTextColor(Text)
-                },
-                top = 7,
-            )
-        val compare = add(button("Сравнить задержку") { compareConnections() }, top = 4)
-        val rows = add(column())
+/** Оставить фильтры на месте при вводе запроса и обновлении замеров. */
+internal fun Main.renderProfiles(body: LinearLayout) {
+    val sources = data.subscriptions.associateBy { it.id }
+    val controls = body.add(row(), top = 7)
+    val fieldArea = controls.add(column(), 0, weight = 1f)
+    val search =
+        fieldArea.field(
+            "",
+            if (largeText) "Поиск" else "Название, страна или источник",
+            connectionSearch,
+            128,
+        )
+    search.contentDescription = "Поиск подключений"
+    search.textSize = 14f
+    search.icon(R.drawable.ic_search, Hint)
+    val star =
+        controls.add(iconAction(R.drawable.ic_star, "Только избранные") {}, dp(48), dp(48), top = 4)
+    val rows = body.add(column())
+    val compare =
+        body.add(
+            link("Сравнить задержку", R.drawable.ic_signal) { compareConnections() },
+            Auto,
+            top = 7,
+        )
 
-        /** Обновить выдачу и доступность сравнения по одному снимку состояния сеанса. */
-        fun refresh() {
-            val state = Tunnel.state
-            val visible = filtered(sources)
-            compare.isEnabled = visible.isNotEmpty() && !state.running
-            showProfilePage(rows, visible, sources, state)
-        }
+    /** Показать одну страницу и различить состояние фильтра значком и подписью. */
+    fun refresh() {
+        val state = Tunnel.state
+        val visible = filtered(sources)
+        star.isSelected = onlyFavorites
+        star.contentDescription =
+            if (onlyFavorites) "Показать все подключения" else "Только избранные"
+        star.setColorFilter(if (onlyFavorites) Amber else Soft)
+        compare.isEnabled = visible.isNotEmpty() && !state.running
+        compare.visibility =
+            if (compare.isEnabled) android.view.View.VISIBLE else android.view.View.GONE
+        showProfilePage(rows, visible, sources, state)
+    }
 
-        only.setOnCheckedChangeListener { _, checked ->
-            onlyFavorites = checked
-            connectionPage = 0
-            refresh()
-        }
-        search.watchText {
-            connectionSearch = it
-            connectionPage = 0
-            refresh()
-        }
-        refreshProfiles = ::refresh
+    star.setOnClickListener {
+        onlyFavorites = !onlyFavorites
+        connectionPage = 0
         refresh()
     }
-
-/** Показать состояние подписки без ключей и полного адреса. */
-private fun Main.showSources(body: LinearLayout, sources: Collection<SubscriptionRecord>) {
-    if (sources.isEmpty()) return
-    body.section("Подписки")
-    val now = System.currentTimeMillis() / 1000
-    for (source in sources) {
-        val warning = if (source.expired(now)) "Истёк доступ · " else ""
-        val schedule = if (source.auto) "Автообновление включено" else "Автообновление отключено"
-        val status = source.result ?: "Нет данных"
-        body.item(source.name, "$warning$status\n$schedule") { sourceActions(source) }
+    search.watchText {
+        connectionSearch = it
+        connectionPage = 0
+        refresh()
     }
+    refreshProfiles = ::refresh
+    refresh()
 }
 
-/** После фильтрации и удаления остаться в пределах существующих страниц. */
+/** Объединить серверы по источникам, оставляя настройки доступными даже для пустой подписки. */
 private fun Main.showProfilePage(
     rows: LinearLayout,
     visible: List<ConnectionRecord>,
@@ -90,33 +87,78 @@ private fun Main.showProfilePage(
     state: Status,
 ) {
     rows.removeAllViews()
-    if (visible.isEmpty()) {
-        connectionPage = 0
-        rows.note(
-            if (data.connections.isEmpty())
-                "Добавьте подписку, ручной прокси или перенесите данные с ПК."
-            else "Совпадений нет."
-        )
-        return
-    }
-
-    val lastPage = visible.lastIndex / PROFILES_PER_PAGE
+    val lastPage = maxOf(0, visible.lastIndex / PROFILES_PER_PAGE)
     connectionPage = connectionPage.coerceIn(0, lastPage)
     val start = connectionPage * PROFILES_PER_PAGE
     val end = minOf(start + PROFILES_PER_PAGE, visible.size)
-    for (connection in visible.subList(start, end)) showConnection(
-        rows,
-        connection,
-        sources[connection.source],
-        state,
+    val grouped = visible.subList(start, end).groupBy { it.source }
+    val direct = grouped[null].orEmpty()
+    rows.heading(
+        "Свои подключения",
+        link(if (largeText) "QR" else "Сканировать QR", R.drawable.ic_qr) { scan() }
+            .apply { contentDescription = "Сканировать QR" },
     )
-    if (lastPage == 0) return
+    if (direct.isNotEmpty()) {
+        val list = rows.card(0)
+        direct.forEach { showConnection(list, it, null, state) }
+    } else if (visible.isEmpty()) {
+        rows.note(
+            if (data.connections.isEmpty())
+                "Нажмите «Добавить», чтобы сохранить подписку или свой прокси."
+            else "Совпадений нет. Измените запрос или фильтр избранного."
+        )
+    } else rows.note("Нет личных профилей на этой странице.")
 
-    rows.note("Показано ${start + 1}–$end из ${visible.size}")
+    if (sources.isNotEmpty()) {
+        val actions = sources.values.map { source -> source.name to { sourceActions(source) } }
+        rows.heading(
+            "Подписки",
+            link(if (largeText) "" else "Управление", R.drawable.ic_settings) {
+                    menu("Подписки", actions)
+                }
+                .apply {
+                    contentDescription = "Управление подписками"
+                    minWidth = dp(48)
+                },
+        )
+        val used = data.connections.mapNotNull { it.source }.toSet()
+        for (source in sources.values) {
+            val servers = grouped[source.id].orEmpty()
+            if (servers.isEmpty() && (source.id in used || connectionPage > 0)) continue
+            val list = rows.card(5)
+            sourceHeader(list, source)
+            servers.forEach { showConnection(list, it, source, state) }
+        }
+    }
+    if (lastPage > 0) profilePager(rows, start, end, visible.size, lastPage)
+}
+
+/** Обозначить срок действия и открыть параметры конкретного поставщика. */
+private fun Main.sourceHeader(list: LinearLayout, source: SubscriptionRecord) {
+    val expired = source.expired(System.currentTimeMillis() / 1000)
+    val state = if (expired) "Истёк доступ" else source.result ?: "Нет данных"
+    val header = list.listRow(0xff172539.toInt()) { sourceActions(source) }
+    header.tile(R.drawable.ic_layers, if (expired) Amber else Sky)
+    val labels = header.add(column(), 0, left = 9, weight = 1f)
+    labels.add(label(source.name, 14, Text, true).limitLines(2))
+    val schedule = if (source.auto) "Автообновление" else "Вручную"
+    labels.add(label("$state · $schedule", 12, if (expired) Amber else Soft).limitLines(2), top = 4)
+    header.add(symbol(R.drawable.ic_settings, Soft), dp(19), dp(19), left = 8)
+}
+
+/** Показать навигацию только для длинной выдачи. */
+private fun Main.profilePager(rows: LinearLayout, start: Int, end: Int, total: Int, lastPage: Int) {
+    rows.note("Показано ${start+1}–$end из $total")
+    val commands = rows.add(row(), top = 7)
     if (connectionPage > 0)
-        rows.add(button("Предыдущие") { goToProfilePage(connectionPage - 1) }, top = 8)
+        commands.add(button("Предыдущие") { goToProfilePage(connectionPage - 1) }, 0, weight = 1f)
     if (connectionPage < lastPage)
-        rows.add(button("Следующие") { goToProfilePage(connectionPage + 1) }, top = 8)
+        commands.add(
+            button("Следующие") { goToProfilePage(connectionPage + 1) },
+            0,
+            left = 5,
+            weight = 1f,
+        )
 }
 
 /** Обновить страницу, сохранив текущие поиск и фильтр избранного. */
@@ -125,7 +167,7 @@ private fun Main.goToProfilePage(index: Int) {
     navigate(PROFILES_PAGE)
 }
 
-/** Отличить истечение доступа, остановку по лимиту, отсутствие измерений и сетевой отказ. */
+/** Разместить активное имя, протокол, состояние и избранное на двух строках. */
 private fun Main.showConnection(
     rows: LinearLayout,
     connection: ConnectionRecord,
@@ -133,29 +175,65 @@ private fun Main.showConnection(
     state: Status,
 ) {
     val current = connection.id == data.activeId
-    val title =
-        (if (current) "✓  " else "") + (if (connection.favorite) "★  " else "") + connection.name
-    val country = connection.country?.let { Status(countryCode = it).countryWithFlag }
-    val measurement =
+    val reading =
         if (state.running) state.checks[connection.id] else connectionChecks[connection.id]
     val status =
         when {
-            connection.id in state.capped -> "Остановлено по лимиту"
+            connection.id in state.capped -> "Лимит"
             source?.expired(System.currentTimeMillis() / 1000) == true -> "Истёк доступ"
-            measurement == null -> "Не проверено"
-            !measurement.available -> measurement.failure ?: "Нет ответа"
-            else -> "${measurement.milliseconds} мс"
+            reading == null -> "Нет замера"
+            !reading.available -> "Нет ответа"
+            else -> "${reading.milliseconds} мс"
         }
-    val details =
-        listOfNotNull(
-            source?.name ?: "Свой профиль",
-            country,
-            connection.server.description,
-            status,
-        )
-    rows.item(title, details.joinToString(" · "), current) {
-        connectionActions(connection, measurement)
-    }
+    val row =
+        rows.listRow(if (current) Selected else Panel) { connectionActions(connection, reading) }
+    row.setPadding(dp(13), dp(6), dp(2), dp(6))
+    row.minimumHeight = dp(65)
+    val country = Status(countryCode = connection.country)
+    if (country.country != null)
+        row.add(label(country.countryWithFlag.substringBefore('\u00a0'), 20), Auto)
+    else row.add(symbol(R.drawable.ic_box, Soft), dp(23), dp(23))
+    val labels = row.add(column(), 0, left = 9, weight = 1f)
+    val title = if (current) "✓  " + connection.name else connection.name
+    labels.add(label(title, 14, if (current) Mint else Text, true).limitLines(2))
+    val description =
+        listOfNotNull(country.country, connection.server.description).joinToString(" · ")
+    labels.add(label(description, 12, Soft).limitLines(2), top = 3)
+    val measured = status.endsWith(" мс")
+    val tint =
+        when {
+            measured -> Text
+            reading == null && status == "Нет замера" -> Soft
+            else -> Amber
+        }
+    val meter =
+        label(status, 12, tint).apply {
+            if (measured) icon(R.drawable.ic_signal, Mint, 15)
+            gravity = Gravity.END
+            maxWidth = dp(94)
+        }
+    if (largeText) labels.add(meter, Auto, top = 3) else row.add(meter, Auto, left = 5)
+    val action = if (connection.favorite) "Убрать из избранного" else "В избранное"
+    val star =
+        iconAction(
+            R.drawable.ic_star,
+            "$action · ${connection.name}",
+            if (connection.favorite) Amber else Hint,
+        ) {
+            toggleFavorite(connection)
+        }
+    star.isSelected = connection.favorite
+    row.add(star, dp(48), dp(48))
+}
+
+/** Обновить отметку после проверки доступности редактирования. */
+private fun Main.toggleFavorite(connection: ConnectionRecord) {
+    if (!editable()) return
+    val changed =
+        data.connections.map {
+            if (it.id == connection.id) it.copy(favorite = !it.favorite) else it
+        }
+    save(data.copy(connections = changed))
 }
 
 /** Найти серверы выбранных поставщиков и отсортировать измеренные результаты. */
@@ -176,8 +254,8 @@ private fun Main.filtered(
                         .any { it.contains(query, true) })
         }
         .sortedWith(
-            compareByDescending<ConnectionRecord> { it.favorite }
-                .thenBy { it.source.orEmpty() }
+            compareBy<ConnectionRecord> { it.source.orEmpty() }
+                .thenByDescending { it.favorite }
                 .thenBy {
                     connectionChecks[it.id]?.takeIf { reading -> reading.available }?.milliseconds
                         ?: Int.MAX_VALUE
@@ -222,31 +300,26 @@ private fun Main.connectionActions(connection: ConnectionRecord, reading: ExitRe
     items +=
         (if (connection.favorite) "Убрать из избранного" else "В избранное") to
             {
-                if (editable())
-                    save(
-                        data.copy(
-                            connections =
-                                data.connections.map {
-                                    if (it.id == connection.id) it.copy(favorite = !it.favorite)
-                                    else it
-                                }
-                        )
-                    )
-                Unit
+                toggleFavorite(connection)
             }
     if (connection.manual) {
         items += "Изменить" to { editProfile(data.manual.indexOfFirst { it.id == connection.id }) }
         items += "Удалить" to { if (editable()) removeProfile(connection) }
     } else if (source != null) items += "Подписка «${source.name}»" to { sourceActions(source) }
-    val title =
-        if (reading == null) connection.name
-        else
-            connection.name +
-                "\n" +
-                (reading.ip ?: "Нет данных") +
-                " · " +
-                DateFormat.getDateTimeInstance().format(Date(reading.time * 1000))
-    menu(title, items)
+    val details = buildString {
+        appendLine(data.display(connection))
+        append(connection.server.description)
+        if (reading != null) {
+            appendLine()
+            appendLine(
+                if (reading.available)
+                    (reading.ip ?: "IP неизвестен") + " · " + reading.milliseconds + " мс"
+                else reading.failure ?: "Нет ответа"
+            )
+            append(DateFormat.getDateTimeInstance().format(Date(reading.time * 1000)))
+        }
+    }
+    menu(connection.name, items, details)
 }
 
 /** Подтвердить изменение режима без удаления групп и без запуска VPN. */
