@@ -59,6 +59,7 @@ function packet(region) {
  * @param {string} url Полный адрес страницы стенда.
  * @param {string} language Ожидаемая локаль.
  * @param {string} zone Ожидаемая зона.
+ * @returns {Promise<void>} Подтверждение совпадения страницы и сетевого запроса.
  */
 async function verifyPage(tab, url, language, zone) {
   await tab.goto(url, { waitUntil: "load" });
@@ -76,6 +77,7 @@ async function verifyPage(tab, url, language, zone) {
  * Сохранить только окно расширения с вымышленным маршрутом, если задан каталог.
  * @param {Object} popup Страница интерфейса расширения.
  * @param {string} label Название показанного состояния.
+ * @returns {Promise<void>} Завершение сохранения или пропуск без заданного каталога.
  */
 async function capture(popup, label) {
   if (!process.env.RP_BROWSER_SHOTS) return;
@@ -85,9 +87,56 @@ async function capture(popup, label) {
 }
 
 /**
+ * Дождаться ответа Chrome о недоступности тестового моста до подачи синтетических пакетов.
+ * Поздний разрыв по правилам рабочего клиента отменяет даже корректный регион.
+ * @param {Object} worker Фоновый обработчик временной копии расширения.
+ * @returns {Promise<void>} Подтверждение отсутствия канала и прежних регистраций.
+ */
+async function verifyDisconnected(worker) {
+  const snapshot = await worker.evaluate(async () => {
+    const connecting = Boolean(port);
+    while (port) {
+      await new Promise((resolve, reject) => {
+        const deadline = setTimeout(() => reject(new Error("Native disconnect timeout")), 12000);
+        port.onDisconnect.addListener(() => {
+          clearTimeout(deadline);
+          resolve();
+        });
+      });
+    }
+    await queue;
+    return {
+      connecting,
+      status,
+      scripts: (await chrome.scripting.getRegisteredContentScripts()).length,
+      rules: (await chrome.declarativeNetRequest.getSessionRules()).length,
+    };
+  });
+  assert.equal(snapshot.status, "unlinked");
+  assert.equal(snapshot.scripts, 0);
+  assert.equal(snapshot.rules, 0);
+  console.log("Test native host disconnected, pending at check:", snapshot.connecting);
+}
+
+/**
+ * Применить пакет и получить итог после завершения всех изменений Chrome.
+ * @param {Object} worker Фоновый обработчик временной копии.
+ * @param {Object} frame Сообщение тестового моста.
+ * @returns {Promise<string>} Состояние после применения таблицы правил.
+ */
+async function applyPacket(worker, frame) {
+  return worker.evaluate(async (value) => {
+    receiveDesktopPacket(value);
+    await queue;
+    return status;
+  }, frame);
+}
+
+/**
  * Запустить локальные проверки без регистрации Native Messaging и без личного профиля Chrome.
  * @param {string} extension Абсолютный путь одноразовой копии расширения.
  * @param {number} port Порт локального HTTP-стенда.
+ * @returns {Promise<void>} Завершение проверки и закрытие временного профиля.
  */
 async function checkBrowser(extension, port) {
   const context = await chromium.launchPersistentContext("", {
@@ -110,13 +159,8 @@ async function checkBrowser(extension, port) {
     const tab = await context.newPage();
     await verifyPage(tab, url("outside.test"), "en-US", "UTC");
 
-    const apply = async (frame) =>
-      worker.evaluate(async (value) => {
-        receiveDesktopPacket(value);
-        await queue;
-        return status;
-      }, frame);
-    assert.equal(await apply(packet(video)), "ready");
+    await verifyDisconnected(worker);
+    assert.equal(await applyPacket(worker, packet(video)), "ready");
     await verifyPage(tab, url("files.video.test"), "en-US", "UTC");
     await verifyPage(tab, url("private.files.video.test"), "ja-JP", "Asia/Tokyo");
     await verifyPage(tab, url("cdn.video.test"), "nl-NL", "Europe/Amsterdam");
@@ -128,14 +172,14 @@ async function checkBrowser(extension, port) {
     assert.match(await popup.locator("#expected").innerText(), /Видео.*VPN/);
     await capture(popup, "chrome-video");
 
-    assert.equal(await apply(packet(null)), "ready");
+    assert.equal(await applyPacket(worker, packet(null)), "ready");
     await tab.waitForFunction(() => navigator.language === "en-US");
     await popup.waitForFunction(() => document.getElementById("title").textContent === "Маршрут остановлен");
     await capture(popup, "chrome-blocked");
     await verifyPage(tab, url("work.test"), "ja-JP", "Asia/Tokyo");
     await popup.waitForFunction(() => document.getElementById("site").textContent === "work.test");
     await capture(popup, "chrome-work");
-    await apply({ state: "desktop_off" });
+    assert.equal(await applyPacket(worker, { state: "desktop_off" }), "desktop_off");
     await tab.waitForFunction(() => navigator.language === "en-US");
     await verifyPage(tab, url("work.test"), "en-US", "UTC");
     const count = await worker.evaluate(async () => [
@@ -143,6 +187,14 @@ async function checkBrowser(extension, port) {
       (await chrome.declarativeNetRequest.getSessionRules()).length,
     ]);
     assert.deepEqual(count, [0, 0]);
+
+    // Потеря связи при активных правилах должна убрать и регистрации, и изменения открытой вкладки.
+    assert.equal(await applyPacket(worker, packet(video)), "ready");
+    await tab.waitForFunction(() => navigator.language === "ja-JP");
+    await worker.evaluate(() => connect());
+    await verifyDisconnected(worker);
+    await tab.waitForFunction(() => navigator.language === "en-US");
+    await verifyPage(tab, url("work.test"), "en-US", "UTC");
     console.log(
       "Chromium MV3 passed: real DNR, isolated page scripts, popup, direct exceptions, stop and disconnect",
     );
@@ -151,7 +203,10 @@ async function checkBrowser(extension, port) {
   }
 }
 
-/** Создать отдельную копию с заведомо тестовым именем канала. Локальная регистрация пользователя не нужна. */
+/**
+ * Создать отдельную копию с заведомо тестовым именем канала.
+ * @returns {Promise<void>} Завершение проверки и удаление одноразовой копии.
+ */
 async function main() {
   const work = path.resolve(__dirname, "../../build/feature/browser");
   fs.mkdirSync(work, { recursive: true });
