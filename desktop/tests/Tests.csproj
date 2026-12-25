@@ -82,6 +82,7 @@
     <Compile Include="../src/Application/SessionStatus.cs" />
     <Compile Include="../src/Networking/SessionProtocol.cs" />
     <Compile Include="SessionTests.cs" />
+    <Compile Include="BrowserTests.cs" />
     <Compile Include="../src/Diagnostics/Diagnostic.cs" />
     <Compile Include="../src/Diagnostics/Journal.cs" />
     <Compile Include="../src/Diagnostics/EventId.cs" />
@@ -95,6 +96,7 @@
     <Compile Include="NetworkTraceTests.cs" />
     <Compile Include="../src/Chrome/Countries.cs" />
     <Compile Include="../src/Chrome/RegionData.cs" />
+    <Compile Include="../src/Chrome/Browser*.cs" />
     <Compile Include="../src/Chrome/RegionReply.cs" />
     <Compile Include="../src/Chrome/RegionWire.cs" />
     <Compile Include="../src/Models/ProfileSlot.cs" />

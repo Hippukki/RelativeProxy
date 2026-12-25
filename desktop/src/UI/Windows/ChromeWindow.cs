@@ -145,7 +145,7 @@ namespace RelativeProxy
         {
             bool add = !region.Enabled;
             if (add && !Prompt.Ask(this, "Связать Desktop и Chrome?",
-                "Desktop зарегистрирует модуль связи для текущего пользователя Windows. При подключении к туннелю и расширению сервис GeoJS получит IP прокси.\n\nChrome получит регион, примерные координаты и доменные правила. Сайтам потребуется разрешение на геолокацию. Связь можно отключить здесь.",
+                "Desktop зарегистрирует модуль связи для текущего пользователя Windows. При подключении к туннелю и расширению GeoJS получит IP каждого используемого браузером прокси и VPN.\n\nChrome получит названия групп, правила сайтов, регион и примерные координаты. Сайтам потребуется разрешение на геолокацию. Связь можно отключить здесь.",
                 "Включить связь", Notice.Information))
                 return;
             try
@@ -187,7 +187,7 @@ namespace RelativeProxy
             var g = e.Graphics;
             Theme.Symbol(g, Glyph.Globe, Px(39), Px(35), Px(24), Theme.Mint);
             Theme.Write(g, "Регион в Chrome", Area(64, 14, 380, 42), Theme.Text, 22 * scale, true);
-            Theme.Write(g, "Язык, часовой пояс и геолокация по IP прокси.", Area(26, 59, 484, 26), Theme.Soft, 15 * scale);
+            Theme.Write(g, "Язык, часовой пояс и геолокация по IP выхода.", Area(26, 59, 484, 26), Theme.Soft, 15 * scale);
             Theme.Rect(g, Area(26, 100, 484, 74), 13 * scale, Theme.Box, Theme.Stroke, scale);
             Theme.Circle(g, Px(47), Px(123), Px(5), region.Ready ? Theme.Mint : region.Connected ? Theme.Sky : Theme.Hint);
             Theme.Write(g, lastTitle, Area(62, 110, 433, 26), Theme.Text, Theme.FittedSize(g, lastTitle, Px(433), 16 * scale, 12 * scale), true);
@@ -195,7 +195,7 @@ namespace RelativeProxy
             Theme.Write(g, "Первая настройка", Area(26, 188, 482, 32), Theme.Text, 17 * scale, true);
             Step(g, 234, 1, "Откройте chrome://extensions", "Включите «Режим разработчика».");
             Step(g, 296, 2, "Загрузите расширение из папки", "Выберите папку extension рядом с клиентом.");
-            Theme.Write(g, "Выберите «С Desktop» в расширении. Подключите прокси на ПК и обновите вкладки.",
+            Theme.Write(g, "Выберите «С Desktop» в расширении. Подключитесь на ПК и обновите вкладки.",
                 Area(26, 360, 484, 52), Theme.Soft, 14 * scale, false, Theme.Wrap);
             Theme.Write(g, "При ошибках HTTP/3 полностью закройте Chrome. Кнопка ниже отключает QUIC для всех сайтов до выхода из браузера.",
                 Area(26, 486, 484, 58), Theme.Soft, 14 * scale, false, Theme.Wrap);

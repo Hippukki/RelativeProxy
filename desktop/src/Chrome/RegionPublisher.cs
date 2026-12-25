@@ -126,15 +126,27 @@ namespace RelativeProxy
                 using (cancel.Register(pipe.Dispose))
                 {
                     string last = null;
+                    BrowserMessage message = null;
                     int ticks = 0;
                     while (!cancel.IsCancellationRequested)
                     {
                         string current = Payload;
-                        if (last != current || ++ticks >= 16)
+                        if (last != current)
                         {
-                            var packet = RegionWire.Frame(current);
-                            await pipe.WriteAsync(packet, 0, packet.Length, cancel).ConfigureAwait(false);
+                            message = new BrowserMessage(current);
+                            foreach (var frame in message.Frames)
+                            {
+                                if (current != Payload)
+                                    break;
+                                await pipe.WriteAsync(frame, 0, frame.Length, cancel).ConfigureAwait(false);
+                            }
                             last = current;
+                            ticks = 0;
+                        }
+                        else if (++ticks >= 16)
+                        {
+                            var packet = message.Heartbeat;
+                            await pipe.WriteAsync(packet, 0, packet.Length, cancel).ConfigureAwait(false);
                             ticks = 0;
                         }
                         await Task.Delay(250, cancel).ConfigureAwait(false);

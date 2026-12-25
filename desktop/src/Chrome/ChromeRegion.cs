@@ -2,10 +2,7 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
-using System.Diagnostics;
 using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace RelativeProxy
@@ -42,9 +39,9 @@ namespace RelativeProxy
         RegionPublisher publisher;
 
         /// <summary>
-        /// Последние сведения о выходе через прокси.
+        /// Состояние регионов браузера, полученное от сетевого процесса.
         /// </summary>
-        ExitInfo exit;
+        string state;
 
         /// <summary>
         /// Признак подтверждённой работы туннеля.
@@ -55,31 +52,6 @@ namespace RelativeProxy
         /// Признак ошибки инициализации связи с Chrome.
         /// </summary>
         bool failed;
-
-        /// <summary>
-        /// Последний результат определения региона.
-        /// </summary>
-        RegionData data;
-
-        /// <summary>
-        /// Выполняющийся запрос региона.
-        /// </summary>
-        Task<RegionData> request;
-
-        /// <summary>
-        /// Источник отмены текущего запроса.
-        /// </summary>
-        CancellationTokenSource cancellation;
-
-        /// <summary>
-        /// Время с момента получения результата.
-        /// </summary>
-        readonly Stopwatch age = new Stopwatch();
-
-        /// <summary>
-        /// Активные правила для браузера.
-        /// </summary>
-        public TrafficPlan Plan = TrafficPlan.All;
 
         /// <summary>
         /// Признак включённой публикации региона.
@@ -110,7 +82,7 @@ namespace RelativeProxy
         {
             get
             {
-                return Connected && data != null && data.Ready;
+                return Connected && online && state == "ready";
             }
         }
 
@@ -129,17 +101,11 @@ namespace RelativeProxy
                     return "Ожидание расширения Chrome";
                 if (!online)
                     return "Chrome на связи";
-                if (!Plan.BrowserUsed)
-                    return "Прямое подключение Chrome";
-                if (exit == null)
-                    return "Ожидаем внешний IP";
-                if (data == RegionData.Mismatch)
-                    return "Данные о выходе не совпали";
-                if (data == RegionData.Failed)
-                    return "Не удалось определить регион";
-                if (Ready)
-                    return Countries.Name(data.Country) + "  ·  " + data.Zone;
-                return "Определяем регион…";
+                if (state == "local")
+                    return "Правила переданы в Chrome";
+                if (state == "unavailable")
+                    return "Регион выхода недоступен";
+                return Ready ? "Регионы переданы в Chrome" : "Проверяем выходы…";
             }
         }
 
@@ -158,13 +124,12 @@ namespace RelativeProxy
                     return "Установите расширение или нажмите в нём «Повторить».";
                 if (!online)
                     return "Регион определится после подключения.";
-                if (!Plan.BrowserUsed)
-                    return "Для прямых подключений действует регион браузера.";
-                if (data == RegionData.Mismatch)
-                    return "Проверьте ротацию IP на прокси. Регион не изменён.";
-                if (data == RegionData.Failed || exit == null)
-                    return "Повтор при следующей проверке туннеля.";
-                return Ready ? "Регион передан в Chrome. Обновите открытые вкладки." : "Запрос через туннель. Сетевые настройки не меняются.";
+                if (state == "local")
+                    return "Прямые сайты используют настройки браузера.";
+                if (state == "unavailable")
+                    return "При несовпадении IP или страны настройки браузера сохраняются.";
+                return Ready ? "Обновите вкладку и проверьте маршрут сайта в расширении." :
+                    "Подтверждаем каждый выход отдельно через выбранный сервер.";
             }
         }
 
@@ -255,92 +220,44 @@ namespace RelativeProxy
             if (online == active)
                 return;
             online = active;
-            exit = null;
             Reset();
         }
 
         /// <summary>
-        /// Сопоставить новый адрес выхода с сохранённым регионом.
+        /// Опубликовать только подготовленные сетевым процессом правила браузера.
         /// </summary>
-        /// <param name="current">Результат проверки выхода или <see langword="null"/> при отсутствии данных.</param>
-        public void SetExit(ExitInfo current)
+        /// <param name="message">Краткое состояние и полный снимок без ключей профилей.</param>
+        public void Accept(string message)
         {
-            if (!online)
+            if (!online || !Connected)
                 return;
-            if (exit?.Address != current?.Address || exit?.Country != current?.Country || data == RegionData.Failed ||
-               data == RegionData.Mismatch || age.ElapsedMilliseconds >= 900000)
+            int separator = message.IndexOf('|');
+            if (separator <= 0)
+            {
                 Reset();
-            exit = current;
-            Tick();
+                return;
+            }
+            state = message.Substring(0, separator);
+            publisher.Payload = message.Substring(separator + 1);
         }
 
         /// <summary>
-        /// Отменить запрос и очистить опубликованный регион.
+        /// Сбросить все координаты и сохранить признак занятого системного туннеля.
         /// </summary>
-        void Reset()
+        public void Reset()
         {
+            state = null;
             if (publisher != null)
                 publisher.Payload = online ? RegionWire.Pending : RegionWire.Offline;
-            if (cancellation != null)
-            {
-                cancellation.Cancel();
-                cancellation.Dispose();
-                cancellation = null;
-            }
-            request = null;
-            data = null;
-            age.Reset();
         }
 
         /// <summary>
-        /// Обработать изменение связи или завершение запроса региона.
+        /// Не оставлять прежние регионы в очереди после отключения всех мостов.
         /// </summary>
         public void Tick()
         {
-            if (!Enabled)
-                return;
-            if (online && !Plan.BrowserUsed)
-            {
-                if (request != null || data != null)
-                    Reset();
-                publisher.Payload = RegionWire.Direct;
-                return;
-            }
-            if (!Connected || !online || exit == null)
-            {
-                if (request != null || data != null)
-                    Reset();
-                publisher.Payload = online ? RegionWire.Pending : RegionWire.Offline;
-                return;
-            }
-            if (data != null)
-                return;
-            if (request == null)
-            {
-                publisher.Payload = RegionWire.Pending;
-                cancellation = new CancellationTokenSource();
-                var token = cancellation.Token;
-                var target = exit;
-                request = Task.Run(() =>
-                {
-                    try
-                    {
-                        var luid = Engine.AdapterLuid();
-                        var result = RegionData.Fetch(target, luid, token);
-                        return Engine.AdapterLuid() == luid ? result : RegionData.Failed;
-                    }
-                    catch { return RegionData.Failed; }
-                }, token);
-            }
-            else if (request.IsCompleted)
-            {
-                data = request.Status == TaskStatus.RanToCompletion ? request.Result : RegionData.Failed;
-                request = null;
-                cancellation.Dispose();
-                cancellation = null;
-                publisher.Payload = data.PacketFor(Plan);
-                age.Restart();
-            }
+            if (Enabled && !Connected)
+                Reset();
         }
 
         /// <summary>

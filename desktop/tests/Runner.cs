@@ -565,6 +565,14 @@ internal partial class Runner
         }
         if (args.Length >= 3 && args[0] == "--local-trace")
             return LocalTrace(args);
+        if (args.Length == 1 && (args[0] == "--browser-frames" || args[0] == "--large-browser-frames"))
+        {
+            var message = new BrowserMessage(BrowserSample(args[0] == "--large-browser-frames"));
+            var output = Console.OpenStandardOutput();
+            foreach (var frame in message.Frames)
+                output.Write(frame);
+            return 0;
+        }
         if (args.Length == 1 && (args[0] == "--region-frame" || args[0] == "--scoped-frame"))
         {
             var plan = args[0] == "--scoped-frame" ? TrafficPlan.Sample() : TrafficPlan.All;
@@ -580,6 +588,7 @@ internal partial class Runner
         CheckTraffic();
         CheckRouteEditor();
         CheckRegion();
+        CheckBrowser();
         CheckReadings();
         if (args.Length == 1 && (args[0] == "--pair-local" || args[0] == "--pair-local-v2"))
             return LocalPair(args[0] == "--pair-local-v2");

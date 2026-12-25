@@ -120,7 +120,8 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Задача до отмены или отказа канала управления.</returns>
-        public async Task Run(CancellationToken cancel)
+        /// <param name="regions">Необязательный потребитель подтверждённых выходов браузера.</param>
+        public async Task Run(CancellationToken cancel, BrowserRegions regions = null)
         {
             var rest = plan.Routes.Single(r => r.Id == ExitRoute.Default);
             await control.Ready(rest.DirectOnly ? ExitRoute.Direct : ExitRoute.Block, cancel).ConfigureAwait(false);
@@ -140,7 +141,7 @@ namespace RelativeProxy
                     cancel.ThrowIfCancellationRequested();
                     if (first != ready.Task)
                         throw new DisplayError("Счётчики недоступны. Подключения не открыты.");
-                    await Monitor(observer, cancel).ConfigureAwait(false);
+                    await Monitor(observer, cancel, regions).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -180,7 +181,8 @@ namespace RelativeProxy
         /// <param name="observer">Задача подписки на события соединений.</param>
         /// <param name="cancel">Сигнал завершения сеанса.</param>
         /// <returns>Задача до отказа ядра или отмены.</returns>
-        async Task Monitor(Task observer, CancellationToken cancel)
+        /// <param name="regions">Получение региона через выходы Chrome при наличии подписки.</param>
+        async Task Monitor(Task observer, CancellationToken cancel, BrowserRegions regions)
         {
             var next = new Dictionary<string, long>();
             var running = new Dictionary<string, Task<ExitReading>>();
@@ -309,6 +311,9 @@ namespace RelativeProxy
                     }
                     first = false;
                 }
+                var packet = regions?.Update(changed, now, selected, readings);
+                if (packet != null)
+                    report("BROWSER", packet);
                 foreach (var id in outputs.Where(id => allowed.Contains(id) && !running.ContainsKey(id) && next[id] <= now)
                     .OrderBy(id => next[id]).Take(Math.Max(0, Concurrency - running.Count)))
                     running[id] = measure(id == ExitRoute.Direct ? id : "cap-" + id, cancel);

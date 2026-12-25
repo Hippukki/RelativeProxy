@@ -19,7 +19,9 @@ namespace RelativeProxy
         /// <param name="budgets">Данные расчётных периодов защищённых профилей.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Получатель безопасных сообщений о состоянии.</param>
-        static void RunManaged(SessionPlan plan, EnginePorts ports, TrafficSeed[] budgets, Task<int> stop, Action<string, string> report)
+        /// <param name="browser">Номер текущей подписки расширения или ноль.</param>
+        static void RunManaged(SessionPlan plan, EnginePorts ports, TrafficSeed[] budgets, Task<int> stop,
+            Action<string, string> report, Func<int> browser)
         {
             try
             {
@@ -33,11 +35,13 @@ namespace RelativeProxy
                         return;
                     using (Guard.AllowManaged(luid, Engine.PathToExe))
                     using (var api = new EngineControl(ports.Api, ports.ApiSecret))
+                    using (var regions = new BrowserRegions(plan, browser,
+                        (tag, token) => ExitReading.Request(ports, tag, true, token)))
                     using (var cancel = new CancellationTokenSource())
                     {
                         report("STARTING", "Проверяем каждый выход отдельно…");
                         var runtime = new ManagedRuntime(plan, ports, api, report, budgets);
-                        var monitor = Task.Run(() => runtime.Run(cancel.Token));
+                        var monitor = Task.Run(() => runtime.Run(cancel.Token, regions));
                         try
                         {
                             var guard = Stopwatch.StartNew();

@@ -217,8 +217,6 @@ namespace RelativeProxy
         {
             trayProfiles.Enabled = !isBusy && !routesUnavailable;
             verify.Enabled = settings != null && !routesUnavailable;
-            var current = runningSettings ?? settings;
-            region.Plan = current?.LegacyRoutes == true ? current.LegacyPlan() : TrafficPlan.All;
             RefreshOverview(true);
         }
 

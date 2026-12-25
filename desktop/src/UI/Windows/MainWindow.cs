@@ -194,6 +194,7 @@ namespace RelativeProxy
                 if (wake.WaitOne(0))
                     ShowWindow();
                 region.Tick();
+                session?.RequestBrowser(region.Connected && !isDisconnecting);
                 ChromeColor();
                 CheckSubscriptions();
                 RefreshOverview();
@@ -410,6 +411,8 @@ namespace RelativeProxy
         void SetStatus(string tag, string title, string text)
         {
             region.SetTunnel(session != null && !SessionStatus.IsTerminal(tag));
+            if (tag == "HELD" || tag == "UNSAFE" || isDisconnecting)
+                region.Reset();
             connection.SetCode(tag);
             bool warning = connection.IsWarning;
             bool armed = connection.GuardActive;

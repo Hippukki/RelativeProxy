@@ -146,9 +146,8 @@ namespace RelativeProxy
                     SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
                         " · Откройте «Маршруты», чтобы проверить выход.");
                     break;
-                case "EXIT_IP":
-                    if (connection.Code == "ONLINE")
-                        region.SetExit(ExitInfo.Decode(message));
+                case "BROWSER":
+                    region.Accept(message);
                     break;
                 case "STAGE":
                     journal.Add(EventId.WorkerConnected);
@@ -305,6 +304,7 @@ namespace RelativeProxy
             journal.Add(EventId.StartManaged);
             var current = new Session();
             session = current;
+            current.RequestBrowser(region.Connected);
             RefreshButtons();
             SetStatus("STAGE", "Ожидаем разрешения", "Windows запросит права для TUN и блокировки прямого выхода.");
             try
@@ -341,6 +341,7 @@ namespace RelativeProxy
             finally
             {
                 session = null;
+                region.SetTunnel(false);
                 runningSettings = null;
                 saveLoginOnSuccess = false;
                 checks.Clear();
