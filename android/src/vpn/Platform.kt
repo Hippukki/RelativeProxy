@@ -8,6 +8,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities as Cap
 import android.net.NetworkRequest
+import android.net.VpnService
 import io.nekohasekai.libbox.*
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as Nic
@@ -17,7 +18,12 @@ import java.net.NetworkInterface as Nic
  *
  * @property vpn Служба текущего туннеля.
  */
-internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandServerHandler {
+internal class Platform(
+    private val vpn: VpnService,
+    private val open: () -> Int,
+    private val changedNetwork: (Network?) -> Unit,
+    private val stop: () -> Unit,
+) : PlatformInterface, CommandServerHandler {
     /** Системная служба управления сетями. */
     private val cm = vpn.getSystemService(ConnectivityManager::class.java)
 
@@ -36,7 +42,7 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
      * @param options Параметры, предложенные ядром.
      * @return Дескриптор VPN.
      */
-    override fun openTun(options: TunOptions) = vpn.openInterface()
+    override fun openTun(options: TunOptions) = open()
 
     /**
      * Разрешить управление исходящими сокетами через Android.
@@ -124,7 +130,7 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
             best?.metered ?: false,
             false,
         )
-        if (changed) vpn.networkChanged(network)
+        if (changed) changedNetwork(network)
     }
 
     /**
@@ -217,7 +223,7 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
     }
 
     /** Передать службе команду остановки. */
-    override fun serviceStop() = vpn.disconnect()
+    override fun serviceStop() = stop()
 
     /**
      * Сообщить о состоянии системного прокси.

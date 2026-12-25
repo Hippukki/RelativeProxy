@@ -209,6 +209,7 @@ private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
  * @param args Необязательные пути к тестовой сборке и изображению QR-кода.
  */
 fun main(args: Array<String>) {
+    checkManaged()
     checkJournal()
     checkCountry()
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")

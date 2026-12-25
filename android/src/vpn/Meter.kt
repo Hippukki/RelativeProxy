@@ -6,7 +6,10 @@ package app.relativeproxy
 import io.nekohasekai.libbox.*
 
 /** Приёмник суммарной статистики трафика libbox. */
-internal class Meter : CommandClientHandler {
+internal class Meter(
+    private val receive: ((ConnectionEvents) -> Unit)? = null,
+    private val onFailure: () -> Unit = {},
+) : CommandClientHandler {
     /** Обработчик событий ядра текущего сеанса. */
     private val events = EngineEvents(journal)
 
@@ -47,7 +50,10 @@ internal class Meter : CommandClientHandler {
      * @param s Неиспользуемое пояснение ядра.
      */
     override fun disconnected(s: String?) {
-        if (!closed) journal.warning("MeterDisconnected")
+        if (!closed) {
+            journal.warning("MeterDisconnected")
+            onFailure()
+        }
     }
 
     /** Проигнорировать запрос очистки журнала ядра. */
@@ -76,11 +82,19 @@ internal class Meter : CommandClientHandler {
     override fun setDefaultLogLevel(level: Int) = Unit
 
     /**
-     * Пропустить события отдельных соединений.
+     * Передать события без сохранения необработанных данных ядра в журнал.
      *
      * @param e Пакет событий.
      */
-    override fun writeConnectionEvents(e: ConnectionEvents?) = Unit
+    override fun writeConnectionEvents(e: ConnectionEvents?) {
+        if (closed || e == null) return
+        try {
+            receive?.invoke(e)
+        } catch (_: Exception) {
+            journal.warning("TrafficReadFailed")
+            onFailure()
+        }
+    }
 
     /**
      * Пропустить список групп выходов.
