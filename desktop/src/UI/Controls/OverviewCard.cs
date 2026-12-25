@@ -73,6 +73,25 @@ namespace RelativeProxy
         readonly bool editing;
 
         /// <summary>
+        /// Высота обычной строки в доступном пространстве без изменения размера шрифта.
+        /// </summary>
+        int rowHeight = 73;
+
+        /// <summary>
+        /// Подобрать высоту под доступное окно, сохраняя перенос колонок на узких экранах.
+        /// </summary>
+        /// <param name="units">Высота горизонтальной строки при масштабе 100%.</param>
+        public void FitRow(int units)
+        {
+            if (rowHeight == units)
+                return;
+            rowHeight = units;
+            if (Margin.Bottom > 0)
+                Margin = new Padding(0, 0, 0, Px(units < 73 ? 9 : 18));
+            FitHeight();
+        }
+
+        /// <summary>
         /// Подготовить строку внутри общего списка.
         /// </summary>
         /// <param name="scale">Масштаб интерфейса.</param>
@@ -128,7 +147,7 @@ namespace RelativeProxy
         {
             if (scale <= 0 || heading == null)
                 return;
-            int height = Width < Px(440) ? 124 : Width < Px(655) && (!editing || live != null) ? 91 : 73;
+            int height = Width < Px(440) ? 124 : Width < Px(635) && (!editing || live != null) ? 91 : rowHeight;
             if (Height != Px(height))
                 Height = Px(height);
         }
@@ -184,10 +203,10 @@ namespace RelativeProxy
             if (heading == null || Width < Px(200))
                 return;
             bool stacked = Width < Px(440);
-            bool compact = Width < Px(655);
+            bool compact = Width < Px(635);
             int center = stacked ? Px(28) : compact && (!editing || live != null) ? Px(32) : Height / 2;
             int left = Px(compact ? 12 : 19);
-            int tile = Px(compact ? 34 : 40);
+            int tile = Px(compact || rowHeight < 62 ? 34 : 40);
             int label = left + tile + Px(compact ? 10 : 14);
             int right = Width - Px(editing ? 54 : 40);
             int end = compact ? right : right - Px(editing ? 146 : 199);

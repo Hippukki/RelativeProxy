@@ -52,6 +52,23 @@ namespace RelativeProxy
         Color accent;
 
         /// <summary>
+        /// Уменьшенные отступы при невысоком окне.
+        /// </summary>
+        bool dense;
+
+        /// <summary>
+        /// Сохранить шкалу в области обзора при крупном масштабе.
+        /// </summary>
+        /// <param name="compact">Признак недостаточной высоты.</param>
+        public void FitPanel(bool compact)
+        {
+            dense = compact;
+            int units = Width < Px(465) ? 161 : dense ? 86 : 108;
+            if (Height != Px(units))
+                Height = Px(units);
+        }
+
+        /// <summary>
         /// Создать переход к статистике выбранного профиля.
         /// </summary>
         /// <param name="scale">Масштаб окна.</param>
@@ -122,7 +139,7 @@ namespace RelativeProxy
         {
             base.OnResize(args);
             if (scale > 0)
-                Height = Px(Width < Px(465) ? 161 : 108);
+                FitPanel(dense);
         }
 
         /// <summary>
@@ -136,7 +153,7 @@ namespace RelativeProxy
             int right = Width - Px(41);
             int chartWidth = narrow ? right - left : Width / 4;
             int edge = narrow ? right : right - chartWidth - Px(25);
-            int top = Px(narrow ? 9 : 15);
+            int top = Px(narrow ? 9 : dense ? 6 : 15);
             int usedWidth = Math.Min(Px(185), (edge - left) / 2);
             Theme.Symbol(graphics, Glyph.Chart, left + Px(9), top + Px(13), Px(18), accent);
             var heading = new Rectangle(left + Px(25), top, edge - left - usedWidth - Px(25), Px(26));
@@ -150,7 +167,7 @@ namespace RelativeProxy
                 Theme.FittedSize(graphics, message, text.Width, 13 * scale, 11 * scale, false));
             var start = new Rectangle(edge - Px(61), text.Top, Px(61), text.Height);
             Theme.Write(graphics, "с " + period, start, Theme.Soft, Px(13), false, Theme.Row | TextFormatFlags.Right);
-            var chart = new Rectangle(right - chartWidth, narrow ? Px(92) : Px(22), chartWidth, Px(58));
+            var chart = new Rectangle(right - chartWidth, narrow ? Px(92) : (Height - Px(58)) / 2, chartWidth, Px(58));
             if (fraction.HasValue && readings.Count(point => point.HasValue) >= 2)
                 DrawSeries(graphics, chart);
             else

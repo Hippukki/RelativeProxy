@@ -243,6 +243,13 @@ namespace RelativeProxy
             string folder = args.Length == 1 ? Path.GetFullPath(args[0]) : null;
             if (folder != null)
                 Directory.CreateDirectory(folder);
+            var limit = Example().Limits.Single();
+            var seed = new TrafficSeed { Profile = limit.Profile };
+            if (!TrafficPage.Summary(limit, seed).Contains("нет данных"))
+                throw new InvalidOperationException("An empty archive is not a measured zero");
+            seed.Recorded = true;
+            if (!TrafficPage.Summary(limit, seed).Contains("0 Б из"))
+                throw new InvalidOperationException("A recorded zero must stay visible");
             var initial = new TrafficDay
             {
                 Day = TrafficDates.Key(DateTime.Today),

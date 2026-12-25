@@ -115,6 +115,8 @@ namespace RelativeProxy
                 case "PROBING":
                     exits.Remove(message);
                     (page as RoutesPage)?.UpdateOutput(message);
+                    if (message == ExitRoute.Default && connection.Code == "ONLINE")
+                        SetStatus("ONLINE", "Подключено", "Проверка общего маршрута…");
                     break;
                 case "ROUTE":
                     UpdateRoute(message);

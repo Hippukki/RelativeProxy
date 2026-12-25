@@ -92,6 +92,8 @@ namespace RelativeProxy
         {
             if (seed.Unavailable)
                 return "История недоступна · " + (limit.Stop ? "подключение приостановлено" : "расход неизвестен");
+            if (!seed.Recorded && seed.Used == 0)
+                return "Пакет " + TrafficDates.Format(limit.Bytes) + " · нет данных о расходе";
             var amount = TrafficDates.Format(seed.Used) + " из " + TrafficDates.Format(limit.Bytes);
             if (seed.Used < limit.Bytes)
                 return amount + " · Осталось " + TrafficDates.Format(limit.Bytes - seed.Used);

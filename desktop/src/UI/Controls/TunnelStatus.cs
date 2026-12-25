@@ -156,6 +156,9 @@ namespace RelativeProxy
             int marker = Px(compact ? 20 : 29);
             int available = Width - Inset * 2;
             int width = Math.Max(1, Math.Min(available, Math.Max(Px(385), Width * 56 / 100)));
+            bool horizontal = Height < Px(145);
+            if (horizontal && Controls.Count > 0)
+                width = Math.Min(width, Controls[0].Left - Inset - Px(12));
             Theme.Circle(graphics, Inset + Px(5), marker, Px(8), Color.FromArgb(29, accent));
             Theme.Circle(graphics, Inset + Px(5), marker, Px(3.5f), accent);
             Theme.Write(graphics, caption, new Rectangle(Inset + Px(19), marker - Px(11), width - Px(19), Px(22)),
@@ -165,7 +168,8 @@ namespace RelativeProxy
             float size = Theme.FittedSize(graphics, title, width, (compact ? 25 : 32) * scale, 16 * scale);
             Theme.Write(graphics, title, header, Theme.Text, size, true);
             int top = header.Bottom + Px(compact ? 1 : 4);
-            var description = new Rectangle(Inset, top, width, Math.Max(Px(18), Height - Px(compact ? 60 : 68) - top));
+            int bottom = Px(horizontal ? 9 : compact ? 56 : 68);
+            var description = new Rectangle(Inset, top, width, Math.Max(Px(18), Height - bottom - top));
             Theme.Write(graphics, detail, description, Theme.Rgb(190, 204, 220), 13 * scale, false,
                 Theme.Wrap | TextFormatFlags.TextBoxControl);
         }
@@ -226,7 +230,7 @@ namespace RelativeProxy
             int height = width * orbit.Height / orbit.Width;
             if (width < 1 || height < 1)
                 return;
-            if (Width < Px(610))
+            if (Width < Px(610) || Height < Px(145))
                 opacity *= .47f;
             var bounds = new Rectangle(Width - width, Height - height, width, height);
             using (var attributes = new ImageAttributes())

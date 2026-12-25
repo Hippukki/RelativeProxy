@@ -30,6 +30,11 @@ namespace RelativeProxy
         public long Used { get; set; }
 
         /// <summary>
+        /// В локальной истории есть хотя бы одна запись за период. В сетевой процесс не передаётся.
+        /// </summary>
+        public bool Recorded { get; set; }
+
+        /// <summary>
         /// Было ли предупреждение об этом периоде уже показано до запуска.
         /// </summary>
         [DataMember(IsRequired = true)]

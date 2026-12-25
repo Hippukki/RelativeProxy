@@ -67,6 +67,7 @@ internal partial class Runner
             new TrafficLimit { Profile = "two", Day = 3, Bytes = 1000 }
         };
         var archive = new TrafficArchive(day => null, (day, bytes) => { });
+        Check(archive.Seed(limits, today).All(seed => !seed.Recorded), "No observations before the first transfer");
         archive.Add(new TrafficDay
         {
             Day = 20261201,
@@ -89,6 +90,7 @@ internal partial class Runner
         });
         var overview = new TrafficOverview(today);
         var seeds = archive.Seed(limits, today, overview);
+        Check(seeds.All(seed => seed.Recorded), "Both packages have recorded measurements");
         Check(seeds[0].Used == 34 && seeds[1].Used == 48, "Each budget has its own billing day");
         Check(overview.Days("one").SequenceEqual(new long?[] { 10, null, null, 24 }), "Do not draw missing days as zero");
         Check(overview.Days("two").SequenceEqual(new long?[] { null, 48 }), "Exclude earlier charges from the second package");

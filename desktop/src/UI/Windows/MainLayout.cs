@@ -137,7 +137,8 @@ namespace RelativeProxy
                 return;
             int width = (int)Math.Round(ClientSize.Width / scale);
             int height = (int)Math.Round(ClientSize.Height / scale);
-            int side = width < 625 ? 72 : width < 820 ? 181 : width < 1000 ? 195 : 216;
+            bool collapse = width < 625 || width < 825 && height < 665;
+            int side = collapse ? 72 : width < 820 ? 181 : width < 1000 ? 195 : 216;
             divider = Px(side);
             LayoutNavigation(width, height, side);
             LayoutVerifyButton(width);
@@ -210,18 +211,22 @@ namespace RelativeProxy
             int body = Math.Min(1120, width - side - 2 * margin);
             int left = side + (width - side - body) / 2;
             contentLeft = Px(left);
-            int top = TitleHeight + (height > 690 ? 13 : 7);
-            int bottom = height - 12;
-            int hero = height >= 690 ? 194 : 165;
+            bool low = height < 665 && body >= 535;
+            bool spacious = height >= 780;
+            int top = TitleHeight + (spacious ? 13 : 7);
+            int bottom = height - (low ? 7 : 12);
+            int hero = low ? 111 : spacious ? 194 : 165;
             banner.Bounds = Area(left, top, body, hero);
             int actionWidth = needsRecovery ? 202 : 144;
-            int actionHeight = hero >= 175 ? 41 : 36;
-            int actionTop = hero - actionHeight - (hero >= 175 ? 21 : 12);
-            connect.SetBounds(banner.Inset, Px(actionTop), Px(actionWidth), Px(actionHeight));
-            int first = top + hero + (height >= 690 ? 15 : 9);
+            int actionHeight = spacious ? 41 : 38;
+            int actionTop = low ? (hero - actionHeight) / 2 : hero - actionHeight - (spacious ? 21 : 12);
+            int actionLeft = low ? Px(body - actionWidth) - banner.Inset : banner.Inset;
+            connect.SetBounds(actionLeft, Px(actionTop), Px(actionWidth), Px(actionHeight));
+            int first = top + hero + (spacious ? 15 : 7);
             int scrollSpace = Math.Min(Px(margin - 3), SystemInformation.VerticalScrollBarWidth + Px(2));
             int pageWidth = body + (int)Math.Round(scrollSpace / scale);
             overview.Bounds = Area(left, first, pageWidth, Math.Max(1, bottom - first));
+            overview.FitSummary();
             if (page != null && page != overview)
                 page.Bounds = Area(left, top, pageWidth, Math.Max(1, bottom - top));
         }

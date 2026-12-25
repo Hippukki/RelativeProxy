@@ -195,9 +195,11 @@ namespace RelativeProxy
                         "Проверьте диск и переподключитесь.", Theme.Amber);
                 if (data.Connections.Count == 0 && data.Groups.Count == 0 && !running)
                 {
-                    Section("Первое подключение", Button("Добавить", profiles, Surface.Main, Glyph.Plus));
-                    Note("Вставьте ссылку на подписку, добавьте HTTP/HTTPS-прокси или перенесите подключения по QR.");
-                    Note("Для одного профиля создавать группы не нужно.");
+                    Section("Первое подключение");
+                    Entry("Добавить подписку или прокси", "Ссылка HTTPS, ручная настройка или перенос по QR",
+                        Glyph.Plus, Theme.Mint, profiles);
+                    Info("", "Для одного профиля создавать группы не нужно. Если хотите использовать разные выходы, " +
+                        "выберите приложения и сайты в «Маршрутах».", Theme.Sky);
                     return;
                 }
                 Section(data.Single ? "Подключение и исключения" : "Маршруты",
@@ -217,7 +219,25 @@ namespace RelativeProxy
                         budgets.Add(limit.Profile, Append(new BudgetCard(ScaleFactor, profile.Name, () => traffic(profile.Id)), 108, 12));
                 }
             }
-            finally { ResumeLayout(true); }
+            finally
+            {
+                FitSummary();
+                ResumeLayout(true);
+            }
+        }
+
+        /// <summary>
+        /// Адаптировать вертикальные отступы к фактической высоте области, не уменьшая шрифт.
+        /// </summary>
+        public void FitSummary()
+        {
+            if (routes.Count == 0)
+                return;
+            int rowHeight = Height < Px(325) ? 55 : Height < Px(415) ? 58 : Height < Px(480) ? 65 : 73;
+            foreach (var row in routes.Values)
+                row.FitRow(rowHeight);
+            foreach (var budget in budgets.Values)
+                budget.FitPanel(Height < Px(480));
         }
 
         /// <summary>
@@ -249,7 +269,7 @@ namespace RelativeProxy
             var description = OutputDetail(group, profile, direct, blocked, limited, failed);
 
             routes[group.Id].Set(glyph, group.Name, items, title, description, accent,
-                direct || failed ? null : country, delay, total.HasValue ? TrafficDates.Format(total) : "—", failed);
+                !running || direct || failed ? null : country, delay, total.HasValue ? TrafficDates.Format(total) : "—", failed);
         }
 
         /// <summary>
@@ -350,17 +370,35 @@ namespace RelativeProxy
                                 DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("G"));
                         }
                         else if (exit == ExitRoute.Block)
-                            body.Note("Проверьте доступность серверов, страну и лимит. " +
-                                "При восстановлении снова откройте соединение.", Theme.Amber);
+                            RecoveryActions(dialog, group);
                     }
                     body.Info("", RouteText.Failure(data, group), Theme.Sky);
                     if (pending)
                         body.Note("Карточка относится к текущему сеансу. Редактор откроет сохранённые настройки.", Theme.Amber);
-                    if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
+                    var result = dialog.ShowDialog(FindForm());
+                    if (result == DialogResult.OK)
                         edit(group.Id);
+                    else if (result == DialogResult.Retry)
+                        profiles();
+                    else if (result == DialogResult.Yes)
+                        traffic(null);
                 }
             }
             catch (Exception ex) { Prompt.Tell(FindForm(), "Маршрут", Session.SafeMessage(ex), Notice.Caution); }
+        }
+
+        /// <summary>
+        /// Предложить проверку соединений и расхода без автоматического изменения правил.
+        /// </summary>
+        /// <param name="dialog">Окно сведений.</param>
+        /// <param name="group">Группа, для которой остановлена передача.</param>
+        void RecoveryActions(EditorWindow dialog, RouteGroup group)
+        {
+            var body = dialog.Body;
+            body.Note(group.Paused ? "Выберите замену или снимите приостановку в настройках." :
+                "Проверьте серверы, страну и лимиты. После восстановления откройте соединение заново.", Theme.Amber);
+            body.Row(body.Button("Подключения", () => dialog.DialogResult = DialogResult.Retry, Surface.Secondary, Glyph.Server),
+                body.Button("Расход и лимиты", () => dialog.DialogResult = DialogResult.Yes, Surface.Secondary, Glyph.Chart));
         }
     }
 }

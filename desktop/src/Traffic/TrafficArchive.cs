@@ -179,7 +179,10 @@ namespace RelativeProxy
                         {
                             bool included = map.TryGetValue(row.Profile, out var seed) && key >= seed.Period;
                             if (included)
+                            {
+                                seed.Recorded = true;
                                 seed.Used = checked(seed.Used + row.Total);
+                            }
                             overview?.Add(date, row, included ? seed : null);
                         }
                         foreach (string mark in day.Alerts)
