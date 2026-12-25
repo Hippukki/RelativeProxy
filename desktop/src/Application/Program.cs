@@ -12,11 +12,11 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Relative Proxy Desktop")]
-[assembly: AssemblyDescription("HTTP- и HTTPS-прокси для Windows с маршрутизацией по приложениям и сайтам")]
+[assembly: AssemblyDescription("Клиент прокси и VPN для Windows с маршрутизацией сервисов, приложений и сайтов")]
 [assembly: AssemblyProduct("Relative Proxy Desktop")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 Hippukki")]
-[assembly: AssemblyVersion("0.7.1.0")]
-[assembly: AssemblyFileVersion("0.7.1.0")]
+[assembly: AssemblyVersion("0.8.0.0")]
+[assembly: AssemblyFileVersion("0.8.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace RelativeProxy
