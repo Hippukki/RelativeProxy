@@ -236,7 +236,11 @@ class Tunnel : VpnService() {
             val plan = SessionPlan(data)
             val port = ProbePort()
             val today = LocalDate.now()
-            val budget = TrafficMeter(plan, Vault.traffic(this).seed(data.limits, today), today)
+            val initial =
+                Vault.traffic(this)
+                    .prepare(data.limits.filter { it.profile in plan.servers }, today)
+            writeFailed = initial.any { it.unavailable }
+            val budget = TrafficMeter(plan, initial, today)
             traffic = budget
             val configuration = managedConfig(plan.servers, plan.routes, port)
             failureMessage = "Ядро отклонило конфигурацию. Проверьте параметры подключений."
@@ -306,7 +310,6 @@ class Tunnel : VpnService() {
         for (day in traffic?.drain().orEmpty()) {
             try {
                 archive.add(day)
-                writeFailed = false
             } catch (e: Exception) {
                 if (!writeFailed) journal.error("TrafficWriteFailed", e)
                 writeFailed = true
@@ -448,15 +451,17 @@ class Tunnel : VpnService() {
         if (closing || tunnel == null) return
         val active = runtime ?: return
         try {
+            val previouslyFailed = writeFailed
             val current = active.tick()
             flushTraffic()
+            val enforced = if (!previouslyFailed && writeFailed) active.tick() else current
             val next =
                 if (writeFailed)
-                    current.copy(
+                    enforced.copy(
                         detail =
-                            "Не удалось записать расход. Ограниченные подключения приостановлены."
+                            "Архив не прочитан или не записан. Проверьте свободное место и переподключитесь. Ограниченные выходы могут быть остановлены."
                     )
-                else current
+                else enforced
             if (state.capped != next.capped && next.capped.isNotEmpty())
                 journal.warning("TrafficStopped")
             val previous = state
@@ -473,6 +478,8 @@ class Tunnel : VpnService() {
                     true,
                     "Сетевой модуль недоступен",
                     detail = "Передача остановлена. Переподключите VPN.",
+                    selections =
+                        snapshot?.allGroups.orEmpty().associate { it.id to ExitRoute.BLOCK },
                 )
             )
         }

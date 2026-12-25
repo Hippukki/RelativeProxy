@@ -170,7 +170,7 @@ namespace RelativeProxy
                 if (pending)
                     Note("Здесь показан действующий сеанс. Сохранённые изменения вступят в силу после переподключения.", Theme.Amber);
                 if (unreadable)
-                    Note("Последняя запись трафика не удалась. Проверьте свободное место и доступ к диску.", Theme.Amber);
+                    Note("Архив не прочитан или не записан. Выходы с остановкой могут быть закрыты. Проверьте диск и переподключитесь.", Theme.Amber);
                 if (data.Connections.Count == 0)
                 {
                     Note("Добавьте ссылку на подписку или свой HTTP/HTTPS-прокси. Для одного подключения группы не нужны.", Theme.Soft, 15);
@@ -210,7 +210,7 @@ namespace RelativeProxy
                 stopped ? "Остановлено" : direct ? "Напрямую" : plan.Describe(output);
             bool limited = stopped && plan.Routes.Single(r => r.Id == group.Id).Servers.Any(capped.Contains);
             string detail = !running ? "Отключено · Настроить" : stopped ?
-                limited ? "Лимит · Откройте «Трафик»" : "Проверьте назначение" :
+                limited ? unreadable ? "Архив недоступен" : "Лимит · Откройте «Трафик»" : "Проверьте назначение" :
                 reading == null ? "Проверка…" : (reading.Available ? (reading.Exit?.Address ?? "IP неизвестен") +
                     "  ·  " + reading.Milliseconds + " мс" : "Нет ответа") +
                 "  ·  " + DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("HH:mm:ss");

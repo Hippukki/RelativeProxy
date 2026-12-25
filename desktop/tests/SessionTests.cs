@@ -16,6 +16,11 @@ internal partial class Runner
     /// </summary>
     static void CheckSessionProtocol()
     {
+        using var signalsPipe = new MemoryStream(new[] { SessionProtocol.BrowserOn, SessionProtocol.StorageFailure,
+            SessionProtocol.BrowserOff, SessionProtocol.Stop });
+        var signals = new WorkerSignals();
+        Check(SessionProtocol.ReadStop(signalsPipe, signals.SetBrowser, signals.StopMetered) == SessionProtocol.Stop &&
+            signals.StorageFailed && signals.BrowserConnection() == 0, "Storage failure cannot release the network guard");
         var originalProfile = Sample();
         var originalPlan = TrafficPlan.Sample();
         using var pipe = new MemoryStream();

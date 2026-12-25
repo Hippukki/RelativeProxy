@@ -90,7 +90,13 @@ def check_limit(config):
         assert len(calls["out-paid"]) == 2
         advance("new-period")
         wait("ROUTE work paid ")
-        assert exchange(flow("chatgpt.com")) == b"out-paid"
+        resumed = flow("chatgpt.com")
+        assert exchange(resumed) == b"out-paid"
+        advance("storage-error")
+        wait("CAPS paid")
+        assert not exchange(resumed)
+        assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
+        print("Archive error below limit: paid input closed without breaking other exits")
         print("Budget 80% -> 100%: both paid streams closed, other exits alive, next cycle reopened")
 
 

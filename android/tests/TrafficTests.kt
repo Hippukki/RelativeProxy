@@ -4,6 +4,9 @@
 package app.relativeproxy
 
 import java.time.LocalDate
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** Проверить даты, сохранение истории и лимита после переключений и перезапуска процесса. */
 internal fun checkTraffic() {
@@ -70,6 +73,15 @@ internal fun checkTraffic() {
                 storage[day] = bytes.copyOf()
             },
         )
+    val readOnly = open()
+    fail = true
+    val unavailable = readOnly.prepare(data.limits, leap)
+    check(
+        unavailable.single().unavailable &&
+            "paid" in TrafficMeter(plan, unavailable, leap).blocked(leap)
+    )
+    fail = false
+    check(!readOnly.prepare(data.limits, leap).single().unavailable)
     val archive = open()
     val meter = TrafficMeter(plan, archive.seed(data.limits, leap), leap)
     val paid = TrafficFlow("work", "paid", "chatgpt.com", "demo.work", false)
@@ -139,5 +151,42 @@ internal fun checkTraffic() {
         corrupt.single().unavailable &&
             TrafficMeter(plan, corrupt, leap).blocked(leap) == setOf("paid")
     )
+    checkConcurrentTraffic(data, leap)
     println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
+}
+
+/** При параллельных передачах и выгрузках порог оплачиваемого профиля срабатывает один раз. */
+private fun checkConcurrentTraffic(data: ClientSettings, date: LocalDate) {
+    val workers = 8
+    val packets = 4096
+    val limit = TrafficLimit("paid", workers * packets * 10L, date.dayOfMonth)
+    val settings = data.copy(limits = listOf(limit))
+    val meter = TrafficMeter(SessionPlan(settings), listOf(TrafficSeed("paid", date)), date)
+    val batches = ConcurrentLinkedQueue<TrafficDay>()
+    val executor = Executors.newFixedThreadPool(workers)
+    try {
+        val writers =
+            (0 until workers).map { worker ->
+                executor.submit {
+                    val paid = TrafficFlow("work", "paid", "chatgpt.com", "test.chat", false)
+                    val video =
+                        TrafficFlow("video", "a", "edge.googlevideo.com", "test.video", false)
+                    repeat(packets) { packet ->
+                        meter.add(paid, 2, 8, date)
+                        meter.add(video, 10, 90, date)
+                        if ((worker + packet) % 512 == 0) batches.addAll(meter.drain())
+                    }
+                }
+            }
+        writers.forEach { it.get(30, TimeUnit.SECONDS) }
+    } finally {
+        executor.shutdownNow()
+    }
+    batches.addAll(meter.drain())
+    val totals = batches.flatMap { it.rows.values }
+    check(totals.filter { it.key.profile == "paid" }.sumOf { it.total } == limit.bytes)
+    check(
+        totals.filter { it.key.direction == "vpn" }.sumOf { it.total } == workers * packets * 100L
+    )
+    check(batches.sumOf { it.alerts.size } == 1 && meter.blocked(date) == setOf("paid"))
 }

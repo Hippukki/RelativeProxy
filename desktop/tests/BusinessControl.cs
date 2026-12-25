@@ -47,7 +47,8 @@ internal partial class Runner
         var runtime = new ManagedRuntime(plan, api, Report,
             (tag, _) => Task.FromResult(new ExitReading(readings[tag])), () => Interlocked.Read(ref now),
             new[] { new TrafficSeed { Profile = "paid", Period = TrafficDates.Key(TrafficDates.Period(TrafficDates.Local(now), 1)) } });
-        var monitor = runtime.Run(cancel.Token);
+        var signals = new WorkerSignals();
+        var monitor = runtime.Run(cancel.Token, signals: signals);
         while (!monitor.IsCompleted)
         {
             var input = await Task.WhenAny(Task.Run(Console.ReadLine), monitor);
@@ -56,6 +57,11 @@ internal partial class Runner
             var line = await (Task<string>)input;
             if (line == null)
                 break;
+            if (line == "storage-error")
+            {
+                signals.StopMetered();
+                continue;
+            }
             if (line == "new-period")
             {
                 Interlocked.Add(ref now, 32 * 86400);

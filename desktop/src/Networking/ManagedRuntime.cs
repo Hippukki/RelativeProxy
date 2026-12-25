@@ -121,7 +121,8 @@ namespace RelativeProxy
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Задача до отмены или отказа канала управления.</returns>
         /// <param name="regions">Необязательный потребитель подтверждённых выходов браузера.</param>
-        public async Task Run(CancellationToken cancel, BrowserRegions regions = null)
+        /// <param name="signals">Сигналы от процесса текущего пользователя.</param>
+        public async Task Run(CancellationToken cancel, BrowserRegions regions = null, WorkerSignals signals = null)
         {
             var rest = plan.Routes.Single(r => r.Id == ExitRoute.Default);
             await control.Ready(rest.DirectOnly ? ExitRoute.Direct : ExitRoute.Block, cancel).ConfigureAwait(false);
@@ -141,7 +142,7 @@ namespace RelativeProxy
                     cancel.ThrowIfCancellationRequested();
                     if (first != ready.Task)
                         throw new DisplayError("Счётчики недоступны. Подключения не открыты.");
-                    await Monitor(observer, cancel, regions).ConfigureAwait(false);
+                    await Monitor(observer, cancel, regions, signals).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -182,7 +183,8 @@ namespace RelativeProxy
         /// <param name="cancel">Сигнал завершения сеанса.</param>
         /// <returns>Задача до отказа ядра или отмены.</returns>
         /// <param name="regions">Получение региона через выходы Chrome при наличии подписки.</param>
-        async Task Monitor(Task observer, CancellationToken cancel, BrowserRegions regions)
+        /// <param name="signals">Сигналы от процесса текущего пользователя.</param>
+        async Task Monitor(Task observer, CancellationToken cancel, BrowserRegions regions, WorkerSignals signals)
         {
             var schedule = new ProbeSchedule(plan);
             var running = new Dictionary<string, Task<ExitReading>>();
@@ -200,7 +202,7 @@ namespace RelativeProxy
                         throw new System.IO.IOException("Connection observer lost");
                     return;
                 }
-                var capped = meter.Blocked(TrafficDates.Local(now));
+                var capped = meter.Blocked(TrafficDates.Local(now), signals?.StorageFailed == true);
                 bool changed = first || !capped.SetEquals(closed);
                 // Сначала закрыть общий выход. Проверки и публикация в интерфейсе могут занять время.
                 bool Permitted(string id) => id == ExitRoute.Direct || !plan.Expired(id, now) && !capped.Contains(id);

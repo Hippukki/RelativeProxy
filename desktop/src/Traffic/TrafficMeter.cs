@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace RelativeProxy
 {
@@ -21,6 +22,12 @@ namespace RelativeProxy
         /// Снимок для определения категории реальных соединений.
         /// </summary>
         readonly SessionPlan plan;
+
+        /// <summary>
+        /// Признаки активных соединений. Слабые ключи не продлевают хранение адресов после закрытия.
+        /// </summary>
+        readonly ConditionalWeakTable<TrafficFlow, TrafficCategory> categories =
+            new ConditionalWeakTable<TrafficFlow, TrafficCategory>();
 
         /// <summary>
         /// Действующие настройки предупреждений и приостановки.
@@ -112,18 +119,21 @@ namespace RelativeProxy
         {
             if (flow.Exit == null || up == 0 && down == 0)
                 return false;
-            var row = TrafficRow.Classify(plan, flow);
             int day = TrafficDates.Key(date);
             lock (sync)
             {
                 if (!pending.TryGetValue(day, out var entries))
                     pending.Add(day, entries = new Dictionary<string, TrafficRow>());
-                string key = row.Key;
-                if (!entries.TryGetValue(key, out var current))
-                    entries.Add(key, current = row);
+                if (!categories.TryGetValue(flow, out var category))
+                {
+                    category = new TrafficCategory(plan, flow);
+                    categories.Add(flow, category);
+                }
+                if (!entries.TryGetValue(category.Key, out var current))
+                    entries.Add(category.Key, current = category.StartRow());
                 current.Add(up, down);
-                return budgets.TryGetValue(row.Profile, out var budget) &&
-                    Evaluate(budget, limits[row.Profile], date, checked(up + down));
+                return budgets.TryGetValue(current.Profile, out var budget) &&
+                    Evaluate(budget, limits[current.Profile], date, checked(up + down));
             }
         }
 
@@ -132,7 +142,8 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="date">Местная календарная дата.</param>
         /// <returns>Ключи подключений с действующей остановкой.</returns>
-        public HashSet<string> Blocked(DateTime date)
+        /// <param name="storageFailed">При сбое архива закрыть защищённые профили до переподключения.</param>
+        public HashSet<string> Blocked(DateTime date, bool storageFailed = false)
         {
             lock (sync)
             {
@@ -141,7 +152,7 @@ namespace RelativeProxy
                 {
                     var limit = limits[budget.Profile];
                     Evaluate(budget, limit, date, 0);
-                    if (limit.Stop && (budget.Unavailable || budget.Used >= limit.Bytes))
+                    if (limit.Stop && (storageFailed || budget.Unavailable || budget.Used >= limit.Bytes))
                         closed.Add(budget.Profile);
                 }
                 return closed;

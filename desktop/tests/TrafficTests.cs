@@ -5,6 +5,8 @@ using RelativeProxy;
 using RelativeProxy.EngineApi;
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Threading.Tasks;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -57,6 +59,14 @@ internal partial class Runner
                     throw new IOException("Test write failure");
                 files[key] = bytes.ToArray();
             });
+        var checkStorage = Load();
+        writeFailed = true;
+        var unavailable = checkStorage.Prepare(data.Limits, date);
+        Check(unavailable.Single().Unavailable && new TrafficMeter(plan, unavailable, date).Blocked(date).Contains("paid"),
+            "A read-only archive cannot open a protected budget");
+        writeFailed = false;
+        Check(!checkStorage.Prepare(data.Limits, date).Single().Unavailable,
+            "The next launch checks whether persistence was restored");
         var store = Load();
         var meter = new TrafficMeter(plan, store.Seed(data.Limits, date), date);
         TrafficFlow Flow(string profile, string group, string domain, bool probe = false) => new TrafficFlow(new Connection
@@ -118,5 +128,70 @@ internal partial class Runner
         Check(invalid.Single().Unavailable && new TrafficMeter(plan, invalid, date).Blocked(date).Contains("paid"),
             "Missing trust in counters never grants free paid traffic");
         Check(new TrafficMeter(plan, Array.Empty<TrafficSeed>(), date).Blocked(date).Contains("paid"), "Lost initial state");
+        CheckConcurrentTraffic(paid, a, date);
+        MeasureTrafficAllocations(paid, a, date);
+    }
+
+    /// <summary>
+    /// Согласовать несколько одновременных передач и выгрузок на границе ограничения.
+    /// </summary>
+    /// <param name="paid">Соединение с рабочим прокси.</param>
+    /// <param name="video">Медиапоток через отдельный VPN.</param>
+    /// <param name="date">Проверяемый день в местном времени.</param>
+    static void CheckConcurrentTraffic(TrafficFlow paid, TrafficFlow video, DateTime date)
+    {
+        const int workers = 8;
+        const int packets = 4096;
+        var settings = BusinessPlan();
+        var limit = new TrafficLimit { Profile = "paid", Bytes = workers * packets * 10, Day = date.Day };
+        settings.Limits.Add(limit);
+        var meter = new TrafficMeter(new SessionPlan(settings),
+            new[] { new TrafficSeed { Profile = "paid", Period = TrafficDates.Key(date) } }, date);
+        var batches = new ConcurrentBag<TrafficDay>();
+
+        void Collect()
+        {
+            foreach (var day in meter.Drain())
+                batches.Add(day);
+        }
+        Parallel.For(0, workers, worker =>
+        {
+            for (int packet = 0; packet < packets; packet++)
+            {
+                meter.Add(paid, 2, 8, date);
+                meter.Add(video, 10, 90, date);
+                if ((worker + packet) % 512 == 0)
+                    Collect();
+            }
+        });
+        Collect();
+        var totals = batches.SelectMany(day => day.Rows).ToArray();
+        Check(totals.Where(row => row.Profile == "paid").Sum(row => row.Total) == limit.Bytes,
+            "Parallel paid batches add up to the exact threshold");
+        Check(totals.Where(row => row.Direction == "vpn").Sum(row => row.Total) == workers * packets * 100,
+            "Parallel media remains independent from the proxy");
+        Check(batches.Sum(batch => batch.Alerts.Count) == 1 && meter.Blocked(date).SetEquals(new[] { "paid" }),
+            "Concurrent threshold is reported once");
+    }
+
+    /// <summary>
+    /// Измерить выделения памяти при частых обновлениях двух длинных потоков без учёта сборки плана.
+    /// </summary>
+    /// <param name="paid">Соединение через прокси.</param>
+    /// <param name="video">Соединение через VPN.</param>
+    /// <param name="date">Местная дата.</param>
+    static void MeasureTrafficAllocations(TrafficFlow paid, TrafficFlow video, DateTime date)
+    {
+        var meter = new TrafficMeter(new SessionPlan(BusinessPlan()), Array.Empty<TrafficSeed>(), date);
+        var started = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 50000; index++)
+        {
+            meter.Add(paid, 1, 2, date);
+            meter.Add(video, 1, 2, date);
+        }
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - started;
+        Check(meter.Drain().Single().Rows.Sum(row => row.Total) == 300000, "100000 traffic updates");
+        if (Environment.GetEnvironmentVariable("RP_PROFILE_ALLOCATIONS") == "1")
+            Console.Error.WriteLine("100000 traffic updates allocated {0} bytes", bytes);
     }
 }
