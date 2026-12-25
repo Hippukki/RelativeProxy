@@ -10,6 +10,8 @@
  * @returns {HTMLElement} Элемент окна.
  */
 const byId = (id) => document.getElementById(id);
+
+/** Заголовок и пояснение для каждого состояния фоновой службы. */
 const messages = {
   standby: ["Прокси для Chrome", "Только сайты в этом профиле браузера."],
   proxy: ["Прокси включён", "Работает по правилам сайтов. Регион браузера сохранён."],
@@ -71,6 +73,8 @@ let mode = { solo: false, enabled: false, name: "" };
  */
 function updateMode(state) {
   const solo = state.mode === "solo";
+  ++revision;
+  ++requestId;
   last = undefined;
   mode = {
     solo,
@@ -220,6 +224,34 @@ function comparisonText([language, timeZone]) {
 }
 
 /**
+ * Вернуть только два признака совпадения, не извлекая другие данные страницы.
+ * @param {number} tabId Вкладка, для которой пользователь запросил проверку.
+ * @param {Object} expected Ожидаемые язык и часовой пояс на момент запуска.
+ * @returns {Promise<boolean[]>} Совпадение языка и времени в указанном порядке.
+ */
+async function compareRegion(tabId, expected) {
+  const [{ result: matches }] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    args: [expected.locale, expected.zone],
+    func: (locale, zone) => {
+      const canonical = new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
+      return [
+        navigator.language === locale,
+        new Intl.DateTimeFormat().resolvedOptions().timeZone === canonical,
+      ];
+    },
+  });
+  if (
+    !Array.isArray(matches) ||
+    matches.length !== 2 ||
+    !matches.every((value) => typeof value === "boolean")
+  )
+    throw Error("Invalid region comparison");
+  return matches;
+}
+
+/**
  * Сравнить регион активного документа с ожидаемым.
  * @returns {Promise<void>} Завершение проверки страницы.
  */
@@ -228,33 +260,17 @@ async function inspectTab() {
   const version = ++revision;
   const result = byId("result");
   result.hidden = true;
-  let ok = false,
-    text;
+  let ok = false;
+  let text;
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (version !== revision) return;
     if (tab?.incognito || !/^https?:\/\//.test(tab?.url || "")) throw new Error("Restricted tab");
     if (new URL(tab.url).hostname !== profile.site) {
       await check();
       return;
     }
-    const [{ result: matches }] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      world: "MAIN",
-      args: [profile.locale, profile.zone],
-      func: (locale, zone) => {
-        const canonical = new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
-        return [
-          navigator.language === locale,
-          new Intl.DateTimeFormat().resolvedOptions().timeZone === canonical,
-        ];
-      },
-    });
-    if (
-      !Array.isArray(matches) ||
-      matches.length !== 2 ||
-      !matches.every((value) => typeof value === "boolean")
-    )
-      throw Error();
+    const matches = await compareRegion(tab.id, profile);
     ok = matches[0] && matches[1];
     text = comparisonText(matches);
   } catch {
@@ -265,6 +281,7 @@ async function inspectTab() {
   result.dataset.ok = String(ok);
   result.hidden = false;
 }
+
 byId("check").addEventListener("click", inspectTab);
 byId("retry").addEventListener("click", () => check("retry"));
 byId("refresh").addEventListener("click", async () => {

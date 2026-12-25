@@ -22,7 +22,11 @@ function installFixture() {
   };
   let granted = false;
 
-  /** Возвращать панели только публичные свойства профиля, как в ответе фонового процесса. */
+  /**
+   * Возвращать панели только публичные свойства профиля, как в ответе фонового процесса.
+   * @param {Object} message Команда тестового клиента.
+   * @returns {Object} Новый снимок формы или состояние маршрута.
+   */
   function apply(message) {
     if (message.type !== "solo") {
       if (settings.mode === "desktop") return { status: "unlinked" };
@@ -65,8 +69,17 @@ function installFixture() {
   window.chrome.tabs = {
     query: async () => [{ id: 1, url: "https://work.example/private/path?hidden=1" }],
   };
-  window.chrome.storage = { onChanged: { addListener() {} } };
+  window.chrome.storage = {
+    onChanged: {
+      /** Изменения хранилища в локальном режиме не возникают. */
+      addListener() {},
+    },
+  };
   window.chrome.permissions = {
+    /**
+     * Дать возможность проверить отказ и повторное включение без реального запроса разрешений.
+     * @returns {Promise<boolean>} Разрешение только со второй попытки.
+     */
     async request() {
       const wasGranted = granted;
       granted = true;
@@ -127,10 +140,10 @@ async function checkEditor(popup, capture) {
 }
 
 /**
- * Проверить длинный домен, выбор маршрута и параметры региона при ширине 320 пикселей.
+ * Проверить длинный домен, выбор маршрута и удаление правила при ширине 320 пикселей.
  * @param {Object} popup Изолированная страница расширения.
  * @param {Function} capture Сохранение иллюстрации для локального просмотра.
- * @returns {Promise<void>} Проверка переключателей и состояния запущенного профиля.
+ * @returns {Promise<void>} Проверка переключения и удаления правил.
  */
 async function checkRules(popup, capture) {
   await popup.locator("#routing summary").click();
@@ -150,6 +163,15 @@ async function checkRules(popup, capture) {
   await popup.locator("#rules .square").last().click();
   await popup.waitForFunction(() => document.querySelectorAll("#rules .route").length === 1);
   await popup.locator("#routing summary").click();
+}
+
+/**
+ * Проверить команды работающего прокси и возврат к управлению через Desktop.
+ * @param {Object} popup Изолированная страница расширения.
+ * @param {Function} capture Сохранение снимков переключателей и состояния.
+ * @returns {Promise<void>} Подтверждение скрытия реквизитов и корректной смены режима.
+ */
+async function checkSolo(popup, capture) {
   await popup.locator("#options summary").click();
   await popup.locator("#rtc").selectOption("block");
   await checkWidth(popup);
@@ -192,6 +214,7 @@ async function verifyEditor(context, extension, capture) {
     await popup.goto(pathToFileURL(path.join(extension, "popup.html")).href);
     await checkEditor(popup, capture);
     await checkRules(popup, capture);
+    await checkSolo(popup, capture);
     assert.deepEqual(errors, []);
   } finally {
     await popup.close();

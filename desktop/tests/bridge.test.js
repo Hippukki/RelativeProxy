@@ -565,7 +565,11 @@ test(
   },
 );
 
-test("Popup checks actual tab language and timezone only on demand and handles restricted tabs", async () => {
+/**
+ * Построить элементы панели из тех же идентификаторов, которые использует расширение.
+ * @returns {Object} Элементы с обработчиками нажатия и свойствами для вывода состояния.
+ */
+function popupElements() {
   const html = read("extension/popup.html");
   const elements = Object.fromEntries(
     [...html.matchAll(/id="(\w+)"/g)].map(([, name]) => [
@@ -585,10 +589,19 @@ test("Popup checks actual tab language and timezone only on demand and handles r
       },
     ]),
   );
+  return elements;
+}
+
+/**
+ * Воспроизвести ответы Chrome и дать тесту управлять временем обновления панели.
+ * @returns {Promise<Object>} Панель с подменяемым ответом на периодический опрос.
+ */
+async function openPopup() {
+  const elements = popupElements();
   const document = { body: {}, getElementById: (name) => elements[name] };
-  let tick,
-    count = 0,
-    response = { status: "ready", locale: "nl-NL", zone: "Europe/Amsterdam", country: "NL" };
+  let tick;
+  let count = 0;
+  let response = { status: "ready", locale: "nl-NL", zone: "Europe/Amsterdam", country: "NL" };
   const chrome = {
     runtime: {
       /**
@@ -626,15 +639,37 @@ test("Popup checks actual tab language and timezone only on demand and handles r
     chrome,
     document,
     URL,
+    /**
+     * Сохранить обработчик без реального таймера.
+     * @param {Function} callback Периодическое обновление состояния.
+     */
     setInterval(callback) {
       tick = callback;
     },
   });
   await settle();
+  return {
+    elements,
+    chrome,
+    inspections: () => count,
+    /**
+     * Передать новое состояние через зарегистрированный обработчик.
+     * @param {Object} state Ответ фонового процесса.
+     * @returns {Promise<void>} Отрисовка нового состояния.
+     */
+    async update(state) {
+      response = state;
+      await tick();
+    },
+  };
+}
+
+test("Popup checks actual tab language and timezone only on demand and handles restricted tabs", async () => {
+  const { elements, chrome, inspections } = await openPopup();
   assert.equal(elements.country.textContent, "Нидерланды");
   assert.equal(elements.flag.style.backgroundPosition, "44% 52%");
   assert.equal(elements.actions.hidden, false);
-  assert.equal(count, 0);
+  assert.equal(inspections(), 0);
   await elements.check.click();
   assert.equal(elements.result.dataset.ok, "true");
   await elements.check.click();
@@ -642,14 +677,34 @@ test("Popup checks actual tab language and timezone only on demand and handles r
   assert.match(elements.result.textContent, /пояс отличается/);
   chrome.tabs.query = async () => [{ id: 123, url: "chrome://settings/" }];
   await elements.check.click();
-  assert.equal(count, 2);
+  assert.equal(inspections(), 2);
   assert.match(elements.result.textContent, /Нет доступа/);
-  response = { status: "ready", locale: "ja-JP", zone: "Asia/Tokyo", country: "JP" };
-  await tick();
+});
+
+test("Popup skips a delayed tab inspection after the exit has been turned off", async () => {
+  const { elements, chrome, inspections, update } = await openPopup();
+  let resolveQuery;
+  const delayed = new Promise((resolve) => {
+    resolveQuery = resolve;
+  });
+  chrome.tabs.query = () => delayed;
+  const inspection = elements.check.click();
+  chrome.tabs.query = async () => [tab];
+  await update({ status: "offline" });
+  resolveQuery([tab]);
+  await inspection;
+  assert.equal(inspections(), 0);
+  assert.equal(elements.result.hidden, true);
+  assert.equal(elements.actions.hidden, true);
+});
+
+test("Popup clears language, flags and route when the region changes or Desktop disconnects", async () => {
+  const { elements, update } = await openPopup();
+  await elements.check.click();
+  await update({ status: "ready", locale: "ja-JP", zone: "Asia/Tokyo", country: "JP" });
   assert.equal(elements.country.textContent, "Япония");
   assert.equal(elements.flag.style.backgroundPosition, "60% 36%");
-  response = { status: "offline" };
-  await tick();
+  await update({ status: "offline" });
   assert.equal(elements.region.hidden, true);
   assert.equal(elements.country.textContent, "");
   assert.equal(elements.flag.style.backgroundPosition, "");
@@ -657,19 +712,17 @@ test("Popup checks actual tab language and timezone only on demand and handles r
   assert.equal(elements.result.hidden, true);
   assert.equal(elements.result.textContent, "");
   assert.equal(elements.flag.hidden, true);
-  response = {
+  await update({
     status: "pending",
     expected: "Видео · VPN",
     exitCountry: "FI",
     reason: "Обновляем параметры региона.",
-  };
-  await tick();
+  });
   assert.equal(elements.title.textContent, "Финляндия");
   assert.equal(elements.region.hidden, true);
   assert.equal(elements.expected.textContent, "Видео · VPN");
   assert.equal(elements.country.textContent, "");
-  response = { status: "unlinked" };
-  await tick();
+  await update({ status: "unlinked" });
   assert.equal(elements.flag.hidden, true);
   assert.equal(elements.retry.hidden, false);
   assert.equal(elements.expected.textContent, "");
