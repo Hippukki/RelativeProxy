@@ -20,6 +20,7 @@
     <AppConfig>src/App.config</AppConfig>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <Compile Include="src/**/*.cs" />
     <EmbeddedResource Include="src/mark.png" LogicalName="RelativeProxy.mark.png" />
     <EmbeddedResource Include="extension/flags.png" LogicalName="RelativeProxy.flags.png" />

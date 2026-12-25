@@ -6,6 +6,7 @@ Grpc.Net.Common.dll
 Microsoft.Bcl.AsyncInterfaces.dll
 Microsoft.Extensions.DependencyInjection.Abstractions.dll
 Microsoft.Extensions.Logging.Abstractions.dll
+Newtonsoft.Json.dll
 System.Buffers.dll
 System.Diagnostics.DiagnosticSource.dll
 System.Memory.dll

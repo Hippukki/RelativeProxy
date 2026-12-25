@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+package app.relativeproxy
+
+/**
+ * Предварительный результат замены списка одного поставщика.
+ *
+ * @property next Новый снимок для сохранения после подтверждения пользователем.
+ * @property added Количество ранее неизвестных серверов.
+ * @property removed Подтверждённые удаления без однозначной замены.
+ * @property affected Имена затронутых маршрутов.
+ * @property error Безопасное объяснение невозможности применить ответ.
+ */
+internal class SubscriptionChange
+private constructor(
+    val next: ClientSettings,
+    val added: Int = 0,
+    val removed: List<ConnectionRecord> = emptyList(),
+    val affected: List<String> = emptyList(),
+    val error: String? = null,
+) {
+    companion object {
+        /** Найти повторный импорт в пределах устройства по URL без фрагмента. */
+        fun find(data: ClientSettings, url: String): SubscriptionRecord? {
+            val key = SubscriptionClient.address(url)
+            return data.subscriptions.find {
+                it.url != null && SubscriptionClient.address(it.url) == key
+            }
+        }
+
+        /** При ошибке сохранить список и время последнего успешного обновления. */
+        fun failure(
+            data: ClientSettings,
+            id: String,
+            message: String,
+            now: Long,
+            expires: Long? = null,
+        ) =
+            data.copy(
+                subscriptions =
+                    data.subscriptions.map {
+                        if (it.id == id)
+                            it.copy(
+                                lastAttempt = now,
+                                result = message,
+                                expires = expires ?: it.expires,
+                            )
+                        else it
+                    }
+            )
+
+        /** Сопоставить только однозначные пары по поставщику, серверу и типу транспорта. */
+        fun prepare(
+            current: ClientSettings,
+            selected: SubscriptionRecord,
+            preview: SubscriptionPreview,
+            now: Long,
+        ): SubscriptionChange {
+            val error = preview.error(now)
+            if (error != null)
+                return SubscriptionChange(
+                    failure(
+                        current,
+                        selected.id,
+                        error,
+                        now,
+                        preview.expires?.takeIf { it <= now },
+                    ),
+                    error = error,
+                )
+            val old = current.connections.filter { it.source == selected.id }
+            val incoming =
+                preview.items
+                    .mapNotNull { item ->
+                        item.server?.let {
+                            ConnectionRecord(
+                                item.name,
+                                it,
+                                source = selected.id,
+                                country = item.country,
+                                externalId = item.externalId,
+                            )
+                        }
+                    }
+                    .distinctBy(::exact)
+            val linked = mutableMapOf<String, ConnectionRecord>()
+            val used = mutableSetOf<String>()
+            fun match(key: (ConnectionRecord) -> String?) {
+                val before = old.filterNot { it.id in used }.groupBy(key)
+                val after = incoming.filterNot { it.id in linked }.groupBy(key)
+                for ((id, entries) in after) {
+                    if (id == null) continue
+                    val entry = entries.singleOrNull() ?: continue
+                    val previous = before[id]?.singleOrNull() ?: continue
+                    if (
+                        previous.externalId != null &&
+                            entry.externalId != null &&
+                            previous.externalId != entry.externalId
+                    )
+                        continue
+                    linked[entry.id] = previous
+                    used.add(previous.id)
+                }
+            }
+            match { entry -> entry.externalId?.let { entry.server.scheme + "/" + it } }
+            match(::exact)
+            match(::endpoint)
+            val fresh =
+                incoming.map { c ->
+                    linked[c.id]?.let { c.copy(id = it.id, favorite = it.favorite) } ?: c
+                }
+            val missing = old.filterNot { it.id in used }
+            val partial = preview.items.any { it.damaged }
+            val removed = if (partial) emptyList() else missing
+            val result =
+                "Получено " +
+                    fresh.size +
+                    " из " +
+                    preview.items.size +
+                    (if (partial) ". Ответ неполный, прежние серверы сохранены." else "") +
+                    (if (removed.isNotEmpty()) ". Выведено из выбора " + removed.size + "." else "")
+            val updated =
+                selected.copy(
+                    lastAttempt = now,
+                    lastSuccess = now,
+                    result = result,
+                    upload = preview.upload,
+                    download = preview.download,
+                    total = preview.total,
+                    expires = preview.expires,
+                )
+            val next =
+                current.copy(
+                    subscriptions =
+                        current.subscriptions.filterNot { it.id == updated.id } + updated,
+                    connections =
+                        current.connections.filterNot { it.source == updated.id } +
+                            fresh +
+                            (if (partial) missing else emptyList()),
+                )
+            return SubscriptionChange(
+                next,
+                incoming.size - linked.size,
+                removed,
+                current.affected(removed.map { it.id }.toSet()).map { it.name },
+            )
+        }
+
+        /** Ключ узла без отображаемого имени и положения в списке. */
+        private fun endpoint(c: ConnectionRecord) =
+            with(c.server) {
+                listOf(scheme, host, port.toString(), sni, publicKey, serviceName).joinToString(
+                    "\u0000"
+                ) {
+                    it.orEmpty()
+                }
+            }
+
+        /** Различить записи одного узла в оперативной памяти без вывода реквизитов. */
+        private fun exact(c: ConnectionRecord) =
+            with(c.server) {
+                listOf(endpoint(c), username, password, shortId, obfsPassword, c.externalId)
+                    .joinToString("\u0000") { it.orEmpty() }
+            }
+    }
+}

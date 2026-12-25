@@ -73,7 +73,21 @@ internal data class ServerSpec(
                     !sni.isNullOrEmpty() && publicKey.orEmpty().matches(Regex("[A-Za-z0-9_-]{43}"))
                 )
                 require(shortId.orEmpty().matches(Regex("(?:[0-9a-fA-F]{2}){0,8}")))
-                require(fingerprint.orEmpty().matches(Regex("[a-z0-9_]{1,40}")))
+                require(
+                    fingerprint in
+                        setOf(
+                            "chrome",
+                            "firefox",
+                            "edge",
+                            "safari",
+                            "360",
+                            "qq",
+                            "ios",
+                            "android",
+                            "random",
+                            "randomized",
+                        )
+                )
                 require(flow.isNullOrEmpty() || scheme == "vless-tcp" && flow == "xtls-rprx-vision")
                 if (scheme == "vless-grpc")
                     require(
