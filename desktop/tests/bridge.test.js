@@ -8,6 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
+const { desktopFrames } = require("./browser-frames");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -898,19 +899,7 @@ test(
     for (const large of [false, true]) {
       const client = worker();
       await settle();
-      const data = execFileSync("dotnet", [
-        process.env.REGION_TEST_DLL,
-        large ? "--large-browser-frames" : "--browser-frames",
-      ]);
-      const frames = [];
-      for (let offset = 0; offset < data.length; ) {
-        const length = data.readUInt32LE(offset);
-        offset += 4;
-        assert.ok(length > 0 && length <= 49152);
-        frames.push(JSON.parse(data.subarray(offset, offset + length).toString("utf8")));
-        offset += length;
-      }
-      assert.equal(frames.length > 1, large);
+      const frames = desktopFrames(large);
       if (large) {
         client.frame(frames[1]);
         await settle();

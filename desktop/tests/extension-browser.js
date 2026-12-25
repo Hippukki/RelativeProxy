@@ -9,6 +9,7 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("playwright");
+const { desktopFrames } = require("./browser-frames");
 
 const video = {
   state: "ready",
@@ -133,6 +134,48 @@ async function applyPacket(worker, frame) {
 }
 
 /**
+ * Передать кадры тестового процесса .NET обработчику расширения в порядке получения.
+ * @param {Object} worker Фоновый обработчик временной копии.
+ * @param {Object} tab Вкладка локального HTTP-стенда.
+ * @param {Function} url Построение адреса локального сайта по имени.
+ * @returns {Promise<void>} Подтверждение разбора кадров, назначения сайта и отзыва региона.
+ */
+async function verifyDesktopFrames(worker, tab, url) {
+  for (const large of [false, true]) {
+    const frames = desktopFrames(large);
+    for (const frame of frames.slice(0, -1)) {
+      assert.equal(await applyPacket(worker, frame), "pending");
+      await verifyPage(tab, url("edge.catalog-1849.large.example"), "en-US", "UTC");
+    }
+    assert.equal(await applyPacket(worker, frames.at(-1)), "ready");
+    const statuses = await worker.evaluate(() => {
+      const statusFor = (name) => popupStatus("https://" + name + "/");
+      return {
+        video: statusFor("r1.googlevideo.com"),
+        chat: statusFor("irc-ws.chat.twitch.tv"),
+        direct: statusFor("files.youtube.com"),
+        work: statusFor("chatgpt.com"),
+        nested: statusFor("private.files.youtube.com"),
+        similar: statusFor("notyoutube.com"),
+      };
+    });
+    assert.equal(statuses.video.country, "NL");
+    assert.equal(statuses.chat.country, "NL");
+    assert.equal(statuses.direct.status, "bypass");
+    assert.equal(statuses.work.country, "JP");
+    assert.equal(statuses.nested.country, "JP");
+    assert.equal(statuses.similar.status, "bypass");
+    if (large) {
+      await verifyPage(tab, url("edge.catalog-1849.large.example"), "nl-NL", "Europe/Amsterdam");
+      await verifyPage(tab, url("outside.large.example"), "en-US", "UTC");
+    }
+    assert.equal(await applyPacket(worker, { state: "desktop_off" }), "desktop_off");
+    await verifyPage(tab, url("edge.catalog-1849.large.example"), "en-US", "UTC");
+    console.log("Desktop to Chromium passed, frames:", frames.length);
+  }
+}
+
+/**
  * Запустить локальные проверки без регистрации Native Messaging и без личного профиля Chrome.
  * @param {string} extension Абсолютный путь одноразовой копии расширения.
  * @param {number} port Порт локального HTTP-стенда.
@@ -147,7 +190,7 @@ async function checkBrowser(extension, port) {
     args: [
       "--disable-extensions-except=" + extension,
       "--load-extension=" + extension,
-      "--host-resolver-rules=MAP *.test 127.0.0.1",
+      "--host-resolver-rules=MAP *.test 127.0.0.1, MAP *.large.example 127.0.0.1",
     ],
   });
   const url = (host) => "http://" + host + ":" + port + "/";
@@ -160,6 +203,7 @@ async function checkBrowser(extension, port) {
     await verifyPage(tab, url("outside.test"), "en-US", "UTC");
 
     await verifyDisconnected(worker);
+    if (process.env.REGION_TEST_DLL) await verifyDesktopFrames(worker, tab, url);
     assert.equal(await applyPacket(worker, packet(video)), "ready");
     await verifyPage(tab, url("files.video.test"), "en-US", "UTC");
     await verifyPage(tab, url("private.files.video.test"), "ja-JP", "Asia/Tokyo");
