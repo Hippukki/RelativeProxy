@@ -44,6 +44,7 @@ signpass
 .DS_Store
 Thumbs.db
 /HANDOFF.md
+/DEVELOPMENT.md
 /docs/implementation-plan.md
 /docs/implementation-progress.md
 /RelativeProxy-Prototype.html

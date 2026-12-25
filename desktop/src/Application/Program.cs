@@ -235,7 +235,10 @@ namespace RelativeProxy
                     try
                     {
                         using (var window = new MainWindow(minimized, wake, journal))
+                        {
+                            window.StartDesktop();
                             Application.Run(window);
+                        }
                     }
                     catch (Exception ex)
                     {

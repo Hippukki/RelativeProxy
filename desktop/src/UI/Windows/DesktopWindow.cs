@@ -102,11 +102,12 @@ namespace RelativeProxy
         /// <summary>
         /// Создать окно с собственными кнопками управления.
         /// </summary>
-        protected DesktopWindow() : base(760, 812, Theme.Scale(620, 644))
+        /// <param name="uiScale">Коэффициент масштаба или ноль для автоматического выбора по экрану.</param>
+        protected DesktopWindow(float uiScale) : base(1100, 796, uiScale > 0 ? uiScale : Theme.Scale(664, 560))
         {
             var area = Screen.PrimaryScreen.WorkingArea;
-            MinimumSize = new Size(Px(620), Px(644));
-            ClientSize = new Size(Math.Min(Px(760), area.Width - 16), Math.Min(Px(812), area.Height - 16));
+            MinimumSize = new Size(Px(664), Px(560));
+            ClientSize = new Size(Math.Min(Px(1100), area.Width - 16), Math.Min(Px(796), area.Height - 16));
             minimize = ButtonAt("", 0, 0, 40, 38, Hide, Surface.Bare, Glyph.Minimize);
             maximize = ButtonAt("", 0, 0, 40, 38, ToggleMaximize, Surface.Bare, Glyph.Maximize);
             fullScreen = ButtonAt("", 0, 0, 40, 38, ToggleFull, Surface.Bare, Glyph.Expand);

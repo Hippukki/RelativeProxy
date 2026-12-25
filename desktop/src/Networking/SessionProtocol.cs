@@ -18,6 +18,16 @@ namespace RelativeProxy
         public const byte Stop = 0x44;
 
         /// <summary>
+        /// Запросить сведения о регионах выбранных браузерных выходов.
+        /// </summary>
+        public const byte BrowserOn = 0x42;
+
+        /// <summary>
+        /// Прекратить определение регионов, сохранив сам туннель.
+        /// </summary>
+        public const byte BrowserOff = 0x43;
+
+        /// <summary>
         /// Отрицательное значение отделяет версионированный снимок от длины старого профиля.
         /// </summary>
         const int Managed = -2;
@@ -173,11 +183,18 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="pipe">Канал связи с сетевым процессом.</param>
         /// <returns>Прочитанный байт или −1 при потере канала.</returns>
-        public static int ReadStop(Stream pipe)
+        /// <param name="browser">Обработчик подписки на безопасные сведения о регионе.</param>
+        public static int ReadStop(Stream pipe, Action<bool> browser = null)
         {
             try
             {
-                return pipe.ReadByte();
+                while (true)
+                {
+                    int command = pipe.ReadByte();
+                    if (command != BrowserOn && command != BrowserOff)
+                        return command;
+                    browser?.Invoke(command == BrowserOn);
+                }
             }
             catch
             {

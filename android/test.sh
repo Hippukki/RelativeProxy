@@ -28,6 +28,7 @@ kotlinc/bin/kotlinc \
     "$root/tests/SubscriptionTests.kt" \
     "$root/tests/GroupTests.kt" \
     "$root/tests/TrafficTests.kt" \
+    "$root/tests/TransferTests.kt" \
     "$root/tests/Contract.kt" \
     -cp json.jar:zxing.jar -include-runtime -d contract.jar
 

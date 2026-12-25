@@ -12,11 +12,12 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketAddress
+import java.util.Base64
 import javax.imageio.ImageIO
 import org.json.JSONObject
 
 /** Тестовый сокет обмена с Desktop на локальном компьютере. */
-private class LocalSocket : Socket() {
+internal class LocalSocket : Socket() {
     /**
      * Перенаправить тестовый адрес эмулятора на локальный порт.
      *
@@ -40,6 +41,18 @@ private fun checkCountry() {
         check(unknown.country == null && unknown.countryWithFlag == "—" && unknown.ip == status.ip)
     }
     check(Status().countryWithFlag == "—")
+    val partial =
+        Status(
+            running = true,
+            selections =
+                mapOf("video" to "a", "work" to "paid", "bank" to "direct", "default" to "direct"),
+            checks = mapOf("direct" to ExitReading(23), "paid" to ExitReading()),
+        )
+    check(partial.confirmedExits == 1)
+    check(partial.copy(checks = emptyMap()).confirmedExits == 0)
+    check("включена" in partial.copy(lockdown = true).exclusionNotice())
+    check("выключена" in partial.copy(lockdown = false).exclusionNotice())
+    check("Если" in partial.exclusionNotice())
 }
 
 /**
@@ -204,6 +217,22 @@ private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
 }
 
 /**
+ * Разрешить в приглашении только адрес, порт и два канонических 32-байтных значения. Случайные
+ * символы Base64 могут совпасть с частью логина, поэтому проверяется структура.
+ */
+internal fun checkInvitation(qr: String, protocol: String) {
+    val fields = qr.split('|')
+    check(fields.size == 5 && fields[0] == protocol && fields[1] == "10.0.2.2")
+    val port = fields[2].toInt()
+    check(port in 1024..65535 && port.toString() == fields[2])
+    for (field in fields.drop(3)) {
+        val bytes = Base64.getDecoder().decode(field)
+        check(bytes.size == 32 && Base64.getEncoder().encodeToString(bytes) == field)
+    }
+    check(fields[3] != fields[4])
+}
+
+/**
  * Выполнить проверки модели и обмена с Desktop.
  *
  * @param args Необязательные пути к тестовой сборке и изображению QR-кода.
@@ -303,7 +332,12 @@ fun main(args: Array<String>) {
         try {
             val pc = proc.inputStream.bufferedReader()
             val qr = pc.readLine()
-            check("demo" !in qr && "proxy.example" !in qr)
+            checkInvitation(qr, "RP1")
+            check(runCatching { checkInvitation("$qr|demo", "RP1") }.isFailure)
+            check(
+                runCatching { checkInvitation(qr.replace("10.0.2.2", "proxy.example"), "RP1") }
+                    .isFailure
+            )
             for (bad in
                 listOf(
                     qr.replace("10.0.2.2", "8.8.8.8"),
@@ -350,4 +384,5 @@ fun main(args: Array<String>) {
         }
     }
     println("TLS, ticket, pin, version, denial, consent, single use, profiles and routing passed")
+    checkExtendedTransfer(args[0])
 }

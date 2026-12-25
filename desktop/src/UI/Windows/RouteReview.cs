@@ -46,7 +46,9 @@ namespace RelativeProxy
         /// <param name="preferred">Редактируемая группа при наличии.</param>
         /// <param name="running">Признак работы сетевой сессии.</param>
         /// <returns>Истина при подтверждённом изменении.</returns>
-        public static bool Confirm(Form owner, ClientSettings before, ClientSettings next, string preferred, bool running)
+        /// <param name="editedProfile">Ключ явно изменённого подключения для проверки зависимых маршрутов.</param>
+        public static bool Confirm(Form owner, ClientSettings before, ClientSettings next, string preferred, bool running,
+            string editedProfile = null)
         {
             if (!RuleIndex.Resolve(next, conflict => Resolve(owner, conflict, preferred)))
                 return false;
@@ -56,16 +58,28 @@ namespace RelativeProxy
             var oldPools = before.Pools.ToDictionary(p => p.Id);
             var changedPools = new HashSet<string>(next.Pools.Where(p =>
                 !oldPools.TryGetValue(p.Id, out var previous) || !Same(previous, p)).Select(p => p.Id));
+            var affected = new HashSet<string>();
+            if (editedProfile != null)
+                affected.UnionWith(ConnectionActions.Affected(next, new[] { editedProfile }).Select(g => g.Id));
             using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", 632, 650))
             {
                 var body = form.Body;
+                if (next.Single)
+                {
+                    body.Note("Одно подключение · " + RouteText.Profile(next, next.Active), Theme.Text, 16, true);
+                    body.Note("Применяются только безусловные прямые исключения. Другие группы остаются в настройках." +
+                        (next.Active?.Server.IsProxy == true ? " Прокси может расходовать платный пакет." : ""), Theme.Amber);
+                }
                 if (before.Single && !next.Single)
                     body.Note("Режим одного подключения сменится работой по правилам.", Theme.Amber);
                 foreach (var group in next.AllGroups)
                 {
                     if (prior.TryGetValue(group.Id, out var old) && Same(group, old) &&
                         !changedPools.Contains(group.Reference) && before.Catalog == next.Catalog && group.Id != preferred &&
-                        before.Single == next.Single)
+                        before.Single == next.Single && !affected.Contains(group.Id) &&
+                        (group.Target != "active" || before.ActiveId == next.ActiveId))
+                        continue;
+                    if (next.Single && !group.AlwaysDirect)
                         continue;
                     body.Note(group.Name + " → " + RouteText.Target(next, group), Theme.Text, 16, true);
                     if (group.Items.Count > 0)

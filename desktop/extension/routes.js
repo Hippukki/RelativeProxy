@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+/** @file Проверка снимка Desktop и применение правил только к сайту соответствующего выхода. */
+"use strict";
+
+const desktopRoutes = (() => {
+  const maxRules = 8192;
+  const maxParts = 192;
+  const kinds = new Set(["direct", "blocked", "proxy", "vpn", "pending"]);
+  let pending;
+  let received;
+
+  /** Отозвать неполный пакет при смене соединения или ошибке протокола. */
+  function clear() {
+    pending = undefined;
+    received = undefined;
+  }
+
+  /**
+   * Проверить порядковые номера и UTF-8. До последней части действуют настройки браузера.
+   * @param {Object} frame Сообщение от подтверждённого моста.
+   * @returns {?Object} Полный снимок или null при подтверждении уже загруженной версии.
+   */
+  function assemble(frame) {
+    if (frame.keep !== undefined) {
+      if (frame.keep !== received || pending) throw Error("Unknown revision");
+      return null;
+    }
+    if (frame.batch === undefined) {
+      clear();
+      return frame;
+    }
+    const { batch, index, count, data } = frame;
+    if (
+      frame.state !== "pending" ||
+      typeof batch !== "string" ||
+      !/^[a-f0-9]{32}$/.test(batch) ||
+      !Number.isInteger(index) ||
+      !Number.isInteger(count) ||
+      count < 2 ||
+      count > maxParts ||
+      index < 0 ||
+      index >= count ||
+      typeof data !== "string" ||
+      !data.length ||
+      data.length > 40000
+    )
+      throw Error("Invalid chunk");
+
+    if (index === 0) {
+      clear();
+      pending = { batch, count, next: 0, bytes: new Uint8Array(count * 30000) };
+    }
+    if (pending?.batch !== batch || pending.count !== count || pending.next !== index)
+      throw Error("Out of order");
+
+    const bytes = atob(data);
+    if (!bytes.length || (index !== count - 1 && bytes.length !== 30000)) throw Error("Truncated chunk");
+    const start = index * 30000;
+    for (let offset = 0; offset < bytes.length; offset++)
+      pending.bytes[start + offset] = bytes.charCodeAt(offset);
+    pending.next++;
+    if (pending.next !== count) return { state: "pending" };
+
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const packet = JSON.parse(decoder.decode(pending.bytes.subarray(0, start + bytes.length)));
+    if (!packet?.browser) throw Error("Missing browser routes");
+    received = batch;
+    pending = undefined;
+    return packet;
+  }
+
+  /**
+   * Проверить текст, который будет показан как подпись, без интерпретации HTML и URL.
+   * @param {string} value Подпись группы или сервиса.
+   * @param {number} limit Максимальная длина.
+   * @returns {boolean} Признак допустимой подписи.
+   */
+  function isLabel(value, limit) {
+    return typeof value === "string" && value.length <= limit && !/[\p{Cc}\p{Cf}]/u.test(value);
+  }
+
+  /**
+   * Разрешать регион только на проверенном выходе прокси или VPN.
+   * @param {Object} entry Текущее назначение одной группы.
+   * @returns {Object} Проверенное назначение.
+   */
+  function readRoute(entry) {
+    const { kind, name, country, region } = entry;
+    if (!kinds.has(kind) || !isLabel(name, 80) || !name.trim()) throw Error("Route");
+    const remote = kind === "proxy" || kind === "vpn";
+    if (!remote && (country !== undefined || region !== undefined)) throw Error("Unexpected region");
+    if (country !== undefined && (typeof country !== "string" || !/^[A-Z]{2}$/.test(country)))
+      throw Error("Country");
+    if (region !== undefined && !["ready", "mismatch", "unavailable"].includes(region?.state))
+      throw Error("Region state");
+
+    const geo = region?.state === "ready" ? validateRegion(region, null) : null;
+    if (geo && country && country !== geo.country) throw Error("Region mismatch");
+    return { kind, name, country, geo, status: region?.state || "pending" };
+  }
+
+  /**
+   * Найти самую длинную подходящую ветку по границам доменных меток.
+   * @param {Map} entries Индекс условий.
+   * @param {string} host Имя без завершающей точки.
+   * @returns {?Object} Условие или отсутствие совпадения.
+   */
+  function matched(entries, host) {
+    while (host) {
+      const match = entries.get(host);
+      if (match) return match;
+      const dot = host.indexOf(".");
+      if (dot === -1) return null;
+      host = host.slice(dot + 1);
+    }
+    return null;
+  }
+
+  /**
+   * Собрать непересекающиеся ветки. У каждого узла исключаются ближайшие дочерние ветки.
+   * Одинаковые выходы одного уровня можно зарегистрировать одним правилом Chrome.
+   * @param {Object} fallback Назначение по умолчанию.
+   * @param {Map} domains Сопоставления сайта и группы.
+   * @returns {Object[]} Условия общие для страниц и заголовков.
+   */
+  function groupScopes(fallback, domains) {
+    const nested = [...domains.values()].sort((first, second) => first.name.length - second.name.length);
+    const roots = [{ ...fallback, name: null, depth: 0, exclude: [] }];
+    const processed = new Map();
+    for (const entry of nested) {
+      const suffix = entry.name.slice(entry.name.indexOf(".") + 1);
+      const parent = matched(processed, suffix) || roots[0];
+      if (parent.route === entry.route) {
+        processed.set(entry.name, parent);
+        continue;
+      }
+      const node = { ...entry, depth: parent.depth + 1, exclude: [] };
+      parent.exclude.push(entry.name);
+      roots.push(node);
+      processed.set(entry.name, node);
+    }
+
+    const groups = new Map();
+    for (const node of roots) {
+      if (!node.route.geo) continue;
+      const key = node.depth + "/" + node.position;
+      if (!groups.has(key))
+        groups.set(key, { include: node.name ? [] : null, exclude: [], geo: node.route.geo });
+      const group = groups.get(key);
+      if (node.name) group.include.push(node.name);
+      group.exclude.push(...node.exclude);
+    }
+    if (groups.size > 5000) throw Error("Too many Chrome rules");
+    return [...groups.values()];
+  }
+
+  /**
+   * Проверить целый пакет до применения хотя бы одного заголовка.
+   * @param {Object} packet Представление браузера из сетевого процесса.
+   * @returns {Object} Индекс для вкладок и регионы для регистрируемых скриптов.
+   */
+  function parse(packet) {
+    const { version, basis, routes, domains } = packet;
+    if (
+      version !== 2 ||
+      !["always", "app", "default"].includes(basis) ||
+      !Array.isArray(routes) ||
+      !routes.length ||
+      routes.length > 257 ||
+      !Array.isArray(domains) ||
+      domains.length > maxRules
+    )
+      throw Error("Unsupported projection");
+    const targets = routes.map(readRoute);
+    if (basis === "always" && (domains.length || !["direct", "pending"].includes(targets[0].kind)))
+      throw Error("Invalid direct override");
+
+    const index = new Map();
+    for (const rule of domains) {
+      if (!Array.isArray(rule) || rule.length !== 3) throw Error("Domain rule");
+      const [name, position, service] = rule;
+      if (
+        typeof name !== "string" ||
+        !validDnsName(name, true) ||
+        index.has(name) ||
+        !Number.isInteger(position) ||
+        !targets[position] ||
+        !isLabel(service, 2048)
+      )
+        throw Error("Invalid condition");
+      index.set(name, { name, service, position, route: targets[position] });
+    }
+    const fallback = { position: 0, route: targets[0] };
+    const groups = groupScopes(fallback, index);
+    const geo = groups.length ? { groups, scoped: true, multi: true } : null;
+    const state = geo
+      ? "ready"
+      : targets.every((route) => route.kind === "direct")
+        ? "direct"
+        : targets.some(
+              (route) =>
+                route.kind === "pending" ||
+                (!route.geo && ["vpn", "proxy"].includes(route.kind) && route.status === "pending"),
+            )
+          ? "pending"
+          : "unavailable";
+    return { geo, fallback, index, basis, state };
+  }
+
+  /**
+   * Решение для текущего документа. Полный URL не хранится и не передаётся на компьютер.
+   * @param {Object} policy Проверенный индекс Desktop.
+   * @param {string} url Адрес обычной страницы.
+   * @returns {?Object} Назначение, сайт и причина выбора.
+   */
+  function resolve(policy, url) {
+    let site;
+    try {
+      const parsed = new URL(url);
+      if (!/^https?:$/.test(parsed.protocol)) return null;
+      site = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    } catch {
+      return null;
+    }
+
+    const match = matched(policy.index, site);
+    let reason;
+    if (match) {
+      reason = match.service
+        ? match.name + " входит в набор " + match.service + "."
+        : "Ручное правило для " + match.name + " и поддоменов.";
+    } else {
+      reason = {
+        always: "Для Chrome задано «Всегда напрямую».",
+        app: "Правило для Chrome. Более точного домена нет.",
+        default: "Действует маршрут для остального трафика.",
+      }[policy.basis];
+    }
+    return { site, reason, route: (match || policy.fallback).route };
+  }
+
+  /**
+   * Подготовить публичные поля вкладки без внутренних ключей и координат.
+   * @param {Object} policy Проверенные правила.
+   * @param {string} url Адрес вкладки.
+   * @param {string} state Состояние применения настроек в браузере.
+   * @returns {Object} Состояние для окна расширения.
+   */
+  function describe(policy, url, state) {
+    const result = resolve(policy, url);
+    if (!result) return { status: "internal" };
+    const { site, reason, route } = result;
+    const type = {
+      vpn: "VPN",
+      proxy: "Прокси",
+      blocked: "Остановлено",
+      direct: "Напрямую",
+      pending: "Проверка",
+    }[route.kind];
+    const expected = route.name + " · " + type;
+    const card = { site, reason, expected };
+    if (state === "error") return { ...card, status: "error" };
+    if (route.kind === "direct") return { ...card, status: "bypass" };
+    if (route.kind === "blocked") return { ...card, status: "blocked" };
+    if (!route.geo) return { ...card, status: route.status, exitCountry: route.country };
+    if (state !== "ready") return { ...card, status: "pending" };
+    const { country, locale, zone } = route.geo;
+    return { ...card, status: "ready", country, locale, zone };
+  }
+
+  return { assemble, clear, parse, resolve, describe };
+})();

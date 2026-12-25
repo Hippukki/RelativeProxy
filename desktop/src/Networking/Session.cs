@@ -50,6 +50,11 @@ namespace RelativeProxy
         bool stopRequested;
 
         /// <summary>
+        /// Текущий запрос региона от подтверждённого расширения Chrome.
+        /// </summary>
+        bool browserRequested;
+
+        /// <summary>
         /// Получить PID клиента канала.
         /// </summary>
         /// <param name="handle">Дескриптор сервера.</param>
@@ -90,6 +95,28 @@ namespace RelativeProxy
         {
             channel.WriteByte(SessionProtocol.Stop);
             channel.Flush();
+        }
+
+        /// <summary>
+        /// Включить или отозвать запрос без передачи из браузера сайтов или команд маршрутизации.
+        /// </summary>
+        /// <param name="active">К локальному мосту подключено расширение.</param>
+        public void RequestBrowser(bool active)
+        {
+            lock (sync)
+            {
+                if (stopRequested || browserRequested == active)
+                    return;
+                browserRequested = active;
+                if (channel == null)
+                    return;
+                try
+                {
+                    channel.WriteByte(active ? SessionProtocol.BrowserOn : SessionProtocol.BrowserOff);
+                    channel.Flush();
+                }
+                catch (IOException) { }
+            }
         }
 
         /// <summary>
@@ -169,6 +196,11 @@ namespace RelativeProxy
                         channel = pipe;
                         if (stopRequested)
                             SendStop(pipe);
+                        else if (browserRequested)
+                        {
+                            pipe.WriteByte(SessionProtocol.BrowserOn);
+                            pipe.Flush();
+                        }
                     }
                     try
                     {
@@ -211,8 +243,11 @@ namespace RelativeProxy
                         lock (output)
                             output.WriteLine(code + "|" + msg);
                     };
-                    var stop = Task.Run(() => SessionProtocol.ReadStop(pipe));
-                    return RunWorker(profile, plan, settings, budgets, stop, say);
+                    int browser = 0;
+                    int generation = 0;
+                    var stop = Task.Run(() => SessionProtocol.ReadStop(pipe,
+                        enabled => Volatile.Write(ref browser, enabled ? ++generation : 0)));
+                    return RunWorker(profile, plan, settings, budgets, stop, say, () => Volatile.Read(ref browser));
                 }
             }
         }
@@ -227,8 +262,9 @@ namespace RelativeProxy
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         /// <returns>Ноль при штатной остановке, иначе код сбоя.</returns>
+        /// <param name="browser">Номер подключения браузера либо ноль при отсутствии подписки.</param>
         static int RunWorker(Profile profile, TrafficPlan plan, ClientSettings settings, TrafficSeed[] budgets,
-            Task<int> stop, Action<string, string> report)
+            Task<int> stop, Action<string, string> report, Func<int> browser)
         {
             bool armed = false;
             try
@@ -262,7 +298,7 @@ namespace RelativeProxy
                         Guard.Arm(ip, profile.Port);
                     armed = true;
                     if (managed != null)
-                        RunManaged(managed, ports, budgets, stop, report);
+                        RunManaged(managed, ports, budgets, stop, report, browser);
                     else
                         RunProtected(profile, ip, plan, stop, report);
                     if (stop.Result != SessionProtocol.Stop)

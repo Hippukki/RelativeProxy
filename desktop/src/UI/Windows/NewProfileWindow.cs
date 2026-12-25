@@ -3,6 +3,8 @@
 
 using System;
 using System.Windows.Forms;
+using System.Linq;
+using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
@@ -62,19 +64,43 @@ namespace RelativeProxy
         bool tls;
 
         /// <summary>
-        /// Сохранённая запись нового профиля.
+        /// Ревизия настроек, на которой открыт редактор.
         /// </summary>
-        public ProfileSlot CreatedSlot { get; private set; }
+        readonly ClientSettings settings;
 
         /// <summary>
-        /// Заполнить форму создания профиля.
+        /// Признак работающего туннеля.
         /// </summary>
-        /// <param name="entries">Существующие записи.</param>
-        /// <param name="draft">Начальные параметры из главного окна.</param>
-        /// <param name="edit">Редактируемая ячейка либо отсутствие для нового профиля.</param>
-        public NewProfileWindow(ProfileSlot[] entries, Profile draft, ProfileSlot edit = null) : base(574, 488)
+        readonly bool running;
+
+        /// <summary>
+        /// Выбор сохранения только после успешной проверки.
+        /// </summary>
+        readonly Toggle remember;
+
+        /// <summary>
+        /// Снимок ручного входа или отсутствие при обычном сохранении.
+        /// </summary>
+        public ClientSettings Login { get; private set; }
+
+        /// <summary>
+        /// Запомнить введённые данные после подтверждения выбранного выхода.
+        /// </summary>
+        public bool Remember => remember.Checked;
+
+        /// <summary>
+        /// Заполнить форму создания или редактирования профиля.
+        /// </summary>
+        /// <param name="data">Исходная ревизия профилей.</param>
+        /// <param name="current">Изменяемая запись или отсутствие для новой.</param>
+        /// <param name="running">Признак работающего туннеля.</param>
+        public NewProfileWindow(ClientSettings data, ConnectionRecord current, bool running) : base(574, 580)
         {
-            slots = entries;
+            settings = data;
+            this.running = running;
+            var draft = current?.Server.Proxy();
+            var edit = current == null ? null : new ProfileSlot(current.Slot, current.Name);
+            slots = data.Connections.Where(c => c.Manual).Select(c => new ProfileSlot(c.Slot, c.Name)).ToArray();
             original = edit;
             Text = edit == null ? "Новый профиль" : "Изменить профиль";
             StartPosition = FormStartPosition.CenterParent;
@@ -96,8 +122,15 @@ namespace RelativeProxy
                 user.Text = draft.User;
                 pass.Text = draft.Password;
             }
-            ButtonAt("Отмена", 28, 408, 180, 51, Close, Surface.Secondary);
-            AcceptButton = ButtonAt(edit == null ? "Сохранить и выбрать" : "Сохранить", 220, 408, 326, 51, Save, Surface.Main, Glyph.Done, 15);
+            ButtonAt("", 238, 156, 38, 38, () => Prompt.Tell(this, "HTTP или HTTPS?",
+                "Выберите протокол самого прокси. HTTPS требует действительного сертификата. При HTTP данные входа передаются серверу без шифрования."), Surface.Bare, Glyph.Info)
+                .AccessibleName = "Как выбрать протокол";
+            remember = Place(new Toggle(scale, "Сохранить после успешного входа"), 28, 404, 336, 38);
+            remember.Enabled = !running;
+            ButtonAt("Проверить", 392, 404, 154, 38, CheckInput, Surface.Secondary, Glyph.Pulse).Enabled = !running;
+            ButtonAt("Отмена", 28, 506, 105, 46, Close, Surface.Secondary);
+            ButtonAt("Подключить", 143, 506, 166, 46, () => Submit(true), Surface.Secondary, Glyph.Power).Enabled = !running;
+            AcceptButton = ButtonAt(edit == null ? "Сохранить и выбрать" : "Сохранить", 319, 506, 227, 46, () => Submit(false), Surface.Main, Glyph.Done);
             ActiveControl = name;
             Deactivate += (sender, e) => ((ServerField)pass.Parent).Reveal(false);
         }
@@ -131,16 +164,63 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Проверить данные и сохранить новый профиль.
+        /// Проверить введённые данные стандартным валидатором профиля.
         /// </summary>
-        void Save()
+        /// <returns>Параметры для входа.</returns>
+        Profile ReadInput() => new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
+
+        /// <summary>
+        /// Проверить CONNECT до запуска TUN, не сохраняя введённые данные.
+        /// </summary>
+        async void CheckInput()
         {
             try
             {
-                var entry = ProfileSlot.Create(slots, name.Text, original?.Id ?? 0);
-                var profile = new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
-                UserSettings.Save(profile, entry, select: original == null);
-                CreatedSlot = entry;
+                var profile = ReadInput();
+                if (profile.Scheme == "http" && !Prompt.Ask(this, "Проверка HTTP",
+                    "Пароль передаётся до прокси без шифрования.", "Проверить"))
+                    return;
+                Enabled = false;
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                await Task.Run(() => Probe.CheckProxy(profile, profile.Resolve()));
+                if (!IsDisposed)
+                {
+                    Enabled = true;
+                    Prompt.Tell(this, "Прокси отвечает", "Сервер принял CONNECT за " + clock.ElapsedMilliseconds + " мс. Сеть не менялась.");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed)
+                {
+                    Enabled = true;
+                    Prompt.Tell(this, "Проверка не пройдена", Session.SafeMessage(ex), Notice.Caution);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Разделить сохранение, разовое подключение и сохранение после подтверждённого входа.
+        /// </summary>
+        /// <param name="connect">Запустить туннель сразу после проверки формы.</param>
+        void Submit(bool connect)
+        {
+            try
+            {
+                var profile = ReadInput();
+                var entry = connect && (!Remember || string.IsNullOrWhiteSpace(name.Text)) ? original : ProfileSlot.Create(slots, name.Text, original?.Id ?? 0);
+                var next = settings.WithLogin(profile, entry, !connect || Remember);
+                if (!connect && original != null)
+                    next.ActiveId = settings.ActiveId;
+                if (connect && !new SessionPlan(next).Servers.ContainsKey(next.ActiveId))
+                    throw new DisplayError("Этот профиль не входит в действующие правила. Сохраните его и выберите режим одного подключения.");
+                string id = entry == null ? next.ActiveId : next.Connections.Single(c => c.Slot == entry.Id).Id;
+                if (!RouteReview.Confirm(this, settings, next, null, running, id))
+                    return;
+                if (connect)
+                    Login = next;
+                else
+                    UserSettings.Save(next);
                 pass.Clear();
                 DialogResult = DialogResult.OK;
             }
@@ -166,7 +246,10 @@ namespace RelativeProxy
             Theme.Write(g, "Порт", Area(410, 202, 130, 24), Theme.Soft, 14 * scale);
             Theme.Write(g, "Логин", Area(28, 282, 252, 24), Theme.Soft, 14 * scale);
             Theme.Write(g, "Пароль", Area(294, 282, 252, 24), Theme.Soft, 14 * scale);
-            Theme.Write(g, "Данные хранятся в диспетчере учётных данных Windows.", Area(28, 363, 518, 28), Theme.Hint, 14 * scale);
+            Theme.Write(g, "Для сохранения используется диспетчер учётных данных Windows.", Area(28, 363, 518, 28), Theme.Hint, 14 * scale);
+            Theme.Write(g, running ? "Отключите туннель для проверки или разового входа." :
+                "«Подключить» без флажка — разовый вход. Название не требуется.",
+                Area(28, 452, 518, 42), Theme.Soft, 14 * scale, false, Theme.Wrap);
         }
     }
 }

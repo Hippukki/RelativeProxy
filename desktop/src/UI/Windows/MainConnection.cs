@@ -85,55 +85,6 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Запросить подтверждение передачи данных входа по HTTP.
-        /// </summary>
-        /// <param name="profile">Профиль прокси.</param>
-        /// <returns>Истина для HTTPS или при согласии пользователя.</returns>
-        bool Confirm(Profile profile)
-        {
-            return profile.Scheme != "http" || Prompt.Ask(this, "Подключение по HTTP",
-                "Логин и пароль прокси передаются без шифрования. Их могут прочитать при перехвате трафика между компьютером и сервером.", "Продолжить по HTTP");
-        }
-
-        /// <summary>
-        /// Проверить прокси без запуска туннеля.
-        /// </summary>
-        async void CheckClicked()
-        {
-            if (isBusy)
-                return;
-            if (Managed)
-            {
-                ShowProfiles();
-                return;
-            }
-            try
-            {
-                var profile = ReadInput();
-                if (!Confirm(profile))
-                    return;
-                isBusy = true;
-                RefreshButtons();
-                SetStatus("STAGE", "Проверяем прокси", "Проверяем CONNECT к 1.1.1.1:443. Настройки сети не меняются.");
-                journal.Add(profile.Scheme == "https" ? EventId.TestHttps : EventId.TestHttp);
-                var timer = System.Diagnostics.Stopwatch.StartNew();
-                await Task.Run(() => Probe.CheckProxy(profile, profile.Resolve()));
-                journal.Add(new Diagnostic(EventId.TestOk, 0, timer.ElapsedMilliseconds));
-                SetStatus("TEST", "Прокси отвечает", "Прокси принял запрос CONNECT. Туннель отключён.");
-            }
-            catch (Exception ex)
-            {
-                journal.Error(ex);
-                SetStatus("ERROR", "Проверка не пройдена", Session.SafeMessage(ex));
-            }
-            finally
-            {
-                isBusy = false;
-                RefreshButtons();
-            }
-        }
-
-        /// <summary>
         /// Применить сообщение сетевого процесса к интерфейсу.
         /// </summary>
         /// <param name="kind">Код сообщения.</param>
@@ -154,6 +105,8 @@ namespace RelativeProxy
                 case "CAPS":
                     capped.Clear();
                     capped.UnionWith(message.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+                    foreach (var id in capped)
+                        checks.Remove(id);
                     if (capped.Count > 0)
                         journal.Add(EventId.TrafficStopped);
                     break;
@@ -162,6 +115,7 @@ namespace RelativeProxy
                     if (fields.Length == 3 && int.TryParse(fields[1], out var ms))
                     {
                         checks[fields[0]] = new ExitReading(ms, ExitInfo.Decode(fields[2]));
+                        (page as ConnectionsPage)?.UpdateChecks();
                         if (saveLoginOnSuccess && ms > 0 && fields[0] == runningSettings.ActiveId)
                             SaveLogin();
                     }
@@ -180,6 +134,8 @@ namespace RelativeProxy
                     var group = runningSettings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
                     exits.TryGetValue(change[0], out var previous);
                     exits[change[0]] = change[1];
+                    if (change[1] == ExitRoute.Block && previous != null && capped.Contains(previous))
+                        checks.Remove(previous);
                     if (group != null && previous != null)
                         journal.RouteChanged(group.Name + " · " + Display(previous) + " → " + Display(change[1]) +
                             ". " + change[2], change[1] == ExitRoute.Block);
@@ -190,17 +146,8 @@ namespace RelativeProxy
                     SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
                         " · Откройте «Маршруты», чтобы проверить выход.");
                     break;
-                case "EXIT_IP":
-                    if (connection.Code == "ONLINE")
-                    {
-                        var info = ExitInfo.Decode(message);
-                        readings.SetExit(info);
-                        region.SetExit(info);
-                    }
-                    break;
-                case "PING":
-                    if (connection.Code == "ONLINE")
-                        readings.SetLatency(message);
+                case "BROWSER":
+                    region.Accept(message);
                     break;
                 case "STAGE":
                     journal.Add(EventId.WorkerConnected);
@@ -255,7 +202,7 @@ namespace RelativeProxy
         /// <summary>
         /// Выбрать действие подключения с учётом текущего сеанса.
         /// </summary>
-        async void ConnectClicked()
+        void ConnectClicked()
         {
             if (!Enabled)
                 return;
@@ -278,25 +225,43 @@ namespace RelativeProxy
             }
             if (routesUnavailable)
             {
-                ShowWindow();
-                ShowRoutes();
+                RetrySettings();
                 return;
             }
+            if (settings.Connections.Count == 0 && settings.AllGroups.Any(g => g.Target == "active") ||
+                settings.Single && settings.Active == null)
+            {
+                ShowWindow();
+                ShowProfiles();
+                return;
+            }
+            ConnectLogin(settings.Copy(), false);
+        }
+
+        /// <summary>
+        /// Запустить сессию из сохранённой конфигурации или редактора разового входа.
+        /// </summary>
+        /// <param name="snapshot">Действующий снимок подключений и правил.</param>
+        /// <param name="saveLogin">Сохранить ручной вход после успешного запроса.</param>
+        async void ConnectLogin(ClientSettings snapshot, bool saveLogin)
+        {
+            if (isBusy || session != null || routesUnavailable || needsRecovery)
+                return;
             ShowWindow();
             try
             {
-                bool entered = !Managed && !usingSavedLogin;
-                var snapshot = entered ? settings.WithLogin(ReadInput(), selected, remember.Checked) : settings.Copy();
-                if (snapshot.Single && snapshot.Active == null)
+                var active = new SessionPlan(snapshot);
+                if (snapshot.Active == null && active.Routes.All(r => r.Servers.Length == 0 && !r.AllowDirect))
                 {
-                    Warn("Выберите доступный сервер в «Подключениях».");
+                    ShowProfiles();
+                    Warn("Выберите доступный сервер или исправьте назначения в разделе «Маршруты».");
                     return;
                 }
-                var active = new SessionPlan(snapshot);
                 if (active.Servers.Values.Any(s => s.Scheme == "http") && !Prompt.Ask(this, "HTTP без шифрования",
                     "До выбранного HTTP-прокси логин и пароль передаются без шифрования.", "Подключить"))
                     return;
-                await StartSession(snapshot, entered && remember.Checked);
+                Navigate(DesktopPage.Home);
+                await StartSession(snapshot, saveLogin);
             }
             catch (Exception ex)
             {
@@ -339,6 +304,7 @@ namespace RelativeProxy
             journal.Add(EventId.StartManaged);
             var current = new Session();
             session = current;
+            current.RequestBrowser(region.Connected);
             RefreshButtons();
             SetStatus("STAGE", "Ожидаем разрешения", "Windows запросит права для TUN и блокировки прямого выхода.");
             try
@@ -375,6 +341,7 @@ namespace RelativeProxy
             finally
             {
                 session = null;
+                region.SetTunnel(false);
                 runningSettings = null;
                 saveLoginOnSuccess = false;
                 checks.Clear();
@@ -389,9 +356,10 @@ namespace RelativeProxy
                     pendingSettings = false;
                     LoadSettings();
                 }
-                if (!usingSavedLogin && connection.HasBeenOnline)
-                    pass.Clear();
-                RefreshButtons();
+                if (page != overview)
+                    Navigate(section, true);
+                else
+                    RefreshButtons();
                 if (exitRequested && !needsRecovery)
                     Close();
                 else

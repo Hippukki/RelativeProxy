@@ -30,10 +30,31 @@ class PairClient(private val socket: Socket = Socket()) : AutoCloseable {
      * @param compare Обработчик кода для сверки на обоих экранах.
      * @return Проверенные данные для предварительного просмотра.
      */
-    fun receive(qr: String, compare: (String) -> Unit): BundleV1 {
+    fun receive(qr: String, compare: (String) -> Unit): BundleV1 =
+        exchange(qr, "RP1", compare) { text ->
+            BundleV1.read(text).also { require(it.profiles.isNotEmpty() || it.rules != null) }
+        }
+
+    /** Проверить совпадение версии приглашения и пакета перед подтверждением доставки. */
+    internal fun receiveTransfer(qr: String, compare: (String) -> Unit): TransferBundle =
+        if (qr.startsWith("RP2|")) exchange(qr, "RP2", compare, TransferBundle::read)
+        else TransferBundle.compatible(receive(qr, compare))
+
+    /**
+     * Обоим форматам требуются локальный адрес, проверенный сертификат, билет и согласие
+     * компьютера.
+     */
+    private fun <T> exchange(
+        qr: String,
+        protocol: String,
+        compare: (String) -> Unit,
+        decode: (String) -> T,
+    ): T {
         require(qr.length in 96..128)
         val f = qr.split('|')
-        require(f.size == 5 && f[0] == "RP1" && f[1].matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}")))
+        require(
+            f.size == 5 && f[0] == protocol && f[1].matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))
+        )
         val ip = InetAddress.getByName(f[1])
         require(ip is Inet4Address && ip.isSiteLocalAddress && ip.hostAddress == f[1])
         val port = f[2].toInt()
@@ -61,7 +82,7 @@ class PairClient(private val socket: Socket = Socket()) : AutoCloseable {
             require(code.matches(Regex("[0-9]{6}")))
             compare(code)
             tls.soTimeout = 121000
-            val data = readBundle(input)
+            val data = readBundle(input, decode)
             out.write(1)
             out.flush()
             return data
@@ -72,17 +93,16 @@ class PairClient(private val socket: Socket = Socket()) : AutoCloseable {
      * Прочитать и проверить пакет в пределах допустимого размера.
      *
      * @param input Защищённый входной поток.
+     * @param decode Проверка формата, выбранного в приглашении.
      * @return Профили или правила для импорта.
      */
-    private fun readBundle(input: DataInputStream): BundleV1 {
+    private fun <T> readBundle(input: DataInputStream, decode: (String) -> T): T {
         val n = input.readInt()
         require(n in 1..524288)
         val bytes = ByteArray(n)
         try {
             input.readFully(bytes)
-            val data = BundleV1.read(bytes.toString(Charsets.UTF_8))
-            require(data.profiles.isNotEmpty() || data.rules != null)
-            return data
+            return decode(bytes.toString(Charsets.UTF_8))
         } finally {
             bytes.fill(0)
         }

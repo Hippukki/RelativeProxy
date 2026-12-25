@@ -200,6 +200,7 @@ fun Activity.secureDialog(builder: AlertDialog.Builder): AlertDialog {
     val d = builder.create()
     d.window?.apply {
         addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         setBackgroundDrawable(shape(Panel, 22, Border))
     }
     d.show()

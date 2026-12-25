@@ -17,6 +17,17 @@ namespace RelativeProxy
     internal sealed class ConnectionsPage : PageColumn
     {
         /// <summary>
+        /// Обновить статусы без сброса поиска и позиции списка.
+        /// </summary>
+        public void UpdateChecks()
+        {
+            if (live == null || IsDisposed)
+                return;
+            list.Invalidate();
+            Describe();
+        }
+
+        /// <summary>
         /// Управление незавершёнными проверками при уходе со страницы.
         /// </summary>
         readonly CancellationTokenSource stop = new CancellationTokenSource();
@@ -32,9 +43,19 @@ namespace RelativeProxy
         readonly Action chosen;
 
         /// <summary>
-        /// Необязательные начальные данные из прежнего редактора.
+        /// Уведомить главное окно о смене ревизии без закрытия списка.
         /// </summary>
-        readonly Profile draft;
+        readonly Action<ClientSettings> saved;
+
+        /// <summary>
+        /// Запуск ручного входа с отдельным согласием на сохранение.
+        /// </summary>
+        readonly Action<ClientSettings, bool> login;
+
+        /// <summary>
+        /// Измерения действующего сеанса. Вне сеанса доступны собственные проверки списка.
+        /// </summary>
+        readonly IReadOnlyDictionary<string, ExitReading> live;
 
         /// <summary>
         /// Текстовый фильтр названия, страны и поставщика.
@@ -66,14 +87,21 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="scale">Масштаб интерфейса.</param>
         /// <param name="chosen">Действие после сохранения выбора.</param>
-        /// <param name="draft">Необязательные данные нового ручного профиля.</param>
-        public ConnectionsPage(float scale, Action chosen, Profile draft = null) : base(scale)
+        /// <param name="saved">Обработчик сохранения.</param>
+        /// <param name="login">Обработчик запуска с введёнными данными.</param>
+        /// <param name="live">Измерения активной сессии или отсутствие вне туннеля.</param>
+        public ConnectionsPage(float scale, Action<ClientSettings> saved, Action chosen, Action<ClientSettings, bool> login,
+            IReadOnlyDictionary<string, ExitReading> live) : base(scale)
         {
             this.chosen = chosen;
-            this.draft = draft;
+            this.saved = saved;
+            this.login = login;
+            this.live = live;
             SuspendLayout();
             Row(Button("Добавить", Add, Surface.Main, Glyph.Plus), Button("Подписки", Sources, Surface.Secondary, Glyph.Server),
                 Button("Перенос по QR", Pair, Surface.Secondary, Glyph.Signal));
+            if (live != null)
+                Note("Сейчас действуют прежние назначения. Изменения применятся при следующем подключении. Задержка измеряется внутри туннеля.", Theme.Amber);
             search = Input("Поиск по названию, стране или подписке");
             favorites = Check("Только избранные", false);
             list = Append(new ListBox
@@ -110,7 +138,10 @@ namespace RelativeProxy
         /// </summary>
         void Reload()
         {
+            var before = data?.Revision;
             data = UserSettings.Load();
+            if (before != null && data.Revision != before)
+                saved(data);
             Filter();
         }
 
@@ -168,7 +199,7 @@ namespace RelativeProxy
         {
             if (Expired(c))
                 return "Истёк доступ";
-            if (!checks.TryGetValue(c.Id, out var reading))
+            if (!(live ?? checks).TryGetValue(c.Id, out var reading))
                 return "Не проверено";
             string result = reading.Available ? reading.Milliseconds + " мс" : "Нет ответа";
             if (!full)
@@ -268,11 +299,15 @@ namespace RelativeProxy
         /// <param name="c">Запись сервера в пределах одного источника.</param>
         void Manual(ConnectionRecord c)
         {
-            using (var dialog = new NewProfileWindow(UserSettings.List(), c?.Server.Proxy() ?? draft,
-                c == null ? null : new ProfileSlot(c.Slot, c.Name)))
+            using (var dialog = new NewProfileWindow(data, c, live != null))
             {
                 if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
                 {
+                    if (dialog.Login != null)
+                    {
+                        login(dialog.Login, dialog.Remember);
+                        return;
+                    }
                     if (c != null)
                         checks.Remove(c.Id);
                     Reload();
@@ -281,19 +316,9 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Передать только явно совместимые записи в прежний клиент телефона.
+        /// Согласовать состав и версию пакета до создания временного сервера в локальной сети.
         /// </summary>
-        void Pair()
-        {
-            var slots = UserSettings.List();
-            var active = slots.FirstOrDefault(x => x.Id == data.Active?.Slot);
-            if (data.Subscriptions.Count > 0 && !Prompt.Ask(FindForm(), "Совместимый перенос",
-                "Эта версия QR передаёт ручные HTTP/HTTPS-профили и простые правила. Подписки останутся на ПК.",
-                "Продолжить"))
-                return;
-            using (var dialog = new PairWindow(slots, active, data.LegacyPlan()))
-                dialog.ShowDialog(FindForm());
-        }
+        void Pair() => TransferWindow.Show(FindForm(), data);
 
         /// <summary>
         /// Изменить только отметку выбранной строки.
@@ -306,6 +331,7 @@ namespace RelativeProxy
             next.Connections.Single(i => i.Id == c.Id).Favorite = !c.Favorite;
             UserSettings.Save(next);
             data = next;
+            saved(data);
             Filter();
         }
 
@@ -334,8 +360,12 @@ namespace RelativeProxy
                 if (resume?.Checked == true)
                     foreach (var group in next.AllGroups.Where(g => g.Target == "active"))
                         group.Paused = false;
+                if ((data.ActiveId != c.Id || data.Single != next.Single || resume?.Checked == true) &&
+                    !RouteReview.Confirm(FindForm(), data, next, null, live != null))
+                    return;
                 UserSettings.Save(next);
                 data = next;
+                saved(data);
                 chosen();
             }
         }
@@ -415,6 +445,13 @@ namespace RelativeProxy
         /// <param name="all">Проверить весь отфильтрованный список вместо одной строки.</param>
         async void Measure(bool all)
         {
+            if (live != null)
+            {
+                list.Invalidate();
+                Describe();
+                Prompt.Tell(FindForm(), "Проверка внутри туннеля", "Выходы работающих групп проверяются автоматически. Для сравнения остальных серверов отключите туннель.");
+                return;
+            }
             var items = all ? list.Items.Cast<ConnectionRecord>().ToArray() : new[] { list.SelectedItem as ConnectionRecord };
             var blocked = TrafficStorage.Closed(data);
             if (items.Any(c => c != null && blocked.Contains(c.Id)))

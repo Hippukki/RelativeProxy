@@ -182,7 +182,11 @@ class Scanner : Activity(), SurfaceHolder.Callback {
         if (buffer == null || worker.isShutdown || !reading.compareAndSet(false, true)) return
         worker.execute {
             val text = runCatching { decode(buffer, size) }.getOrNull()
-            if (text == null || !text.startsWith("RP1|") || text.length > 128) {
+            if (
+                text == null ||
+                    (!text.startsWith("RP1|") && !text.startsWith("RP2|")) ||
+                    text.length > 128
+            ) {
                 reading.set(false)
                 return@execute
             }

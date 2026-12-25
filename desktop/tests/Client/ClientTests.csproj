@@ -1,0 +1,38 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../EngineApi.props" />
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <StartupObject>RelativeProxy.ClientScenarios</StartupObject>
+    <AssemblyName>ClientTests</AssemblyName>
+    <RootNamespace>RelativeProxy</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <LangVersion>7.3</LangVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ApplicationIcon>../../src/relative.ico</ApplicationIcon>
+    <AppConfig>../../src/App.config</AppConfig>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <Compile Include="*.cs" />
+    <!-- Сборка настоящих страниц с настройками и трафиком только в памяти. -->
+    <Compile Include="../../src/**/*.cs" Exclude="../../src/Storage/UserSettings.cs;../../src/Storage/TrafficStorage.cs" />
+    <EmbeddedResource Include="../../src/mark.png" LogicalName="RelativeProxy.mark.png" />
+    <EmbeddedResource Include="../../../shared/catalog/services.json" LogicalName="RelativeProxy.services.json" />
+    <EmbeddedResource Include="../../extension/flags.png" LogicalName="RelativeProxy.flags.png" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Security" />
+    <Reference Include="zxing"><HintPath>../../zxing.dll</HintPath><Private>true</Private></Reference>
+  </ItemGroup>
+</Project>

@@ -13,11 +13,6 @@ namespace RelativeProxy
     internal sealed partial class MainWindow
     {
         /// <summary>
-        /// Выбранный план маршрутов.
-        /// </summary>
-        TrafficPlan plan = TrafficPlan.All;
-
-        /// <summary>
         /// Сохранённые подключения и назначения текущей версии данных.
         /// </summary>
         ClientSettings settings;
@@ -38,39 +33,17 @@ namespace RelativeProxy
         bool refreshing;
 
         /// <summary>
-        /// Признак подключения с управляемыми выходами вместо ручного ввода в старой форме.
-        /// </summary>
-        bool Managed => settings != null && (!settings.LegacyRoutes ||
-            settings.Rest.Target == "direct" && settings.Groups.All(g => g.Target == "direct") ||
-            settings.ActiveId != null && settings.Active?.Manual != true);
-
-        /// <summary>
-        /// Запись текущего профиля.
-        /// </summary>
-        ProfileSlot selected;
-
-        /// <summary>
-        /// Признак ошибки чтения маршрутов.
+        /// При ошибке чтения не разрешать запись поверх прежних данных.
         /// </summary>
         bool routesUnavailable;
 
         /// <summary>
-        /// Кнопка управления профилями.
-        /// </summary>
-        readonly AppButton profiles;
-
-        /// <summary>
-        /// Кнопка редактора маршрутов.
-        /// </summary>
-        readonly AppButton routes;
-
-        /// <summary>
-        /// Подменю выбора профиля в трее.
+        /// Список ручных профилей для быстрого выбора в трее.
         /// </summary>
         readonly ToolStripMenuItem trayProfiles;
 
         /// <summary>
-        /// Загрузить сохранённый профиль и маршруты.
+        /// Загрузить проверенные настройки либо предложить повтор при ошибке хранилища.
         /// </summary>
         void LoadSettings()
         {
@@ -78,89 +51,185 @@ namespace RelativeProxy
             {
                 settings = UserSettings.Load();
                 routesUnavailable = false;
-                try { plan = settings.LegacyPlan(); }
-                catch (DisplayError) when (Managed) { plan = TrafficPlan.All; }
-                var active = settings.Active;
-                selected = null;
-                saved = null;
-                usingSavedLogin = false;
-                if (active != null && active.Manual)
-                {
-                    selected = new ProfileSlot(active.Slot, active.Name);
-                    saved = active.Server.Proxy();
-                    UseSaved();
-                }
-                else
-                {
-                    host.Clear();
-                    port.Clear();
-                    user.Clear();
-                    pass.Clear();
-                }
             }
             catch
             {
                 routesUnavailable = true;
                 journal.Add(EventId.SettingsUnavailable);
-                SetStatus("ERROR", "Настройки недоступны", "Проверьте хранилище Windows и повторите запуск. Данные не перезаписаны.");
+                SetStatus("ERROR", "Настройки недоступны", "Проверьте хранилище Windows. Данные не перезаписаны. Нажмите «Повторить».");
             }
         }
 
         /// <summary>
-        /// Переключиться на сохранённый профиль.
+        /// Сменить активный ручной профиль из меню в трее.
         /// </summary>
-        /// <param name="slot">Запись профиля в хранилище Windows.</param>
+        /// <param name="slot">Выбранная ячейка ручного профиля.</param>
         void SelectProfile(ProfileSlot slot)
         {
-            if (isBusy || !Enabled)
+            if (isBusy || !Enabled || routesUnavailable)
                 return;
-            var old = selected;
             try
             {
                 UserSettings.Select(slot);
                 LoadSettings();
-                RefreshButtons();
-                if (!needsRecovery)
+                Navigate(DesktopPage.Home);
+                if (!needsRecovery && !routesUnavailable)
                     SetStatus("OFF", "Профиль выбран", slot.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
             }
-            catch (Exception e)
-            {
-                selected = old;
-                ShowWindow();
-                Warn(Session.SafeMessage(e));
-            }
+            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
         }
 
         /// <summary>
-        /// Открыть управление профилями и применить выбор.
+        /// Открыть доступные подключения.
         /// </summary>
-        void ShowProfiles()
+        void ShowProfiles() => Navigate(DesktopPage.Connections);
+
+        /// <summary>
+        /// Открыть сохранённые правила и исключения.
+        /// </summary>
+        void ShowRoutes() => Navigate(DesktopPage.Routes);
+
+        /// <summary>
+        /// Открыть расход и лимиты.
+        /// </summary>
+        void ShowTraffic() => Navigate(DesktopPage.Traffic);
+
+        /// <summary>
+        /// Открыть раздел, освобождая отменяемые проверки предыдущего списка.
+        /// </summary>
+        /// <param name="target">Нужный раздел окна.</param>
+        /// <param name="reload">Пересоздать страницу при изменении состояния сеанса.</param>
+        void Navigate(DesktopPage target, bool reload = false)
         {
-            if (isBusy)
+            if (routesUnavailable && target != DesktopPage.Home)
+            {
+                RetrySettings();
+                if (routesUnavailable)
+                    return;
+            }
+            if (!reload && section == target && page != null)
+            {
+                RefreshButtons();
                 return;
+            }
+            SuspendLayout();
             try
             {
-                Profile draft = null;
-                if (!usingSavedLogin)
-                    try
-                    {
-                        draft = ReadInput();
-                    }
-                    catch (DisplayError) { }
-                using (var dialog = new ProfilesWindow(draft))
-                    dialog.ShowDialog(this);
-                if (settings?.Revision != UserSettings.Load().Revision)
-                    LoadSettings();
-                if (!needsRecovery && !routesUnavailable)
-                    SetStatus("OFF", "Отключено", settings?.Active == null ? "Выберите подключение." :
-                        settings.Active.Name + " · Нажмите «Подключить».");
+                PageColumn next;
+                switch (target)
+                {
+                    case DesktopPage.Connections:
+                        next = new ConnectionsPage(scale, OnSettingsSaved, () => Navigate(DesktopPage.Home),
+                            ConnectLogin, session == null ? null : checks);
+                        break;
+                    case DesktopPage.Routes:
+                        next = new RoutesPage(scale, settings, session != null, checks, exits, observed, OnSettingsSaved);
+                        break;
+                    case DesktopPage.Traffic:
+                        next = new TrafficPage(scale, settings, session != null, OnSettingsSaved);
+                        break;
+                    default:
+                        next = overview;
+                        break;
+                }
+                if (page != overview)
+                    page?.Dispose();
+                section = target;
+                page = next;
+                if (page != overview)
+                {
+                    page.TabIndex = 7;
+                    Controls.Add(page);
+                }
+                banner.Visible = connect.Visible = overview.Visible = page == overview;
+                for (int i = 0; i < navigation.Length; i++)
+                    navigation[i].Style = i == (int)target ? Surface.ChoiceOn : Surface.Bare;
                 RefreshButtons();
+                if (page == overview)
+                    connect.Focus();
+                else
+                    page.SelectNextControl(null, true, true, true, false);
             }
             catch (Exception ex)
             {
-                journal.Add(EventId.CredentialReadFailed);
+                journal.Error(ex);
                 Warn(Session.SafeMessage(ex));
             }
+            finally { ResumeLayout(true); }
+        }
+
+        /// <summary>
+        /// Повторно прочитать настройки без сброса файла.
+        /// </summary>
+        void RetrySettings()
+        {
+            LoadSettings();
+            if (!routesUnavailable && !needsRecovery)
+                SetStatus("OFF", "Отключено", "Настройки доступны. Нажмите «Подключить» для запуска.");
+            RefreshButtons();
+        }
+
+        /// <summary>
+        /// Показать прогноз по действующим правилам и последнее наблюдение.
+        /// </summary>
+        void Verify()
+        {
+            if (routesUnavailable || settings == null)
+                return;
+            try
+            {
+                var match = RouteInspector.Show(this, runningSettings ?? settings, null, session != null, checks, exits, observed);
+                if (match != null)
+                    OpenGroup(match.Id);
+            }
+            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+        }
+
+        /// <summary>
+        /// Найти сохранённую группу по ключу из активной конфигурации.
+        /// </summary>
+        /// <param name="id">Внутренний идентификатор профиля.</param>
+        void OpenGroup(string id)
+        {
+            ShowRoutes();
+            if (page is RoutesPage routes)
+                routes.Open(id);
+        }
+
+        /// <summary>
+        /// Принять новую ревизию, сохранив работающий сеанс до переподключения.
+        /// </summary>
+        /// <param name="data">Проверенный снимок настроек.</param>
+        void OnSettingsSaved(ClientSettings data)
+        {
+            settings = data;
+            pendingSettings = session != null;
+            if (!pendingSettings && !needsRecovery)
+                SetStatus("OFF", "Отключено", data.Active == null ? "Правила сохранены. Сейчас работает обычная сеть." :
+                    "Выбран профиль «" + data.Active.Name + "». Сейчас работает обычная сеть.");
+            RefreshButtons();
+        }
+
+        /// <summary>
+        /// Согласовать доступность действий с состоянием сессии и хранилища.
+        /// </summary>
+        void RefreshNavigation()
+        {
+            trayProfiles.Enabled = !isBusy && !routesUnavailable;
+            verify.Enabled = settings != null && !routesUnavailable;
+            RefreshOverview(true);
+        }
+
+        /// <summary>
+        /// Обновить наблюдения только на видимом обзоре.
+        /// </summary>
+        /// <param name="force">Обновить сразу, без ожидания таймера.</param>
+        void RefreshOverview(bool force = false)
+        {
+            if (section != DesktopPage.Home || !force && !Visible)
+                return;
+            overview.UpdateState(routesUnavailable ? null : runningSettings ?? settings, checks, exits, capped,
+                pendingSettings, trafficUnavailable, session != null, force);
         }
 
         /// <summary>
@@ -169,7 +238,7 @@ namespace RelativeProxy
         /// </summary>
         async void CheckSubscriptions()
         {
-            if (refreshing || settings == null || isBusy || !Enabled || routesUnavailable)
+            if (refreshing || section != DesktopPage.Home || settings == null || isBusy || !Enabled || routesUnavailable)
                 return;
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (now < nextRefresh)
@@ -193,7 +262,7 @@ namespace RelativeProxy
                         next = SubscriptionChange.Failure(previous, source.Id, ex is DisplayError ?
                             ex.Message : "Обновление не удалось. Повторите проверку позже.", now);
                     }
-                    if (IsDisposed || !Enabled || isBusy || settings != previous)
+                    if (IsDisposed || !Enabled || isBusy || section != DesktopPage.Home || settings != previous)
                         return;
                     UserSettings.Save(next);
                     settings = next;
@@ -224,7 +293,7 @@ namespace RelativeProxy
                 {
                     var option = new ToolStripMenuItem(entry.Name.Replace("&", "&&"))
                     {
-                        Checked = usingSavedLogin && entry.Id == selected?.Id,
+                        Checked = entry.Id == settings?.Active?.Slot,
                         BackColor = Theme.Box,
                         ForeColor = Theme.Text
                     };
@@ -253,10 +322,10 @@ namespace RelativeProxy
             {
                 UserSettings.Save(runningSettings);
                 settings = runningSettings;
-                var entry = settings.Active;
-                selected = new ProfileSlot(entry.Slot, entry.Name);
-                saved = entry.Server.Proxy();
-                UseSaved();
+                if (page != overview)
+                    Navigate(section, true);
+                else
+                    RefreshButtons();
             }
             catch
             {
@@ -265,145 +334,5 @@ namespace RelativeProxy
             }
         }
 
-        /// <summary>
-        /// Заполнить форму сохранёнными данными и скрыть пароль.
-        /// </summary>
-        void UseSaved()
-        {
-            usingSavedLogin = true;
-            SetScheme(saved.Scheme == "https");
-            host.Text = saved.Host;
-            port.Text = saved.Port.ToString();
-            user.Text = saved.User;
-            pass.UseSystemPasswordChar = true;
-            pass.Text = "••••••••";
-            remember.Checked = true;
-            RefreshButtons();
-        }
-
-        /// <summary>
-        /// Подготовить поля к замене данных входа.
-        /// </summary>
-        void EditProfile()
-        {
-            usingSavedLogin = false;
-            user.Clear();
-            pass.Clear();
-            remember.Checked = false;
-            secret.Reveal(false);
-            RefreshButtons();
-            user.Focus();
-        }
-
-        /// <summary>
-        /// Удалить выбранный профиль после подтверждения.
-        /// </summary>
-        void Forget()
-        {
-            if (isBusy || saved == null)
-                return;
-            if (!Prompt.Ask(this, "Удалить сохранённый вход?", "Адрес, логин и пароль будут удалены из диспетчера учётных данных Windows. Для следующего входа понадобятся данные прокси.",
-                "Удалить", Notice.Error))
-                return;
-            try
-            {
-                UserSettings.Forget(selected);
-                settings = UserSettings.Load();
-                if (UserSettings.CleanupFailed)
-                    Warn("Windows не удалила старую запись из диспетчера учётных данных. Проверьте раздел RelativeProxy/Desktop.");
-                selected = null;
-                saved = null;
-                EditProfile();
-                host.Clear();
-                port.Clear();
-                SetStatus("OFF", "Запись удалена", "Вход удалён из диспетчера учётных данных Windows.");
-            }
-            catch
-            {
-                journal.Add(EventId.CredentialDeleteFailed);
-                Warn("Не удалось удалить сохранённый вход.");
-            }
-        }
-
-        /// <summary>
-        /// Получить настройки текущего подключения.
-        /// </summary>
-        /// <returns>Сохранённый профиль или проверенные данные формы.</returns>
-        Profile ReadInput()
-        {
-            if (usingSavedLogin)
-                return saved;
-            return new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
-        }
-
-        /// <summary>
-        /// Открыть редактор и применить сохранённый план.
-        /// </summary>
-        void ShowRoutes()
-        {
-            try
-            {
-                if (settings == null || routesUnavailable)
-                {
-                    Warn("Не удалось загрузить сохранённые настройки. Проверьте хранилище Windows.");
-                    return;
-                }
-                using (var dialog = new GroupListWindow(UserSettings.Load(), session != null, checks, exits, observed,
-                    OnRoutesSaved))
-                    dialog.ShowDialog(this);
-            }
-            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
-        }
-
-        /// <summary>
-        /// Отделить сохранённую конфигурацию от работающей до явного переподключения.
-        /// </summary>
-        /// <param name="data">Снимок после проверки и записи.</param>
-        void OnRoutesSaved(ClientSettings data)
-        {
-            pendingSettings = session != null;
-            if (!pendingSettings)
-            {
-                LoadSettings();
-                if (!needsRecovery)
-                    SetStatus("OFF", "Маршруты сохранены", "Групп · " + data.Groups.Count + ". Применятся при подключении.");
-            }
-            RefreshButtons();
-        }
-
-        /// <summary>
-        /// Открыть локальные данные без переключения сессии.
-        /// </summary>
-        void ShowTraffic()
-        {
-            try
-            {
-                using (var dialog = new EditorWindow("Трафик", "Закрыть", 740, 788))
-                {
-                    if (trafficUnavailable)
-                        dialog.Body.Note("Архив не записан полностью. Проверьте доступ к диску.", Theme.Amber);
-                    dialog.Body.Append(new TrafficPage(dialog.Body.ScaleFactor, UserSettings.Load(),
-                        session != null, OnRoutesSaved), trafficUnavailable ? 530 : 575);
-                    dialog.ShowDialog(this);
-                }
-            }
-            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
-        }
-
-        /// <summary>
-        /// Обновить кнопки профилей и маршрутов и передать план браузеру.
-        /// </summary>
-        void RefreshNavigation()
-        {
-            profiles.Enabled = trayProfiles.Enabled = !isBusy;
-            string label = settings?.Active == null ? "Подключения" : "Подключения  ·  " + settings.Active.Name;
-            profiles.Text = label.Length > 30 ? label.Substring(0, 29) + "…" : label;
-            Hint(profiles, isBusy ? "Для смены профиля отключите туннель" : label + "  ·  Добавить или выбрать сервер");
-            routes.Text = routesUnavailable ? "Маршруты  ·  Проверьте настройки" : pendingSettings ?
-                "Маршруты · Есть изменения" : Managed ? "Маршруты · " + settings.Groups.Count + " групп" :
-                "Маршруты  ·  " + plan.Label;
-            Hint(routes, isBusy ? "Посмотреть активные правила" : "Списки приложений и сайтов для прокси и прямого доступа");
-            region.Plan = settings?.Single == true ? TrafficPlan.All : plan;
-        }
     }
 }

@@ -45,8 +45,7 @@ internal fun Main.renderProfiles(body: LinearLayout) =
                 }
             }
         }
-        val search =
-            field("Серверы и прокси", "Поиск по названию или стране", connectionSearch, 128)
+        val search = field("Серверы и прокси", "Название, страна", connectionSearch, 128)
         val only =
             add(
                 CheckBox(this@renderProfiles).apply {
@@ -74,9 +73,11 @@ internal fun Main.renderProfiles(body: LinearLayout) =
                 val current = c.id == data.activeId
                 val title = (if (current) "✓  " else "") + (if (c.favorite) "★  " else "") + c.name
                 val country = c.country?.let { Status(countryCode = it).countryWithFlag }
-                val measurement = connectionChecks[c.id] ?: Tunnel.state.checks[c.id]
+                val measurement =
+                    if (Tunnel.state.running) Tunnel.state.checks[c.id] else connectionChecks[c.id]
                 val status =
                     when {
+                        c.id in Tunnel.state.capped -> "Остановлено по лимиту"
                         sources[c.source]?.expired(System.currentTimeMillis() / 1000) == true ->
                             "Истёк доступ"
                         measurement == null -> "Не проверено"
@@ -127,6 +128,7 @@ internal fun Main.renderProfiles(body: LinearLayout) =
             connectionPage = 0
             refresh()
         }
+        refreshProfiles = ::refresh
         refresh()
     }
 

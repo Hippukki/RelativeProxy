@@ -10,6 +10,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -28,6 +29,9 @@ class Tunnel : VpnService() {
     companion object {
         /** Действие остановки VPN. */
         const val STOP = "app.relativeproxy.STOP"
+
+        /** Переход на экран подтверждения отключения из плитки и уведомления. */
+        const val REVIEW_STOP = "app.relativeproxy.REVIEW_STOP"
 
         /** Идентификатор канала уведомлений. */
         private const val CHANNEL = "vpn"
@@ -85,15 +89,15 @@ class Tunnel : VpnService() {
                 result(reading)
             }
 
-        /**
-         * Запустить службу или отправить ей команду остановки.
-         *
-         * @param context Контекст вызывающего компонента.
-         */
-        fun toggle(context: Context) {
-            val intent = Intent(context, Tunnel::class.java)
-            if (state.running) context.startService(intent.setAction(STOP))
-            else context.startForegroundService(intent)
+        /** Запросить подключение ровно один раз, не отменяя уже работающий VPN. */
+        fun start(context: Context) {
+            if (!state.running) context.startForegroundService(Intent(context, Tunnel::class.java))
+        }
+
+        /** Отправить подтверждённое отключение без риска случайно запустить VPN. */
+        fun stop(context: Context) {
+            if (state.running)
+                context.startService(Intent(context, Tunnel::class.java).setAction(STOP))
         }
     }
 
@@ -124,6 +128,9 @@ class Tunnel : VpnService() {
     /** Признак начатой остановки службы. */
     @Volatile private var closing = false
 
+    /** Неприменённые исключения из-за отсутствующих на устройстве приложений. */
+    @Volatile private var inactiveExclusions: Set<String> = emptySet()
+
     /** Физическая сеть для передачи трафика VPN. */
     @Volatile private var underlying: Network? = null
 
@@ -142,10 +149,10 @@ class Tunnel : VpnService() {
                 PendingIntent.FLAG_IMMUTABLE,
             )
         val stop =
-            PendingIntent.getService(
+            PendingIntent.getActivity(
                 this,
                 1,
-                Intent(this, Tunnel::class.java).setAction(STOP),
+                Intent(this, Main::class.java).setAction(REVIEW_STOP),
                 PendingIntent.FLAG_IMMUTABLE,
             )
         return Notification.Builder(this, CHANNEL)
@@ -153,6 +160,7 @@ class Tunnel : VpnService() {
             .setContentTitle("Relative Proxy")
             .setContentText(text)
             .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
             .setContentIntent(content)
             .setCategory(Notification.CATEGORY_SERVICE)
@@ -165,13 +173,26 @@ class Tunnel : VpnService() {
      *
      * @param status Новое состояние сеанса.
      */
-    private fun publish(status: Status) {
-        if (closing && status.running) return
+    private fun publish(value: Status) {
+        if (closing && value.running) return
+        val status = systemState(value)
+        if (state == status) return
         state = status
         if (status.running)
             getSystemService(NotificationManager::class.java).notify(7, notification(status.title))
         TileService.requestListeningState(this, ComponentName(this, Quick::class.java))
     }
+
+    /**
+     * Запрашивать системную политику в активной службе, в том числе после её изменения в Android.
+     */
+    private fun systemState(status: Status): Status =
+        if (!status.running) status
+        else
+            status.copy(
+                lockdown = runCatching { isLockdownEnabled }.getOrNull(),
+                inactiveExclusions = inactiveExclusions,
+            )
 
     /**
      * Обработать команду запуска или остановки.
@@ -359,6 +380,16 @@ class Tunnel : VpnService() {
                         PendingIntent.FLAG_IMMUTABLE,
                     )
                 )
+        val missing = mutableSetOf<String>()
+        for (excluded in snapshot?.excludedApps.orEmpty()) {
+            require(excluded != packageName)
+            try {
+                builder.addDisallowedApplication(excluded)
+            } catch (_: PackageManager.NameNotFoundException) {
+                missing.add(excluded)
+            }
+        }
+        inactiveExclusions = missing
         underlying?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
         val descriptor = builder.establish() ?: error("VPN")
         tunnel?.close()
@@ -428,10 +459,9 @@ class Tunnel : VpnService() {
                 else current
             if (state.capped != next.capped && next.capped.isNotEmpty())
                 journal.warning("TrafficStopped")
-            if (state != next) {
-                publish(next)
-                meter?.totals()
-            }
+            val previous = state
+            publish(next)
+            if (state != previous) meter?.totals()
             schedule(1)
         } catch (e: Exception) {
             journal.error("ControlFailed", e)

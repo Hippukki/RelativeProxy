@@ -77,8 +77,9 @@ internal fun Main.verifyRoute(sample: RouteGroup? = null) {
             }
         if (app in snapshot.excludedApps) {
             output.text = "Вне системного VPN"
-            reason.text =
-                "Приложение исключено из VPN. При системной блокировке обычная сеть может быть недоступна."
+            reason.text = "Приложение исключено из VPN. " + Tunnel.state.exclusionNotice()
+            output.setTextColor(if (Tunnel.state.lockdown == true) Rose else Mint)
+            estimate.text = "Расход вне VPN не учитывается."
             observed.text = "Исключённые приложения не наблюдаются."
             return
         }

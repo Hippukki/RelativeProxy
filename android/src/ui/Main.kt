@@ -104,6 +104,15 @@ class Main : Activity() {
     /** Планировщик обновлений в потоке интерфейса. */
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    /** Позиция прокрутки текущего раздела до обновления сетевого статуса. */
+    private var contentScroll: ScrollView? = null
+
+    /** Обновление строк без замены активного поля поиска. */
+    internal var refreshProfiles: (() -> Unit)? = null
+
+    /** Обновление остатков пакетов без пересоздания экрана. */
+    internal var refreshBudgets: (() -> Unit)? = null
+
     /** Названия доступных приложений по имени пакета. */
     internal val installed by lazy {
         packageManager
@@ -123,7 +132,8 @@ class Main : Activity() {
                 val status = Tunnel.state
                 val now = System.currentTimeMillis() / 1000
                 if (
-                    !refreshing &&
+                    page == HOME_PAGE &&
+                        !refreshing &&
                         !status.running &&
                         !vaultUnavailable &&
                         hasWindowFocus() &&
@@ -136,10 +146,8 @@ class Main : Activity() {
                         checkSubscription(due, true)
                     }
                 }
-                if (last != status) {
-                    last = status
-                    render()
-                }
+                if (last != status) updateStatus(status)
+                if (status.running) refreshBudgets?.invoke()
                 val meter = Tunnel.meter
                 if (meter != null)
                     counter?.text =
@@ -147,6 +155,28 @@ class Main : Activity() {
                 mainHandler.postDelayed(this, 800)
             }
         }
+
+    /** Обновлять только разделы, в которых изменились показываемые данные. */
+    private fun updateStatus(status: Status) {
+        val previous = last
+        last = status
+        if (previous.running != status.running) connectionChecks.clear()
+        if (vaultUnavailable) return
+        when (page) {
+            HOME_PAGE -> render(preservePosition = previous.running == status.running)
+            PROFILES_PAGE -> refreshProfiles?.invoke()
+            ROUTES_PAGE ->
+                if (
+                    previous.selections != status.selections ||
+                        previous.running != status.running ||
+                        previous.lockdown != status.lockdown
+                )
+                    render(preservePosition = true)
+            TRAFFIC_PAGE ->
+                if (previous.capped != status.capped || previous.running != status.running)
+                    render(preservePosition = true)
+        }
+    }
 
     /**
      * Подобрать размерность счётчика трафика.
@@ -172,7 +202,13 @@ class Main : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         page = state?.getInt("page") ?: HOME_PAGE
-        if (intent.getBooleanExtra("showTraffic", false)) page = TRAFFIC_PAGE
+        if (state == null && intent.getBooleanExtra("showTraffic", false)) page = TRAFFIC_PAGE
+        if (Build.VERSION.SDK_INT >= 33)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT
+            ) {
+                if (page == HOME_PAGE) finish() else navigate(HOME_PAGE)
+            }
         try {
             data = Vault.load(this)
         } catch (e: Exception) {
@@ -180,12 +216,14 @@ class Main : Activity() {
             vaultUnavailable = true
         }
         render()
+        if (state == null && intent.action == Tunnel.REVIEW_STOP) confirmDisconnect()
     }
 
     /** Открыть расход из уведомления в уже запущенном приложении. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getBooleanExtra("showTraffic", false)) navigate(TRAFFIC_PAGE)
+        if (intent.action == Tunnel.REVIEW_STOP) confirmDisconnect()
     }
 
     /**
@@ -216,9 +254,25 @@ class Main : Activity() {
         super.onDestroy()
     }
 
+    /** Подтверждение из приложения, уведомления и системной плитки относится к одному сеансу. */
+    internal fun confirmDisconnect() {
+        if (!Tunnel.state.running) return
+        val expected = Tunnel.snapshot
+        confirm(
+            "Отключить VPN?",
+            "Все маршруты остановятся. Без системной блокировки приложения вернутся к обычной сети. " +
+                "При включённой блокировке соединений без VPN доступ может пропасть.",
+            "Отключить",
+        ) {
+            if (expected === Tunnel.snapshot) Tunnel.stop(this)
+            else say("Состояние VPN изменилось. Проверьте текущий сеанс.")
+        }
+    }
+
     /** Вернуться на главный экран или выйти из окна. */
+    @Deprecated("Системный вызов для Android 10–12")
     override fun onBackPressed() {
-        if (page != HOME_PAGE) navigate(HOME_PAGE) else super.onBackPressed()
+        if (page != HOME_PAGE) navigate(HOME_PAGE) else finish()
     }
 
     /**
@@ -284,20 +338,26 @@ class Main : Activity() {
     }
 
     /** Построить текущий экран с учётом доступности хранилища. */
-    private fun render() {
+    private fun render(preservePosition: Boolean = false) {
+        val previousOffset = if (preservePosition) contentScroll?.scrollY ?: 0 else 0
+        refreshProfiles = null
+        refreshBudgets = null
+        last = Tunnel.state
         val root = FrameLayout(this)
         insets(root)
-        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+        val container = column()
         root.addView(
-            scroll,
+            container,
             FrameLayout.LayoutParams(
                 minOf(resources.displayMetrics.widthPixels, dp(600)),
                 Full,
                 Gravity.CENTER_HORIZONTAL,
             ),
         )
+        val scroll = container.add(ScrollView(this), h = 0, weight = 1f)
+        contentScroll = scroll
         val body = column()
-        body.setPadding(dp(19), dp(14), dp(19), dp(32))
+        body.setPadding(dp(16), dp(10), dp(16), dp(18))
         scroll.addView(body)
         renderHeader(body)
         counter = null
@@ -310,7 +370,9 @@ class Main : Activity() {
                 TRAFFIC_PAGE -> renderTraffic(body)
                 else -> counter = renderHome(body)
             }
+        if (!vaultUnavailable) navigation(container, page)
         setContentView(root)
+        if (previousOffset > 0) scroll.post { scroll.scrollTo(0, previousOffset) }
     }
 
     /**
@@ -323,32 +385,14 @@ class Main : Activity() {
         if (page == HOME_PAGE) {
             header.add(ImageView(this).apply { setImageResource(R.drawable.mark) }, dp(32), dp(32))
             header.add(label("Relative Proxy", 21, Text, true), 0, left = 10, weight = 1f)
-            header.add(
-                button("•••", false, Mint) { options() }
-                    .apply { contentDescription = "Настройки и справка" },
-                dp(48),
-            )
         } else {
-            header.add(
-                button("‹") { navigate(HOME_PAGE) }.apply { contentDescription = "Назад" },
-                dp(48),
-            )
-            header.add(
-                label(
-                    when (page) {
-                        PROFILES_PAGE -> "Подключения"
-                        TRAFFIC_PAGE -> "Трафик"
-                        else -> "Маршруты"
-                    },
-                    23,
-                    Text,
-                    true,
-                ),
-                0,
-                left = 14,
-                weight = 1f,
-            )
+            header.add(label(sectionNames[page], 23, Text, true), 0, weight = 1f)
         }
+        header.add(
+            button("•••", false, Mint) { options() }
+                .apply { contentDescription = "Настройки и справка" },
+            dp(48),
+        )
     }
 
     /**
@@ -422,7 +466,7 @@ class Main : Activity() {
                     2 ->
                         info(
                             "Подключение и данные",
-                            "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. Прямые подключения используют IP вашей сети. Системные DNS-запросы идут через прокси к Cloudflare по HTTPS.\n\nРаз в минуту приложение проверяет IP и страну выхода через 1.1.1.1. Пинг показывает время TCP-подключения к прокси. Счётчики учитывают весь туннель.\n\nПрофили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
+                            "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. Прямые подключения используют IP вашей сети. Для DNS и проверок используется Cloudflare.\n\nКаждый выход проверяется отдельно. Задержка включает проверочный HTTPS-запрос через выбранный сервер. Статистика не видит передачи исключённых из VPN приложений.\n\nПрофили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
                         )
                     3 -> openJournal()
                     else -> about()
@@ -438,7 +482,7 @@ class Main : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Relative Proxy $version")
                 .setMessage(
-                    "Клиент HTTP- и HTTPS-прокси для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или переносите профили с ПК по QR-коду.\n\n" +
+                    "Клиент прокси и VPN для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или переносите профили с ПК по QR-коду.\n\n" +
                         "© 2026 Hippukki. Программу можно изменять и распространять по GNU GPL версии 3 или более поздней. Гарантии не предоставляются.\n\n" +
                         "Сетевой модуль — sing-box 1.14.10 (GPLv3+).\nСканер QR-кодов — ZXing (Apache 2.0)."
                 )
@@ -482,7 +526,10 @@ class Main : Activity() {
     /** Показать параметры подключения и запросить разрешения. */
     internal fun beginConnection() {
         val profile = data.current
-        if (profile == null && !data.managed) return
+        if (profile == null && (!data.managed || data.single)) {
+            navigate(PROFILES_PAGE)
+            return
+        }
         val unresolved = data.groups.sumOf { g -> g.items.count { it.kind == "windows" } }
         if (
             data.single &&
@@ -493,13 +540,29 @@ class Main : Activity() {
             say("Подписка истекла. Обновите её или выберите другое подключение.")
             return
         }
+        val plan = SessionPlan(data)
+        val stopped =
+            plan.routes
+                .filter { it.servers.isEmpty() && !it.allowDirect }
+                .map { route -> plan.groups.first { it.id == route.id }.name }
         val text =
             "Android создаст локальный VPN. Используется " +
                 (if (data.single) profile?.server?.description ?: "выбранный профиль"
                 else "маршрутизация по правилам") +
                 ". Для проверки выходов и DNS применяется Cloudflare. HTTP-прокси передают только TCP." +
-                (if (SessionPlan(data).servers.values.any { it.scheme == "http" })
+                (if (stopped.isNotEmpty())
+                    "\n\nНет разрешённого выхода. Остановятся маршруты · " +
+                        stopped.joinToString() +
+                        "."
+                else "") +
+                (if (plan.servers.values.any { it.scheme == "http" })
                     "\n\nHTTP передаёт логин и пароль прокси без шифрования."
+                else "") +
+                (if (data.excludedApps.isNotEmpty())
+                    "\n\nВне системного VPN · " +
+                        data.excludedApps.joinToString { installed[it] ?: it } +
+                        ". " +
+                        Tunnel.state.exclusionNotice()
                 else "") +
                 (if (unresolved > 0)
                     "\n\nНеактивных правил Windows — " +
@@ -528,7 +591,7 @@ class Main : Activity() {
     private fun prepareVpn() {
         val permissionIntent = VpnService.prepare(this)
         if (permissionIntent == null) {
-            if (!Tunnel.state.running) Tunnel.toggle(this)
+            if (!Tunnel.state.running) Tunnel.start(this)
         } else startActivityForResult(permissionIntent, REQUEST_VPN)
     }
 
@@ -574,7 +637,7 @@ class Main : Activity() {
             if (request == REQUEST_VPN) journal.warning("PermissionDenied")
             return
         }
-        if (request == REQUEST_VPN && !Tunnel.state.running) Tunnel.toggle(this)
+        if (request == REQUEST_VPN && !Tunnel.state.running) Tunnel.start(this)
         if (request == REQUEST_SCAN) intent?.getStringExtra("qr")?.let(importer::receive)
         if (request == REQUEST_CATALOG) intent?.data?.let(::importCatalog)
     }

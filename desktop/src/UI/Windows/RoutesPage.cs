@@ -82,7 +82,6 @@ namespace RelativeProxy
             ClearPage();
             var catalog = ServiceCatalog.Read(data.Catalog);
             Row(Button("Добавить", () => Edit(null), Surface.Main, Glyph.Plus),
-                Button("Проверить маршрут", () => Verify(), Surface.Secondary, Glyph.Pulse),
                 Button("Каталог", () => Catalog(catalog), Surface.Secondary, Glyph.Apps));
             if (data.Single)
             {
@@ -110,7 +109,8 @@ namespace RelativeProxy
                         var next = data.Copy();
                         next.Groups.RemoveAll(item => item.Id == g.Id);
                         Apply(next, null);
-                    }, Surface.Danger, Glyph.Remove));
+                    }, Surface.Bare, Glyph.Remove));
+                    actions[actions.Count - 1].ForeColor = Theme.Rose;
                 }
                 Row(actions.ToArray());
             }
@@ -123,6 +123,19 @@ namespace RelativeProxy
                 }, Surface.Secondary, Glyph.Undo));
             Note("Сначала применяется «Всегда напрямую», затем самый точный домен, обычное правило программы и общий маршрут. При неизвестном приложении защищённый трафик может быть остановлен.");
             ResumeLayout(true);
+        }
+
+        /// <summary>
+        /// Перейти с обзора к актуальной версии конкретного назначения.
+        /// </summary>
+        /// <param name="id">Ключ открываемой группы.</param>
+        public void Open(string id)
+        {
+            var group = data.AllGroups.FirstOrDefault(g => g.Id == id);
+            if (group == null)
+                Prompt.Tell(FindForm(), "Маршрут изменился", "Группа была удалена. Текущий сеанс использует прежние правила до отключения.");
+            else
+                Edit(group);
         }
 
         /// <summary>
