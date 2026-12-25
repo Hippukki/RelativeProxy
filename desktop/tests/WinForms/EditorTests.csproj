@@ -40,6 +40,7 @@
     <Compile Include="../../src/UI/Controls/Theme.cs" />
     <Compile Include="../../src/UI/Controls/Surface.cs" />
     <Compile Include="../../src/UI/Controls/Glyph.cs" />
+    <Compile Include="../../src/UI/Controls/GlyphPainter.cs" />
     <Compile Include="../../src/UI/Controls/AppButton.cs" />
     <Compile Include="../../src/UI/Controls/AppWindow.cs" />
     <Compile Include="../../src/UI/Controls/ServerField.cs" />
