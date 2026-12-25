@@ -4,7 +4,7 @@
 
 **[Скачать последний выпуск](https://github.com/Hippukki/RelativeProxy/releases/latest)** · Установщик и переносимая версия Windows, расширение Chrome, APK для ARM64 и x86_64. В каждом выпуске есть файл `SHA256SUMS.txt` для проверки загрузок.
 
-[Windows](desktop/README.md) · [Chrome](desktop/extension/README.md) · [Android](android/README.md) · [Сборка и тесты](DEVELOPMENT.md)
+[Windows](desktop/README.md) · [Chrome](desktop/extension/README.md) · [Android](android/README.md) · [Проверки](.github/workflows/checks.yml)
 
 <p align="center">
   <img src="desktop/docs/desktop.png" width="43%" alt="Windows. Состояние туннеля, внешний IP, страна и пинг">
@@ -57,7 +57,7 @@
 
 ## Разработка
 
-[Структура проекта и запуск тестов](DEVELOPMENT.md) · [Сетевой модуль Windows](desktop/docs/network.md) · [Формат обмена с Android](android/docs/transfer.md)
+[Сборка Windows](desktop/docs/build.md) · [Сборка Android](android/docs/build.md) · [Сетевой модуль Windows](desktop/docs/network.md) · [Формат обмена с Android](android/docs/transfer.md)
 
 ## Лицензия
 

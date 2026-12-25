@@ -14,7 +14,7 @@
 
 ## Проверки
 
-Сначала соберите клиент и тестовые проекты по [инструкции](../DEVELOPMENT.md). На Windows из корня проекта выполните
+Сначала соберите [клиент Windows](../desktop/docs/build.md) и [тестовые проекты](../.github/workflows/checks.yml). На Windows из корня проекта выполните
 
 ~~~powershell
 python desktop/tests/managed_loopback.py desktop/engine/sing-box.exe --net48
