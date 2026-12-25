@@ -9,16 +9,16 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <title>Relative Proxy · Проверка маршрутов</title>
+    <title>Relative Proxy · Как работают маршруты</title>
     <link rel="stylesheet" href="demo.css" />
   </head>
   <body>
-    <header><strong>Relative Proxy</strong><span>Проверка маршрутов · Демонстрационные данные</span></header>
-    <nav aria-label="Сценарии">
-      <button data-step="0">04 · Страна</button>
-      <button data-step="1">05 · Три выхода</button>
-      <button data-step="2">08 · Отказ и возврат</button>
-      <button data-step="6">10 · Лимит</button>
+    <header><strong>Relative Proxy</strong><span>Пример на вымышленных данных</span></header>
+    <nav aria-label="Разделы примера">
+      <button data-step="0">Выбор страны</button>
+      <button data-step="1">Три выхода</button>
+      <button data-step="2">Смена сервера</button>
+      <button data-step="6">Лимит прокси</button>
     </nav>
     <main>
       <article>
@@ -26,7 +26,7 @@
           <div id="part"></div>
           <h1 id="title"></h1>
           <p id="description"></p>
-          <p id="source"></p>
+          <p id="tip"></p>
         </div>
         <div class="controls">
           <button id="back">← Назад</button>
@@ -36,8 +36,8 @@
       <figure id="screens" aria-label="Снимки интерфейса"></figure>
     </main>
     <footer>
-      <span>Используйте клавиши ← и →. Для увеличения откройте снимок в новой вкладке.</span>
-      <a href="../acceptance.md">Все 15 сценариев</a>
+      <span>Используйте клавиши ← и →. Нажмите на снимок, чтобы увеличить его.</span>
+      <a href="../routes.md">Настройка маршрутов</a>
     </footer>
     <script src="demo.js"></script>
   </body>

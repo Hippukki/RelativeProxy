@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
+/** @file Локальный просмотр примера без запросов к провайдерам и подключения к сети. */
 "use strict";
+
+/** Снимок при работе всех трёх направлений. */
 const desktop = "../../desktop/docs/desktop.png";
-const phases = [
+
+/** Состояния клиентов со снимками и доступными описаниями. */
+const screens = [
   {
-    scenario: "04",
+    section: "country",
     title: "Одна страна для двух сервисов",
-    text: "В группе «Видео» меняем закрепление с Германии на Финляндию. Выбор действует сразу для YouTube и Twitch. Рабочий прокси остаётся прежним.",
-    proof:
-      "Редактор Android на эмуляторе. На первом снимке настройки до изменения, на втором — после одного сохранения.",
+    text: "На телефоне меняем закрепление группы «Видео» с Германии на Финляндию. Выбор действует сразу для YouTube и Twitch.",
+    tip: "Рабочий прокси остаётся прежним. Настройки компьютера и телефона независимы.",
     layout: "pair",
     images: [
       ["germany.png", "Видео через Германию"],
@@ -17,99 +21,116 @@ const phases = [
     ],
   },
   {
-    scenario: "05",
+    section: "routes",
     title: "У каждого направления свой выход",
-    text: "На ПК для видео разрешены оба сервера. Проверяем три назначения одновременно. Видео использует VPN, рабочие запросы идут через прокси, банк — напрямую. В пакете осталось 7,6 ГБ.",
-    proof:
-      "Обзор Windows с вымышленными измерениями. Независимость передач проверена отдельно через локальные приёмники sing-box.",
-    images: [[desktop, "Видео через Франкфурт, работа через прокси, банк напрямую"]],
+    text: "В Windows для видео разрешены обе страны. Сейчас выбран Франкфурт. Рабочие запросы идут через прокси, банк — напрямую.",
+    tip: "Откройте нужную группу, чтобы узнать внешний IP и время последнего ответа.",
+    images: [[desktop, "Видео через VPN, работа через прокси, банк напрямую"]],
   },
   {
-    scenario: "08",
+    section: "failover",
     title: "Первый сервер отключился",
-    text: "У видео теперь Хельсинки. Открытая трансляция может прерваться, но новое соединение получает только разрешённый выход. У остальных групп адреса прежние.",
-    proof:
-      "WinForms с тестовыми событиями. На сетевом стенде проверен разрыв старого потока и повторное подключение.",
-    images: [["backup.png", "Видео через резервный сервер в Хельсинки"]],
+    text: "У видео теперь Хельсинки. Новое соединение получает только разрешённый выход. У остальных групп адреса прежние.",
+    tip: "Переход может прервать трансляцию. Если плеер не возобновил передачу, откройте видео заново.",
+    images: [["backup.png", "Видео через разрешённый сервер в Хельсинки"]],
   },
   {
-    scenario: "08",
+    section: "failover",
     title: "Оба сервера недоступны",
-    text: "Передача видео остановлена. Платный профиль не входит в эту группу. Его остаток не изменился. Банк и работа продолжают использовать свои выходы.",
-    proof:
-      "Тестовый отказ двух серверов. Запрещённый выбор платного профиля отклоняется также на уровне ядра.",
-    images: [["stopped.png", "Частичная недоступность группы Видео"]],
+    text: "Остановлена только группа «Видео». Платный профиль не входит в её список замен. В пакете по-прежнему 7,6 ГБ.",
+    tip: "Проверьте доступность серверов, закрепление страны и срок подписки.",
+    images: [["stopped.png", "Часть маршрутов недоступна"]],
   },
   {
-    scenario: "08",
-    title: "Chrome убирает прежний регион",
-    text: "На отдельном примере сайта видно, какой маршрут выбран и почему. После остановки группы расширение перестаёт выдавать координаты и снимает регион страницы.",
-    proof:
-      "Chrome for Testing, локальный домен и тестовые сообщения Desktop. Проверены заголовки и параметры реальной вкладки.",
+    section: "failover",
+    title: "Chrome снимает прежний регион",
+    text: "В другой вкладке через VPN выбраны Нидерланды. После остановки группы расширение снимает регион страницы и перестаёт выдавать координаты выхода.",
+    tip: "Окно расширения показывает прогноз по домену документа. У встроенного плеера может быть другой адрес.",
     layout: "browser",
     images: [
-      ["../../desktop/extension/docs/desktop-route.png", "Регион включён для тестового сайта"],
-      ["chrome-blocked.png", "Сайт остановлен, прежний регион удалён"],
+      ["../../desktop/extension/docs/desktop-route.png", "Подтверждённый регион сайта"],
+      ["chrome-blocked.png", "Маршрут остановлен, прежний регион снят"],
     ],
   },
   {
-    scenario: "08",
+    section: "failover",
     title: "Связь восстановлена",
-    text: "Франкфурт снова отвечает. Группа «Видео» доступна без правки правил и перезапуска всех направлений. Уже прерванный поток нужно открыть заново.",
-    proof:
-      "После восстановления форма вернулась к исходному состоянию. Сетевой тест подтвердил передачу через первый сервер.",
-    images: [[desktop, "Возврат к исходным назначениям"]],
+    text: "Франкфурт снова отвечает. Новые соединения группы «Видео» получают разрешённый выход.",
+    tip: "Не нужно править настройки каждого сервиса или перезапускать остальные направления.",
+    images: [[desktop, "Восстановлены исходные назначения"]],
   },
   {
-    scenario: "10",
+    section: "budget",
     title: "Израсходовано 80% пакета",
-    text: "Рабочие передачи достигли 8 ГБ из 10. Уведомление формируется один раз за период. Уровень расхода на устройстве может отличаться от расчёта поставщика.",
-    proof:
-      "Реальный счётчик с тестовыми приращениями. Проверены повторное открытие истории и отсутствие повторного сообщения.",
+    text: "Рабочие передачи достигли 8 ГБ из 10. Уведомление появляется один раз за период.",
+    tip: "Устройство и поставщик могут учитывать расход по-разному. При необходимости оставьте запас.",
     images: [["warning.png", "Предупреждение при 8 ГБ"]],
   },
   {
-    scenario: "10",
+    section: "budget",
     title: "Рабочий выход приостановлен",
-    text: "При достижении 10 ГБ закрываются текущие и новые соединения через платный профиль. Видео и банк остаются доступны. В новом периоде профиль будет проверен снова.",
-    proof:
-      "На стенде два соединения закрылись при малом тестовом лимите. Проверено восстановление в следующем расчётном месяце.",
+    text: "После достижения 10 ГБ закрываются текущие и новые соединения через платный профиль. Видео и банк остаются доступны.",
+    tip: "В начале нового расчётного периода клиент снова проверит профиль.",
     images: [["limit.png", "Остановлена только работа, лимит исчерпан"]],
   },
 ];
+
+/**
+ * Получить элемент страницы.
+ * @param {string} id Идентификатор элемента.
+ * @returns {HTMLElement} Узел локальной страницы.
+ */
 const byId = (id) => document.getElementById(id);
+
+/** Кнопки перехода к первому экрану каждого раздела. */
 const tabs = [...document.querySelectorAll("nav button")];
+
+/** Индекс открытого экрана. */
 let position = 0;
-/** Показать выбранный шаг без сетевых обращений. */
+
+/**
+ * Добавить ссылку для просмотра снимка в исходном размере.
+ * @param {string[]} item Путь и текстовая альтернатива.
+ * @returns {HTMLAnchorElement} Ссылка с изображением.
+ */
+function picture([source, description]) {
+  const link = document.createElement("a");
+  link.href = source;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  const image = new Image();
+  image.src = source;
+  image.alt = description;
+  link.append(image);
+  return link;
+}
+
+/**
+ * Перейти к выбранному экрану, сохраняя видимую отметку раздела.
+ * @param {number} index Номер экрана с нуля.
+ */
 function show(index) {
-  position = Math.max(0, Math.min(phases.length - 1, index));
-  const step = phases[position];
-  byId("part").textContent =
-    "Сценарий " + step.scenario + " · Шаг " + (position + 1) + " из " + phases.length;
+  position = Math.max(0, Math.min(screens.length - 1, index));
+  const step = screens[position];
+  byId("part").textContent = "Шаг " + (position + 1) + " из " + screens.length;
   byId("title").textContent = step.title;
   byId("description").textContent = step.text;
-  byId("source").textContent = step.proof;
+  byId("tip").textContent = step.tip;
   byId("back").disabled = position === 0;
-  byId("next").textContent = position === phases.length - 1 ? "К началу" : "Далее →";
+  byId("next").textContent = position === screens.length - 1 ? "К началу" : "Далее →";
   for (const tab of tabs) {
-    if (phases[Number(tab.dataset.step)].scenario === step.scenario) tab.setAttribute("aria-current", "step");
+    if (screens[Number(tab.dataset.step)].section === step.section) tab.setAttribute("aria-current", "step");
     else tab.removeAttribute("aria-current");
   }
-  const screens = byId("screens");
-  screens.dataset.layout = step.layout || "single";
-  screens.replaceChildren(
-    ...step.images.map(([source, description]) => {
-      const image = new Image();
-      image.src = source;
-      image.alt = description;
-      return image;
-    }),
-  );
+  const gallery = byId("screens");
+  gallery.dataset.layout = step.layout || "single";
+  gallery.replaceChildren(...step.images.map(picture));
 }
 tabs.forEach((tab) => (tab.onclick = () => show(Number(tab.dataset.step))));
 byId("back").onclick = () => show(position - 1);
-byId("next").onclick = () => show((position + 1) % phases.length);
+byId("next").onclick = () => show((position + 1) % screens.length);
 document.addEventListener("keydown", (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === "ArrowRight") show(position + 1);
   if (event.key === "ArrowLeft") show(position - 1);
 });

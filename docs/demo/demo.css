@@ -6,9 +6,9 @@
   font:
     16px/1.5 "Segoe UI",
     sans-serif;
-  background: #0c121e;
-  color: #f2f6ff;
-  --mint: #40eec5;
+  background: #0c1320;
+  color: #f3f7ff;
+  --mint: #51e5c4;
   --border: #2e4055;
 }
 * {
@@ -41,7 +41,7 @@ header span {
 }
 button {
   border: 1px solid var(--border);
-  background: #151f2f;
+  background: #131e2e;
   border-radius: 12px;
   min-height: 44px;
   padding: 10px 18px;
@@ -52,7 +52,8 @@ button {
 button:hover {
   border-color: var(--mint);
 }
-button:focus-visible {
+button:focus-visible,
+a:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
@@ -87,7 +88,7 @@ h1 {
 p {
   color: #cedbea;
 }
-#source {
+#tip {
   padding: 16px 0;
   border-top: 1px solid var(--border);
   color: #a7bcd1;
@@ -107,17 +108,23 @@ figure {
   gap: 16px;
   flex-wrap: wrap;
 }
+figure a {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+}
 img {
+  display: block;
   width: 100%;
   height: auto;
   border-radius: 12px;
   border: 1px solid var(--border);
   object-fit: contain;
 }
-figure[data-layout="pair"] img {
+figure[data-layout="pair"] a {
   width: min(47%, 34vh);
 }
-figure[data-layout="browser"] img {
+figure[data-layout="browser"] a {
   width: min(47%, 398px);
 }
 footer {
@@ -150,13 +157,13 @@ a {
   figure {
     gap: 8px;
   }
-  #source {
+  #tip {
     margin: 12px 0;
     padding: 12px 0 0;
   }
 }
 @media (max-width: 520px) {
-  figure[data-layout] img {
+  figure[data-layout] a {
     width: 100%;
   }
 }
