@@ -63,7 +63,7 @@ namespace RelativeProxy
                         var route = plan.Routes.Single(r => r.Id == selected.Id);
                         exits.TryGetValue(route.Id, out var previous);
                         var choice = plan.Choose(route, running ? checks.ToDictionary(p => p.Key, p => p.Value.Milliseconds) : null,
-                            previous, null, DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                            previous, TrafficStorage.Closed(data), DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
                             running ? checks.ToDictionary(p => p.Key, p => p.Value.Exit?.Country) : null);
                         var id = choice.Selected;
                         bool poolForecast = !running && selected.Target == "pool" && choice.Alternatives.Length > 0;

@@ -298,6 +298,18 @@ namespace RelativeProxy
         /// <summary>
         /// Список серверов обновлён.
         /// </summary>
-        SubscriptionUpdated
+        SubscriptionUpdated,
+        /// <summary>
+        /// Достигнут заданный порог предупреждения.
+        /// </summary>
+        TrafficWarning,
+        /// <summary>
+        /// Платное подключение остановлено.
+        /// </summary>
+        TrafficStopped,
+        /// <summary>
+        /// Не удалось получить или сохранить статистику устройства.
+        /// </summary>
+        TrafficUnavailable
     }
 }

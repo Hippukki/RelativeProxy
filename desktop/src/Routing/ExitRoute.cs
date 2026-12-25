@@ -50,6 +50,11 @@ namespace RelativeProxy
         public readonly bool AlwaysDirect;
 
         /// <summary>
+        /// Сохранить выбор прокси для неизвестной программы в маршрутах прежнего формата.
+        /// </summary>
+        public readonly bool LegacyFallback;
+
+        /// <summary>
         /// Нормализованные домены вместе с поддоменами.
         /// </summary>
         public readonly string[] Domains;
@@ -90,13 +95,16 @@ namespace RelativeProxy
         /// <param name="domains">Нормализованные домены вместе с поддоменами.</param>
         /// <param name="applications">Имена исполняемых файлов без пути.</param>
         /// <param name="alwaysDirect">Признак исключения приложения с приоритетом выше доменов.</param>
+        /// <param name="legacyFallback">Применять старое правило неизвестного процесса.</param>
         public ExitRoute(string id, IEnumerable<string> servers, bool allowDirect = false,
-            IEnumerable<string> domains = null, IEnumerable<string> applications = null, bool alwaysDirect = false)
+            IEnumerable<string> domains = null, IEnumerable<string> applications = null, bool alwaysDirect = false,
+            bool legacyFallback = false)
         {
             Id = Token(id);
             Servers = servers.Select(Token).Distinct().ToArray();
             AllowDirect = allowDirect;
             AlwaysDirect = alwaysDirect;
+            LegacyFallback = legacyFallback;
             Domains = (domains ?? Array.Empty<string>()).Select(RouteEntry.Domain).Distinct().ToArray();
             Applications = (applications ?? Array.Empty<string>()).Select(RouteEntry.AppName).Distinct().ToArray();
             if ((alwaysDirect && (!DirectOnly || Domains.Length != 0)) ||

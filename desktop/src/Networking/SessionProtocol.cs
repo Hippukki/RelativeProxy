@@ -27,9 +27,14 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="pipe">Проверенный именованный канал.</param>
         /// <param name="settings">Применяемый снимок устройства.</param>
-        public static void WriteSettings(Stream pipe, ClientSettings settings)
+        /// <param name="budgets">Расход текущих периодов до запуска.</param>
+        public static void WriteSettings(Stream pipe, ClientSettings settings, TrafficSeed[] budgets = null)
         {
-            var packet = SettingsCodec.Write(SessionPlan.ForWorker(settings));
+            var packet = SettingsCodec.Write(new WorkerFrame
+            {
+                Settings = SessionPlan.ForWorker(settings),
+                Budgets = budgets ?? Array.Empty<TrafficSeed>()
+            });
             try
             {
                 using (var writer = new BinaryWriter(pipe, Encoding.UTF8, true))
@@ -75,7 +80,7 @@ namespace RelativeProxy
         /// <param name="plan">Восстановленный план.</param>
         /// <returns>Истина после чтения обоих блоков целиком.</returns>
         public static bool TryReadSettings(Stream pipe, out Profile profile, out TrafficPlan plan) =>
-            TryReadSettings(pipe, out profile, out plan, out var settings) && settings == null;
+            TryReadSettings(pipe, out profile, out plan, out var settings, out _) && settings == null;
 
         /// <summary>
         /// Выбрать формат канала по первому слову и проверить все данные в сетевом процессе.
@@ -84,9 +89,12 @@ namespace RelativeProxy
         /// <param name="profile">Прежний профиль или отсутствие значения в новом формате.</param>
         /// <param name="plan">Прежний план маршрутов.</param>
         /// <param name="settings">Версионированные настройки нескольких выходов.</param>
+        /// <param name="budgets">Значения накопленного расхода при старте.</param>
         /// <returns>Истина после чтения пакета целиком.</returns>
-        public static bool TryReadSettings(Stream pipe, out Profile profile, out TrafficPlan plan, out ClientSettings settings)
+        public static bool TryReadSettings(Stream pipe, out Profile profile, out TrafficPlan plan, out ClientSettings settings,
+            out TrafficSeed[] budgets)
         {
+            budgets = Array.Empty<TrafficSeed>();
             profile = null;
             plan = null;
             settings = null;
@@ -103,7 +111,11 @@ namespace RelativeProxy
                     {
                         if (packet.Length != size)
                             return false;
-                        settings = SettingsCodec.Read<ClientSettings>(packet);
+                        var frame = SettingsCodec.Read<WorkerFrame>(packet);
+                        if (frame?.Settings == null || frame.Budgets == null || frame.Budgets.Length > ClientSettings.MaxConnections)
+                            return false;
+                        settings = frame.Settings;
+                        budgets = frame.Budgets;
                         settings.Validate();
                         return true;
                     }

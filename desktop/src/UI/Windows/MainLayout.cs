@@ -74,6 +74,9 @@ namespace RelativeProxy
             contentLeft = Px(start);
             contentRight = Px(start + content);
             logs.SetBounds(WindowButtonLeft - Px(123), (Px(TitleHeight) - Px(38)) / 2, Px(114), Px(38));
+            int trafficWidth = width < 720 ? 42 : 115;
+            traffic.Text = width < 720 ? "" : "Трафик";
+            traffic.SetBounds(logs.Left - Px(trafficWidth + 4), logs.Top, Px(trafficWidth), logs.Height);
 
             int x, w, y, h, bottom;
             if (wide)
@@ -187,7 +190,7 @@ namespace RelativeProxy
                 TextRenderer.DrawText(g, "Relative Proxy", face, new Rectangle(titleX, middle - Px(20), width + Px(6), Px(40)),
                     Theme.Text, Theme.Row);
                 int versionX = titleX + width + Px(12);
-                if (versionX + Px(60) < logs.Left)
+                if (versionX + Px(60) < traffic.Left)
                     Theme.Write(g, "v" + typeof(MainWindow).Assembly.GetName().Version.ToString(3), new Rectangle(versionX, middle - Px(18), Px(60), Px(39)), Theme.Hint, 13 * scale);
             }
             if (Managed)

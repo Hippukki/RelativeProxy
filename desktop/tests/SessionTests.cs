@@ -36,18 +36,19 @@ internal partial class Runner
         snapshot.Connections.Add(vpn);
         snapshot.ActiveId = vpn.Id;
         using var v2 = new MemoryStream();
-        SessionProtocol.WriteSettings(v2, snapshot);
+        SessionProtocol.WriteSettings(v2, snapshot, new[] { new TrafficSeed { Profile = vpn.Id, Period = 20261201, Used = 8000000000 } });
         v2.WriteByte(SessionProtocol.Stop);
         var packet = v2.ToArray();
         var text = Encoding.UTF8.GetString(packet);
         Check(!text.Contains("hidden-token") && !text.Contains(originalProfile.Password),
             "Worker never receives subscription URL or credentials of unused servers");
         v2.Position = 0;
-        Check(SessionProtocol.TryReadSettings(v2, out _, out _, out var applied) &&
+        Check(SessionProtocol.TryReadSettings(v2, out _, out _, out var applied, out var budgets) &&
             applied.Active.Server.Scheme == "hysteria2" && applied.Connections.Count == 1, "Managed settings through worker pipe");
         Check(SessionProtocol.ReadStop(v2) == SessionProtocol.Stop, "Control after managed settings");
+        Check(budgets.Single().Used == 8000000000L, "64-bit budget independent of settings");
         using var shortPacket = new MemoryStream(packet, 0, packet.Length - 2);
-        Check(!SessionProtocol.TryReadSettings(shortPacket, out _, out _, out _), "Truncated managed frame");
+        Check(!SessionProtocol.TryReadSettings(shortPacket, out _, out _, out _, out _), "Truncated managed frame");
         var live = new SessionPlan(applied);
         Check(live.Routes.Any(r => r.DirectOnly) && live.Routes.Any(r => r.Servers.Contains(vpn.Id)),
             "Previous rules follow selected subscription server");

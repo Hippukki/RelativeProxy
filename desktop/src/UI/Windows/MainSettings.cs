@@ -40,13 +40,9 @@ namespace RelativeProxy
         /// <summary>
         /// Признак подключения с управляемыми выходами вместо ручного ввода в старой форме.
         /// </summary>
-        bool Managed => settings != null && (settings.Single ||
+        bool Managed => settings != null && (!settings.LegacyRoutes ||
             settings.Rest.Target == "direct" && settings.Groups.All(g => g.Target == "direct") ||
-            settings.Groups.Sum(g => g.Items.Count) > TrafficPlan.Limit ||
-            settings.ActiveId != null && settings.Active?.Manual != true ||
-            settings.Groups.Any(g => g.Id != "v1-proxy" && g.Id != "v1-direct") ||
-            settings.AllGroups.Any(g => g.Paused || g.AlwaysDirect || g.Failure != "stop" ||
-                g.Target == "profile" || g.Target == "pool" || g.Items.Any(m => m.Kind == "service")));
+            settings.ActiveId != null && settings.Active?.Manual != true);
 
         /// <summary>
         /// Запись текущего профиля.
@@ -248,26 +244,25 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Сохранить подтверждённые данные входа.
+        /// Сохранить только профиль, для которого ядро подтвердило выход в интернет.
         /// </summary>
-        /// <param name="p">Профиль подключения.</param>
-        void SaveLogin(Profile p)
+        void SaveLogin()
         {
-            var slot = selected;
-            if (slot == null)
+            saveLoginOnSuccess = false;
+            try
             {
-                var profiles = UserSettings.List();
-                var label = profiles.Length == 0 ? "Основной" : p.Host.Length <= 28 ? p.Host : "Прокси";
-                int index = 2;
-                while (profiles.Any(x => x.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))
-                    label = "Профиль " + index++;
-                slot = ProfileSlot.Create(profiles, label);
+                UserSettings.Save(runningSettings);
+                settings = runningSettings;
+                var entry = settings.Active;
+                selected = new ProfileSlot(entry.Slot, entry.Name);
+                saved = entry.Server.Proxy();
+                UseSaved();
             }
-            UserSettings.Save(p, slot, select: true);
-            settings = UserSettings.Load();
-            selected = slot;
-            saved = p;
-            UseSaved();
+            catch
+            {
+                journal.Add(EventId.CredentialSaveFailed);
+                Warn("Вход выполнен. Windows не удалось сохранить данные.");
+            }
         }
 
         /// <summary>
@@ -374,6 +369,25 @@ namespace RelativeProxy
                     SetStatus("OFF", "Маршруты сохранены", "Групп · " + data.Groups.Count + ". Применятся при подключении.");
             }
             RefreshButtons();
+        }
+
+        /// <summary>
+        /// Открыть локальные данные без переключения сессии.
+        /// </summary>
+        void ShowTraffic()
+        {
+            try
+            {
+                using (var dialog = new EditorWindow("Трафик", "Закрыть", 740, 788))
+                {
+                    if (trafficUnavailable)
+                        dialog.Body.Note("Архив не записан полностью. Проверьте доступ к диску.", Theme.Amber);
+                    dialog.Body.Append(new TrafficPage(dialog.Body.ScaleFactor, UserSettings.Load(),
+                        session != null, OnRoutesSaved), trafficUnavailable ? 530 : 575);
+                    dialog.ShowDialog(this);
+                }
+            }
+            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
         }
 
         /// <summary>

@@ -16,9 +16,10 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="plan">Проверенные назначения сеанса.</param>
         /// <param name="ports">Порты и временные ключи текущего запуска.</param>
+        /// <param name="budgets">Данные расчётных периодов защищённых профилей.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Получатель безопасных сообщений о состоянии.</param>
-        static void RunManaged(SessionPlan plan, EnginePorts ports, Task<int> stop, Action<string, string> report)
+        static void RunManaged(SessionPlan plan, EnginePorts ports, TrafficSeed[] budgets, Task<int> stop, Action<string, string> report)
         {
             try
             {
@@ -35,7 +36,7 @@ namespace RelativeProxy
                     using (var cancel = new CancellationTokenSource())
                     {
                         report("STARTING", "Проверяем каждый выход отдельно…");
-                        var runtime = new ManagedRuntime(plan, ports, api, report);
+                        var runtime = new ManagedRuntime(plan, ports, api, report, budgets);
                         var monitor = Task.Run(() => runtime.Run(cancel.Token));
                         try
                         {

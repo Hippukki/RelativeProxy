@@ -126,10 +126,11 @@ namespace RelativeProxy
         /// Запустить одну защищённую сессию для всех групп.
         /// </summary>
         /// <param name="settings">Применяемая конфигурация.</param>
+        /// <param name="budgets">Состояние пакетов на момент подключения.</param>
         /// <param name="report">Получатель состояний и диагностики.</param>
-        public void Run(ClientSettings settings, Action<string, string> report)
+        public void Run(ClientSettings settings, TrafficSeed[] budgets, Action<string, string> report)
         {
-            Run(pipe => SessionProtocol.WriteSettings(pipe, settings), report);
+            Run(pipe => SessionProtocol.WriteSettings(pipe, settings, budgets), report);
         }
 
         /// <summary>
@@ -200,7 +201,7 @@ namespace RelativeProxy
                 using (var parent = Process.GetProcessById(pid))
                     if (!string.Equals(parent.MainModule.FileName, Exe, StringComparison.OrdinalIgnoreCase))
                         return 4;
-                if (!SessionProtocol.TryReadSettings(pipe, out var profile, out var plan, out var settings))
+                if (!SessionProtocol.TryReadSettings(pipe, out var profile, out var plan, out var settings, out var budgets))
                     return 5;
 
                 using (var output = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
@@ -211,7 +212,7 @@ namespace RelativeProxy
                             output.WriteLine(code + "|" + msg);
                     };
                     var stop = Task.Run(() => SessionProtocol.ReadStop(pipe));
-                    return RunWorker(profile, plan, settings, stop, say);
+                    return RunWorker(profile, plan, settings, budgets, stop, say);
                 }
             }
         }
@@ -222,10 +223,12 @@ namespace RelativeProxy
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
         /// <param name="settings">Снимок для управляемого сеанса или отсутствие для старого профиля.</param>
+        /// <param name="budgets">Начальное состояние локальных лимитов.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         /// <returns>Ноль при штатной остановке, иначе код сбоя.</returns>
-        static int RunWorker(Profile profile, TrafficPlan plan, ClientSettings settings, Task<int> stop, Action<string, string> report)
+        static int RunWorker(Profile profile, TrafficPlan plan, ClientSettings settings, TrafficSeed[] budgets,
+            Task<int> stop, Action<string, string> report)
         {
             bool armed = false;
             try
@@ -259,7 +262,7 @@ namespace RelativeProxy
                         Guard.Arm(ip, profile.Port);
                     armed = true;
                     if (managed != null)
-                        RunManaged(managed, ports, stop, report);
+                        RunManaged(managed, ports, budgets, stop, report);
                     else
                         RunProtected(profile, ip, plan, stop, report);
                     if (stop.Result != SessionProtocol.Stop)

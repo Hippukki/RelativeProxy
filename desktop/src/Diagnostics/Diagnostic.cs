@@ -200,6 +200,9 @@ namespace RelativeProxy
                     case EventId.AlreadyRunning:
                     case EventId.SettingsUnavailable:
                     case EventId.SubscriptionFailed:
+                    case EventId.TrafficWarning:
+                    case EventId.TrafficStopped:
+                    case EventId.TrafficUnavailable:
                         return "WARNING";
                     default:
                         return "ERROR";

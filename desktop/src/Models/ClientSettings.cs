@@ -115,6 +115,46 @@ namespace RelativeProxy
         public IEnumerable<RouteGroup> AllGroups => Groups.Concat(new[] { Rest });
 
         /// <summary>
+        /// Правила прежних двух списков без новых назначений, приостановки и резервов.
+        /// </summary>
+        public bool LegacyRoutes => !Single && Groups.Sum(g => g.Items.Count) <= TrafficPlan.Limit &&
+            Groups.All(g => g.Id == "v1-proxy" && g.Target == "active" || g.Id == "v1-direct" && g.Target == "direct") &&
+            AllGroups.All(g => !g.Paused && !g.AlwaysDirect && g.Failure == "stop" &&
+                (g.Target == "active" || g.Target == "direct") && g.Items.All(m => m.Kind != "service"));
+
+        /// <summary>
+        /// Создать снимок для подключения без записи реквизитов на диск.
+        /// Замена старого входа сохраняет привязку к расходу даже при разовом использовании.
+        /// </summary>
+        /// <param name="login">Введённые реквизиты подключения.</param>
+        /// <param name="slot">Существующая ячейка или отсутствие для нового входа.</param>
+        /// <param name="remember">Подготовить ячейку для записи после успешной проверки.</param>
+        /// <returns>Отдельные настройки запуска с тем же номером ревизии.</returns>
+        public ClientSettings WithLogin(Profile login, ProfileSlot slot, bool remember)
+        {
+            var next = Copy();
+            if (slot == null && remember)
+            {
+                var slots = next.Connections.Where(c => c.Manual).Select(c => new ProfileSlot(c.Slot, c.Name)).ToArray();
+                var label = slots.Length == 0 ? "Основной" : "Прокси";
+                int index = 2;
+                while (slots.Any(x => x.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))
+                    label = "Профиль " + index++;
+                slot = ProfileSlot.Create(slots, label);
+            }
+            if (slot == null)
+            {
+                var temporary = new ConnectionRecord { Name = "Разовое подключение", Server = new ServerSpec(login) };
+                next.Connections.Add(temporary);
+                next.ActiveId = temporary.Id;
+            }
+            else
+                next.ActiveId = next.Put(slot, login).Id;
+            next.Validate();
+            return next;
+        }
+
+        /// <summary>
         /// Создать независимый ключ, не содержащий адреса, реквизитов и имени.
         /// </summary>
         /// <returns>Уникальный ключ в шестнадцатеричном виде.</returns>
