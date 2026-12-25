@@ -316,19 +316,9 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Передать только явно совместимые записи в прежний клиент телефона.
+        /// Согласовать состав и версию пакета до создания временного сервера в локальной сети.
         /// </summary>
-        void Pair()
-        {
-            var slots = UserSettings.List();
-            var active = slots.FirstOrDefault(x => x.Id == data.Active?.Slot);
-            if (data.Subscriptions.Count > 0 && !Prompt.Ask(FindForm(), "Совместимый перенос",
-                "Эта версия QR передаёт ручные HTTP/HTTPS-профили и простые правила. Подписки останутся на ПК.",
-                "Продолжить"))
-                return;
-            using (var dialog = new PairWindow(slots, active, data.LegacyPlan()))
-                dialog.ShowDialog(FindForm());
-        }
+        void Pair() => TransferWindow.Show(FindForm(), data);
 
         /// <summary>
         /// Изменить только отметку выбранной строки.

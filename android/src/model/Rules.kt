@@ -72,6 +72,9 @@ private val knownApps =
         "teams.exe" to "com.microsoft.teams",
     )
 
+/** Предложить известный пакет Android для имени программы Windows. */
+internal fun suggestedPackage(executable: String): String? = knownApps[executable.lowercase()]
+
 /**
  * Сопоставить импортированные программы с установленными приложениями.
  *
@@ -84,7 +87,7 @@ fun Rules.mapped(installed: Set<String>): Rules {
         items =
             items.map { r ->
                 if (r.kind != "windows") return@map r
-                val pkg = knownApps[r.name.lowercase()]
+                val pkg = suggestedPackage(r.name)
                 if (pkg != null && pkg in installed && used.add(pkg)) Rule("android", pkg, r.proxy)
                 else r
             }

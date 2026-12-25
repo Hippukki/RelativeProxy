@@ -132,7 +132,8 @@ namespace RelativeProxy
         /// Открыть локальный порт и подготовить одноразовый QR-код.
         /// </summary>
         /// <param name="lan">Сеть для приёма соединений.</param>
-        public PairServer(PairNetwork lan)
+        /// <param name="extended">Выдать приглашение RP2 только для расширенного набора.</param>
+        public PairServer(PairNetwork lan, bool extended = false)
         {
             network = lan;
             certificate = Identity();
@@ -142,7 +143,7 @@ namespace RelativeProxy
                 listener.ExclusiveAddressUse = true;
                 listener.Start(3);
                 using (var hash = SHA256.Create())
-                    Qr = "RP1|" + lan.IP + "|" + ((IPEndPoint)listener.LocalEndpoint).Port + "|" +
+                    Qr = (extended ? "RP2|" : "RP1|") + lan.IP + "|" + ((IPEndPoint)listener.LocalEndpoint).Port + "|" +
                         Convert.ToBase64String(hash.ComputeHash(certificate.RawData)) + "|" + Convert.ToBase64String(ticket);
                 clock.Start();
                 timer = new Timer(_ => Dispose(), null, 120000, Timeout.Infinite);

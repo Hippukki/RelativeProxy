@@ -581,8 +581,8 @@ internal partial class Runner
         CheckRouteEditor();
         CheckRegion();
         CheckReadings();
-        if (args.Length == 1 && args[0] == "--pair-local")
-            return LocalPair();
+        if (args.Length == 1 && (args[0] == "--pair-local" || args[0] == "--pair-local-v2"))
+            return LocalPair(args[0] == "--pair-local-v2");
         CheckPair();
         CheckHealth();
         CheckSessionStatus();

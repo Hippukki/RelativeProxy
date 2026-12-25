@@ -2,163 +2,86 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace RelativeProxy
 {
     /// <summary>
-    /// Окно передачи выбранных профилей и правил на телефон.
+    /// Одноразовый обмен согласованным набором после сверки кода на двух устройствах.
     /// </summary>
     internal sealed class PairWindow : AppWindow
     {
         /// <summary>
-        /// Доступные профили.
+        /// Частная сеть для одноразового сервера.
         /// </summary>
-        readonly ProfileSlot[] slots;
+        readonly PairNetwork lan;
 
         /// <summary>
-        /// План для передачи при наличии.
+        /// Признак выбранного формата RP2.
         /// </summary>
-        readonly TrafficPlan plan;
+        readonly bool extended;
 
         /// <summary>
-        /// Номера выбранных профилей.
+        /// Состав передачи без реквизитов и ссылок.
         /// </summary>
-        readonly HashSet<int> chosen = new HashSet<int>();
+        readonly string summary;
 
         /// <summary>
-        /// Кнопки выбора профилей текущей страницы.
+        /// Сборка пакета после разрешения пользователя.
         /// </summary>
-        readonly AppButton[] rows = new AppButton[4];
+        readonly Func<byte[]> build;
 
         /// <summary>
-        /// Кнопка следующей страницы.
-        /// </summary>
-        readonly AppButton next;
-
-        /// <summary>
-        /// Кнопка предыдущей страницы.
-        /// </summary>
-        readonly AppButton prev;
-
-        /// <summary>
-        /// Переключатель передачи маршрутов.
-        /// </summary>
-        readonly AppButton include;
-
-        /// <summary>
-        /// Кнопка текущего шага обмена.
+        /// Подтверждение совпадения кода и завершение обмена.
         /// </summary>
         readonly AppButton action;
 
         /// <summary>
-        /// Кнопка выбора локальной сети.
-        /// </summary>
-        readonly AppButton net;
-
-        /// <summary>
-        /// Сети для связи с телефоном.
-        /// </summary>
-        readonly PairNetwork[] networks;
-
-        /// <summary>
-        /// Таймер обновления обратного отсчёта.
+        /// Обновление оставшегося времени.
         /// </summary>
         readonly Timer ticker = new Timer { Interval = 300 };
 
         /// <summary>
-        /// Индекс страницы списка.
-        /// </summary>
-        int page;
-
-        /// <summary>
-        /// Индекс выбранной сети.
-        /// </summary>
-        int adapter;
-
-        /// <summary>
-        /// Признак включения правил в пакет.
-        /// </summary>
-        bool rules;
-
-        /// <summary>
-        /// Признак перехода от выбора к обмену.
-        /// </summary>
-        bool started;
-
-        /// <summary>
-        /// Сервер текущего обмена.
+        /// Сервер единственной попытки переноса.
         /// </summary>
         PairServer server;
 
         /// <summary>
-        /// Изображение одноразового кода.
+        /// Одноразовое приглашение для сканирования.
         /// </summary>
         Bitmap qr;
 
         /// <summary>
-        /// Цифры для сверки на двух устройствах.
+        /// Шестизначный код сверки в рамках обмена.
         /// </summary>
         string code = "";
 
         /// <summary>
-        /// Пояснение к завершению передачи.
+        /// Итог передачи без сетевых данных.
         /// </summary>
         string result = "";
 
         /// <summary>
-        /// Подготовить выбор данных для телефона.
+        /// Подготовить согласованный пользователем сеанс переноса.
         /// </summary>
-        /// <param name="entries">Сохранённые профили.</param>
-        /// <param name="selected">Изначально выбранный профиль.</param>
-        /// <param name="routes">Доступные для передачи правила.</param>
-        public PairWindow(ProfileSlot[] entries, ProfileSlot selected, TrafficPlan routes) : base(566, 605)
+        /// <param name="lan">Выбранная частная сеть.</param>
+        /// <param name="extended">Признак формата RP2.</param>
+        /// <param name="summary">Описание набора без реквизитов.</param>
+        /// <param name="build">Подготовка пакета после подтверждения.</param>
+        public PairWindow(PairNetwork lan, bool extended, string summary, Func<byte[]> build) : base(566, 605)
         {
-            Text = "Связать устройство";
+            this.lan = lan;
+            this.extended = extended;
+            this.summary = summary;
+            this.build = build;
+            Text = extended ? "Перенос на Android · RP2" : "Совместимый перенос · RP1";
             StartPosition = FormStartPosition.CenterParent;
-            slots = entries;
-            plan = routes;
-            if (selected != null)
-                chosen.Add(selected.Id);
-            rules = plan != null && (plan.Split || entries.Length == 0);
-            try
-            {
-                networks = PairNetwork.List();
-            }
-            catch { networks = new PairNetwork[0]; }
             CancelButton = ButtonAt("", 510, 14, 38, 38, Close, Surface.Close, Glyph.Close);
-            for (int i = 0; i < rows.Length; i++)
-            {
-                int row = i;
-                rows[i] = ButtonAt("", 28, 119 + i * 44, 510, 39, () => Toggle(row), Surface.Secondary, Glyph.Server, 14);
-            }
-            prev = ButtonAt("Назад", 28, 300, 103, 34, () =>
-            {
-                page--;
-                RefreshList();
-            }, Surface.Bare, Glyph.Left, 13);
-            next = ButtonAt("Далее", 434, 300, 104, 34, () =>
-            {
-                page++;
-                RefreshList();
-            }, Surface.Bare, Glyph.Right, 13);
-            include = ButtonAt("", 28, 345, 510, 42, () =>
-            {
-                rules = !rules;
-                RefreshList();
-            }, Surface.Choice, Glyph.Routes, 14);
-            net = ButtonAt("", 28, 429, 510, 42, () =>
-            {
-                adapter = (adapter + 1) % networks.Length;
-                RefreshList();
-            },
-                Surface.Secondary, Glyph.Signal, 14);
             ButtonAt("Закрыть", 28, 529, 152, 50, Close, Surface.Secondary);
-            action = ButtonAt("Показать QR", 193, 529, 345, 50, Advance, Surface.Main, Glyph.Right, 15);
+            action = ButtonAt("Подготовка…", 193, 529, 345, 50, Advance, Surface.Main, Glyph.Right, 15);
+            action.Enabled = false;
             ticker.Tick += (s, e) => Invalidate();
             FormClosed += (s, e) =>
             {
@@ -166,90 +89,37 @@ namespace RelativeProxy
                 server?.Dispose();
                 qr?.Dispose();
             };
-            RefreshList();
+            Shown += (s, e) => BeginTransfer();
         }
 
         /// <summary>
-        /// Изменить выбор профиля.
+        /// Разрешить передачу только после сверки кода либо закрыть завершённый сеанс.
         /// </summary>
-        /// <param name="i">Номер строки текущей страницы.</param>
-        void Toggle(int i)
+        void Advance()
         {
-            int id = slots[page * rows.Length + i].Id;
-            if (!chosen.Add(id))
-                chosen.Remove(id);
-            RefreshList();
-        }
-
-        /// <summary>
-        /// Обновить страницу профилей и доступность передачи.
-        /// </summary>
-        void RefreshList()
-        {
-            int start = page * rows.Length;
-            for (int i = 0; i < rows.Length; i++)
+            if (result != "")
             {
-                var slot = slots.ElementAtOrDefault(start + i);
-                rows[i].Visible = !started && slot != null;
-                if (slot == null)
-                    continue;
-                bool on = chosen.Contains(slot.Id);
-                rows[i].Text = slot.Name;
-                rows[i].Style = on ? Surface.ChoiceOn : Surface.Choice;
-                rows[i].IconGlyph = on ? Glyph.Done : Glyph.Plus;
-            }
-            next.Visible = prev.Visible = include.Visible = net.Visible = !started;
-            next.Enabled = start + rows.Length < slots.Length;
-            prev.Enabled = page > 0;
-            include.Text = plan == null ? "Маршруты недоступны" : "Передать правила маршрутизации  ·  " + plan.Items.Count;
-            include.Enabled = plan != null;
-            include.Style = rules ? Surface.ChoiceOn : Surface.Choice;
-            include.IconGlyph = rules ? Glyph.Done : Glyph.Plus;
-            net.Text = networks.Length == 0 ? "Нет локального IPv4. Подключитесь к Wi-Fi." : networks[adapter].ToString();
-            net.Enabled = networks.Length > 1;
-            action.Enabled = !started && (rules || chosen.Count > 0) && networks.Length > 0;
-            Invalidate();
-        }
-
-        /// <summary>
-        /// Показать QR-код, подтвердить передачу или закрыть окно.
-        /// </summary>
-        async void Advance()
-        {
-            if (started)
-            {
-                if (result != "")
-                {
-                    Close();
-                    return;
-                }
-                if (code != "")
-                {
-                    action.Enabled = false;
-                    action.Text = "Передача…";
-                    server.Allow();
-                }
+                Close();
                 return;
             }
-            started = true;
-            RefreshList();
-            var export = slots.Where(s => chosen.Contains(s.Id)).ToArray();
-            var routes = rules ? plan : null;
-            // Пароли читаются только после подтверждения на компьютере.
-            byte[] BuildPacket()
+            if (code != "")
             {
-                var snapshot = UserSettings.Load();
-                return TransferPacket.Encode(export.Select(slot =>
-                    new KeyValuePair<string, Profile>(slot.Name,
-                        snapshot.Connections.Single(c => c.Slot == slot.Id).Server.Proxy())), routes);
+                action.Enabled = false;
+                action.Text = "Передача…";
+                server.Allow();
             }
+        }
 
-            var lan = networks[adapter];
+        /// <summary>
+        /// Создать временный сервер и показать стадии передачи на потоке окна.
+        /// </summary>
+        async void BeginTransfer()
+        {
             action.Text = "Подготовка…";
             bool ok = false;
             try
             {
-                server = await Task.Run(() => new PairServer(lan));
+                server = await Task.Run(() => new PairServer(lan, extended));
                 if (IsDisposed)
                 {
                     server.Dispose();
@@ -265,7 +135,7 @@ namespace RelativeProxy
                     action.Text = "Код совпадает, передать";
                     action.Enabled = true;
                     Invalidate();
-                })), BuildPacket));
+                })), build));
                 qr = MakeQr(session.Qr, Px(302));
                 action.Text = "Жду сканирования";
                 ticker.Start();
@@ -285,7 +155,7 @@ namespace RelativeProxy
         /// <summary>
         /// Создать изображение QR-кода для обмена.
         /// </summary>
-        /// <param name="text">Строка приглашения RP1.</param>
+        /// <param name="text">Одноразовое приглашение RP1 или RP2.</param>
         /// <param name="size">Длина стороны в пикселях.</param>
         /// <returns>Изображение, освобождаемое при закрытии окна.</returns>
         internal static Bitmap MakeQr(string text, int size)
@@ -318,18 +188,6 @@ namespace RelativeProxy
             var g = e.Graphics;
             Theme.Symbol(g, Glyph.Signal, Px(41), Px(35), Px(24), Theme.Mint);
             Theme.Write(g, Text, Area(64, 14, 420, 42), Theme.Text, 22 * scale, true);
-            if (!started)
-            {
-                Theme.Write(g, "Подключите телефон и ПК к одной частной сети.", Area(28, 60, 510, 25), Theme.Soft, 14 * scale);
-                Theme.Write(g, slots.Length == 0 ? "Нет сохранённых профилей" : "Отметьте профили для Android",
-                    Area(28, 88, 510, 25), Theme.Text, 15 * scale, true);
-                Theme.Write(g, "Выбрано  ·  " + chosen.Count + " из " + slots.Length, Area(140, 300, 286, 34),
-                    Theme.Soft, 14 * scale, false, middle);
-                Theme.Write(g, networks.Length > 1 ? "Сеть ПК  ·  нажмите для выбора" : "Сеть ПК",
-                    Area(28, 396, 510, 26), Theme.Soft, 14 * scale);
-                Theme.Write(g, "Пароли передаются по TLS после подтверждения кода.", Area(28, 480, 510, 30), Theme.Hint, 14 * scale);
-                return;
-            }
             if (result != "")
             {
                 Theme.Write(g, result, Area(18, 197, 530, 48), Theme.Text, 23 * scale, true, middle);
@@ -343,8 +201,8 @@ namespace RelativeProxy
                 Theme.Write(g, code.Substring(0, 3) + "  " + code.Substring(3), Area(28, 180, 510, 94),
                     Theme.Mint, 50 * scale, true, middle);
                 Theme.Write(g, "Если цифры различаются, закройте окно.", Area(28, 287, 510, 30), Theme.Amber, 15 * scale, false, middle);
-                Theme.Write(g, "Профилей с паролями  ·  " + chosen.Count + (rules ? "       С правилами" : "       Без правил"),
-                    Area(28, 346, 510, 36), Theme.Soft, 15 * scale, false, middle);
+                Theme.Write(g, summary,
+                    Area(28, 346, 510, 81), Theme.Soft, 15 * scale, false, Theme.Wrap | TextFormatFlags.HorizontalCenter);
             }
             else if (qr != null)
             {
