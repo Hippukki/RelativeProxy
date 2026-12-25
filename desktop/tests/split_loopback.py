@@ -124,6 +124,22 @@ def fetch_page(port, target, client, calls):
         assert calls.get(timeout=5) == ("proxy", PAGE_HOST + ":443")
 
 
+def startup_failure(output, code):
+    """Указать класс сбоя без вывода ключей, параметров конфигурации или строк лога."""
+    tail = b"".join(output[-8:]).lower()
+    categories = {
+        b"bind:": "port conflict or denied bind",
+        b"address already in use": "address in use",
+        b"decode config": "configuration format",
+        b"start inbound": "inbound startup",
+        b"initialize inbound": "inbound configuration",
+        b"initialize outbound": "outbound configuration",
+        b"certificate": "test certificate",
+    }
+    reason = next((name for token, name in categories.items() if token in tail), "unknown startup error")
+    return RuntimeError(f"sing-box startup failed ({code}, {reason})")
+
+
 @contextmanager
 def running_engine(config, port):
     """Запустить ядро с настройками config и дождаться открытия порта port.
@@ -144,15 +160,19 @@ def running_engine(config, port):
         process.stdin.close()
         for _ in range(80):
             if process.poll() is not None:
-                raise RuntimeError("sing-box startup failed")
+                reader.join(timeout=2)
+                raise startup_failure(output, process.returncode)
             try:
                 socket.create_connection((HOST, port), timeout=0.1).close()
                 break
             except OSError:
                 time.sleep(0.1)
+        else:
+            raise TimeoutError("sing-box did not open the local test port")
         yield output
     finally:
-        process.terminate()
+        if process.poll() is None:
+            process.terminate()
         process.wait(timeout=5)
         reader.join(timeout=5)
         assert not reader.is_alive()

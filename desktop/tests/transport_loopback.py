@@ -14,10 +14,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from gateway import readn, serve
-from loopback import certificate, port
+from loopback import certificate
 from split_loopback import ENGINE, TESTS, running_engine
 from split_resolver import HOST
 
@@ -76,8 +77,17 @@ def android(serial, fixture):
     raise TimeoutError("Android test")
 
 
-def run(servers, handshake, echo, cert, key):
-    """Проверить клиентские параметры, заменив адрес, ключ и доверие локальному сертификату."""
+def reserve(stack, protocol):
+    """Удерживать сокет нужного транспорта до выделения всех портов тестовой конфигурации."""
+    listener = stack.enter_context(socket.socket(socket.AF_INET, protocol))
+    if os.name == "nt":
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    listener.bind((HOST, 0))
+    return listener.getsockname()[1]
+
+
+def configure(servers, handshake, echo, cert, key, reservations):
+    """Заменить внешние адреса локальными и доверять только временному сертификату стенда."""
     incoming = []
     outgoing = []
     rules = []
@@ -87,8 +97,9 @@ def run(servers, handshake, echo, cert, key):
         tag = server["tag"]
         if tag not in ("out-a", "out-b", "out-c"):
             continue
-        endpoint = port()
-        client = port()
+        protocol = socket.SOCK_DGRAM if server["type"] == "hysteria2" else socket.SOCK_STREAM
+        endpoint = reserve(reservations, protocol)
+        client = reserve(reservations, socket.SOCK_STREAM)
         target = dict(type=server["type"], tag="test-" + tag, listen=HOST, listen_port=endpoint)
         fixture[tag] = dict(port=endpoint)
         server.update(server=HOST, server_port=endpoint)
@@ -121,6 +132,13 @@ def run(servers, handshake, echo, cert, key):
     assert len(tests) == 3
     outgoing.extend([dict(type="direct", tag="local"), dict(type="block", tag="stop")])
     config = dict(inbounds=incoming, outbounds=outgoing, route=dict(rules=rules, final="stop"))
+    return config, tests, fixture
+
+
+def run(servers, handshake, echo, cert, key):
+    """Освободить сразу все порты для ядра и проверить передачу через каждый из трёх выходов."""
+    with ExitStack() as reservations:
+        config, tests, fixture = configure(servers, handshake, echo, cert, key, reservations)
     with running_engine(config, tests[0][1]):
         for tag, client in tests:
             marker = os.urandom(12)
