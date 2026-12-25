@@ -52,6 +52,28 @@ function generate() {
   }
 }
 
+/**
+ * Собрать флаги Windows и Chrome в сетку по двум буквам кода страны.
+ * Только для --flags нужны country-flag-icons@1.6.20 и @resvg/resvg-js@2.6.2.
+ */
+function generateFlags() {
+  const { Resvg } = require("@resvg/resvg-js");
+  const icons = path.dirname(require.resolve("country-flag-icons/package.json"));
+  const width = 54,
+    height = 36;
+  const tiles = fs.readdirSync(path.join(dir, "country")).map((file) => {
+    const code = path.basename(file, ".js");
+    const x = (code.charCodeAt(1) - 65) * width;
+    const y = (code.charCodeAt(0) - 65) * height;
+    const svg = fs.readFileSync(path.join(icons, "3x2", code + ".svg"), "base64");
+    return `<image x="${x}" y="${y}" width="${width}" height="${height}" href="data:image/svg+xml;base64,${svg}"/>`;
+  });
+  const sheet = `<svg xmlns="http://www.w3.org/2000/svg" width="${26 * width}" height="${26 * height}">${tiles.join("")}</svg>`;
+  const image = new Resvg(sheet, { font: { loadSystemFonts: false } }).render();
+  fs.writeFileSync(path.join(dir, "../flags.png"), image.asPng());
+  fs.copyFileSync(path.join(icons, "LICENSE"), path.join(dir, "../flags-LICENSE.txt"));
+}
+
 /** Сверить имена файлов и значения констант в обоих справочниках. */
 function verify() {
   assert.deepEqual(fs.readdirSync(dir).sort(), ["country", "zone"]);
@@ -71,5 +93,6 @@ function verify() {
 if (require.main === module) {
   if (process.argv[2] === "--generate") generate();
   verify();
+  if (process.argv[2] === "--flags") generateFlags();
 }
 module.exports = verify;

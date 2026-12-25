@@ -3,9 +3,12 @@
 
 package app.relativeproxy
 
+import android.text.Layout
+import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Locale
 
 /**
  * Построить экран подключения и текущих показателей.
@@ -39,7 +42,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
         val metrics = add(column(), top = 12)
         metrics.setPadding(dp(16), dp(11), dp(16), dp(12))
         metrics.background = shape()
-        val metricsRow = metrics.add(row())
+        val metricsRow = metrics.add(row()).apply { gravity = Gravity.TOP }
 
         /**
          * Добавить показатель соединения.
@@ -47,14 +50,19 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
          * @param title Заголовок.
          * @param value Отображаемое значение.
          * @param weight Доля доступной ширины.
+         * @return Поле значения показателя.
          */
-        fun metric(title: String, value: String, weight: Float) {
+        fun metric(title: String, value: String, weight: Float): TextView {
             val metricColumn = metricsRow.add(column(), 0, weight = weight)
             metricColumn.add(label(title, 12, Hint))
-            metricColumn.add(label(value, 14, Text, true), top = 4)
+            return metricColumn.add(label(value, 14, Text, true), top = 4)
         }
-        metric("Внешний IP", status.ip, 1.42f)
-        metric("Страна", status.country, 1.15f)
+        metric("Внешний IP", status.ip, 1.3f)
+        metric("Страна", status.countryWithFlag, 1.27f).apply {
+            contentDescription = status.country
+            textLocale = Locale.forLanguageTag("ru")
+            hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NORMAL
+        }
         metric("Пинг", status.delay, .72f)
         if (status.running) counter = metrics.add(label("↓  —       ↑  —", 13, Mint, true), top = 7)
         if (profile != null) {

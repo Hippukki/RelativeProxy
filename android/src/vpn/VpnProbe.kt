@@ -12,7 +12,6 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.Socket
 import java.net.URL
-import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
 /**
@@ -68,7 +67,6 @@ internal fun VpnService.readExitStatus(latency: String): Status {
         }
     val ip = fields["ip"] ?: error("ip")
     require(ip.matches(Regex("[a-fA-F0-9:.]{1,45}")) && legalIp(InetAddress.getByName(ip)))
-    val countryCode = fields["loc"]?.takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty()
-    val country = Locale("", countryCode).getDisplayCountry(Locale("ru")).ifBlank { "—" }
-    return Status(true, "Подключено", ip, country, latency)
+    val countryCode = fields["loc"]?.takeIf { it.matches(Regex("[A-Z]{2}")) }
+    return Status(true, "Подключено", ip, countryCode, latency)
 }

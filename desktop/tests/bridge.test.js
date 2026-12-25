@@ -498,6 +498,7 @@ test("Popup checks actual tab language and timezone only on demand and handles r
       name,
       {
         dataset: {},
+        style: {},
 
         /**
          * Сохранить обработчик тестового элемента.
@@ -557,6 +558,7 @@ test("Popup checks actual tab language and timezone only on demand and handles r
   });
   await settle();
   assert.equal(elements.country.textContent, "Нидерланды");
+  assert.equal(elements.flag.style.backgroundPosition, "44% 52%");
   assert.equal(elements.actions.hidden, false);
   assert.equal(count, 0);
   await elements.check.click();
@@ -568,8 +570,15 @@ test("Popup checks actual tab language and timezone only on demand and handles r
   await elements.check.click();
   assert.equal(count, 2);
   assert.match(elements.result.textContent, /Нет доступа/);
+  response = { status: "ready", locale: "ja-JP", zone: "Asia/Tokyo", country: "JP" };
+  await tick();
+  assert.equal(elements.country.textContent, "Япония");
+  assert.equal(elements.flag.style.backgroundPosition, "60% 36%");
   response = { status: "offline" };
   await tick();
+  assert.equal(elements.region.hidden, true);
+  assert.equal(elements.country.textContent, "");
+  assert.equal(elements.flag.style.backgroundPosition, "");
   assert.equal(elements.actions.hidden, true);
   assert.equal(elements.result.hidden, true);
 });

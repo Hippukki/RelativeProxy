@@ -10,6 +10,7 @@ cd .cache
 
 kotlinc/bin/kotlinc \
     "$root"/src/model/*.kt \
+    "$root/src/vpn/Status.kt" \
     "$root/src/pairing/PairClient.kt" \
     "$root/src/routing/Config.kt" \
     "$root/src/diagnostics/Severity.kt" \

@@ -11,6 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
+    <EmbeddedResource Include="../../extension/flags.png" LogicalName="RelativeProxy.flags.png" />
+    <Compile Include="../../src/UI/Controls/ConnectionStrip.cs" />
     <!-- Редактор использует тестовые диалоги и настройки в памяти. -->
     <Compile Include="../../src/UI/Windows/RoutesWindow.cs" />
     <Compile Include="../../src/UI/Windows/RoutePreview.cs" />

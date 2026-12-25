@@ -20,6 +20,11 @@ https://www.wintun.net/builds/wintun-0.14.1.zip
 Названия стран основаны на данных Unicode CLDR, полученных через ICU.
 Лицензия — licenses/Unicode.txt (Unicode-3.0)
 
+Флаги стран для Windows и Chrome — country-flag-icons 1.6.20, @catamphetamine
+https://www.npmjs.com/package/country-flag-icons/v/1.6.20
+Лицензия — extension/flags-LICENSE.txt (MIT)
+В extension/flags.png собраны изображения 3×2 из пакета для кодов из extension/data/country.
+
 Расширение Chrome использует локальные идентификаторы стран и часовых поясов
 из IANA tzdata 2026c и Intl. Исполняемый код входит в поставку расширения.
 https://www.iana.org/time-zones

@@ -29,6 +29,19 @@ private class LocalSocket : Socket() {
     }
 }
 
+/** Проверить флаг, доступное название и отсутствие устаревшей страны после смены выхода. */
+private fun checkCountry() {
+    val status = Status(true, "Подключено", "203.0.113.42", "NL")
+    check(status.country == "Нидерланды" && status.countryWithFlag == "🇳🇱\u00a0Нидерланды")
+    check(status.copy(countryCode = "JP").countryWithFlag == "🇯🇵\u00a0Япония")
+    check(status.copy(countryCode = "XK").countryWithFlag.startsWith("🇽🇰"))
+    for (code in listOf(null, "XX", "ZZ", "T1", "N", "nl")) {
+        val unknown = status.copy(countryCode = code)
+        check(unknown.country == null && unknown.countryWithFlag == "—" && unknown.ip == status.ip)
+    }
+    check(Status().countryWithFlag == "—")
+}
+
 /**
  * Проверить приоритет доменов и резервное направление.
  *
@@ -197,6 +210,7 @@ private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
  */
 fun main(args: Array<String>) {
     checkJournal()
+    checkCountry()
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")
     checkEdits(profile)
     val data =

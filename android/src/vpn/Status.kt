@@ -3,13 +3,15 @@
 
 package app.relativeproxy
 
+import java.util.Locale
+
 /**
  * Состояние VPN для главного экрана и системных уведомлений.
  *
  * @property running Признак работающей службы.
  * @property title Название этапа подключения.
  * @property ip Адрес выхода.
- * @property country Страна выхода.
+ * @property countryCode Двухбуквенный код страны выхода или null до получения данных.
  * @property delay Отображаемая задержка.
  * @property detail Пояснение к ошибке.
  */
@@ -17,7 +19,26 @@ data class Status(
     val running: Boolean = false,
     val title: String = "Отключено",
     val ip: String = "—",
-    val country: String = "—",
+    val countryCode: String? = null,
     val delay: String = "—",
     val detail: String = "",
-)
+) {
+    /** Название для экранного диктора. Справочник Desktop также включает Косово (XK). */
+    val country =
+        countryCode
+            ?.takeIf { it == "XK" || it in Locale.getISOCountries() }
+            ?.let {
+                Locale.forLanguageTag("und-$it").getDisplayCountry(Locale.forLanguageTag("ru"))
+            }
+            ?.takeIf { it.isNotBlank() }
+
+    /** Собрать флаг из двух региональных индикаторов Unicode и добавить название страны. */
+    val countryWithFlag =
+        if (countryCode == null || country == null) "—"
+        else
+            buildString {
+                for (letter in countryCode) appendCodePoint(0x1F1E6 + (letter - 'A'))
+                append('\u00a0')
+                append(country)
+            }
+}
