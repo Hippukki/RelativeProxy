@@ -28,7 +28,9 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
-      - run: dotnet build desktop/RelativeProxy.csproj -c Release
+      - name: Check C# XML documentation, including non-public members
+        run: dotnet run --project desktop/tests/Documentation/Documentation.csproj -c Release -- desktop
+      - run: dotnet build desktop/RelativeProxy.csproj -c Release -p:GenerateDocumentationFile=true -warnaserror
       - run: dotnet build desktop/bridge/RegionHost.csproj -c Release
       - run: dotnet run --project desktop/tests/Tests.csproj -c Release
       - run: dotnet run --project desktop/tests/WinForms/EditorTests.csproj -c Release

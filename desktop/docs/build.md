@@ -42,10 +42,14 @@
 Из папки с `RelativeProxy.csproj` выполните в PowerShell
 
 ~~~powershell
+dotnet run --project tests/Documentation/Documentation.csproj -c Release
+dotnet build RelativeProxy.csproj -c Release -p:GenerateDocumentationFile=true -warnaserror
 dotnet run --project tests/Tests.csproj -c Release
 dotnet run --project tests/WinForms/EditorTests.csproj -c Release
 dotnet run --project tests/Client/ClientTests.csproj -c Release
 ~~~
+
+Проект `Documentation` использует Roslyn из .NET SDK, проверяет описания типов, методов, полей и свойств обоих целевых окружений, включая закрытые члены и тесты. Открывающий и закрывающий теги `summary` занимают отдельные строки. Для дополнительных частей `partial` допустим `remarks`. Сборка с генерацией XML дополнительно проверяет корректность ссылок и имён параметров.
 
 Проверки на .NET 10 охватывают профили, приоритеты маршрутов, сериализацию, журнал, обмен с Android, протокол сетевого процесса и состояния соединения. Проект `EditorTests` проверяет действия на форме редактора под .NET Framework 4.8 с настройками в памяти. Проект `ClientTests` проверяет главное окно, смену четырёх разделов, частичный отказ, пороги и масштабы. Укажите после `--` путь к пустой папке для сохранения снимков с вымышленными данными. Системные фильтры и сохранённые профили при этом не меняются.
 
