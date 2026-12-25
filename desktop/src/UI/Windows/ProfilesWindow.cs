@@ -160,10 +160,10 @@ namespace RelativeProxy
             try
             {
                 var entry = ProfileSlot.Create(entries, name.Text, current.Id);
-                var value = Credentials.Load(current);
+                var value = UserSettings.Load(current);
                 if (value == null)
                     throw new DisplayError("Профиль не найден.");
-                Credentials.Save(value, entry);
+                UserSettings.Save(value, entry);
                 entries[Array.IndexOf(entries, current)] = entry;
                 current = entry;
                 RefreshList();

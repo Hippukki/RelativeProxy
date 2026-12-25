@@ -236,8 +236,13 @@ namespace RelativeProxy
             var export = slots.Where(s => chosen.Contains(s.Id)).ToArray();
             var routes = rules ? plan : null;
             // Пароли читаются только после подтверждения на компьютере.
-            byte[] BuildPacket() => TransferPacket.Encode(export.Select(slot =>
-                new KeyValuePair<string, Profile>(slot.Name, Credentials.Load(slot))), routes);
+            byte[] BuildPacket()
+            {
+                var snapshot = UserSettings.Load();
+                return TransferPacket.Encode(export.Select(slot =>
+                    new KeyValuePair<string, Profile>(slot.Name,
+                        snapshot.Connections.Single(c => c.Slot == slot.Id).Server.Proxy())), routes);
+            }
 
             var lan = networks[adapter];
             action.Text = "Подготовка…";

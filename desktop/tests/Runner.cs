@@ -485,6 +485,19 @@ internal partial class Runner
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--settings-v2")
+        {
+            var demo = ClientSettings.Migrate(new[] { new ProfileSlot(3, "Рабочий") },
+                slot => Sample(), 3, TrafficPlan.Sample());
+            demo.Limits.Add(new TrafficLimit { Profile = demo.ActiveId, Bytes = 10000000000L });
+            var source = new SubscriptionRecord { Name = "Подписка", Url = "https://sub.example/test" };
+            demo.Subscriptions.Add(source);
+            foreach (var server in DemoServers())
+                demo.Connections.Add(new ConnectionRecord { Name = server.Key, Source = source.Id, Server = server.Value });
+            demo.Validate();
+            Console.OpenStandardOutput().Write(SettingsCodec.Write(demo));
+            return 0;
+        }
         if (args.Length == 2 && args[0] == "--check-guard" && OperatingSystem.IsWindows())
         {
             Guard.ValidateLayout();
@@ -548,6 +561,7 @@ internal partial class Runner
         }
         CheckRouting();
         CheckManaged();
+        CheckSettings();
         CheckRouteEditor();
         CheckRegion();
         CheckReadings();

@@ -130,7 +130,7 @@ namespace RelativeProxy
             {
                 var entry = ProfileSlot.Create(slots, name.Text);
                 var profile = new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
-                Credentials.Save(profile, entry);
+                UserSettings.Save(profile, entry);
                 CreatedSlot = entry;
                 pass.Clear();
                 DialogResult = DialogResult.OK;
