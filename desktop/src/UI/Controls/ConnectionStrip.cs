@@ -35,6 +35,16 @@ namespace RelativeProxy
         readonly string[] values = new string[3];
 
         /// <summary>
+        /// Проверенный код страны текущего выхода.
+        /// </summary>
+        string countryCode;
+
+        /// <summary>
+        /// Общая с расширением Chrome таблица флагов.
+        /// </summary>
+        Bitmap flags;
+
+        /// <summary>
         /// Признак подтверждённого подключения.
         /// </summary>
         bool online;
@@ -72,6 +82,7 @@ namespace RelativeProxy
         public void Reset(bool ready)
         {
             online = ready;
+            countryCode = null;
             for (int i = 0; i < values.Length; i++)
                 values[i] = online ? Pending : "—";
             RefreshInfo();
@@ -86,7 +97,8 @@ namespace RelativeProxy
             if (!online)
                 return;
             values[0] = info?.Address ?? Missing;
-            values[1] = Countries.Name(info?.Country) ?? Missing;
+            countryCode = info?.Country;
+            values[1] = Countries.Name(countryCode) ?? Missing;
             RefreshInfo();
         }
 
@@ -196,18 +208,19 @@ namespace RelativeProxy
         {
             string value = values[i];
             int left = area.Left, middle = area.Top, width = area.Width;
-            var color = known ? Theme.Text : Theme.Hint;
-            float size = Theme.FittedSize(g, value, width, (known ? (stacked ? 20 : 18) : 16) * scale, 12 * scale);
-            var textArea = new Rectangle(left, middle - P(2), width, P(stacked ? 29 : 26));
-            using (var f = Theme.Font(size, true))
+            if (i == 1 && countryCode != null)
             {
-                if (TextRenderer.MeasureText(g, value, f, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width <= width)
-                {
-                    TextRenderer.DrawText(g, value, f, textArea, color, Theme.Row);
-                    return;
-                }
+                bool compact = width < P(180);
+                int height = P(compact ? 12 : 16);
+                var flag = new Rectangle(left, middle + P(stacked ? 13 : 11) - height / 2, P(compact ? 18 : 24), height);
+                PaintFlag(g, flag);
+                left = flag.Right + P(compact ? 5 : 7);
+                width = area.Right - left;
             }
-            int cut = FindBreak(value, i == 0 ? ':' : ' ');
+            var color = known ? Theme.Text : Theme.Hint;
+            float size = ValueSize(g, value, width, (known ? (stacked ? 20 : 18) : 16) * scale, 12 * scale, out bool fits);
+            var textArea = new Rectangle(left, middle - P(2), width, P(stacked ? 29 : 26));
+            int cut = fits ? -1 : FindBreak(value, i == 0 ? ':' : ' ');
             if (cut < 0)
             {
                 Theme.Write(g, value, textArea, color, size, true);
@@ -215,11 +228,63 @@ namespace RelativeProxy
             }
             string first = value.Substring(0, cut + 1).TrimEnd(), second = value.Substring(cut + 1);
             int row = Math.Min(P(15), Math.Max(1, (area.Bottom - middle - P(3)) / 2));
-            size = Math.Min(Theme.FittedSize(g, first, width, 12 * scale, 9 * scale),
-                          Theme.FittedSize(g, second, width, 12 * scale, 9 * scale));
-            size = Math.Min(size, row * .8f);
+            float max = Math.Min(12 * scale, row * .8f);
+            size = Math.Min(ValueSize(g, first, width, max, 9 * scale, out _),
+                ValueSize(g, second, width, max, 9 * scale, out _));
             Theme.Write(g, first, new Rectangle(left, middle - P(1), width, row), color, size, true);
             Theme.Write(g, second, new Rectangle(left, middle - P(1) + row, width, row), color, size, true);
+        }
+
+        /// <summary>
+        /// Уточнить расчётный размер после округления шрифта в GDI.
+        /// </summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="text">Строка значения.</param>
+        /// <param name="width">Доступная ширина в пикселях.</param>
+        /// <param name="max">Исходный размер шрифта.</param>
+        /// <param name="min">Минимальный размер шрифта.</param>
+        /// <param name="fits">Признак того, что строка помещается целиком.</param>
+        /// <returns>Размер шрифта в пикселях.</returns>
+        static float ValueSize(Graphics g, string text, int width, float max, float min, out bool fits)
+        {
+            float size = Theme.FittedSize(g, text, width, max, min);
+            while (true)
+            {
+                using (var f = Theme.Font(size, true))
+                    fits = TextRenderer.MeasureText(g, text, f, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width <= width;
+                if (fits || size <= min)
+                    return size;
+                size = Math.Max(min, size - 1);
+            }
+        }
+
+        /// <summary>
+        /// Нарисовать флаг по коду страны. Первая буква задаёт строку, вторая — столбец.
+        /// </summary>
+        /// <param name="g">Контекст рисования.</param>
+        /// <param name="bounds">Область флага слева от названия.</param>
+        void PaintFlag(Graphics g, Rectangle bounds)
+        {
+            if (flags == null)
+                flags = new Bitmap(typeof(ConnectionStrip), "flags.png");
+            int width = flags.Width / 26, height = flags.Height / 26;
+            var source = new Rectangle((countryCode[1] - 'A') * width, (countryCode[0] - 'A') * height, width, height);
+            var state = g.Save();
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.DrawImage(flags, bounds, source, GraphicsUnit.Pixel);
+            g.Restore(state);
+        }
+
+        /// <summary>
+        /// Освободить таблицу флагов при закрытии панели.
+        /// </summary>
+        /// <param name="disposing">Признак явного освобождения ресурсов.</param>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                flags?.Dispose();
+            base.Dispose(disposing);
         }
 
         /// <summary>

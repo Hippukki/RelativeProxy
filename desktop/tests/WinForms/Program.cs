@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -193,6 +194,44 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Проверить смену флага и сброс страны на панели подключения.
+        /// </summary>
+        private static void CheckConnectionStrip()
+        {
+            using (var strip = new ConnectionStrip(1) { Size = new Size(700, 80) })
+            using (var image = new Bitmap(strip.Width, strip.Height))
+            {
+                // Красный есть на флаге Нидерландов, но отсутствует на флаге Украины и в палитре панели.
+                bool HasRed()
+                {
+                    strip.DrawToBitmap(image, strip.ClientRectangle);
+                    for (int y = 0; y < image.Height; y += 2)
+                        for (int x = 0; x < image.Width; x += 2)
+                        {
+                            var pixel = image.GetPixel(x, y);
+                            if (pixel.R > 160 && pixel.G < 80 && pixel.B < 80)
+                                return true;
+                        }
+                    return false;
+                }
+
+                var nl = ExitInfo.Decode("203.0.113.42,NL");
+                strip.Reset(true);
+                strip.SetExit(nl);
+                Check(HasRed() && strip.AccessibleDescription.Contains("Страна Нидерланды"), "Flag and accessible name");
+                strip.SetExit(ExitInfo.Decode("203.0.113.42,UA"));
+                Check(!HasRed() && strip.AccessibleDescription.Contains("Страна Украина"), "Country change");
+                strip.SetExit(nl);
+                strip.SetExit(ExitInfo.Decode("203.0.113.42,XX"));
+                Check(!HasRed() && strip.AccessibleDescription.Contains("Страна Нет данных"), "Unknown country clears flag");
+                strip.SetExit(nl);
+                strip.Reset(false);
+                strip.SetExit(nl);
+                Check(!HasRed() && strip.AccessibleDescription.Contains("Страна —"), "Late reading after disconnect");
+            }
+        }
+
+        /// <summary>
         /// Проверить навигацию и фильтрацию в окне журнала.
         /// </summary>
         private static void CheckJournalWindow()
@@ -238,6 +277,7 @@ namespace RelativeProxy
         public static void Main()
         {
             Application.EnableVisualStyles();
+            CheckConnectionStrip();
             CheckJournalWindow();
             CheckEditing();
             var rules = Enumerable.Range(0, 6).Select(i => new RouteEntry(false, true, i + ".example"));

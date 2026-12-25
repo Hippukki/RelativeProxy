@@ -43,6 +43,16 @@ let last,
   revision = 0;
 
 /**
+ * Найти флаг в сетке 26 × 26. Первая буква задаёт строку, вторая — столбец.
+ * @param {string} code Двухбуквенный код подтверждённого региона.
+ * @returns {string} Положение фона от 0% до 100% с шагом в одну ячейку.
+ */
+function flagPosition(code) {
+  const step = 100 / 25;
+  return `${(code.charCodeAt(1) - 65) * step}% ${(code.charCodeAt(0) - 65) * step}%`;
+}
+
+/**
  * Обновить состояние и сбросить устаревший результат проверки.
  * @param {Object} state Ответ фонового обработчика.
  */
@@ -66,6 +76,7 @@ function display(state) {
   byId("detail").textContent = detail;
   byId("region").hidden = !ready;
   byId("country").textContent = ready ? new Intl.DisplayNames(["ru"], { type: "region" }).of(country) : "";
+  byId("flag").style.backgroundPosition = ready ? flagPosition(country) : "";
   byId("language").textContent = ready ? locale : "";
   byId("zone").textContent = ready ? zone : "";
   byId("retry").hidden = status !== "unlinked";
