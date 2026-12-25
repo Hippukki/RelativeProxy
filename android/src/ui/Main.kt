@@ -39,7 +39,7 @@ private const val REQUEST_NOTIFICATIONS = 4
 /** Главное окно подключения, профилей и маршрутов Android. */
 class Main : Activity() {
     /** Последний успешно сохранённый набор настроек. */
-    internal var data = BundleV1()
+    internal var data = ClientSettings()
         private set
 
     /** Действующий план с учётом настроек по умолчанию. */
@@ -205,19 +205,18 @@ class Main : Activity() {
      * @param value Предлагаемые данные.
      * @return Истина после успешной записи.
      */
-    internal fun save(value: BundleV1): Boolean {
+    internal fun save(value: ClientSettings): Boolean {
         if (Tunnel.state.running || vaultUnavailable) {
             say("Для изменения настроек отключите VPN.")
             return false
         }
         try {
-            Vault.save(this, value)
+            data = Vault.save(this, value)
         } catch (e: Exception) {
             journal.error("VaultWriteFailed", e)
             say("Не удалось сохранить данные в защищённом хранилище.")
             return false
         }
-        data = value
         render()
         return true
     }
@@ -298,6 +297,7 @@ class Main : Activity() {
                     "Сбросить",
                 ) {
                     Vault.reset(this)
+                    data = ClientSettings()
                     vaultUnavailable = false
                     navigate(HOME_PAGE)
                 }

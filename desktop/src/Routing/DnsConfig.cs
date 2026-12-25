@@ -36,14 +36,27 @@ namespace RelativeProxy
             return Obj("servers", new[] { resolver, FakeIp() }, "rules", rules.ToArray(), "final", "remote");
         }
 
-        /// <summary>Выделить отдельное виртуальное адресное пространство для имён сайтов.</summary>
+        /// <summary>
+        /// Выделить отдельное виртуальное адресное пространство для имён сайтов.
+        /// </summary>
+        /// <returns>Параметры виртуального DNS.</returns>
         static JsonObject FakeIp() => Obj("type", "fakeip", "tag", "listed",
             "inet4_range", "198.18.0.0/15", "inet6_range", "2001:2::/48");
 
+        /// <summary>
+        /// Сформировать правило виртуальных адресов для перечисленных доменов и их поддоменов.
+        /// </summary>
+        /// <param name="names">Список нормализованных значений для сопоставления.</param>
+        /// <returns>Правило для запросов A и AAAA.</returns>
         static JsonObject ListedNames(string[] names) => Obj("query_type", new[] { "A", "AAAA" },
             "domain_suffix", names, "action", "route", "server", "listed", "rewrite_ttl", 1);
 
-        /// <summary>Закрепить DNS за тем же выходом, что и трафик маршрута.</summary>
+        /// <summary>
+        /// Закрепить DNS за тем же выходом, что и трафик маршрута.
+        /// </summary>
+        /// <param name="tag">Метка в конфигурации ядра.</param>
+        /// <param name="outbound">Выход для запросов или прямое разрешение серверов при отсутствии значения.</param>
+        /// <returns>Настройки сервера DoH.</returns>
         static JsonObject ResolverFor(string tag, string outbound = null)
         {
             var result = Obj("type", "https", "tag", tag, "server", Resolver, "server_port", 443,

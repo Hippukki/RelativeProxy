@@ -12,7 +12,9 @@ import org.json.JSONObject
 
 /** Одноразовые реквизиты локального входа для проверок. */
 internal class ProbePort {
+    /** Свободный порт loopback для проверок текущего сеанса. */
     val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+    /** Временный пароль для локальных измерений выхода. */
     val secret =
         Base64.getEncoder().encodeToString(ByteArray(32).also { SecureRandom().nextBytes(it) })
 }

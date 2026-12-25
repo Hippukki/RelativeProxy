@@ -233,6 +233,7 @@ fun main(args: Array<String>) {
     val office = profile.copy(name = "Work")
     val home = profile.copy(name = "Home")
     val three = data.copy(profiles = listOf(home, office, profile), active = 1)
+    checkSettings(three, args.firstOrNull())
     check(three.removeProfile(0) == data.copy(profiles = listOf(office, profile)))
     check(three.removeProfile(1) == data.copy(profiles = listOf(home, profile)))
     check(three.removeProfile(2) == data.copy(profiles = listOf(home, office), active = 1))

@@ -47,42 +47,22 @@ namespace RelativeProxy
         {
             try
             {
-                var entries = Credentials.List();
-                if (entries.Length > 0)
+                var data = UserSettings.Load();
+                plan = data.LegacyPlan();
+                var active = data.Active;
+                if (active != null && active.Manual)
                 {
-                    var id = UserSettings.Last;
-                    selected = entries.FirstOrDefault(x => x.Id == id) ?? entries.First();
-                    LoadSelected();
+                    selected = new ProfileSlot(active.Slot, active.Name);
+                    saved = active.Server.Proxy();
+                    UseSaved();
                 }
-            }
-            catch
-            {
-                journal.Add(EventId.CredentialReadFailed);
-                SetStatus(
-                "ERROR", "Вход недоступен", "Windows не вернула сохранённые данные. Можно ввести их вручную.");
-            }
-            try
-            {
-                plan = UserSettings.Read();
             }
             catch
             {
                 routesUnavailable = true;
                 journal.Add(EventId.SettingsUnavailable);
-                SetStatus("ERROR", "Проверьте маршруты", "Не удалось прочитать правила. Откройте «Маршруты» и сохраните их заново.");
+                SetStatus("ERROR", "Настройки недоступны", "Проверьте хранилище Windows и повторите запуск. Данные не перезаписаны.");
             }
-        }
-
-        /// <summary>
-        /// Получить данные выбранного профиля из хранилища.
-        /// </summary>
-        void LoadSelected()
-        {
-            var current = Credentials.Load(selected);
-            if (current == null)
-                throw new DisplayError("Выбранный профиль удалён.");
-            saved = current;
-            UseSaved();
         }
 
         /// <summary>
@@ -96,13 +76,9 @@ namespace RelativeProxy
             var old = selected;
             try
             {
+                saved = UserSettings.Select(slot);
                 selected = slot;
-                LoadSelected();
-                try
-                {
-                    UserSettings.Last = slot.Id;
-                }
-                catch { journal.Add(EventId.SettingsUnavailable); }
+                UseSaved();
                 if (!needsRecovery)
                     SetStatus("OFF", "Профиль выбран", slot.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
             }
@@ -130,7 +106,7 @@ namespace RelativeProxy
                         draft = ReadInput();
                     }
                     catch (DisplayError) { }
-                var entries = Credentials.List();
+                var entries = UserSettings.List();
                 using (var dialog = new ProfilesWindow(entries, selected, draft, routesUnavailable ? null : plan))
                 {
                     var choice = dialog.ShowDialog(this);
@@ -161,7 +137,7 @@ namespace RelativeProxy
             }
             try
             {
-                foreach (var entry in Credentials.List())
+                foreach (var entry in UserSettings.List())
                 {
                     var option = new ToolStripMenuItem(entry.Name.Replace("&", "&&"))
                     {
@@ -193,20 +169,15 @@ namespace RelativeProxy
             var slot = selected;
             if (slot == null)
             {
-                var profiles = Credentials.List();
+                var profiles = UserSettings.List();
                 var label = profiles.Length == 0 ? "Основной" : p.Host.Length <= 28 ? p.Host : "Прокси";
                 int index = 2;
                 while (profiles.Any(x => x.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))
                     label = "Профиль " + index++;
                 slot = ProfileSlot.Create(profiles, label);
             }
-            Credentials.Save(p, slot);
+            UserSettings.Save(p, slot, select: true);
             selected = slot;
-            try
-            {
-                UserSettings.Last = slot.Id;
-            }
-            catch { journal.Add(EventId.SettingsUnavailable); }
             saved = p;
             UseSaved();
         }
@@ -253,7 +224,9 @@ namespace RelativeProxy
                 return;
             try
             {
-                Credentials.Forget(selected);
+                UserSettings.Forget(selected);
+                if (UserSettings.CleanupFailed)
+                    Warn("Windows не удалила старую запись из диспетчера учётных данных. Проверьте раздел RelativeProxy/Desktop.");
                 selected = null;
                 saved = null;
                 EditProfile();

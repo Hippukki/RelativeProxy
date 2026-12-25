@@ -121,7 +121,12 @@ namespace RelativeProxy
             return ConnectPolicy(Policy(ip, port), luid);
         }
 
-        /// <summary>Перенести исходные ограничения и доступ к TUN на слой ALE.</summary>
+        /// <summary>
+        /// Перенести исходные ограничения и доступ к TUN на слой ALE.
+        /// </summary>
+        /// <param name="initial">Начальная политика блокировки.</param>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <returns>Набор правил ALE для IPv4 и IPv6.</returns>
         internal static GuardRule[] ConnectPolicy(GuardRule[] initial, ulong luid)
         {
             var rules = initial.Concat(TunnelRules(luid)).ToArray();
@@ -143,11 +148,22 @@ namespace RelativeProxy
             return AllowEngineWithTunnel(Policy(ip, port), luid, engine);
         }
 
-        /// <summary>Разрешить физические TCP и UDP только проверенному ядру до закрытия сеанса.</summary>
+        /// <summary>
+        /// Разрешить физические TCP и UDP только проверенному ядру до закрытия сеанса.
+        /// </summary>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <param name="engine">Полный путь проверенного ядра.</param>
+        /// <returns>Динамический сеанс разрешений процесса ядра.</returns>
         public static IDisposable AllowManaged(ulong luid, string engine) =>
             AllowEngineWithTunnel(BasePolicy(), luid, engine);
 
-        /// <summary>Заменить полный исходный набор и выдать временное разрешение процессу ядра.</summary>
+        /// <summary>
+        /// Заменить полный исходный набор и выдать временное разрешение процессу ядра.
+        /// </summary>
+        /// <param name="initial">Начальная политика блокировки.</param>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <param name="engine">Полный путь проверенного ядра.</param>
+        /// <returns>Дескриптор, закрытие которого снимает временные разрешения.</returns>
         static IDisposable AllowEngineWithTunnel(GuardRule[] initial, ulong luid, string engine)
         {
             var rules = ConnectPolicy(initial, luid);
@@ -213,7 +229,11 @@ namespace RelativeProxy
             CheckPolicy(ConnectPolicy(BasePolicy(), luid), path);
         }
 
-        /// <summary>Проверить фильтры без изменения активной политики Windows.</summary>
+        /// <summary>
+        /// Проверить фильтры без изменения активной политики Windows.
+        /// </summary>
+        /// <param name="rules">Проверяемые фильтры.</param>
+        /// <param name="path">Путь к сетевому ядру.</param>
         static void CheckPolicy(GuardRule[] rules, string path)
         {
             var h = Open();

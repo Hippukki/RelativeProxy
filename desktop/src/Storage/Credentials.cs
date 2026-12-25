@@ -165,12 +165,12 @@ namespace RelativeProxy
         /// <summary>
         /// Прочитать профиль по ключу Windows.
         /// </summary>
-        /// <param name="slot">Запись профиля в хранилище Windows.</param>
+        /// <param name="key">Номер старой записи либо непрозрачный ключ версии профиля.</param>
         /// <returns>Профиль или <see langword="null"/> для удалённой записи.</returns>
-        public static Profile Load(ProfileSlot slot)
+        public static Profile Load(string key)
         {
             IntPtr ptr;
-            if (!CredRead(slot.Target, 1, 0, out ptr))
+            if (!CredRead(ProfileSlot.Prefix + key, 1, 0, out ptr))
             {
                 int err = Marshal.GetLastWin32Error();
                 if (err == 1168)
@@ -197,8 +197,9 @@ namespace RelativeProxy
         /// Сохранить параметры подключения.
         /// </summary>
         /// <param name="p">Профиль с данными входа.</param>
-        /// <param name="slot">Целевая запись.</param>
-        public static void Save(Profile p, ProfileSlot slot)
+        /// <param name="key">Ключ новой версии реквизитов.</param>
+        /// <param name="name">Пользовательское имя профиля.</param>
+        public static void Save(Profile p, string key, string name)
         {
             byte[] data = p.Encode();
             GCHandle pin = GCHandle.Alloc(data, GCHandleType.Pinned);
@@ -209,12 +210,12 @@ namespace RelativeProxy
                 var entry = new Native
                 {
                     Type = 1,
-                    TargetName = slot.Target,
+                    TargetName = ProfileSlot.Prefix + key,
                     Username = "Relative Proxy",
                     Size = (uint)data.Length,
                     Blob = pin.AddrOfPinnedObject(),
                     Persist = 2,
-                    Comment = "Relative Proxy | " + slot.Name
+                    Comment = "Relative Proxy | " + name
                 };
                 if (!CredWrite(ref entry, 0))
                     throw new Win32Exception();
@@ -229,10 +230,10 @@ namespace RelativeProxy
         /// <summary>
         /// Удалить данные входа для профиля.
         /// </summary>
-        /// <param name="slot">Запись профиля в хранилище Windows.</param>
-        public static void Forget(ProfileSlot slot)
+        /// <param name="key">Ключ прежней версии реквизитов.</param>
+        public static void Forget(string key)
         {
-            if (CredDelete(slot.Target, 1, 0))
+            if (CredDelete(ProfileSlot.Prefix + key, 1, 0))
                 return;
             var err = Marshal.GetLastWin32Error();
             if (err != 1168)

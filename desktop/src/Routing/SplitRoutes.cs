@@ -130,6 +130,11 @@ namespace RelativeProxy
                 rules.Add(RestoreName(host));
         }
 
+        /// <summary>
+        /// Восстановить точное доменное имя для TLS-соединения по IP из кеша.
+        /// </summary>
+        /// <param name="host">Имя сервера.</param>
+        /// <returns>Правило восстановления адреса.</returns>
         static JsonObject RestoreName(string host) => Obj("network", "tcp", "port", 443,
             "protocol", "tls", "domain", host, "action", "route-options", "override_address", host);
     }

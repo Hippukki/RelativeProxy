@@ -29,16 +29,19 @@ import org.json.JSONObject
 
 /** Отдельный вход тестового APK. В основной манифест и сборку не включается. */
 class EngineTest : Activity() {
+    /** Запросить системное разрешение эмулятора и начать проверку. */
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         val permission = VpnService.prepare(this)
         if (permission == null) runTest() else startActivityForResult(permission, 1)
     }
 
+    /** После подтверждения запустить тестовую службу. */
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (resultCode == RESULT_OK) runTest() else Log.e("RPCheck", "VPN permission denied")
     }
 
+    /** Передать тестовой службе публичные параметры стенда. */
     private fun runTest() {
         startService(
             Intent(this, TestVpn::class.java).putExtra("local", intent.getStringExtra("local"))
@@ -50,12 +53,16 @@ class EngineTest : Activity() {
  * Проверка действительного libbox.so на эмуляторе. Только тестовый пакет проходит через этот VPN.
  */
 class TestVpn : VpnService() {
+    /** Дескриптор тестового VPN, закрываемый после испытаний. */
     private var descriptor: ParcelFileDescriptor? = null
+    /** Локальные приёмники, принадлежащие только текущему тесту. */
     private val gateways = mutableListOf<ServerSocket>()
 
+    /** Выполнить проверку вне главного потока и закрыть ресурсы. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         thread {
             try {
+                checkVaultMigration(applicationContext)
                 checkNative(intent?.getStringExtra("local"))
                 Log.i("RPCheck", "PASS")
             } catch (e: Throwable) {

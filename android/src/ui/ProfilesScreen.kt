@@ -35,7 +35,7 @@ private fun Main.showProfileActions(index: Int, profile: Profile) {
     secureDialog(
         AlertDialog.Builder(this).setTitle(profile.name).setItems(actions) { _, action ->
             when (action) {
-                0 -> if (save(data.copy(active = index))) navigate(HOME_PAGE)
+                0 -> if (save(data.copy(activeId = data.manual[index].id))) navigate(HOME_PAGE)
                 1 -> editProfile(index)
                 else ->
                     confirm("Удалить профиль?", profile.name, "Удалить") {

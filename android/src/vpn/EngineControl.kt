@@ -8,12 +8,19 @@ import io.nekohasekai.libbox.CommandClientOptions
 import io.nekohasekai.libbox.ConnectionEvents
 import io.nekohasekai.libbox.Libbox
 
-/** Подключение к командам того же экземпляра libbox без сетевого порта управления. */
+/**
+ * Подключение к командам того же экземпляра libbox без сетевого порта управления.
+ *
+ * @param receive Получатель событий отдельных соединений или null для общей статистики.
+ * @param onFailure Действие при потере канала наблюдения.
+ */
 internal class EngineControl(
     receive: ((ConnectionEvents) -> Unit)? = null,
     onFailure: () -> Unit = {},
 ) : AutoCloseable {
+    /** Приёмник журнала и счётчиков текущей сессии. */
     val meter = Meter(receive, onFailure)
+    /** Реализация команд для запущенного экземпляра libbox. */
     private val client: CommandClient =
         Libbox.newCommandClient(
             meter,

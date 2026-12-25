@@ -77,12 +77,21 @@ namespace RelativeProxy
                 "dns", BuildDns(resolver, plan), "route", plan.Split ? SplitRoutes(plan) : FullRoutes()));
         }
 
-        /// <summary>Сформировать вход виртуального сетевого адаптера Windows.</summary>
+        /// <summary>
+        /// Сформировать вход виртуального сетевого адаптера Windows.
+        /// </summary>
+        /// <returns>Настройки виртуального адаптера.</returns>
         static JsonObject TunInbound() => Obj("type", "tun", "tag", "tun-in", "interface_name", Adapter, "mtu", 1400,
             "address", new[] { V4 + "/30", V6 + "/126" }, "stack", "gvisor", "auto_route", true,
             "strict_route", true, "dns_mode", "hijack");
 
-        /// <summary>Сохранить имя для проверки сертификата при подключении к выбранному адресу.</summary>
+        /// <summary>
+        /// Сохранить имя для проверки сертификата при подключении к выбранному адресу.
+        /// </summary>
+        /// <param name="tag">Метка в конфигурации ядра.</param>
+        /// <param name="profile">Параметры подключения.</param>
+        /// <param name="address">IP-адрес или имя сервера.</param>
+        /// <returns>Конфигурация HTTP CONNECT.</returns>
         internal static JsonObject HttpOutbound(string tag, Profile profile, string address)
         {
             var upstream = Obj("type", "http", "tag", tag, "server", address, "server_port", profile.Port,

@@ -271,8 +271,44 @@ namespace RelativeProxy
             }
         }
         /// <summary>
-        /// Проверить окно журнала и редактор с настройками в памяти.
+        /// Проверить защиту и атомарную замену тестового снимка в отдельной временной папке.
         /// </summary>
+        private static void CheckProtectedFile()
+        {
+            string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RpData-" + Guid.NewGuid().ToString("N"));
+            string path = System.IO.Path.Combine(directory, "fixture.dpapi");
+            try
+            {
+                var store = new ProtectedFile(path);
+                var data = System.Text.Encoding.UTF8.GetBytes("private-test-value");
+                Check(store.Read() == null, "New protected file");
+                store.Write(data);
+                Check(store.Read().SequenceEqual(data) &&
+                    !System.Text.Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(path)).Contains("private-test-value"),
+                    "DPAPI round trip without plaintext");
+                var next = data.Reverse().ToArray();
+                store.Write(next);
+                Check(store.Read().SequenceEqual(next) && System.IO.Directory.GetFiles(directory).Length == 1,
+                    "Atomic replacement leaves one file");
+                System.IO.File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+                bool rejected = false;
+                try { store.Read(); }
+                catch (System.Security.Cryptography.CryptographicException) { rejected = true; }
+                Check(rejected && System.IO.File.ReadAllBytes(path).Length == 3, "Corrupt file retained");
+            }
+            finally
+            {
+                if (System.IO.File.Exists(path))
+                    System.IO.File.Delete(path);
+                if (System.IO.Directory.Exists(directory))
+                    System.IO.Directory.Delete(directory);
+            }
+        }
+
+        /// <summary>
+        /// Проверить окно журнала, отдельный файл DPAPI и редактор с настройками в памяти.
+        /// </summary>
+        /// <param name="args">Параметры тестового режима или пустой массив.</param>
         [STAThread]
         public static void Main(string[] args)
         {
@@ -282,6 +318,7 @@ namespace RelativeProxy
                 return;
             }
             Application.EnableVisualStyles();
+            CheckProtectedFile();
             CheckConnectionStrip();
             CheckJournalWindow();
             CheckEditing();

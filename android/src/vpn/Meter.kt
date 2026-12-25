@@ -5,7 +5,12 @@ package app.relativeproxy
 
 import io.nekohasekai.libbox.*
 
-/** Приёмник суммарной статистики трафика libbox. */
+/**
+ * Приёмник статистики и журнала libbox.
+ *
+ * @property receive Обработчик изменений соединений при включённом подробном учёте.
+ * @property onFailure Обработчик разрыва канала или ошибки обработки счётчиков.
+ */
 internal class Meter(
     private val receive: ((ConnectionEvents) -> Unit)? = null,
     private val onFailure: () -> Unit = {},

@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.Serialization;
+using System.Text.RegularExpressions;
+
+namespace RelativeProxy
+{
+    /// <summary>
+    /// Версионированный снимок настроек. Выбор хранится независимо от порядка и названий.
+    /// </summary>
+    [DataContract]
+    internal sealed class ClientSettings
+    {
+        /// <summary>
+        /// Максимум профилей всех источников в одном снимке.
+        /// </summary>
+        public const int MaxConnections = 4096;
+
+        /// <summary>
+        /// Максимум явно назначенных объектов пользователя.
+        /// </summary>
+        public const int MaxRules = 4096;
+
+        /// <summary>
+        /// Максимум групп одного типа, не считая общего назначения.
+        /// </summary>
+        public const int MaxGroups = 256;
+
+        /// <summary>
+        /// Номер формата локальных настроек.
+        /// </summary>
+        [DataMember(Name = "version", IsRequired = true)]
+        public int Version { get; set; } = 2;
+
+        /// <summary>
+        /// Ключ последней записи для обнаружения устаревшего черновика.
+        /// </summary>
+        [DataMember(Name = "revision", IsRequired = true)]
+        public string Revision { get; set; } = NewId();
+
+        /// <summary>
+        /// Идентификатор выбранного подключения, которому следуют прежние правила.
+        /// </summary>
+        [DataMember(Name = "active")]
+        public string ActiveId { get; set; }
+
+        /// <summary>
+        /// Признак работы через одно подключение без удаления сохранённых групп.
+        /// </summary>
+        [DataMember(Name = "single")]
+        public bool Single { get; set; }
+
+        /// <summary>
+        /// Ручные профили и узлы всех подписок.
+        /// </summary>
+        [DataMember(Name = "connections", IsRequired = true)]
+        public List<ConnectionRecord> Connections { get; set; } = new List<ConnectionRecord>();
+
+        /// <summary>
+        /// Источники серверов и последние сведения поставщиков.
+        /// </summary>
+        [DataMember(Name = "subscriptions", IsRequired = true)]
+        public List<SubscriptionRecord> Subscriptions { get; set; } = new List<SubscriptionRecord>();
+
+        /// <summary>
+        /// Общие наборы разрешённых серверов.
+        /// </summary>
+        [DataMember(Name = "pools", IsRequired = true)]
+        public List<ServerPool> Pools { get; set; } = new List<ServerPool>();
+
+        /// <summary>
+        /// Назначения для сервисов, сайтов и приложений.
+        /// </summary>
+        [DataMember(Name = "groups", IsRequired = true)]
+        public List<RouteGroup> Groups { get; set; } = new List<RouteGroup>();
+
+        /// <summary>
+        /// Правило для трафика без совпадений.
+        /// </summary>
+        [DataMember(Name = "default", IsRequired = true)]
+        public RouteGroup Rest { get; set; } = RouteGroup.Default(true);
+
+        /// <summary>
+        /// Ограничения платных профилей без накопленных счётчиков.
+        /// </summary>
+        [DataMember(Name = "limits", IsRequired = true)]
+        public List<TrafficLimit> Limits { get; set; } = new List<TrafficLimit>();
+
+        /// <summary>
+        /// Пакеты Android, которые должны оставаться вне системного VPN.
+        /// </summary>
+        [DataMember(Name = "excludedApps", IsRequired = true)]
+        public List<string> ExcludedApps { get; set; } = new List<string>();
+
+        /// <summary>
+        /// Принятая пользователем версия данных каталога или отсутствие локального обновления.
+        /// </summary>
+        [DataMember(Name = "catalog")]
+        public string Catalog { get; set; }
+
+        /// <summary>
+        /// Выбранный профиль либо отсутствие совпадения после его удаления.
+        /// </summary>
+        public ConnectionRecord Active => Connections.Find(c => c.Id == ActiveId);
+
+        /// <summary>
+        /// Все явные группы и общее назначение.
+        /// </summary>
+        public IEnumerable<RouteGroup> AllGroups => Groups.Concat(new[] { Rest });
+
+        /// <summary>
+        /// Создать независимый ключ, не содержащий адреса, реквизитов и имени.
+        /// </summary>
+        /// <returns>Уникальный ключ в шестнадцатеричном виде.</returns>
+        public static string NewId() => Guid.NewGuid().ToString("N");
+
+        /// <summary>
+        /// Отклонить снимок при нарушении обязательного условия.
+        /// </summary>
+        /// <param name="condition">Проверяемое условие.</param>
+        internal static void Require(bool condition)
+        {
+            if (!condition)
+                throw new InvalidDataException("Invalid settings");
+        }
+
+        /// <summary>
+        /// Проверить формат внутреннего идентификатора.
+        /// </summary>
+        /// <param name="id">Постоянный идентификатор.</param>
+        internal static void CheckId(string id) => ExitRoute.Token(id);
+
+        /// <summary>
+        /// Проверить отображаемый текст и исключить управляющие символы.
+        /// </summary>
+        /// <param name="name">Название элемента.</param>
+        /// <param name="maximum">Максимальная длина в символах.</param>
+        internal static void CheckLabel(string name, int maximum)
+        {
+            Require(!string.IsNullOrWhiteSpace(name) && name.Length <= maximum &&
+                !name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format));
+        }
+
+        /// <summary>
+        /// Проверить формат двухбуквенного кода страны.
+        /// </summary>
+        /// <param name="value">Проверяемое значение.</param>
+        /// <returns>Истина при совпадении с двухбуквенным форматом.</returns>
+        internal static bool IsCountry(string value) => Regex.IsMatch(value, @"\A[A-Z]{2}\z");
+
+        /// <summary>
+        /// Проверить структуру до сохранения, после загрузки и перед применением в сетевом процессе.
+        /// </summary>
+        public void Validate()
+        {
+            CheckId(Revision);
+            Require(Version == 2 && Connections != null && Subscriptions != null && Pools != null && Groups != null &&
+                Rest != null && Limits != null && ExcludedApps != null);
+            Require(Connections.Count <= MaxConnections && Subscriptions.Count <= 128 &&
+                Pools.Count <= MaxGroups && Groups.Count <= MaxGroups && Limits.Count <= MaxConnections &&
+                ExcludedApps.Count <= MaxRules && (Catalog == null || Catalog.Length <= 1024 * 1024));
+
+            var sources = new HashSet<string>();
+            foreach (var source in Subscriptions)
+            {
+                source.Validate();
+                Require(sources.Add(source.Id));
+            }
+            var identifiers = new HashSet<string>();
+            var slots = new HashSet<int>();
+            var manualNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in Connections)
+            {
+                c.Validate();
+                Require(identifiers.Add(c.Id) && (c.Source == null || sources.Contains(c.Source)));
+                if (c.Manual)
+                    Require(slots.Add(c.Slot) && manualNames.Add(c.Name));
+            }
+            if (ActiveId != null)
+                CheckId(ActiveId);
+            identifiers.Clear();
+            foreach (var pool in Pools)
+            {
+                pool.Validate();
+                Require(identifiers.Add(pool.Id));
+            }
+            identifiers.Clear();
+            Rest.Validate(true);
+            var count = 0;
+            foreach (var g in Groups)
+            {
+                g.Validate(false);
+                count += g.Items.Count;
+                Require(identifiers.Add(g.Id) && count <= MaxRules);
+            }
+            identifiers.Clear();
+            foreach (var limit in Limits)
+            {
+                limit.Validate();
+                Require(identifiers.Add(limit.Profile));
+            }
+            identifiers.Clear();
+            foreach (var app in ExcludedApps)
+            {
+                new RouteMember("android", app);
+                Require(identifiers.Add(app));
+            }
+        }
+
+        /// <summary>
+        /// Создать черновик, не разделяющий изменяемые коллекции с действующим снимком.
+        /// </summary>
+        /// <returns>Снимок для редактирования.</returns>
+        public ClientSettings Copy() => SettingsCodec.Clone(this);
+
+        /// <summary>
+        /// Перенести прежние назначения. Смена активного профиля по-прежнему влияет на все правила прокси.
+        /// </summary>
+        /// <param name="plan">Проверенные правила предыдущего формата.</param>
+        public void SetLegacyRules(TrafficPlan plan)
+        {
+            Rest = RouteGroup.Default(plan.DefaultProxy);
+            Groups = plan.Items.GroupBy(r => r.Proxy).Select(list => new RouteGroup
+            {
+                Id = list.Key ? "v1-proxy" : "v1-direct",
+                Name = list.Key ? "Через прокси" : "Напрямую",
+                Target = list.Key ? "active" : "direct",
+                Items = list.Select(r => new RouteMember(r.App ? "windows" : "domain", r.Name)).ToList()
+            }).ToList();
+        }
+
+        /// <summary>
+        /// Вернуть совместимое представление или отказать в неявной потере назначений.
+        /// </summary>
+        /// <returns>Эквивалентный набор прежних правил.</returns>
+        public TrafficPlan LegacyPlan()
+        {
+            if (AllGroups.Any(g => g.AlwaysDirect || g.Paused || g.Failure != "stop" ||
+                (g.Target != "active" && g.Target != "direct") ||
+                g.Items.Any(m => m.Kind != "domain" && m.Kind != "windows")))
+                throw new DisplayError("Для этих маршрутов требуется новый формат.");
+            var items = Groups.SelectMany(g => g.Items.Select(m =>
+                new RouteEntry(m.Kind == "windows", g.Target == "active", m.Name)));
+            return new TrafficPlan(Rest.Target == "active", items);
+        }
+
+        /// <summary>
+        /// Прочитать прежние номера слотов только при первом переносе.
+        /// </summary>
+        /// <param name="slots">Найденные ячейки старого хранилища.</param>
+        /// <param name="load">Функция чтения старого профиля.</param>
+        /// <param name="selected">Номер выбранной ячейки.</param>
+        /// <param name="rules">Правила старого редактора.</param>
+        /// <returns>Проверенный снимок после переноса.</returns>
+        public static ClientSettings Migrate(IEnumerable<ProfileSlot> slots, Func<ProfileSlot, Profile> load,
+            int selected, TrafficPlan rules)
+        {
+            var data = new ClientSettings();
+            data.SetLegacyRules(rules);
+            foreach (var slot in slots)
+            {
+                var old = load(slot);
+                if (old == null)
+                    throw new DisplayError("Профиль недоступен. Перенос не выполнен.");
+                var record = new ConnectionRecord { Slot = slot.Id, Name = slot.Name, Server = new ServerSpec(old) };
+                data.Connections.Add(record);
+                if (slot.Id == selected || data.ActiveId == null)
+                    data.ActiveId = record.Id;
+            }
+            data.Validate();
+            return data;
+        }
+
+        /// <summary>
+        /// Сохранить идентичность при редактировании, выдать новый ключ при повторном использовании ячейки.
+        /// </summary>
+        /// <param name="slot">Ячейка ручного профиля.</param>
+        /// <param name="profile">Параметры подключения.</param>
+        /// <returns>Добавленный или изменённый профиль.</returns>
+        public ConnectionRecord Put(ProfileSlot slot, Profile profile)
+        {
+            var record = Connections.Find(c => c.Slot == slot.Id);
+            if (record == null)
+            {
+                record = new ConnectionRecord { Slot = slot.Id };
+                Connections.Add(record);
+            }
+            record.Name = slot.Name;
+            record.Server = new ServerSpec(profile);
+            if (ActiveId == null)
+                ActiveId = record.Id;
+            return record;
+        }
+    }
+}

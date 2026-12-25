@@ -18,11 +18,24 @@ namespace RelativeProxy
     /// </summary>
     internal sealed class EngineControl : IDisposable
     {
+        /// <summary>
+        /// Канал HTTP/1.1 для команд и одностороннего потока событий ядра.
+        /// </summary>
         readonly GrpcChannel channel;
+
+        /// <summary>
+        /// Клиент ограниченного набора команд sing-box.
+        /// </summary>
         readonly StartedService.StartedServiceClient client;
+
+        /// <summary>
+        /// Заголовок авторизации текущего процесса. Не передаётся в интерфейс или журнал.
+        /// </summary>
         readonly string authorization;
 
-        /// <summary>Открыть gRPC-Web по HTTP/1.1 для совместимости с .NET Framework и Windows 10.</summary>
+        /// <summary>
+        /// Открыть gRPC-Web по HTTP/1.1 для совместимости с .NET Framework и Windows 10.
+        /// </summary>
         /// <param name="port">Порт API на IPv4 loopback.</param>
         /// <param name="secret">Случайный ключ текущего запуска.</param>
         public EngineControl(int port, string secret)
@@ -47,12 +60,19 @@ namespace RelativeProxy
             client = new StartedService.StartedServiceClient(channel);
         }
 
+        /// <summary>
+        /// Создать метаданные для одного вызова API.
+        /// </summary>
+        /// <returns>Метаданные с одноразовым ключом доступа.</returns>
         Metadata Headers() => new Metadata { { "authorization", authorization } };
 
-        /// <summary>Переключить группу на один из перечисленных в её конфигурации выходов.</summary>
+        /// <summary>
+        /// Переключить группу на один из перечисленных в её конфигурации выходов.
+        /// </summary>
         /// <param name="group">Внутренняя метка управляемой группы.</param>
         /// <param name="outbound">Метка выхода или блокировки.</param>
         /// <param name="cancel">Сигнал завершения сеанса.</param>
+        /// <returns>Задача, завершающаяся после подтверждения ядром.</returns>
         public async Task Select(string group, string outbound, CancellationToken cancel)
         {
             using (var call = client.SelectOutboundAsync(
@@ -61,9 +81,12 @@ namespace RelativeProxy
                 await call.ResponseAsync.ConfigureAwait(false);
         }
 
-        /// <summary>Читать начальное состояние, изменения счётчиков и окончательные значения при закрытии.</summary>
+        /// <summary>
+        /// Читать начальное состояние, изменения счётчиков и окончательные значения при закрытии.
+        /// </summary>
         /// <param name="receive">Обработчик пакета соединений без записи необработанных данных в журнал.</param>
         /// <param name="cancel">Сигнал окончания наблюдения.</param>
+        /// <returns>Задача, работающая до отмены или ошибки канала.</returns>
         public async Task Observe(Action<ConnectionEvents> receive, CancellationToken cancel)
         {
             using (var call = client.SubscribeConnections(
@@ -76,7 +99,9 @@ namespace RelativeProxy
                 throw new System.IO.IOException("Connection events ended");
         }
 
-        /// <summary>Закрыть канал после завершения измерений.</summary>
+        /// <summary>
+        /// Закрыть канал после завершения измерений.
+        /// </summary>
         public void Dispose() => channel.Dispose();
     }
 }

@@ -15,6 +15,16 @@
     <Compile Include="../src/Routing/ManagedConfig.cs" />
     <Compile Include="../src/Routing/ExitRoute.cs" />
     <Compile Include="../src/Models/ServerSpec.cs" />
+    <Compile Include="../src/Models/ClientSettings.cs" />
+    <Compile Include="../src/Models/ConnectionRecord.cs" />
+    <Compile Include="../src/Models/SubscriptionRecord.cs" />
+    <Compile Include="../src/Models/ServerPool.cs" />
+    <Compile Include="../src/Models/RouteGroup.cs" />
+    <Compile Include="../src/Models/RouteMember.cs" />
+    <Compile Include="../src/Models/TrafficLimit.cs" />
+    <Compile Include="../src/Storage/SettingsCodec.cs" />
+    <Compile Include="../src/Storage/SettingsStore.cs" />
+    <Compile Include="SettingsTests.cs" />
     <Compile Include="../src/Routing/TrafficPlan.cs" />
     <Compile Include="../src/Routing/RouteEntry.cs" />
     <Compile Include="../src/Storage/TrafficPlanCodec.cs" />

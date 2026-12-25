@@ -3,7 +3,16 @@
 
 package app.relativeproxy
 
-/** Разрешённые серверы и условия одного скомпилированного маршрута. */
+/**
+ * Разрешённые серверы и условия одного скомпилированного маршрута.
+ *
+ * @property id Постоянный идентификатор маршрута.
+ * @property servers Ключи разрешённых профилей с учётом явного резерва.
+ * @property allowDirect Признак разрешённого прямого выхода для этого маршрута.
+ * @property domains Нормализованные домены вместе с поддоменами.
+ * @property applications Идентификаторы установленных пакетов Android.
+ * @property alwaysDirect Признак исключения приложения с приоритетом выше доменов.
+ */
 internal data class ExitRoute(
     val id: String,
     val servers: List<String>,
@@ -12,9 +21,11 @@ internal data class ExitRoute(
     val applications: List<String> = emptyList(),
     val alwaysDirect: Boolean = false,
 ) {
+    /** Метка селектора маршрута в сетевом ядре. */
     val tag
         get() = "via-$id"
 
+    /** Признак маршрута, которому доступен только прямой выход. */
     val directOnly
         get() = allowDirect && servers.isEmpty()
 
@@ -27,9 +38,13 @@ internal data class ExitRoute(
     }
 
     companion object {
+        /** Идентификатор маршрута остальных соединений. */
         const val DEFAULT = "default"
+        /** Метка прямого выхода. */
         const val DIRECT = "direct"
+        /** Метка остановки соединений. */
         const val BLOCK = "stopped"
+        /** Допустимый алфавит и длина метки выхода. */
         private val token = Regex("[a-z0-9_-]{1,64}")
 
         /** Ограничить метки внутренними идентификаторами. */

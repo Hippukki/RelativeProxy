@@ -12,6 +12,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Security" />
+    <Compile Include="../../src/Storage/ProtectedFile.cs" />
+    <Compile Include="../../src/Storage/SettingsCodec.cs" />
     <Reference Include="System.Net.Http" />
     <Compile Include="../../src/Networking/EngineControl.cs" />
     <Compile Include="../ManagedControl.cs" />

@@ -13,6 +13,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import org.json.JSONObject
 
 /** Хранилище профилей и маршрутов с ключом Android Keystore. */
 object Vault {
@@ -60,15 +61,30 @@ object Vault {
      * @return Сохранённые данные или пустой набор при первом запуске.
      */
     @Synchronized
-    fun load(c: Context): BundleV1 {
+    internal fun load(c: Context): ClientSettings {
         val f = file(c)
-        if (!f.baseFile.exists()) return BundleV1()
-        val data = f.readFully()
+        val data =
+            try {
+                f.openRead().use {
+                    require(it.channel.size() in 28L..(ClientSettings.MAX_BYTES + 28L))
+                    it.readBytes()
+                }
+            } catch (e: java.io.FileNotFoundException) {
+                if (f.baseFile.exists()) throw e
+                return ClientSettings()
+            }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, data, 0, 12))
         val plain = cipher.doFinal(data, 12, data.size - 12)
         try {
-            return BundleV1.read(plain.toString(Charsets.UTF_8))
+            val text = plain.toString(Charsets.UTF_8)
+            val root = JSONObject(text)
+            if (root.get("version") == 1) {
+                val migrated = ClientSettings.migrate(BundleV1.read(text))
+                write(c, migrated)
+                return migrated
+            }
+            return ClientSettings.read(root)
         } finally {
             plain.fill(0)
         }
@@ -81,12 +97,22 @@ object Vault {
      * @param data Новые профили и маршруты.
      */
     @Synchronized
-    fun save(c: Context, data: BundleV1) {
+    internal fun save(c: Context, data: ClientSettings): ClientSettings {
+        if (file(c).baseFile.exists()) check(load(c).revision == data.revision)
+        val next = data.copy(revision = newId())
+        write(c, next)
+        return next
+    }
+
+    /** Перед заменой файла проверить обратное чтение и сохранить существующий ключ устройства. */
+    private fun write(c: Context, data: ClientSettings) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true))
         val plain = data.json().toString().toByteArray()
         val encrypted =
             try {
+                require(plain.size <= ClientSettings.MAX_BYTES)
+                check(ClientSettings.read(JSONObject(plain.toString(Charsets.UTF_8))) == data)
                 cipher.doFinal(plain)
             } finally {
                 plain.fill(0)

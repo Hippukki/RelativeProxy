@@ -70,6 +70,7 @@ namespace RelativeProxy
         /// Закрыть обе сети без общесистемных разрешений для адресов подписки.
         /// Номер 5 зарезервирован для проверки единственного HTTP-прокси прежнего клиента.
         /// </summary>
+        /// <returns>Общие запреты и служебные исключения.</returns>
         internal static GuardRule[] BasePolicy()
         {
             return new[]
