@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using RelativeProxy;
+using RelativeProxy.EngineApi;
+using System;
+using System.Linq;
+using System.Text.Json;
+
+/// <remarks>Приёмочные сценарии каталога, групп, приоритетов и переключения серверов.</remarks>
+internal partial class Runner
+{
+    /// <summary>
+    /// Создать данные групп с вымышленными ключами, одинаковыми на Windows и Android.
+    /// </summary>
+    /// <returns>Два VPN, рабочий профиль, банк и независимое прямое правило.</returns>
+    static ClientSettings BusinessPlan()
+    {
+        var data = new ClientSettings { Rest = RouteGroup.Default(false), ActiveId = "paid" };
+        foreach (var item in DemoServers())
+            data.Connections.Add(new ConnectionRecord
+            {
+                Id = item.Key, Server = item.Value, Country = item.Key == "a" ? "DE" : "FI", Name = item.Key
+            });
+        data.Pools.Add(new ServerPool { Id = "europe", Name = "Европа", Members = { "a", "b" } });
+        data.Groups.Add(new RouteGroup
+        {
+            Id = "video", Name = "Видео", Target = "pool", Reference = "europe",
+            Items = { new RouteMember("service", "youtube"), new RouteMember("service", "twitch"),
+                new RouteMember("windows", "player.exe") }
+        });
+        data.Groups.Add(new RouteGroup
+        {
+            Id = "work", Name = "Работа", Target = "profile", Reference = "paid",
+            Items = { new RouteMember("service", "chatgpt"), new RouteMember("service", "codex"),
+                new RouteMember("domain", "private.files.youtube.com") }
+        });
+        data.Groups.Add(new RouteGroup
+        {
+            Id = "bank", Name = "Банк", Target = "direct", AlwaysDirect = true,
+            Items = { new RouteMember("windows", "bank.exe") }
+        });
+        data.Groups.Add(new RouteGroup
+        {
+            Id = "exception", Name = "Исключение", Target = "direct",
+            Items = { new RouteMember("domain", "files.youtube.com") }
+        });
+        Check(RuleIndex.Resolve(data, _ => null), "No conflicts for shared domains inside one group");
+        return data;
+    }
+
+    /// <summary>
+    /// Подтвердить границы каталога, выбор по задержке, разрешённые замены и явную остановку.
+    /// </summary>
+    static void CheckGroups()
+    {
+        var data = BusinessPlan();
+        var plan = new SessionPlan(data);
+        using var scenarios = JsonDocument.Parse(Fixture("routes.json"));
+        foreach (var test in scenarios.RootElement.EnumerateArray())
+        {
+            var domain = test.TryGetProperty("domain", out var host) ? host.GetString() : null;
+            var app = test.TryGetProperty("windows", out var process) ? process.GetString() : null;
+            var result = plan.Index.Match(app, domain);
+            Check(result.Group.Id == test.GetProperty("group").GetString(), "Rule " + domain + " " + app);
+        }
+        Check(plan.Index.Match(null, "chatgpt.com").Services.Count == 2, "Shared domain does not fabricate a service");
+        var video = plan.Routes.Single(r => r.Id == "video");
+        var work = plan.Routes.Single(r => r.Id == "work");
+        Check(video.Servers.SequenceEqual(new[] { "a", "b" }) && !video.AllowDirect, "VPN-only selection");
+        Check(plan.Estimate("a").Contains("0 ГБ") && plan.Estimate("paid").Contains("около 1 ГБ"), "Cost estimate");
+        var latency = new System.Collections.Generic.Dictionary<string, int> { ["a"] = 42, ["b"] = 50, ["paid"] = 16 };
+        Check(plan.Choose(video, latency, null, null, 0).Selected == "a", "Fastest permitted exit");
+        latency["b"] = 41;
+        Check(plan.Choose(video, latency, "a", null, 0).Selected == "a", "Small changes do not break a stream");
+        latency["a"] = 0;
+        Check(plan.Choose(video, latency, "a", null, 0).Selected == "b", "Only authorised alternative");
+        latency["b"] = 0;
+        Check(plan.Choose(video, latency, "b", null, 0).Selected == "stopped", "No spillover to paid or direct");
+        Check(plan.Choose(work, latency, "paid", null, 0).Selected == "paid", "Work unaffected");
+        latency["a"] = 28;
+        latency["paid"] = 0;
+        Check(plan.Choose(video, latency, "b", null, 0).Selected == "a" &&
+            plan.Choose(work, latency, "paid", null, 0).Selected == "stopped", "Recovery with paid offline");
+        var pinned = data.Copy();
+        pinned.Pools[0].Country = "FI";
+        var fi = new SessionPlan(pinned);
+        Check(fi.Routes.Single(r => r.Id == "video").Servers.SequenceEqual(new[] { "b" }), "Country pin");
+        Check(fi.Choose(fi.Routes[0], new System.Collections.Generic.Dictionary<string, int> { ["b"] = 20 }, null,
+            null, 0, new System.Collections.Generic.Dictionary<string, string> { ["b"] = "SE" }).Selected == "stopped",
+            "Measured country differs from subscription label");
+        Check(fi.Index.Match(null, "twitch.tv").Group.Reference == fi.Index.Match(null, "youtube.com").Group.Reference,
+            "One country changes two services");
+        var backup = data.Copy();
+        backup.Groups[0].Failure = "backup";
+        backup.Groups[0].Backup = "paid";
+        var fallback = new SessionPlan(backup);
+        var fallbackVideo = fallback.Routes.Single(r => r.Id == "video");
+        latency["a"] = 0;
+        latency["paid"] = 8;
+        Check(fallback.Choose(fallbackVideo, latency, "b", null, 0).Selected == "paid", "Explicit paid backup");
+        var capped = new System.Collections.Generic.HashSet<string> { "paid" };
+        Check(fallback.Choose(fallbackVideo, latency, "paid", capped, 0).Selected == "stopped", "Cap wins");
+        var direct = data.Copy();
+        direct.Groups[0].Failure = "direct";
+        var bypass = new SessionPlan(direct);
+        Check(bypass.Choose(bypass.Routes[0], latency, "a", null, 0).Selected == "direct", "Explicit direct consent");
+        var moved = data.Copy();
+        moved.Groups[3].Items.Add(new RouteMember("service", "twitch"));
+        Check(!RuleIndex.Resolve(moved, _ => null), "Cancel duplicate");
+        Check(RuleIndex.Resolve(moved, c => "exception"), "Resolve duplicate explicitly");
+        var movedPlan = new SessionPlan(moved);
+        Check(movedPlan.Index.Match(null, "irc-ws.chat.twitch.tv").Group.Id == "exception" &&
+            movedPlan.Index.Match(null, "chatgpt.com").Group.Id == "work", "Move service and chat together");
+        var split = data.Copy();
+        split.Groups[1].Items.RemoveAll(i => i.Name == "codex");
+        split.Groups[0].Items.Add(new RouteMember("service", "codex"));
+        Check(RuleIndex.Resolve(split, c => "work") &&
+            new SessionPlan(split).Index.Match(null, "chatgpt.com").Group.Id == "work", "Explicit shared host decision");
+        var other = data.Copy();
+        other.Catalog = other.Catalog.Replace("\"version\": 1", "\"version\": 2")
+            .Replace("youtube-nocookie.com", "new.example");
+        Check(ServiceCatalog.Read(data.Catalog).DescribeUpdate(data, ServiceCatalog.Read(other.Catalog)).Contains("new.example"),
+            "Catalog changes identified before save");
+        Check(plan.Index.Match(null, "new.example").Group.Id == "default" &&
+            new SessionPlan(other).Index.Match(null, "new.example").Group.Id == "video", "Accepted versus draft");
+        Check(Rejected(() => ServiceCatalog.Read("{}")), "Bad catalog");
+        CheckFlowEvents();
+    }
+
+    /// <summary>
+    /// Проверить итоговые значения короткого соединения и повтор начального снимка.
+    /// </summary>
+    static void CheckFlowEvents()
+    {
+        var tracker = new ConnectionTracker();
+        long bytes = 0;
+        int seen = 0;
+        void Event(ConnectionEvent e, bool reset = false)
+        {
+            tracker.Receive(new ConnectionEvents { Events = { e }, Reset = reset }, (flow, up, down, first) =>
+            {
+                Check(flow.Group == "video" && flow.Exit == "b" && flow.Domain == "r1.googlevideo.com" &&
+                    flow.Application == "player.exe", "Actual outbound chain, no filesystem paths");
+                bytes += up + down;
+                if (first)
+                    seen++;
+            });
+        }
+        var c = new Connection
+        {
+            Inbound = "tun-in", Outbound = "out-b", Domain = "r1.googlevideo.com",
+            ChainList = { "out-b", "cap-b", "via-video" },
+            ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\Player.exe" }
+        };
+        Event(new ConnectionEvent { Id = "one", Connection = c });
+        Event(new ConnectionEvent { Id = "one", Type = ConnectionEventType.Update, UplinkDelta = 2, DownlinkDelta = 5 });
+        c.UplinkTotal = 4;
+        c.DownlinkTotal = 100;
+        Event(new ConnectionEvent { Id = "one", Type = ConnectionEventType.Closed, Connection = c });
+        Event(new ConnectionEvent { Id = "one", Connection = c }, true);
+        Event(new ConnectionEvent { Id = "two", Type = ConnectionEventType.Closed, Connection = c });
+        Check(bytes == 208 && seen == 2, "Final bytes once even after reset and short close");
+    }
+}

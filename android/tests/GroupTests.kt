@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+package app.relativeproxy
+
+import java.io.File
+import org.json.JSONArray
+
+/** Проверить единый набор сценариев маршрутизации, включая банк и ручной приоритет. */
+internal fun checkGroups() {
+    val parsed = SubscriptionParser.parse(File("../../shared/tests/subscription.txt").readText())
+    val choices =
+        parsed.items.take(2).mapIndexed { i, item ->
+            ConnectionRecord(
+                item.name,
+                requireNotNull(item.server),
+                if (i == 0) "a" else "b",
+                country = item.country,
+            )
+        } +
+            ConnectionRecord(
+                "Рабочий",
+                ServerSpec("https", "proxy.example", 443, "demo", "demo"),
+                "paid",
+                slot = 1,
+            )
+    val pool = ServerPool("Европа", listOf("a", "b"), "europe")
+    val video =
+        RouteGroup(
+            "Видео",
+            listOf(
+                RouteMember("service", "youtube"),
+                RouteMember("service", "twitch"),
+                RouteMember("android", "example.player"),
+            ),
+            "video",
+            "pool",
+            "europe",
+        )
+    val work =
+        RouteGroup(
+            "Работа",
+            listOf(
+                RouteMember("service", "chatgpt"),
+                RouteMember("service", "codex"),
+                RouteMember("domain", "private.files.youtube.com"),
+            ),
+            "work",
+            "profile",
+            "paid",
+        )
+    val bank =
+        RouteGroup(
+            "Банк",
+            listOf(RouteMember("android", "example.bank")),
+            "bank",
+            "direct",
+            alwaysDirect = true,
+        )
+    val special =
+        RouteGroup(
+            "Исключение",
+            listOf(RouteMember("domain", "files.youtube.com")),
+            "exception",
+            "direct",
+        )
+    val data =
+        ClientSettings(
+            activeId = "paid",
+            connections = choices,
+            pools = listOf(pool),
+            groups = listOf(video, work, bank, special),
+            rest = RouteGroup.rest(false),
+        )
+    val plan = SessionPlan(data)
+    val samples = JSONArray(File("../../shared/tests/routes.json").readText())
+    for (i in 0 until samples.length()) {
+        val sample = samples.getJSONObject(i)
+        val match = plan.index.match(sample.nullableText("android"), sample.nullableText("domain"))
+        check(match.group.id == sample.str("group")) { "Rule $i" }
+    }
+    check(plan.index.match(null, "chatgpt.com").services.size == 2)
+    val stream = plan.routes.first()
+    val paid = plan.routes[1]
+    check(stream.servers == listOf("a", "b") && !stream.allowDirect)
+    val latency = mutableMapOf("a" to 42, "b" to 50, "paid" to 16)
+    check(plan.choose(stream, latency, null, emptySet(), 0).selected == "a")
+    latency["b"] = 41
+    check(plan.choose(stream, latency, "a", emptySet(), 0).selected == "a")
+    latency["a"] = 0
+    check(plan.choose(stream, latency, "a", emptySet(), 0).selected == "b")
+    latency["b"] = 0
+    check(plan.choose(stream, latency, "b", emptySet(), 0).selected == "stopped")
+    check(plan.choose(paid, latency, "paid", emptySet(), 0).selected == "paid")
+    val backup =
+        SessionPlan(data.copy(groups = listOf(video.copy(failure = "backup", backup = "paid"))))
+    check(backup.choose(backup.routes.first(), latency, "a", emptySet(), 0).selected == "paid")
+    check(
+        backup.choose(backup.routes.first(), latency, "paid", setOf("paid"), 0).selected ==
+            "stopped"
+    )
+    latency["a"] = 28
+    latency["paid"] = 0
+    check(plan.choose(paid, latency, "paid", emptySet(), 0).selected == "stopped")
+    check(plan.choose(stream, latency, "b", emptySet(), 0).selected == "a")
+    val pinned = SessionPlan(data.copy(pools = listOf(pool.copy(country = "FI"))))
+    check(pinned.routes.first().servers == listOf("b"))
+    check(
+        pinned
+            .choose(
+                pinned.routes.first(),
+                mapOf("b" to 20),
+                null,
+                emptySet(),
+                0,
+                mapOf("b" to "SE"),
+            )
+            .selected == "stopped"
+    )
+    val moved =
+        data.copy(
+            groups =
+                listOf(
+                    video,
+                    work,
+                    bank,
+                    special.copy(items = special.items + RouteMember("service", "twitch")),
+                )
+        )
+    val conflict = runCatching { SessionPlan(moved) }.exceptionOrNull() as RuleConflict
+    val resolved = SessionPlan(conflict.resolve(moved, special.id))
+    check(resolved.index.match(null, "irc-ws.chat.twitch.tv").group == resolved.groups[3])
+    check(resolved.index.match(null, "chatgpt.com").group == work)
+    val other =
+        ServiceCatalog.builtIn
+            .replace("\"version\": 1", "\"version\": 2")
+            .replace("youtube-nocookie.com", "new.example")
+    check(
+        "new.example" in ServiceCatalog.read(null).describeUpdate(data, ServiceCatalog.read(other))
+    )
+    check(SessionPlan(data.copy(catalog = other)).index.match(null, "new.example").group == video)
+    check(plan.index.match(null, "new.example").group.id == "default")
+    check(plan.estimate("a").contains("0 ГБ") && plan.estimate("paid").contains("около 1 ГБ"))
+    var bytes = 0L
+    val tracker = ConnectionTracker { _, up, down -> bytes += up + down }
+    fun sample() = TrafficFlow("video", "b", "r1.googlevideo.com", "example.player", false)
+    tracker.record("one", sample(), 0, 0, false)
+    tracker.record("one", null, 2, 5, false)
+    tracker.record("one", sample(), 4, 100, true)
+    tracker.reset(emptySet())
+    tracker.record("one", sample(), 4, 100, true)
+    tracker.record("two", sample(), 4, 100, true)
+    check(bytes == 208L && tracker.last("r1.googlevideo.com", null)?.exit == "b")
+    println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}

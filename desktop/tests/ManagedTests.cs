@@ -34,8 +34,9 @@ internal partial class Runner
     static ExitRoute[] DemoRoutes(bool apps) => new[]
     {
         new ExitRoute(ExitRoute.Default, Array.Empty<string>(), true),
-        new ExitRoute("video", new[] { "a", "b", "c" }, domains: new[] { "media.test", "live.test" }),
-        new ExitRoute("work", new[] { "paid" }, domains: new[] { "work.test" }),
+        new ExitRoute("video", new[] { "a", "b", "c" }, domains: new[] { "media.test", "live.test" }
+            .Concat(ServiceCatalog.Read(null).Get("youtube").Domains).Concat(ServiceCatalog.Read(null).Get("twitch").Domains)),
+        new ExitRoute("work", new[] { "paid" }, domains: new[] { "work.test" }.Concat(ServiceCatalog.Read(null).Get("chatgpt").Domains)),
         new ExitRoute("shared", new[] { "paid" }, domains: new[] { "other.test" }),
         new ExitRoute("exception", Array.Empty<string>(), true, new[] { "direct.media.test" }),
         new ExitRoute("bank", Array.Empty<string>(), true,

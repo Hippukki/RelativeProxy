@@ -91,7 +91,8 @@ def control(port, secret):
         assert child.returncode == 0
 
 
-def check(config, api):
+@contextmanager
+def local_exits(config, api):
     """Подменить только транспорт и DNS локальными приёмниками, сохранить правила и селекторы."""
     with ExitStack() as stack:
         with socket.socket() as test:
@@ -114,6 +115,13 @@ def check(config, api):
             dns if s["tag"] == "remote" else s for s in config["dns"]["servers"]
         ]
         stack.enter_context(running_engine(config, port))
+        yield port, calls
+
+
+def check(config, api):
+    """Проверить защиту выбора выходов командами реального API."""
+    with ExitStack() as stack:
+        port, calls = stack.enter_context(local_exits(config, api))
         select, closed = stack.enter_context(control(api["listen_port"], api["secret"]))
 
         def open_flow(name):
@@ -144,20 +152,29 @@ def check(config, api):
             b"out-a", b"out-paid", b"out-paid", b"direct"
         ]
         assert exchange(open_flow("notmedia.test")) == b"direct"
+        assert exchange(open_flow("i.ytimg.com")) == b"out-a"
+        assert exchange(open_flow("r1.googlevideo.com")) == b"out-a"
+        assert exchange(open_flow("mail.google.com")) == b"direct"
+        assert exchange(open_flow("notyoutube.com")) == b"direct"
         select("via-video cap-b")
         assert not exchange(video)
         video = open_flow("live.test")
+        assert exchange(open_flow("irc-ws.chat.twitch.tv")) == b"out-b"
+        assert exchange(open_flow("delivery.ttvnw.net")) == b"out-b"
         assert exchange(video) == b"out-b" and exchange(paid) == b"out-paid"
         select("via-video stopped")
         assert not exchange(video) and blocked("live.test")
+        assert blocked("r2.googlevideo.com") and blocked("www.twitch.tv")
         assert exchange(direct) == b"direct" and exchange(paid) == b"out-paid"
         select("via-video cap-a")
         select("cap-paid stopped")
         assert not exchange(paid) and not exchange(second)
         assert blocked("work.test")
+        assert blocked("chatgpt.com")
         assert resolve(port, "cold.example") == (0, ADDRESS)
         assert exchange(open_flow("cold.example")) == b"direct"
         assert exchange(open_flow(fake_ip(port, "new.media.test"))) == b"out-a"
+        assert exchange(open_flow(fake_ip(port, "r3.googlevideo.com"))) == b"out-a"
         assert exchange(direct) == b"direct"
         assert sorted(calls["out-paid"]) == [b"other.test:443", b"work.test:443"], calls["out-paid"]
         assert b"live.test:443" in calls["out-b"]
