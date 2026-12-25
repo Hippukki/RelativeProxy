@@ -12,42 +12,10 @@ internal fun Main.reviewTransfer(incoming: TransferBundle) {
     val draft = TransferDraft(data, incoming, installed.keys)
     val body = column()
     val settings = incoming.data
-    body.note(
-        "Профилей с данными входа · " +
-            settings.connections.size +
-            ". Отмена оставит настройки телефона без изменений."
-    )
-    if (settings.connections.isNotEmpty())
-        body.note(settings.connections.joinToString("\n") { settings.display(it) })
-
+    showTransferProfiles(body, settings)
     chooseLinks(body, draft)
-    if (settings.limits.isNotEmpty()) {
-        body.add(
-            transferCheck("Добавить новые лимиты · " + settings.limits.size) {
-                draft.useLimits = it
-            },
-            top = 10,
-        )
-        body.note(
-            "Существующие ограничения и история телефона сохраняются. Расход компьютера не переносится."
-        )
-    }
-    if (incoming.rules) {
-        body.section("Маршруты")
-        body.add(
-            transferCheck("Заменить правила телефона правилами компьютера") {
-                draft.replaceRules = it
-            },
-            top = 8,
-        )
-        body.note(settings.allGroups.joinToString("\n") { it.name + " → " + settings.target(it) })
-        if (settings.single)
-            body.note("На компьютере выбран режим одного подключения. Группы сохранятся.")
-        if (settings.catalog != null && settings.catalog != data.catalog)
-            body.note("Вместе с правилами будет перенесён каталог компьютера.")
-        chooseMissing(body, draft)
-        chooseApplications(body, draft)
-    }
+    if (settings.limits.isNotEmpty()) chooseLimits(body, draft)
+    if (incoming.rules) chooseTransferRules(body, draft)
     form(if (incoming.legacy) "Импорт с ПК · RP1" else "Импорт с ПК · RP2", body, "Проверить") {
         if (settings.connections.isEmpty() && !draft.replaceRules)
             throw DisplayIssue(
@@ -65,6 +33,77 @@ internal fun Main.reviewTransfer(incoming: TransferBundle) {
             }
         finishTransfer(draft, next)
     }
+}
+
+/** Показать безопасное описание входящих профилей до выдачи разрешений на перенос. */
+private fun Main.showTransferProfiles(body: LinearLayout, settings: ClientSettings) {
+    body.notice(
+        "Профилей с данными входа · " +
+            settings.connections.size +
+            ". Отмена оставит настройки телефона без изменений."
+    )
+    if (settings.connections.isNotEmpty()) {
+        val list = body.card()
+        for (server in settings.connections.take(6)) {
+            val item = list.listRow()
+            val proxy = server.server.isProxy
+            item.tile(
+                if (proxy) R.drawable.ic_brief else R.drawable.ic_shield,
+                if (proxy) Amber else Sky,
+            )
+            val labels = item.add(column(), 0, left = 9, weight = 1f)
+            labels.add(label(server.name, 14, Text, true))
+            val country = Status(countryCode = server.country).country
+            val source =
+                settings.subscriptions.find { it.id == server.source }?.name ?: "Свой профиль"
+            labels.add(
+                label(
+                    listOfNotNull(country, server.server.description, source).joinToString(" · "),
+                    12,
+                ),
+                top = 2,
+            )
+        }
+        if (settings.connections.size > 6)
+            body.add(
+                link("Все подключения") {
+                    info(
+                        "Состав переноса",
+                        settings.connections.joinToString("\n") { settings.display(it) },
+                    )
+                },
+                Auto,
+            )
+    }
+}
+
+/** Сохранить лимиты и историю телефона, предложить добавление отсутствующих ограничений. */
+private fun Main.chooseLimits(body: LinearLayout, draft: TransferDraft) {
+    val settings = draft.incoming.data
+    body.add(
+        transferCheck("Добавить новые лимиты · " + settings.limits.size) { draft.useLimits = it },
+        top = 10,
+    )
+    body.note(
+        "Существующие ограничения и история телефона сохраняются. Расход компьютера не переносится."
+    )
+}
+
+/** Запросить согласие на замену правил и предложить сопоставление недостающих назначений. */
+private fun Main.chooseTransferRules(body: LinearLayout, draft: TransferDraft) {
+    val settings = draft.incoming.data
+    body.section("Маршруты")
+    body.add(
+        transferCheck("Заменить правила телефона правилами компьютера") { draft.replaceRules = it },
+        top = 8,
+    )
+    body.note(settings.allGroups.joinToString("\n") { it.name + " → " + settings.target(it) })
+    if (settings.single)
+        body.note("На компьютере выбран режим одного подключения. Группы сохранятся.")
+    if (settings.catalog != null && settings.catalog != data.catalog)
+        body.note("Вместе с правилами будет перенесён каталог компьютера.")
+    chooseMissing(body, draft)
+    chooseApplications(body, draft)
 }
 
 /** Создать отдельное явное согласие, изначально выключенное. */
@@ -125,7 +164,8 @@ private fun Main.chooseApplications(body: LinearLayout, draft: TransferDraft) {
     if (draft.applications.isEmpty()) return
     body.section("Приложения")
     body.note(
-        "Программы Windows без замены останутся неактивными. Отсутствующий пакет Android сможет совпасть только после установки. Проверьте исключения банка."
+        "Программы Windows без замены останутся неактивными. " +
+            "Отсутствующий пакет Android сможет совпасть только после установки. Проверьте исключения банка."
     )
     val options =
         listOf("" to "Оставить исходную запись") +

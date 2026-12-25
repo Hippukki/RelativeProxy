@@ -142,6 +142,21 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Сопоставить фактические параметры подключения независимо от названия, источника и избранного.
+        /// </summary>
+        /// <param name="other">Параметры профиля, для которого получен замер.</param>
+        /// <returns>Истина, если замер относится к этому же серверу и той же учётной записи.</returns>
+        public bool SameConnection(ServerSpec other)
+        {
+            if (other == null || Scheme != other.Scheme || Host != other.Host || Port != other.Port)
+                return false;
+            if (User != other.User || Password != other.Password || ObfsPassword != other.ObfsPassword)
+                return false;
+            return Sni == other.Sni && PublicKey == other.PublicKey && ShortId == other.ShortId &&
+                Fingerprint == other.Fingerprint && Flow == other.Flow && ServiceName == other.ServiceName;
+        }
+
+        /// <summary>
         /// Повторить проверку после чтения из пакета и в сетевом процессе.
         /// </summary>
         public void Validate()

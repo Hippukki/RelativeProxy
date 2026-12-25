@@ -15,9 +15,25 @@ internal fun checkGroups() {
     checkRoutePriority(plan)
     checkExitRecovery(plan)
     checkPinnedCountry(data)
+    checkReplacedServers(data)
     checkCatalogConflicts(plan)
     checkTrackedConnections()
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** Исключить перенос измерения на новый адрес или изменившуюся учётную запись с тем же ключом. */
+private fun checkReplacedServers(data: ClientSettings) {
+    val profile = data.activeProfile ?: error("Expected a manual profile")
+    val original = data.connections.last()
+    val favorite = original.copy(name = "Работа", favorite = true)
+    val renamed = data.copy(connections = data.connections.dropLast(1) + favorite)
+    check(data.replacedServers(renamed).isEmpty())
+    val changed = data.withProfile(data.active, profile.copy(host = "changed.example"))
+    check(data.replacedServers(changed) == setOf(original.id))
+    val rotated = data.withProfile(data.active, profile.copy(password = "another-fixture"))
+    check(data.replacedServers(rotated) == setOf(original.id))
+    val removed = data.copy(connections = data.connections.dropLast(1))
+    check(data.replacedServers(removed) == setOf(original.id))
 }
 
 /** Создать независимые маршруты с общим набором серверов для двух видеосервисов. */

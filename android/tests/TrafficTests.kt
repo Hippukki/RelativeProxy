@@ -43,6 +43,7 @@ private fun checkLimitInput() {
 /** Проверить даты, сохранение истории и лимита после переключений и перезапуска процесса. */
 internal fun checkTraffic() {
     checkLimitInput()
+    checkDailyOverview()
     val leap = LocalDate.of(2028, 2, 29)
     checkTrafficDates(leap)
     val data = trafficSample()
@@ -50,6 +51,40 @@ internal fun checkTraffic() {
     checkTrafficStorage(data, leap)
     checkConcurrentTraffic(data, leap)
     println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
+}
+
+/** Проверить раздельные периоды, пропущенные дни и суммирование по двум выходам одной группы. */
+private fun checkDailyOverview() {
+    val today = LocalDate.of(2026, 12, 4)
+    val archive = TrafficArchive({ null }, { _, _ -> })
+    val limits =
+        listOf(TrafficLimit("one", 1000, 1, 80, true), TrafficLimit("two", 1000, 3, 80, true))
+
+    /** Записать порцию синтетического расхода только в память теста. */
+    fun add(day: Int, profile: String, group: String, amount: Long) {
+        val packet = TrafficDay(today.withDayOfMonth(day))
+        val key = TrafficKey("proxy", profile, group, group, null, null)
+        packet.rows[key] = TrafficRow(key, down = amount)
+        archive.add(packet)
+    }
+
+    check(archive.seed(limits, today).none { it.recorded })
+    add(4, "one", "empty", 0)
+    check(archive.seed(limits, today).map { it.recorded } == listOf(true, false))
+    add(1, "one", "calls", 10)
+    add(1, "two", "calls", 20)
+    add(4, "one", "calls", 24)
+    add(4, "two", "calls", 16)
+    add(4, "two", "work", 32)
+    val overview = TrafficOverview(today)
+    check(archive.seed(limits, today, overview).map { it.used } == listOf(34L, 48L))
+    check(overview.days("one") == listOf(10L, null, null, 24L))
+    check(overview.days("two") == listOf(null, 48L))
+    check(overview.total("calls") == 40L && overview.total("work") == 32L)
+    check(overview.total("bank") == null)
+    val plain = TrafficOverview(today)
+    archive.seed(emptyList(), today, plain)
+    check(plain.total("calls") == 40L && plain.days("one").isEmpty())
 }
 
 /** Проверить даты коротких месяцев и различие между нулевым и неизвестным расходом. */

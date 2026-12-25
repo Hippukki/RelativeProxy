@@ -79,6 +79,7 @@ namespace RelativeProxy
             Text = extended ? "Перенос на Android · RP2" : "Совместимый перенос · RP1";
             StartPosition = FormStartPosition.CenterParent;
             CancelButton = ButtonAt("", 510, 14, 38, 38, Close, Surface.Close, Glyph.Close);
+            ((AppButton)CancelButton).AccessibleName = "Закрыть";
             ButtonAt("Закрыть", 28, 529, 152, 50, Close, Surface.Secondary);
             action = ButtonAt("Подготовка…", 193, 529, 345, 50, Advance, Surface.Main, Glyph.Right, 15);
             action.Enabled = false;
@@ -186,7 +187,7 @@ namespace RelativeProxy
         {
             base.OnPaint(eventArgs);
             var graphics = eventArgs.Graphics;
-            Theme.Symbol(graphics, Glyph.Signal, Px(41), Px(35), Px(24), Theme.Mint);
+            Theme.Symbol(graphics, Glyph.Qr, Px(41), Px(35), Px(24), Theme.Mint);
             Theme.Write(graphics, Text, Area(64, 14, 420, 42), Theme.Text, 22 * scale, true);
             if (result != "")
             {

@@ -135,6 +135,7 @@ namespace RelativeProxy
             ButtonAt("Подключить", 143, 506, 166, 46, () => Submit(true), Surface.Secondary, Glyph.Power).Enabled = !running;
             AcceptButton = ButtonAt(edit == null ? "Сохранить и выбрать" : "Сохранить",
                 319, 506, 227, 46, () => Submit(false), Surface.Main, Glyph.Done);
+            ((AppButton)CancelButton).AccessibleName = "Закрыть";
             ActiveControl = name;
             Deactivate += (sender, args) => ((ServerField)pass.Parent).Reveal(false);
         }
@@ -251,6 +252,8 @@ namespace RelativeProxy
         {
             base.OnPaint(eventArgs);
             var graphics = eventArgs.Graphics;
+            Theme.Line(graphics, Theme.Stroke, 0, Px(63), Width, Px(63), scale);
+            Theme.Line(graphics, Theme.Stroke, 0, Px(491), Width, Px(491), scale);
             Theme.Symbol(graphics, Glyph.Server, Px(41), Px(36), Px(24), Theme.Mint);
             Theme.Write(graphics, Text, Area(64, 14, 231, 42), Theme.Text, 22 * scale, true);
             Theme.Write(graphics, "Название профиля", Area(28, 70, 480, 26), Theme.Soft, 14 * scale);

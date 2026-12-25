@@ -7,9 +7,6 @@ import android.content.Context
 import android.text.TextUtils
 import android.view.Gravity
 
-/** Цвет предупреждения в журнале. */
-private const val Amber = 0xffffbf6e.toInt()
-
 /** Цвет выделения уровня события. */
 internal val Severity.accent
     get() =

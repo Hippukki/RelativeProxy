@@ -152,6 +152,20 @@ internal data class ClientSettings(
     fun nameTaken(name: String, except: Int) =
         manual.withIndex().any { it.index != except && it.value.name.equals(name, true) }
 
+    /**
+     * Найти удалённые и заменённые серверы. Названия и избранное не влияют на результат проверки.
+     *
+     * @param next Следующая подтверждённая конфигурация.
+     * @return Старые ключи без прежних параметров подключения и доступа.
+     */
+    fun replacedServers(next: ClientSettings): Set<String> {
+        if (connections === next.connections) return emptySet()
+        val servers = next.connections.associate { it.id to it.server }
+        return connections.mapNotNullTo(mutableSetOf()) { previous ->
+            previous.id.takeIf { previous.server != servers[it] }
+        }
+    }
+
     /** Обновить профиль на прежнем месте без изменения его ключа или назначить ключ новому. */
     fun withProfile(index: Int, profile: Profile): ClientSettings {
         val local = manual

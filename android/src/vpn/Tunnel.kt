@@ -41,6 +41,11 @@ class Tunnel : VpnService() {
         internal var state = Status()
             private set
 
+        /** Начало сеанса по монотонным часам Android в миллисекундах или ноль после остановки. */
+        @Volatile
+        internal var startedAt = 0L
+            private set
+
         /** Источник показателей трафика текущего подключения. */
         @Volatile
         internal var meter: Meter? = null
@@ -177,6 +182,8 @@ class Tunnel : VpnService() {
         if (closing && value.running) return
         val status = systemState(value)
         if (state == status) return
+        if (status.running != state.running)
+            startedAt = if (status.running) android.os.SystemClock.elapsedRealtime() else 0L
         state = status
         if (status.running)
             getSystemService(NotificationManager::class.java).notify(7, notification(status.title))

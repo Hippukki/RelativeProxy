@@ -4,111 +4,73 @@
 package app.relativeproxy
 
 import android.content.Context
-import android.graphics.*
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
+import android.graphics.Shader
 import android.view.View
-import kotlin.math.*
 
 /**
- * Фон главного экрана с картой и дугами маршрутов.
+ * Иллюстрация на правом краю карточки со свободным местом для статуса.
  *
- * @param c Контекст экрана.
+ * @param context Контекст экрана.
+ * @property image Общий с Windows рисунок с прозрачным фоном.
  */
-class Orbit(c: Context) : View(c) {
-    /** Кисть для отрисовки фоновых элементов. */
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+internal class Orbit(context: Context, private val image: Bitmap) : View(context) {
+    /** Фильтрация для промежуточных масштабов. */
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
-    /**
-     * Масштабировать композицию по размеру панели.
-     *
-     * @param canvas Холст Android.
-     */
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val u = minOf(h / 148f, w / 247f)
-        if (u <= 0) return
-        val clip = Path()
-        clip.addRoundRect(0f, 0f, w, h, 20 * u, 20 * u, Path.Direction.CW)
-        canvas.clipPath(clip)
-        p.shader =
+    /** Видимая область иллюстрации с сохранёнными пропорциями. */
+    private val area = RectF()
+
+    /** Снижать яркость дуг рядом с текстом без изменения самой иллюстрации. */
+    private val fade = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) }
+
+    /** Контур для одинакового результата на программном и аппаратном холсте. */
+    private val mask = android.graphics.Path()
+
+    /** Вычислить положение при повороте и изменении размера шрифта. */
+    override fun onSizeChanged(width: Int, height: Int, previousWidth: Int, previousHeight: Int) {
+        val radius = context.dp(17).toFloat()
+        mask.rewind()
+        mask.addRoundRect(
+            0f,
+            0f,
+            width.toFloat(),
+            height.toFloat(),
+            radius,
+            radius,
+            android.graphics.Path.Direction.CW,
+        )
+        val artHeight = minOf(height * .88f, width * .44f)
+        val artWidth = artHeight * image.width / image.height
+        val right = width + artWidth * .36f
+        area.set(right - artWidth, height - artHeight, right, height.toFloat())
+        fade.shader =
             LinearGradient(
                 0f,
                 0f,
-                w,
-                h,
-                0xff192838.toInt(),
-                0xff0f4048.toInt(),
+                0f,
+                height.toFloat(),
+                intArrayOf(Color.TRANSPARENT, 0x42ffffff, Color.WHITE),
+                floatArrayOf(0f, .52f, .8f),
                 Shader.TileMode.CLAMP,
             )
-        canvas.drawRect(0f, 0f, w, h, p)
-        canvas.translate(w - 50 * u, h + 3 * u)
-        canvas.scale(u, u)
-        p.shader = RadialGradient(0f, -52f, 119f, 0x443fecc8, 0x0040eec5, Shader.TileMode.CLAMP)
-        canvas.drawCircle(0f, -52f, 119f, p)
-        p.shader = null
-        p.color = 0x664fe7cf
-        drawLand(canvas)
-        drawRoutes(canvas)
     }
 
-    /**
-     * Нарисовать точечные контуры суши.
-     *
-     * @param canvas Холст в координатах карты.
-     */
-    private fun drawLand(canvas: Canvas) {
-        for (lat in -84..84 step 3) {
-            val a = Math.toRadians(lat.toDouble())
-            for (lon in -88..88 step 4) {
-                val b = Math.toRadians(lon.toDouble())
-                val x = (102 * cos(a) * sin(b)).toFloat()
-                val y = (102 * sin(a)).toFloat()
-                if (sin(a * 7 + b * 4) + sin(b * 5 - a * 2) + cos(b * 8 + a * 3) < -.8) continue
-                canvas.drawCircle(
-                    .93f * x + .37f * y,
-                    -.37f * x + .93f * y,
-                    if (x < -68) 0.6f else 1.04f,
-                    p,
-                )
-            }
-        }
-    }
-
-    /**
-     * Нарисовать дуги и светящиеся точки.
-     *
-     * @param canvas Холст в координатах карты.
-     */
-    private fun drawRoutes(canvas: Canvas) {
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 1f
-        p.color = 0x5548e8d2
-        canvas.drawCircle(0f, 0f, 102f, p)
-        for (i in 0..2) {
-            val path = Path()
-            path.moveTo(-124f, -25f - 25 * i)
-            path.cubicTo(-70f, -126f - 15 * i, -15f, -96f + 40 * i, 67f, -34f - 44 * i)
-            p.color = if (i == 1) 0x9945f5d2.toInt() else 0x5545dfcf
-            canvas.drawPath(path, p)
-            val m = PathMeasure(path, false)
-            val xy = FloatArray(2)
-            m.getPosTan(m.length * (.22f + .24f * i), xy, null)
-            p.style = Paint.Style.FILL
-            p.shader =
-                RadialGradient(
-                    xy[0],
-                    xy[1],
-                    13f,
-                    0xa03fedcd.toInt(),
-                    0x003fedcd,
-                    Shader.TileMode.CLAMP,
-                )
-            p.color = Color.WHITE
-            canvas.drawCircle(xy[0], xy[1], 13f, p)
-            p.shader = null
-            canvas.drawCircle(xy[0], xy[1], 2.35f, p)
-            p.style = Paint.Style.STROKE
-        }
-        p.style = Paint.Style.FILL
+    /** Разместить иллюстрацию у правого края без растягивания рисунка. */
+    override fun onDraw(canvas: Canvas) {
+        canvas.save()
+        canvas.clipPath(mask)
+        val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
+        canvas.drawBitmap(image, null, area, paint)
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fade)
+        canvas.restoreToCount(layer)
+        canvas.restore()
     }
 }

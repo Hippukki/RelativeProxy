@@ -92,7 +92,25 @@ namespace RelativeProxy
         /// <summary>
         /// Открыть расход и лимиты.
         /// </summary>
-        void ShowTraffic() => Navigate(DesktopPage.Traffic);
+        /// <param name="id">Профиль выбранного пакета.</param>
+        void ShowTraffic(string id)
+        {
+            Navigate(DesktopPage.Traffic);
+            if (page is TrafficPage statistics)
+                statistics.ShowPeriod(id);
+        }
+
+        /// <summary>
+        /// Вызвать действие открытого раздела с учётом фоновой проверки подключений.
+        /// </summary>
+        void AddItem()
+        {
+            if (page == null || !page.Enabled || routesUnavailable)
+                return;
+            try
+            { page.AddItem?.Invoke(); }
+            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+        }
 
         /// <summary>
         /// Открыть раздел, освобождая отменяемые проверки предыдущего списка.
@@ -125,6 +143,8 @@ namespace RelativeProxy
                     page.TabIndex = 7;
                     Controls.Add(page);
                 }
+                create.Visible = page.AddItem != null;
+                verify.Visible = section == DesktopPage.Home || section == DesktopPage.Routes;
                 banner.Visible = connect.Visible = overview.Visible = page == overview;
                 for (int index = 0; index < navigation.Length; index++)
                     navigation[index].Style = index == (int)target ? Surface.ChoiceOn : Surface.Bare;
@@ -143,6 +163,21 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Сопоставлять сохранённые профили с узлами сеанса, даже когда редактор оставил прежний ключ.
+        /// </summary>
+        /// <returns>Поиск текущего замера без переноса результата на изменённый сервер.</returns>
+        Func<ConnectionRecord, ExitReading> SessionReadings()
+        {
+            var servers = runningSettings.Connections.ToDictionary(record => record.Id, record => record.Server);
+            return record =>
+            {
+                if (!servers.TryGetValue(record.Id, out var server) || !record.Server.SameConnection(server))
+                    return null;
+                return checks.TryGetValue(record.Id, out var reading) ? reading : null;
+            };
+        }
+
+        /// <summary>
         /// Подготовить новый раздел до освобождения прежнего на случай ошибки загрузки.
         /// </summary>
         /// <param name="target">Выбранный пункт меню.</param>
@@ -154,7 +189,7 @@ namespace RelativeProxy
             {
                 case DesktopPage.Connections:
                     return new ConnectionsPage(scale, OnSettingsSaved, () => Navigate(DesktopPage.Home),
-                        ConnectLogin, connected ? checks : null);
+                        ConnectLogin, connected ? SessionReadings() : null);
                 case DesktopPage.Routes:
                     return new RoutesPage(scale, settings, connected, checks, exits, observed, OnSettingsSaved);
                 case DesktopPage.Traffic:
@@ -222,6 +257,7 @@ namespace RelativeProxy
         void RefreshNavigation()
         {
             trayProfiles.Enabled = !isBusy && !routesUnavailable;
+            create.Enabled = settings != null && !routesUnavailable;
             verify.Enabled = settings != null && !routesUnavailable;
             RefreshOverview(true);
         }
@@ -234,6 +270,7 @@ namespace RelativeProxy
         {
             if (section != DesktopPage.Home || !force && !Visible)
                 return;
+            banner.RefreshClock();
             overview.UpdateState(routesUnavailable ? null : runningSettings ?? settings, checks, exits, capped,
                 pendingSettings, trafficUnavailable, session != null, force);
         }

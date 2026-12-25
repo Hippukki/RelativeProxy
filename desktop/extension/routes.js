@@ -270,5 +270,5 @@ const desktopRoutes = (() => {
     return { ...card, status: "ready", country, locale, zone };
   }
 
-  return { assemble, clear, parse, resolve, describe };
+  return { assemble, clear, parse, resolve, describe, matched };
 })();

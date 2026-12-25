@@ -141,7 +141,8 @@ namespace RelativeProxy
             var seeds = Seed(limits, today);
             if (!limits.Any(limit => limit.Stop))
                 return seeds;
-            try { Add(new TrafficDay { Day = TrafficDates.Key(today) }); }
+            try
+            { Add(new TrafficDay { Day = TrafficDates.Key(today) }); }
             catch (Exception)
             {
                 foreach (var seed in seeds)
@@ -155,27 +156,37 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="limits">Ограничения подключения на устройстве.</param>
         /// <param name="today">Текущая дата в часовом поясе устройства.</param>
+        /// <param name="overview">Пустая сводка для показа расхода за ту же дату. При запуске ядра не нужна.</param>
         /// <returns>Начальные счётчики и состояние предупреждений по профилям.</returns>
-        public TrafficSeed[] Seed(IEnumerable<TrafficLimit> limits, DateTime today)
+        public TrafficSeed[] Seed(IEnumerable<TrafficLimit> limits, DateTime today, TrafficOverview overview = null)
         {
             var seeds = limits.Select(limit => new TrafficSeed
             {
-                Profile = limit.Profile, Period = TrafficDates.Key(TrafficDates.Period(today, limit.Day))
+                Profile = limit.Profile,
+                Period = TrafficDates.Key(TrafficDates.Period(today, limit.Day))
             }).ToArray();
-            if (seeds.Length == 0)
+            if (seeds.Length == 0 && overview == null)
                 return seeds;
             var map = seeds.ToDictionary(seed => seed.Profile);
             var markers = seeds.ToDictionary(seed => seed.Mark);
+            var start = seeds.Length == 0 ? today.Date : TrafficDates.Date(seeds.Min(seed => seed.Period));
             lock (sync)
-                for (var date = TrafficDates.Date(seeds.Min(seed => seed.Period)); date <= today.Date; date = date.AddDays(1))
+                for (var date = start; date <= today.Date; date = date.AddDays(1))
                 {
                     int key = TrafficDates.Key(date);
                     try
                     {
                         var day = Get(key);
                         foreach (var row in day.Rows)
-                            if (map.TryGetValue(row.Profile, out var seed) && key >= seed.Period)
+                        {
+                            bool included = map.TryGetValue(row.Profile, out var seed) && key >= seed.Period;
+                            if (included)
+                            {
+                                seed.Recorded = true;
                                 seed.Used = checked(seed.Used + row.Total);
+                            }
+                            overview?.Add(date, row, included ? seed : null);
+                        }
                         foreach (string mark in day.Alerts)
                             if (markers.TryGetValue(mark, out var seed))
                                 seed.Warned = true;

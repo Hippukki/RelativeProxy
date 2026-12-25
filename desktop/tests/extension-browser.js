@@ -10,6 +10,7 @@ const http = require("node:http");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const { desktopFrames } = require("./browser-frames");
+const { verifyEditor } = require("./popup-editor");
 
 const video = {
   state: "ready",
@@ -84,7 +85,11 @@ async function capture(popup, label) {
   if (!process.env.RP_BROWSER_SHOTS) return;
   const folder = path.resolve(process.env.RP_BROWSER_SHOTS);
   fs.mkdirSync(folder, { recursive: true });
-  await popup.locator("body").screenshot({ path: path.join(folder, label + ".png") });
+  await popup.mouse.move(0, 0);
+  const options = { path: path.join(folder, label + ".png"), animations: "disabled" };
+  if (label === "chrome-rules" || label === "chrome-options")
+    await popup.screenshot({ ...options, fullPage: true });
+  else await popup.locator("body").screenshot(options);
 }
 
 /**
@@ -176,6 +181,80 @@ async function verifyDesktopFrames(worker, tab, url) {
 }
 
 /**
+ * Проверить настройки VPN и их очистку при переходе к прямому исключению.
+ * @param {Object} tab Вкладка с тестовым сайтом.
+ * @param {Object} popup Окно управления расширением.
+ * @param {Function} url Построение адреса локального сайта по имени.
+ * @returns {Promise<void>} Завершение проверок вкладки и панели.
+ */
+async function verifyDirectException(tab, popup, url) {
+  await tab.bringToFront();
+  await popup.waitForFunction(() => document.getElementById("site").textContent === "cdn.video.test");
+  assert.match(await popup.locator("#expected").innerText(), /Видео.*VPN/);
+  assert.equal(await popup.locator("#title").innerText(), "Нидерланды");
+  assert.equal(await popup.locator("#zone").innerText(), "Europe/Amsterdam");
+  await capture(popup, "chrome-video");
+  await verifyPage(tab, url("files.video.test"), "en-US", "UTC");
+  await popup.waitForFunction(() => document.getElementById("site").textContent === "files.video.test");
+  assert.equal(await popup.locator("#flag").isVisible(), false);
+  assert.equal(await popup.locator("#country").textContent(), "");
+  assert.equal(await popup.locator("#actions").isVisible(), false);
+  await capture(popup, "chrome-direct");
+  await verifyPage(tab, url("cdn.video.test"), "nl-NL", "Europe/Amsterdam");
+}
+
+/**
+ * При остановке видео рабочий маршрут остаётся доступным в той же вкладке.
+ * @param {Object} worker Служба проверяемого расширения.
+ * @param {Object} tab Вкладка с тестовым сайтом.
+ * @param {Object} popup Окно управления расширением.
+ * @param {Function} url Построение адреса локального сайта по имени.
+ * @returns {Promise<void>} Завершение проверок вкладки и панели.
+ */
+async function verifyStoppedRoute(worker, tab, popup, url) {
+  assert.equal(await applyPacket(worker, packet(null)), "ready");
+  await tab.waitForFunction(() => navigator.language === "en-US");
+  await popup.waitForFunction(() => document.getElementById("title").textContent === "Маршрут остановлен");
+  assert.equal(await popup.locator("#flag").isVisible(), false);
+  assert.equal(await popup.locator("#country").textContent(), "");
+  assert.equal(await popup.locator("#zone").textContent(), "");
+  await capture(popup, "chrome-blocked");
+  await verifyPage(tab, url("work.test"), "ja-JP", "Asia/Tokyo");
+  await popup.waitForFunction(() => document.getElementById("site").textContent === "work.test");
+  await capture(popup, "chrome-work");
+}
+
+/**
+ * Проверить отзыв регистраций и сброс уже открытой страницы при потере связи.
+ * @param {Object} worker Служба проверяемого расширения.
+ * @param {Object} tab Вкладка с тестовым сайтом.
+ * @param {Object} popup Окно управления расширением.
+ * @param {Function} url Построение адреса локального сайта по имени.
+ * @returns {Promise<void>} Завершение проверок вкладки и панели.
+ */
+async function verifyCleanup(worker, tab, popup, url) {
+  assert.equal(await applyPacket(worker, { state: "desktop_off" }), "desktop_off");
+  await tab.waitForFunction(() => navigator.language === "en-US");
+  await verifyPage(tab, url("work.test"), "en-US", "UTC");
+  const count = await worker.evaluate(async () => [
+    (await chrome.scripting.getRegisteredContentScripts()).length,
+    (await chrome.declarativeNetRequest.getSessionRules()).length,
+  ]);
+  assert.deepEqual(count, [0, 0]);
+
+  // Потеря связи при активных правилах должна убрать и регистрации, и изменения открытой вкладки.
+  assert.equal(await applyPacket(worker, packet(video)), "ready");
+  await tab.waitForFunction(() => navigator.language === "ja-JP");
+  await worker.evaluate(() => connect());
+  await verifyDisconnected(worker);
+  await tab.waitForFunction(() => navigator.language === "en-US");
+  await verifyPage(tab, url("work.test"), "en-US", "UTC");
+  await popup.locator("#retry").waitFor({ state: "visible" });
+  assert.equal(await popup.locator("#expected").textContent(), "");
+  await capture(popup, "chrome-unlinked");
+}
+
+/**
  * Запустить локальные проверки без регистрации Native Messaging и без личного профиля Chrome.
  * @param {string} extension Абсолютный путь одноразовой копии расширения.
  * @param {number} port Порт локального HTTP-стенда.
@@ -211,34 +290,10 @@ async function checkBrowser(extension, port) {
 
     const popup = await context.newPage();
     await popup.goto(new URL("popup.html", extensionUrl).href);
-    await tab.bringToFront();
-    await popup.waitForFunction(() => document.getElementById("site").textContent === "cdn.video.test");
-    assert.match(await popup.locator("#expected").innerText(), /Видео.*VPN/);
-    await capture(popup, "chrome-video");
-
-    assert.equal(await applyPacket(worker, packet(null)), "ready");
-    await tab.waitForFunction(() => navigator.language === "en-US");
-    await popup.waitForFunction(() => document.getElementById("title").textContent === "Маршрут остановлен");
-    await capture(popup, "chrome-blocked");
-    await verifyPage(tab, url("work.test"), "ja-JP", "Asia/Tokyo");
-    await popup.waitForFunction(() => document.getElementById("site").textContent === "work.test");
-    await capture(popup, "chrome-work");
-    assert.equal(await applyPacket(worker, { state: "desktop_off" }), "desktop_off");
-    await tab.waitForFunction(() => navigator.language === "en-US");
-    await verifyPage(tab, url("work.test"), "en-US", "UTC");
-    const count = await worker.evaluate(async () => [
-      (await chrome.scripting.getRegisteredContentScripts()).length,
-      (await chrome.declarativeNetRequest.getSessionRules()).length,
-    ]);
-    assert.deepEqual(count, [0, 0]);
-
-    // Потеря связи при активных правилах должна убрать и регистрации, и изменения открытой вкладки.
-    assert.equal(await applyPacket(worker, packet(video)), "ready");
-    await tab.waitForFunction(() => navigator.language === "ja-JP");
-    await worker.evaluate(() => connect());
-    await verifyDisconnected(worker);
-    await tab.waitForFunction(() => navigator.language === "en-US");
-    await verifyPage(tab, url("work.test"), "en-US", "UTC");
+    await verifyDirectException(tab, popup, url);
+    await verifyStoppedRoute(worker, tab, popup, url);
+    await verifyCleanup(worker, tab, popup, url);
+    await verifyEditor(context, extension, capture);
     console.log(
       "Chromium MV3 passed: real DNR, isolated page scripts, popup, direct exceptions, stop and disconnect",
     );

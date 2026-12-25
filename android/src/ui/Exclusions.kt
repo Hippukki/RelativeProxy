@@ -13,14 +13,11 @@ internal fun Main.exclusions(body: LinearLayout, settings: ClientSettings) {
     val names = settings.excludedApps.joinToString { installed[it] ?: it }
     body.item("Системные исключения", names.ifBlank { "Не выбраны" }) { editExclusions() }
     body.note(
-        "«Всегда напрямую» оставляет приложение внутри VPN и использует обычный выход. Системное исключение выводит приложение целиком за пределы туннеля, включая DNS и статистику."
+        "«Всегда напрямую» оставляет приложение в VPN. Системное исключение выводит его из туннеля вместе с DNS и статистикой."
     )
     if (names.isNotEmpty()) {
         val state = Tunnel.state
-        body.add(
-            label(state.exclusionNotice(), 14, if (state.lockdown == true) Rose else Soft),
-            top = 9,
-        )
+        body.notice(state.exclusionNotice(), if (state.lockdown == true) Rose else Sky)
         body.add(
             button("Открыть настройки VPN") {
                 runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }

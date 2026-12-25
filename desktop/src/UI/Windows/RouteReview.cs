@@ -57,7 +57,7 @@ namespace RelativeProxy
                 throw new DisplayError("В группе «" + conflictGroup.Name + "» резерв совпадает с основным выходом. Выберите другой сервер.");
             var plan = new SessionPlan(next);
             var catalog = ServiceCatalog.Read(next.Catalog);
-            using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", 632, 650))
+            using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", 504, 590))
             {
                 var body = form.Body;
                 if (next.Single)
@@ -124,10 +124,9 @@ namespace RelativeProxy
         /// <param name="catalog">Состав сервисов нового снимка.</param>
         static void DescribeGroup(PageColumn body, RouteGroup group, SessionPlan plan, ServiceCatalog catalog)
         {
-            body.Note(group.Name + " → " + RouteText.Target(plan.Settings, group), Theme.Text, 16, true);
-            if (group.Items.Count > 0)
-                body.Note("Состав · " + RouteText.Items(catalog, group));
-            body.Note(RouteText.Failure(plan.Settings, group));
+            string items = group.Items.Count > 0 ? RouteText.Items(catalog, group) + "\n" : "";
+            body.Info(group.Name + " → " + RouteText.Target(plan.Settings, group),
+                items + RouteText.Failure(plan.Settings, group), Theme.Sky, Glyph.Routes);
 
             var route = plan.Routes.FirstOrDefault(item => item.Id == group.Id);
             if (route == null)

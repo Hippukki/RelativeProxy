@@ -40,9 +40,13 @@ namespace RelativeProxy
             Text = title;
             StartPosition = FormStartPosition.CenterParent;
             CancelButton = ButtonAt("", width - 58, 12, 38, 38, Close, Surface.Close, Glyph.Close);
-            Body = Place(new PageColumn(scale), 24, 66, width - 34, height - 146);
-            ButtonAt("Отмена", 24, height - 64, 144, 44, Close, Surface.Secondary);
-            Apply = ButtonAt(action, 180, height - 64, width - 204, 44, Commit, Surface.Main, Glyph.Done);
+            ((AppButton)CancelButton).AccessibleName = "Закрыть";
+            Body = Place(new PageColumn(scale), 24, 80, width - 34, height - 167);
+            int applyWidth = Math.Min(width - 168, Math.Max(112, 42 + action.Length * 9));
+            int applyLeft = width - 24 - applyWidth;
+            if (action != "Закрыть" && action != "Понятно")
+                ButtonAt("Отмена", applyLeft - 121, height - 60, 110, 42, Close, Surface.Secondary, size: 13);
+            Apply = ButtonAt(action, applyLeft, height - 60, applyWidth, 42, Commit, Surface.Main, size: 13);
             AcceptButton = Apply;
         }
 
@@ -69,6 +73,8 @@ namespace RelativeProxy
         protected override void OnPaint(PaintEventArgs eventArgs)
         {
             base.OnPaint(eventArgs);
+            Theme.Line(eventArgs.Graphics, Theme.Stroke, 0, Px(63), Width, Px(63), scale);
+            Theme.Line(eventArgs.Graphics, Theme.Stroke, 0, Height - Px(76), Width, Height - Px(76), scale);
             Theme.Write(eventArgs.Graphics, Text, new Rectangle(Px(24), Px(10), Width - Px(92), Px(45)),
                 Theme.Text, Px(21), true);
         }

@@ -111,7 +111,7 @@ namespace RelativeProxy
         /// <param name="group">Изменяемая группа или отсутствие для новой.</param>
         /// <param name="save">Действие после успешной проверки черновика.</param>
         internal GroupWindow(ClientSettings data, RouteGroup group, Func<ClientSettings, string, bool> save)
-            : base(TitleFor(group), "Проверить изменения", 748, 694)
+            : base(TitleFor(group), "Проверить изменения", group?.Id == ExitRoute.Default ? 588 : 748, 640)
         {
             settings = data;
             original = group ?? new RouteGroup();
@@ -178,12 +178,19 @@ namespace RelativeProxy
         {
             groupName = Body.Input("Название группы", original.Name ?? "", 80);
             var choices = catalog.Services.Select(service => new KeyValuePair<string, string>(service.Id, service.Name));
-            services = new CheckPicker(Body, "Какие сервисы · поиск", choices, Names("service"), 126);
-            Body.Row(Body.Button("Состав и ограничения набора", ShowService, Surface.Secondary, Glyph.Info));
-            domains = Lines(Body, "Домены с поддоменами · по одному в строке", Names("domain"));
-            applications = Lines(Body, "Программы Windows · по одному имени .exe в строке", Names("windows"));
-            Body.Row(Body.Button("Выбрать программы…", () => Browse(this, applications), Surface.Secondary, Glyph.Folder));
-            alwaysDirect = Body.Check("Всегда напрямую · только для приложений, важнее доменов", original.AlwaysDirect);
+            var inspect = Body.Button("Состав набора", ShowService, Surface.Link, Glyph.Info);
+            services = new CheckPicker(Body, "Поиск сервиса", choices, Names("service"), 132, inspect);
+            var domainFields = Names("domain");
+            var programFields = Names("windows");
+            var custom = new AppButton(Body.ScaleFactor, "Свои домены", Surface.Secondary, Glyph.Plus, 13);
+            var programs = new AppButton(Body.ScaleFactor, "Программы", Surface.Secondary, Glyph.Apps, 13);
+            Body.Row(custom, programs);
+            domains = Lines(Body, "Домены с поддоменами · по одному в строке", domainFields, custom);
+            applications = Lines(Body, "Программы Windows · по одному имени .exe в строке", programFields, programs);
+            var browse = Body.Row(Body.Button("Выбрать программы…", () => Browse(this, applications), Surface.Link, Glyph.Folder));
+            alwaysDirect = Body.Check("Всегда напрямую · для программ, важнее доменов", original.AlwaysDirect);
+            browse.Visible = alwaysDirect.Visible = programFields.Length > 0;
+            programs.Click += (sender, args) => browse.Visible = alwaysDirect.Visible = true;
         }
 
         /// <summary>
@@ -217,15 +224,18 @@ namespace RelativeProxy
         {
             switch (original.Target)
             {
-                case "direct": return 0;
-                case "active": return 1;
+                case "direct":
+                    return 0;
+                case "active":
+                    return 1;
                 case "profile":
                     int serverIndex = Array.FindIndex(eligible, server => server.Id == original.Reference);
                     return serverIndex < 0 ? -1 : ProfilesStart + serverIndex;
                 case "pool":
                     int poolIndex = settings.Pools.FindIndex(pool => pool.Id == original.Reference);
                     return poolIndex < 0 ? -1 : SavedPoolsStart + poolIndex;
-                default: return -1;
+                default:
+                    return -1;
             }
         }
 
@@ -248,12 +258,15 @@ namespace RelativeProxy
         {
             switch (original.Failure)
             {
-                case "direct": return 2;
-                case "immediate": return 1;
+                case "direct":
+                    return 2;
+                case "immediate":
+                    return 1;
                 case "backup":
                     int index = Array.FindIndex(eligible, server => server.Id == original.Backup);
                     return index < 0 ? -1 : BackupsStart + index;
-                default: return 0;
+                default:
+                    return 0;
             }
         }
 
@@ -399,15 +412,33 @@ namespace RelativeProxy
         /// <param name="title">Заголовок для пользователя.</param>
         /// <param name="values">Исходные значения по одному на строку.</param>
         /// <returns>Многострочный редактор.</returns>
-        static TextBox Lines(PageColumn body, string title, string[] values)
+        /// <param name="reveal">Команда раскрытия пустого поля.</param>
+        static TextBox Lines(PageColumn body, string title, string[] values, AppButton reveal)
         {
-            body.Note(title, Theme.Text, 14, true);
-            return body.Append(new TextBox
+            var label = body.Note(title, Theme.Soft, 13, true);
+            var input = new TextBox
             {
-                Multiline = true, AcceptsReturn = true, Lines = values, WordWrap = false, ScrollBars = ScrollBars.Both,
-                BackColor = Theme.Box, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle,
-                AccessibleName = title, Font = Theme.Font(body.Px(15)), MaxLength = TrafficPlan.MaxBytes
-            }, 76);
+                Multiline = true,
+                AcceptsReturn = true,
+                Lines = values,
+                WordWrap = false,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Theme.Box,
+                ForeColor = Theme.Text,
+                BorderStyle = BorderStyle.FixedSingle,
+                AccessibleName = title,
+                Font = Theme.Font(body.Px(15)),
+                MaxLength = TrafficPlan.MaxBytes
+            };
+            var box = body.Append(new InputPanel(input, body.ScaleFactor), 78);
+            label.Visible = box.Visible = values.Length > 0;
+            reveal.AccessibleName = reveal.Text;
+            reveal.Click += (sender, args) =>
+            {
+                label.Visible = box.Visible = true;
+                input.Focus();
+            };
+            return input;
         }
 
         /// <summary>

@@ -44,14 +44,18 @@ internal class ServerPoolEditor(
     private val names = content.add(screen.label("", 14, Soft), top = 8)
 
     init {
-        content.add(screen.button("Выбрать серверы") { chooseServers() }, top = 7)
+        content.add(
+            screen.link("Выбрать серверы", R.drawable.ic_box) { chooseServers() },
+            Auto,
+            top = 2,
+        )
     }
 
     /** Команда перехода между ручным выбором, страной и автоматическим режимом. */
     private val pinButton = content.add(screen.button("") { choosePin() }, top = 7)
 
     /** Перечень маршрутов, которые используют этот набор. */
-    private val impact = content.add(screen.label("", 14, Mint), top = 6)
+    private val impact = content.add(screen.label("", 13, Amber), top = 6)
 
     /** Показать редактор только для соответствующего назначения. */
     fun show(enabled: Boolean) {
@@ -69,6 +73,7 @@ internal class ServerPoolEditor(
         impact.text =
             if (affected.isEmpty()) ""
             else "Изменения затронут " + affected.joinToString { it.name }
+        impact.visibility = if (affected.size > 1) View.VISIBLE else View.GONE
         refresh()
     }
 

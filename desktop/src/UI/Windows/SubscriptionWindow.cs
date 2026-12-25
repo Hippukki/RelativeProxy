@@ -57,7 +57,7 @@ namespace RelativeProxy
         /// <param name="source">Редактируемая подписка или отсутствие при добавлении.</param>
         /// <param name="cancel">Сигнал закрытия формы.</param>
         internal SubscriptionWindow(ClientSettings data, SubscriptionRecord source, CancellationToken cancel)
-            : base(source == null ? "Добавить подписку" : "Управление подпиской", "Проверить", 654)
+            : base(source == null ? "Добавить подписку" : "Управление подпиской", "Проверить", source == null ? 505 : 668, 538)
         {
             settings = data;
             existing = source;
@@ -65,8 +65,10 @@ namespace RelativeProxy
             title = Body.Input("Название", source?.Name ?? "", 80);
             url = Body.Input("Ссылка поставщика · HTTPS", source?.Url ?? "", 8192, true);
             automatic = Body.Check("Обновлять автоматически раз в сутки", source?.Auto ?? false);
-            Body.Note("Добавляются только совместимые подключения. Правила сайтов, DNS и лимиты определяете вы.");
+            Body.Info("", "Добавятся только совместимые серверы. Правила, DNS и лимиты останутся вашими.", Theme.Sky);
             status = Body.Note("", Theme.Amber);
+            status.Visible = false;
+            status.TextChanged += (sender, args) => status.Visible = status.Text.Length > 0;
             if (source != null)
             {
                 Body.Note(Summary(source));
@@ -287,10 +289,10 @@ namespace RelativeProxy
         /// <param name="preview">Разобранный ответ поставщика.</param>
         /// <param name="now">Текущее время UTC в секундах Unix.</param>
         /// <returns>Подтверждённый снимок или отсутствие при ошибке либо отмене.</returns>
-        static ClientSettings Preview(Form owner, SubscriptionChange change, SubscriptionPreview preview, long now)
+        internal static ClientSettings Preview(Form owner, SubscriptionChange change, SubscriptionPreview preview, long now)
         {
             using (var dialog = new EditorWindow("Состав подписки",
-                change.Error != null ? "Понятно" : "Применить", 660, 680))
+                change.Error != null ? "Понятно" : "Применить", 636, 560))
             {
                 var page = dialog.Body;
                 page.Note("Совместимы " + preview.Available + " из " + preview.Items.Count +
@@ -304,17 +306,15 @@ namespace RelativeProxy
                         "». Отсутствующие серверы не заменяются автоматически.", Theme.Amber);
                 if (preview.Items.Any(item => item.Damaged))
                     page.Note("В ответе есть повреждённые записи. Прежние серверы будут сохранены.", Theme.Amber);
-                var list = new ListBox
+                if (preview.Items.Count > 0)
                 {
-                    BackColor = Theme.Box, ForeColor = Theme.Text, BorderStyle = BorderStyle.None, IntegralHeight = false,
-                    HorizontalScrollbar = true, AccessibleName = "Проверенные записи"
-                };
-                foreach (var item in preview.Items)
-                    list.Items.Add((item.Server == null ? "×   " : "✓   ") + item.Name + "   ·   " +
-                        (Countries.Name(item.Country) ?? "Страна неизвестна") + "   ·   " + (item.Reason ?? item.Server.Description));
-                page.Append(list, 250);
-                var details = page.Note("Выберите строку, чтобы прочитать её полностью.");
-                list.SelectedIndexChanged += (sender, args) => details.Text = list.SelectedItem?.ToString() ?? "";
+                    var list = page.Append(new ImportList(page.ScaleFactor, preview.Items), Math.Min(4, preview.Items.Count) * 62);
+                    var details = page.Note("Выберите запись для подробностей.", Theme.Hint, 13);
+                    list.SelectedIndexChanged += (sender, args) => details.Text = list.SelectedItem?.ToString() ?? "";
+                }
+                var skipped = preview.Items.FirstOrDefault(item => item.Server == null);
+                if (skipped?.Reason != null)
+                    page.Info("Пропущено · " + (preview.Items.Count - preview.Available), skipped.Reason, Theme.Amber, Glyph.Warn);
                 if (preview.Expires.HasValue)
                     page.Note("Срок действия · " + DateTimeOffset.FromUnixTimeSeconds(preview.Expires.Value).LocalDateTime.ToString("g"),
                         preview.Expires <= now ? Theme.Amber : Theme.Soft);

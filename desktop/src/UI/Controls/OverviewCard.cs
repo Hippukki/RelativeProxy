@@ -3,197 +3,279 @@
 
 using System;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace RelativeProxy
 {
     /// <summary>
-    /// Доступная с клавиатуры строка обзора. Поддерживает состояние выхода и индикатор пакета.
+    /// Строка назначения с независимыми колонками для группы, выхода, задержки и объёма.
     /// </summary>
-    internal sealed class OverviewCard : Button
+    internal sealed class OverviewCard : CardButton
     {
         /// <summary>
-        /// Коэффициент масштаба для текста и значков.
+        /// Сохранённое назначение или последнее измерение выбранного выхода.
         /// </summary>
-        readonly float scale;
+        RouteLabel target;
 
         /// <summary>
-        /// Значок направления или предупреждения.
-        /// </summary>
-        Glyph icon;
-
-        /// <summary>
-        /// Название группы или профиля.
+        /// Название группы.
         /// </summary>
         string heading;
 
         /// <summary>
-        /// Пояснение к названию.
+        /// Сервисы или приложения, для которых срабатывает правило.
         /// </summary>
         string hint;
 
         /// <summary>
-        /// Текущее назначение или остаток пакета.
+        /// Расход группы за день или краткая характеристика правила.
         /// </summary>
-        string status;
+        string amount;
 
         /// <summary>
-        /// Строка времени и измерения либо объёма.
+        /// Реальный выход при просмотре сохранённых правил, отдельно от настроенного.
         /// </summary>
-        string detail;
+        string live;
 
         /// <summary>
-        /// Подтверждённая страна выхода.
+        /// Переход к изменению вместо открытия подробностей.
         /// </summary>
-        string country;
+        readonly bool editing;
 
         /// <summary>
-        /// Цвет индикатора состояния.
+        /// Высота обычной строки в доступном пространстве без изменения размера шрифта.
         /// </summary>
-        Color accent;
+        int rowHeight = 73;
 
         /// <summary>
-        /// Израсходованная доля пакета, если известна.
+        /// Подобрать высоту под доступное окно, сохраняя перенос колонок на узких экранах.
         /// </summary>
-        double? progress;
-
-        /// <summary>
-        /// Указатель находится над карточкой.
-        /// </summary>
-        bool hover;
-
-        /// <summary>
-        /// Создать интерактивную строку с общей командой для мыши и клавиатуры.
-        /// </summary>
-        /// <param name="scale">Масштаб интерфейса.</param>
-        /// <param name="click">Действие при активации карточки.</param>
-        public OverviewCard(float scale, Action click)
+        /// <param name="units">Высота горизонтальной строки при масштабе 100%.</param>
+        public void FitRow(int units)
         {
-            this.scale = scale;
-            AutoSize = false;
-            DoubleBuffered = true;
-            ResizeRedraw = true;
-            Cursor = Cursors.Hand;
-            FlatStyle = FlatStyle.Flat;
-            UseMnemonic = false;
-            BackColor = Theme.Ink;
-            Click += (sender, args) => click();
-            MouseEnter += (sender, args) => { hover = true; Invalidate(); };
-            MouseLeave += (sender, args) => { hover = false; Invalidate(); };
-            GotFocus += (sender, args) => Invalidate();
-            LostFocus += (sender, args) => Invalidate();
+            if (rowHeight == units)
+                return;
+            rowHeight = units;
+            if (Margin.Bottom > 0)
+                Margin = new Padding(0, 0, 0, Px(units < 73 ? 9 : 18));
+            FitHeight();
         }
 
         /// <summary>
-        /// Изменить видимые и доступные для чтения поля при смене показаний.
+        /// Подготовить строку внутри общего списка.
         /// </summary>
-        /// <param name="glyph">Значок категории.</param>
-        /// <param name="title">Заголовок элемента.</param>
-        /// <param name="subtitle">Пояснение к названию.</param>
-        /// <param name="state">Статус или назначение.</param>
-        /// <param name="value">Последнее измерение или расход.</param>
-        /// <param name="color">Цвет индикатора состояния.</param>
-        /// <param name="code">Подтверждённая страна.</param>
-        /// <param name="fraction">Израсходованная доля пакета.</param>
-        public void Set(Glyph glyph, string title, string subtitle, string state, string value,
-            Color color, string code = null, double? fraction = null)
+        /// <param name="scale">Масштаб интерфейса.</param>
+        /// <param name="click">Действие при нажатии или нажатии Enter.</param>
+        /// <param name="first">Первая строка.</param>
+        /// <param name="last">Последняя строка.</param>
+        /// <param name="editing">Показывать признаки редактирования правила.</param>
+        public OverviewCard(float scale, Action click, bool first, bool last, bool editing = false)
+            : base(scale, click, first, last)
         {
-            if (heading == title && hint == subtitle && status == state && detail == value && icon == glyph &&
-                accent == color && country == code && progress == fraction)
+            this.editing = editing;
+        }
+
+        /// <summary>
+        /// Заменить значения без пересоздания кнопки и потери фокуса.
+        /// </summary>
+        /// <param name="title">Группа.</param>
+        /// <param name="subtitle">Состав группы.</param>
+        /// <param name="output">Сведения о выходе.</param>
+        /// <param name="usage">Расход за день либо число правил.</param>
+        public void Set(string title, string subtitle, RouteLabel output, string usage)
+        {
+            if (heading == title && hint == subtitle && amount == usage && output.Matches(target))
                 return;
-            icon = glyph;
             heading = title;
             hint = subtitle;
-            status = state;
-            detail = value;
-            country = code;
-            accent = color;
-            progress = fraction;
+            amount = usage;
+            target = output;
+            AccessibleName = title + " · " + target.Title + " · " + target.Detail;
+            RefreshDescription();
             FitHeight();
-            AccessibleName = title + " · " + state;
-            AccessibleDescription = subtitle + " · " + value;
             Invalidate();
         }
 
         /// <summary>
-        /// Пересчитать размеры с учётом текущего масштаба.
+        /// Сообщить диктору только актуальные значения, без пустых колонок редактора.
         /// </summary>
-        /// <param name="units">Логический размер.</param>
-        /// <returns>Размер в пикселях.</returns>
-        int Px(int units) => (int)Math.Round(units * scale);
+        void RefreshDescription()
+        {
+            var description = hint;
+            if (!editing)
+                description += " · " + target.Latency;
+            if (!string.IsNullOrEmpty(amount))
+                description += " · " + amount;
+            if (live != null)
+                description += " · Сейчас · " + live;
+            AccessibleDescription = description;
+        }
 
         /// <summary>
-        /// Расположить назначение и значения под заголовком при недостатке горизонтального места.
+        /// В очень узком окне выход переходит под название группы.
+        /// </summary>
+        bool Stacked => Width < Px(440);
+
+        /// <summary>
+        /// Для всех колонок в одну строку требуется не менее 635 логических пикселей.
+        /// </summary>
+        bool Compact => Width < Px(635);
+
+        /// <summary>
+        /// Под основными данными остаётся строка измерений или работающего выхода.
+        /// </summary>
+        bool ExtraLine => Compact && (!editing || live != null);
+
+        /// <summary>
+        /// Обновить высоту при переходе между горизонтальным и двухрядным представлением.
         /// </summary>
         void FitHeight()
         {
             if (scale <= 0 || heading == null)
                 return;
-            int height = Width < Px(420) ? 113 : 66;
-            if (icon == Glyph.Signal)
-                height += 10;
+            int height = ExtraLine ? 91 : rowHeight;
+            if (Stacked)
+                height = 124;
             if (Height != Px(height))
                 Height = Px(height);
         }
 
         /// <summary>
-        /// Учесть смену ширины при разворачивании окна или изменении масштаба.
+        /// Проверить доступную ширину после масштабирования.
         /// </summary>
-        /// <param name="args">Событие изменения размеров.</param>
+        /// <param name="args">Событие изменения размера.</param>
         protected override void OnResize(EventArgs args)
         {
             base.OnResize(args);
             FitHeight();
+            if (HasChildren)
+                Controls[0].SetBounds(Width - Px(51), (Height - Px(40)) / 2, Px(40), Px(40));
         }
 
         /// <summary>
-        /// Показать направление текстом и значком, разделяя подписи и результаты измерений.
+        /// Дать доступ к командам строки по кнопке, правой клавише мыши и Shift+F10.
         /// </summary>
-        /// <param name="eventArgs">Параметры события.</param>
-        protected override void OnPaint(PaintEventArgs eventArgs)
+        /// <param name="menu">Контекстные команды.</param>
+        public void AttachMenu(ActionMenu menu)
         {
-            var graphics = eventArgs.Graphics;
-            graphics.Clear(BackColor);
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            var rect = Theme.Frame(Width, Height, scale);
-            Theme.Rect(graphics, rect, Px(12), hover ? Theme.Raised : Theme.Box,
-                Focused ? Theme.Mint : Theme.Stroke, Focused ? 2 * scale : scale);
-            if (heading == null || Width < Px(210))
+            ContextMenuStrip = menu;
+            var button = new AppButton(scale, "", Surface.Bare, Glyph.More)
+            {
+                AccessibleName = "Действия · " + heading,
+                BackColor = Theme.Box
+            };
+            button.Click += (sender, args) => menu.OpenBelow(button);
+            button.SetBounds(Width - Px(51), (Height - Px(40)) / 2, Px(40), Px(40));
+            Controls.Add(button);
+        }
+
+        /// <summary>
+        /// Обновить лишь текущее направление без перестроения списка правил.
+        /// </summary>
+        /// <param name="output">Имя работающего выхода или отсутствие сеанса.</param>
+        public void SetCurrent(string output)
+        {
+            if (live == output)
                 return;
-            int center = Height / 2;
-            Theme.Circle(graphics, Px(32), center, Px(19), Theme.Mix(Theme.Box, accent, .13f));
-            Theme.Symbol(graphics, icon, Px(32), center, Px(20), accent);
-            Theme.Symbol(graphics, Glyph.Right, Width - Px(20), center, Px(17), Theme.Hint);
-            int left = Px(64), right = Width - Px(40), available = right - left;
-            bool stacked = Width < Px(420);
-            int first = stacked ? available : Math.Min(Px(362), available * 42 / 100);
-            int second = stacked ? left : left + first + Px(10);
-            int valueLeft = second;
-            int top = stacked ? Px(7) : center - Px(25);
-            if (progress.HasValue)
-                top -= Px(3);
-            Theme.Write(graphics, heading, new Rectangle(left, top, first, Px(24)), Theme.Text, Px(16), true);
-            Theme.Write(graphics, hint, new Rectangle(left, top + Px(26), first, Px(22)), Theme.Soft, Px(13));
-            if (stacked)
-                top += Px(48);
-            if (country != null)
+            live = output;
+            RefreshDescription();
+            FitHeight();
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Показать назначение с отдельным заголовком страны.
+        /// </summary>
+        /// <param name="graphics">Холст строки.</param>
+        protected override void DrawContent(Graphics graphics)
+        {
+            if (heading == null || Width < Px(200))
+                return;
+            int center = ExtraLine ? Px(32) : Height / 2;
+            if (Stacked)
+                center = Px(28);
+            int left = Px(Compact ? 12 : 19);
+            int tile = Px(Compact || rowHeight < 62 ? 34 : 40);
+            int label = left + tile + Px(Compact ? 10 : 14);
+            int right = Width - Px(editing ? 54 : 40);
+            int end = Compact ? right : right - Px(editing ? 146 : 199);
+            int split = Stacked ? label : label + (end - label) * 46 / 100;
+            Tile(graphics, target.Icon, target.Accent, left, tile, center);
+            Pair(graphics, heading, hint, label, Stacked ? right : split - Px(9), center, Theme.Text);
+            if (!Stacked)
+                Theme.Symbol(graphics, Glyph.Right, split, center, Px(16), Theme.Hint);
+            int destination = Stacked ? left : split + Px(Compact ? 12 : 24);
+            int middle = Stacked ? Px(76) : center;
+            int start = DrawMarker(graphics, destination, middle);
+            Pair(graphics, target.Title, target.Detail, start, end - Px(4), middle,
+                target.Warning ? target.Accent : Theme.Text, 16);
+            if (!editing || !HasChildren)
+                Theme.Symbol(graphics, Glyph.Chevron, Width - Px(20), Height / 2f, Px(15), Theme.Hint);
+            DrawMetrics(graphics, right, end, label);
+        }
+
+        /// <summary>
+        /// Выбрать флаг, глобус либо предупреждение рядом с выходом.
+        /// </summary>
+        /// <param name="graphics">Холст строки.</param>
+        /// <param name="left">Положение значка.</param>
+        /// <param name="middle">Середина текста.</param>
+        /// <returns>Левый край названия выхода в пикселях.</returns>
+        int DrawMarker(Graphics graphics, int left, int middle)
+        {
+            if (target.Country != null)
             {
-                ConnectionStrip.PaintFlag(graphics, new Rectangle(second, top + Px(5), Px(21), Px(14)), country);
-                second += Px(29);
+                var flag = new Rectangle(left, middle - Px(8), Px(25), Px(17));
+                ConnectionStrip.PaintFlag(graphics, flag, target.Country);
             }
-            int width = right - second;
-            Theme.Write(graphics, status, new Rectangle(second, top, width, Px(24)), accent, Px(15), true);
-            Theme.Write(graphics, detail, new Rectangle(valueLeft, top + Px(26), right - valueLeft, Px(22)), Theme.Soft, Px(13));
-            if (progress.HasValue)
+            else
             {
-                float start = left;
-                float length = Math.Max(0, Math.Min(1, (float)progress.Value)) * available;
-                float barTop = Height - Px(9);
-                Theme.Line(graphics, Theme.Stroke, start, barTop, right, barTop, Px(4));
-                if (length > 0)
-                    Theme.Line(graphics, accent, start, barTop, start + length, barTop, Px(4));
+                bool direct = target.Icon == Glyph.Globe || target.Icon == Glyph.Apps;
+                var marker = direct ? Glyph.Globe : Glyph.Routes;
+                if (target.Warning)
+                    marker = Glyph.Warn;
+                Theme.Symbol(graphics, marker, left + Px(12), middle, Px(21), target.Accent);
             }
+            return left + Px(35);
+        }
+
+        /// <summary>
+        /// Разнести показатели по колонкам либо подписям нижнего ряда.
+        /// </summary>
+        /// <param name="graphics">Холст строки.</param>
+        /// <param name="right">Правый край текста.</param>
+        /// <param name="end">Конец колонки назначения.</param>
+        /// <param name="label">Начало текста группы.</param>
+        void DrawMetrics(Graphics graphics, int right, int end, int label)
+        {
+            if (live != null)
+            {
+                if (Compact)
+                {
+                    var line = new Rectangle(label, Height - Px(27), right - label, Px(22));
+                    Theme.Write(graphics, "Сейчас · " + live, line, Theme.Soft, Px(13));
+                }
+                else
+                {
+                    Pair(graphics, live, "Сейчас", end + Px(12), right, Height / 2, Theme.Text, 14);
+                }
+                return;
+            }
+            if (editing && Compact)
+                return;
+            int middle = Compact ? Height - Px(16) : Height / 2;
+            if (!editing)
+            {
+                int left = Compact ? label : end + Px(5);
+                bool measured = target.Milliseconds.HasValue;
+                if (measured)
+                    Theme.Symbol(graphics, Glyph.Signal, left + Px(8), middle, Px(15), Theme.Mint);
+                var time = new Rectangle(left + Px(measured ? 21 : 0), middle - Px(11), Px(76), Px(22));
+                Theme.Write(graphics, target.Latency, time, measured ? Theme.Text : Theme.Hint, Px(13));
+            }
+            var value = new Rectangle(right - Px(103), middle - Px(12), Px(103), Px(24));
+            Theme.Write(graphics, amount, value, editing || amount == "—" ? Theme.Soft : Theme.Text,
+                Px(editing ? 13 : 14), false, Theme.Row | TextFormatFlags.Right);
         }
     }
 }

@@ -54,19 +54,14 @@ namespace RelativeProxy
         readonly Label notes;
 
         /// <summary>
-        /// Прогноз группы и выхода.
+        /// Выбранный выход, причина его выбора и разрешённые замены.
         /// </summary>
-        readonly Label forecast;
+        readonly InfoCard forecast;
 
         /// <summary>
-        /// Причина срабатывания правила и разрешённые альтернативы.
+        /// Расход пакета на условный файл.
         /// </summary>
-        readonly Label explanation;
-
-        /// <summary>
-        /// Пример расхода пакета при передаче файла.
-        /// </summary>
-        readonly Label estimate;
+        readonly InfoCard estimate;
 
         /// <summary>
         /// Последний ответ для той же пары сайта и программы.
@@ -90,7 +85,7 @@ namespace RelativeProxy
         internal RouteInspector(ClientSettings data, RouteGroup sample, bool running,
             IReadOnlyDictionary<string, ExitReading> checks, IReadOnlyDictionary<string, string> exits,
             IReadOnlyList<RouteObservation> observed)
-            : base("Проверить маршрут", "Изменить правило", 710, 650)
+            : base("Проверить маршрут", "Изменить правило", 762, 624)
         {
             plan = new SessionPlan(data);
             this.running = running;
@@ -99,22 +94,38 @@ namespace RelativeProxy
             this.observed = observed;
             var first = sample?.Items.FirstOrDefault();
             host = Body.Input("Сайт или адрес доставки", InitialDomain(first), 2048);
-            application = Body.Input("Программа Windows · например chrome.exe", first?.Kind == "windows" ? first.Name : "", 255);
-            notes = Body.Note("Достаточно одного поля. Введённый сайт не открывается.", Theme.Hint);
-            Body.Note("Прогноз по правилам", Theme.Text, 17, true);
-            forecast = Body.Note("", Theme.Mint, 16, true);
-            explanation = Body.Note("");
-            estimate = Body.Note("");
-            Body.Note("Последний ответ в этой сессии", Theme.Text, 17, true);
-            actual = Body.Note("Нет данных.");
-            Body.Note("Собственный DNS, скрытое имя сервера и повторное использование соединения могут мешать распознаванию. " +
-                "Расчёт на файл исключает служебный расход.", Theme.Hint);
+            AddExamples(data);
+            application = Body.Input("Программа Windows · необязательно", first?.Kind == "windows" ? first.Name : "", 255);
+            notes = Body.Note("Достаточно одного поля. Введённый сайт не открывается.", Theme.Soft, 13);
+            forecast = Body.Info("", "", Theme.Mint, Glyph.Routes);
+            estimate = Body.Info("", "", Theme.Sky, Glyph.Chart);
+            Body.Section("Последний ответ в сеансе", Body.Button("Обновить", Check, Surface.Link, Glyph.Pulse), 16);
+            actual = Body.Note("Нет данных.", Theme.Soft, 13);
+            Body.Note("Сайт не открывается. Оценка не учитывает служебный расход. Собственный DNS, скрытое имя сервера " +
+                "или повторное использование соединения могут мешать распознаванию.", Theme.Hint, 13);
 
             host.TextChanged += (sender, args) => Check();
             application.TextChanged += (sender, args) => Check();
-            Body.Row(Body.Button("Обновить прогноз", Check, Surface.Secondary, Glyph.Pulse));
             AcceptButton = null;
             Check();
+        }
+
+        /// <summary>
+        /// Предложить примеры из текущего каталога без обращения к сети.
+        /// </summary>
+        /// <param name="data">Снимок пользователя с выбранной версией каталога.</param>
+        void AddExamples(ClientSettings data)
+        {
+            var examples = ServiceCatalog.Read(data.Catalog).Services.Where(service => service.Domains.Any()).Take(4);
+            var buttons = examples.Select(service => Body.Button(service.Name, () =>
+            {
+                application.Clear();
+                host.Text = service.Domains.First();
+                host.Focus();
+                host.SelectAll();
+            }, Surface.Secondary)).ToArray();
+            if (buttons.Length > 0)
+                Body.Row(buttons);
         }
 
         /// <summary>
@@ -157,7 +168,8 @@ namespace RelativeProxy
         {
             Selected = null;
             Apply.Enabled = false;
-            forecast.Text = explanation.Text = estimate.Text = "";
+            forecast.Visible = estimate.Visible = false;
+            notes.ForeColor = Theme.Soft;
             actual.Text = "Нет подходящих наблюдений.";
             notes.Text = "Достаточно одного поля. Введённый сайт не открывается.";
             try
@@ -175,6 +187,7 @@ namespace RelativeProxy
             }
             catch (DisplayError error)
             {
+                notes.ForeColor = Theme.Amber;
                 notes.Text = error.Message;
             }
         }
@@ -217,18 +230,23 @@ namespace RelativeProxy
             var id = choice.Selected;
             bool poolForecast = !running && group.Target == "pool" && choice.Alternatives.Length > 0;
             string output = poolForecast ? RouteText.Target(plan.Settings, group) : plan.Describe(id);
-            if (running && checks.TryGetValue(id, out var reading) && reading.Exit?.Country != null)
-                output += " · " + Countries.Name(reading.Exit.Country);
-
-            forecast.Text = group.Name + " → " + output;
-            forecast.ForeColor = id == ExitRoute.Block ? Theme.Amber : Theme.Mint;
-            explanation.Text = match.Reason() + " " + choice.Reason;
+            string code = null;
+            var server = plan.FindProfile(id);
+            string explanation = match.Reason() + " " + choice.Reason;
+            if (running && server != null && checks.TryGetValue(id, out var reading) && reading.Available && reading.Exit?.Country != null)
+            {
+                code = reading.Exit.Country;
+                output = (server.Server.IsProxy ? "Прокси" : "VPN") + " · " + (Countries.Name(code) ?? code);
+                explanation = server.Name + " · " + server.Server.Description + "\n" + explanation;
+            }
             if (choice.Alternatives.Length > 0)
-                explanation.Text += "\nДругие разрешённые выходы · " + string.Join(", ", choice.Alternatives.Select(plan.Describe));
+                explanation += "\nДругие выходы · " + string.Join(", ", choice.Alternatives.Select(plan.Describe));
+            var color = id == ExitRoute.Block ? Theme.Amber : Theme.Mint;
+            forecast.Set(output, explanation, color, Glyph.Routes, "ПРОГНОЗ  /  " + group.Name, code);
             bool mixed = poolForecast && route.Servers.Select(key => plan.Servers[key].IsProxy).Distinct().Count() > 1;
-            estimate.Text = mixed
-                ? "Для файла 1 ГБ расход пакета составит 0 или около 1 ГБ в зависимости от выбранного выхода."
-                : plan.Estimate(id);
+            string cost = mixed ? "Из пакета уйдёт 0 или около 1 ГБ в зависимости от выбранного выхода." : plan.Estimate(id);
+            estimate.Set("", cost, mixed || server?.Server.IsProxy == true ? Theme.Amber : color, Glyph.Chart);
+            forecast.Visible = estimate.Visible = true;
         }
 
         /// <summary>

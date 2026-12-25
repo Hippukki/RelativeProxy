@@ -53,11 +53,14 @@ namespace RelativeProxy
             Require(navigation.All(button => button.Right < divider && button.Top > 0) && navigation.Last().Bottom + Px(14) < logs.Top,
                 "Navigation overlaps secondary actions at " + label + ", divider=" + divider +
                 ", menu=" + string.Join(" / ", navigation.Select(button => button.Bounds.ToString())) + ", logs=" + logs.Bounds);
-            Require(verify.Left > contentLeft && verify.Right <= WindowButtonLeft, "The title action overlaps window controls");
+            Require(headEnd > contentLeft && (!verify.Visible || verify.Right <= WindowButtonLeft) &&
+                (!create.Visible || create.Right <= WindowButtonLeft && (!verify.Visible || verify.Right < create.Left)),
+                "The title actions must be outside of the caption and window controls");
             Require(!tray.Visible, "No tray registration during the test");
             if (page == overview)
-                Require(connect.Visible && banner.Bottom < connect.Top && connect.Bottom < overview.Top,
-                    "The primary action must stay visible above the list");
+                Require(connect.Visible && connect.Parent == banner && banner.ClientRectangle.Contains(connect.Bounds) &&
+                    (connect.Top > Px(90) || connect.Left >= banner.Width / 2) && banner.Bottom < overview.Top,
+                    "The action must fit inside the fixed session card");
             using (var bitmap = new Bitmap(Width, Height))
             {
                 DrawToBitmap(bitmap, ClientRectangle);
@@ -91,6 +94,7 @@ namespace RelativeProxy
             CaptureFrame(folder, "idle");
             CheckLiveGroups(folder);
             CheckPendingSettings();
+            CheckReadingIdentity();
             CheckBudgetDisplay(folder);
             CheckHeldSession();
             CheckNavigation(folder);
@@ -122,6 +126,11 @@ namespace RelativeProxy
             UpdateSession("ONLINE", "Выбранные подключения проверены.");
             RefreshButtons();
             CaptureFrame(folder, "online");
+            if (overview.Width >= Px(660) && Height >= Px(585))
+                Require(overview.Controls.OfType<BudgetCard>().Single().Bottom <= overview.ClientSize.Height,
+                    "The first package must be readable below four routes at this height");
+            if (scale == 1f)
+                CheckInteractions(folder);
             Require(Selected("Видео").Contains("Франкфурт") && Selected("Работа").Contains("Рабочий"),
                 "Each group needs its own exit");
             UpdateSession("ROUTE", "video|fi|Основной сервер недоступен");
@@ -135,11 +144,30 @@ namespace RelativeProxy
             Require(connection.IsWarning && Selected("Видео").Contains("Остановлено") && Selected("Банк").Contains("Напрямую"),
                 "Partial failure leaves direct routes working");
             CaptureFrame(folder, "partial");
+            if (folder != null && scale == 1f)
+                DialogScenes.Modal(this, folder, "recovery", overview.Controls.OfType<OverviewCard>().First().PerformClick);
             UpdateSession("ROUTE", "video|de|Доступ восстановлен");
             UpdateSession("ONLINE", "Выбранные подключения проверены.");
             RefreshOverview(true);
             Require(!connection.IsWarning && Selected("Видео").Contains("Франкфурт"), "Recovery must clear the warning");
             CaptureFrame(folder, "recovered");
+        }
+
+        /// <summary>
+        /// Проверить, что прежнее имя или отметка не влияют на замер, а смена адреса и доступа его скрывает.
+        /// </summary>
+        void CheckReadingIdentity()
+        {
+            var findReading = SessionReadings();
+            var profile = runningSettings.Copy().Connections.Single(item => item.Id == "paid");
+            profile.Favorite = !profile.Favorite;
+            profile.Name = "Работа";
+            Require(findReading(profile)?.Milliseconds == 71, "Labels must not discard an active measurement");
+            profile.Server = new ServerSpec("https", "changed.example", 443, "fixture", "demo");
+            Require(findReading(profile) == null, "A new endpoint cannot inherit the prior measurement");
+            profile.Server = new ServerSpec("https", "paid.example", 443, "changed", "demo");
+            Require(findReading(profile) == null, "Changed credentials invalidate measurements on the same host");
+            Require(findReading(runningSettings.Active)?.Milliseconds == 71, "The running server remains measured");
         }
 
         /// <summary>
@@ -155,6 +183,78 @@ namespace RelativeProxy
             settings = runningSettings.Copy();
             pendingSettings = false;
             RefreshButtons();
+        }
+
+        /// <summary>
+        /// Проверить переход от одного пакета к его графику и открыть меню без изменения профиля.
+        /// </summary>
+        /// <param name="folder">Каталог иллюстраций.</param>
+        void CheckInteractions(string folder)
+        {
+            var cards = overview.Controls.OfType<OverviewCard>().ToArray();
+            Require(cards.First().AccessibleDescription.Contains("34 мс") && cards.First().AccessibleDescription.Contains("8,7 ГБ"),
+                "Latency and daily bytes must stay separate for the selected group");
+            UpdateSession("PROBING", "default");
+            Require(banner.AccessibleDescription == "Проверка общего маршрута…", "Probing must hide a previously confirmed output");
+            UpdateSession("ROUTE", "default|direct|Проверено");
+            Require(banner.AccessibleDescription.Contains("Напрямую"), "Restore the confirmed default on receipt");
+            if (folder != null)
+                DialogScenes.Modal(this, folder, "details", cards.First().PerformClick);
+            overview.Controls.OfType<BudgetCard>().Single().PerformClick();
+            Require(page is TrafficPage && page.Controls.OfType<TrafficChart>().Single().AccessibleName.Contains("Рабочий"),
+                "Opening the budget selects its own profile");
+            CaptureFrame(folder, "traffic");
+            if (folder != null)
+            {
+                var limit = page.Controls.OfType<EntryCard>().First();
+                DialogScenes.Modal(this, folder, "limit-editor", limit.PerformClick);
+            }
+            CheckProfileCommands(folder);
+            Navigate(DesktopPage.Routes);
+            CaptureFrame(folder, "routes");
+            var rule = page.Controls.OfType<OverviewCard>().First(card => card.ContextMenuStrip != null);
+            if (folder != null)
+            {
+                var catalog = page.Controls.OfType<Panel>().SelectMany(row => row.Controls.OfType<AppButton>())
+                    .Single(button => button.Text == "Каталог");
+                DialogScenes.Modal(this, folder, "catalog", catalog.PerformClick);
+                DialogScenes.Menu(rule, folder, "group-menu");
+            }
+            UpdateSession("ROUTE", "video|fi|Новый выход");
+            Require(rule.AccessibleDescription.Contains("Хельсинки"), "Open route list must show a change of exit");
+            UpdateSession("ROUTE", "video|de|Выход восстановлен");
+            Require(rule.AccessibleDescription.Contains("Франкфурт"), "Route list must follow recovery");
+            Navigate(DesktopPage.Home);
+            FillProfiles();
+            if (folder != null)
+                DialogScenes.Menu(tray.ContextMenuStrip, folder, "tray");
+            Require(session != null && !pendingSettings, "Opening details or cancelling an editor cannot change the active session");
+        }
+
+        /// <summary>
+        /// Проверить фильтр и команды над выделенным сервером без записи личных данных.
+        /// </summary>
+        /// <param name="folder">Необязательный каталог снимков.</param>
+        void CheckProfileCommands(string folder)
+        {
+            Navigate(DesktopPage.Connections);
+            if (folder != null)
+                DialogScenes.Modal(this, folder, "add", create.PerformClick);
+            CaptureFrame(folder, "connections");
+            var list = page.Controls.OfType<ConnectionList>().Single();
+            var actions = page.Controls.OfType<TableLayoutPanel>().SelectMany(row => row.Controls.OfType<AppButton>()).ToArray();
+            if (folder != null)
+            {
+                DialogScenes.Menu(list, folder, "connection-menu");
+                DialogScenes.Modal(this, folder, "select", actions.Single(button => button.Text == "Выбрать").PerformClick);
+            }
+            var filter = page.Controls.OfType<Panel>().SelectMany(row => row.Controls.OfType<AppButton>())
+                .Single(button => button.Text == "Избранное");
+            filter.PerformClick();
+            Require(list.Items.Count == 1 && ((ConnectionRecord)list.SelectedItem).Favorite,
+                "Filtering must retain just the favourite without changing the active connection");
+            filter.PerformClick();
+            Require(list.Items.Count == 3 && settings.ActiveId == "paid", "Profile and subscription rows survive filtering");
         }
 
         /// <summary>
@@ -223,14 +323,19 @@ namespace RelativeProxy
             var meter = new TrafficMeter(plan, archive.Seed(settings.Limits, today), today);
             var flow = new TrafficFlow(new EngineApi.Connection
             {
-                Inbound = "tun-in", Outbound = "out-paid", Domain = "chatgpt.com", ChainList = { "via-work" }
+                Inbound = "tun-in",
+                Outbound = "out-paid",
+                Domain = "chatgpt.com",
+                ChainList = { "via-work" }
             });
             Require(meter.Add(flow, 0, 5600000000L, today), "One threshold at 80%");
             var warning = meter.Drain().Single();
             Require(warning.Alerts.Count == 1, "The warning must appear only once");
             archive.Add(warning);
             RefreshOverview(true);
-            var budget = overview.Controls.OfType<OverviewCard>().First();
+            var budget = overview.Controls.OfType<BudgetCard>().Single();
+            Require(overview.Controls.OfType<OverviewCard>().All(row => row.Bottom <= budget.Top),
+                "Daily group totals must appear above the period meter");
             Require(budget.AccessibleDescription.Contains("80%"), "Warning visible on the overview");
             CaptureFrame(folder, "warning");
 

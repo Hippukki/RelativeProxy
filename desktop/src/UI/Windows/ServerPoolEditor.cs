@@ -56,8 +56,23 @@ namespace RelativeProxy
         /// <param name="eligible">Допустимые серверы.</param>
         public ServerPoolEditor(float scale, ClientSettings settings, ConnectionRecord[] eligible) : base(scale)
         {
+            AutoScroll = false;
             this.settings = settings;
             this.eligible = eligible;
+        }
+
+        /// <summary>
+        /// Сохранять ширину родительской страницы и отводить место под изменившиеся подписи списка.
+        /// </summary>
+        /// <param name="args">Причина перерасчёта расположения полей.</param>
+        protected override void OnLayout(LayoutEventArgs args)
+        {
+            base.OnLayout(args);
+            if (Controls.Count == 0 || Disposing)
+                return;
+            int required = Controls.Cast<Control>().Sum(item => item.Height + item.Margin.Vertical);
+            if (Height != required)
+                Height = required;
         }
 
         /// <summary>
@@ -75,7 +90,7 @@ namespace RelativeProxy
                 poolName = Input("Название группы серверов", pool.Name ?? suggestion, 80);
                 var routes = settings.AllGroups.Where(group => group.Target == "pool" && group.Reference == pool.Id)
                     .Select(group => group.Name).ToArray();
-                if (routes.Length != 0)
+                if (routes.Length > 1)
                     Note("Общий набор · " + string.Join(", ", routes), Theme.Amber);
 
                 var options = eligible.Select(server =>

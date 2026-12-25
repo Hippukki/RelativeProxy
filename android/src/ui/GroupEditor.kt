@@ -97,7 +97,7 @@ private class GroupEditor(private val screen: Main, private val original: RouteG
         }
         loadPool()
         refresh()
-        screen.form(title, body, "Проверить изменения", ::review)
+        screen.form(title, body, "Проверить", ::review)
     }
 
     /** Проверить срок доступа один раз для всех серверов источника. */
@@ -129,6 +129,7 @@ private class GroupEditor(private val screen: Main, private val original: RouteG
                     snapshot.pools.find { it.id == reference }?.name
                         ?: "VPN · новая группа серверов"
             }
+        paused.visibility = if (locked) View.GONE else View.VISIBLE
         failureButton.visibility = if (target == "direct") View.GONE else View.VISIBLE
         failureButton.text =
             when (failure) {

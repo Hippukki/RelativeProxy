@@ -40,6 +40,7 @@ internal partial class Runner
     static void CheckTraffic()
     {
         CheckLimitInput();
+        CheckOverview();
         CheckTemporaryLogin();
         var date = new DateTime(2028, 2, 29);
         CheckTrafficDates(date);
@@ -52,6 +53,52 @@ internal partial class Runner
         CheckTrafficStorage(plan, date, paid, video);
         CheckConcurrentTraffic(paid, video, date);
         MeasureTrafficAllocations(paid, video, date);
+    }
+
+    /// <summary>
+    /// Проверить границы дневных срезов, пропуски и объединение нескольких выходов одной группы.
+    /// </summary>
+    static void CheckOverview()
+    {
+        var today = new DateTime(2026, 12, 4);
+        var limits = new[]
+        {
+            new TrafficLimit { Profile = "one", Day = 1, Bytes = 1000 },
+            new TrafficLimit { Profile = "two", Day = 3, Bytes = 1000 }
+        };
+        var archive = new TrafficArchive(day => null, (day, bytes) => { });
+        Check(archive.Seed(limits, today).All(seed => !seed.Recorded), "No observations before the first transfer");
+        archive.Add(new TrafficDay
+        {
+            Day = 20261201,
+            Rows =
+            {
+                new TrafficRow { Direction = "proxy", Profile = "one", Group = "calls", Up = 10 },
+                new TrafficRow { Direction = "proxy", Profile = "two", Group = "calls", Up = 20 }
+            }
+        });
+        archive.Add(new TrafficDay
+        {
+            Day = 20261204,
+            Rows =
+            {
+                new TrafficRow { Direction = "proxy", Profile = "one", Group = "calls", Down = 24 },
+                new TrafficRow { Direction = "proxy", Profile = "two", Group = "calls", Up = 16 },
+                new TrafficRow { Direction = "proxy", Profile = "two", Group = "work", Down = 32 },
+                new TrafficRow { Direction = "direct", Profile = "direct", Group = "bank", Up = 40 }
+            }
+        });
+        var overview = new TrafficOverview(today);
+        var seeds = archive.Seed(limits, today, overview);
+        Check(seeds.All(seed => seed.Recorded), "Both packages have recorded measurements");
+        Check(seeds[0].Used == 34 && seeds[1].Used == 48, "Each budget has its own billing day");
+        Check(overview.Days("one").SequenceEqual(new long?[] { 10, null, null, 24 }), "Do not draw missing days as zero");
+        Check(overview.Days("two").SequenceEqual(new long?[] { null, 48 }), "Exclude earlier charges from the second package");
+        Check(overview.Total("calls") == 40 && overview.Total("work") == 32, "Group includes both exits today");
+        Check(overview.Total("bank") == 40 && overview.Total("unknown") == null, "Direct usage and missing group");
+        var plain = new TrafficOverview(today);
+        archive.Seed(Array.Empty<TrafficLimit>(), today, plain);
+        Check(plain.Total("calls") == 40 && plain.Days("one").Count == 0, "Group totals work without budgets");
     }
 
     /// <summary>
@@ -106,9 +153,11 @@ internal partial class Runner
     {
         return new TrafficFlow(new Connection
         {
-            Inbound = probe ? "probe" : "tun-in", Domain = domain,
+            Inbound = probe ? "probe" : "tun-in",
+            Domain = domain,
             Outbound = profile == "direct" ? "direct" : "out-" + profile,
-            ChainList = { "via-" + group }, ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\browser.exe" }
+            ChainList = { "via-" + group },
+            ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\browser.exe" }
         });
     }
 

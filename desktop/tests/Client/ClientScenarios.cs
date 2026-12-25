@@ -24,36 +24,53 @@ namespace RelativeProxy
             var data = new ClientSettings { Rest = RouteGroup.Default(false), ActiveId = "paid" };
             data.Connections.Add(new ConnectionRecord
             {
-                Id = "de", Name = "Франкфурт", Country = "DE", Favorite = true,
+                Id = "de",
+                Name = "Франкфурт",
+                Country = "DE",
+                Favorite = true,
                 Server = new ServerSpec("hysteria2", "de.example", 443, "fixture")
             });
             data.Connections.Add(new ConnectionRecord
             {
-                Id = "fi", Name = "Хельсинки", Country = "FI",
+                Id = "fi",
+                Name = "Хельсинки",
+                Country = "FI",
                 Server = new ServerSpec("hysteria2", "fi.example", 443, "fixture")
             });
             data.Connections.Add(new ConnectionRecord
             {
-                Id = "paid", Name = "Рабочий", Slot = 1, Country = "NL",
+                Id = "paid",
+                Name = "Рабочий",
+                Slot = 1,
+                Country = "NL",
                 Server = new ServerSpec("https", "paid.example", 443, "fixture", "demo")
             });
             data.Pools.Add(new ServerPool { Id = "europe", Name = "Европа", Members = { "de", "fi" } });
             data.Groups.Add(new RouteGroup
             {
-                Id = "video", Name = "Видео", Target = "pool", Reference = "europe",
+                Id = "video",
+                Name = "Видео",
+                Target = "pool",
+                Reference = "europe",
                 Items = { new RouteMember("service", "youtube"), new RouteMember("service", "twitch") }
             });
             data.Groups.Add(new RouteGroup
             {
-                Id = "work", Name = "Работа", Target = "profile", Reference = "paid",
+                Id = "work",
+                Name = "Работа",
+                Target = "profile",
+                Reference = "paid",
                 Items = { new RouteMember("service", "chatgpt"), new RouteMember("service", "codex") }
             });
             data.Groups.Add(new RouteGroup
             {
-                Id = "bank", Name = "Банк", Target = "direct", AlwaysDirect = true,
+                Id = "bank",
+                Name = "Банк",
+                Target = "direct",
+                AlwaysDirect = true,
                 Items = { new RouteMember("windows", "bank.exe") }
             });
-            data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = 1 });
+            data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = DateTime.Today.AddDays(-20).Day });
             data.Validate();
             return data;
         }
@@ -66,7 +83,10 @@ namespace RelativeProxy
             var initial = Example();
             initial.Groups.Add(new RouteGroup
             {
-                Id = "docs", Name = "Документы", Target = "pool", Reference = "europe",
+                Id = "docs",
+                Name = "Документы",
+                Target = "pool",
+                Reference = "europe",
                 Items = { new RouteMember("domain", "documentation.example") }
             });
             ClientSettings proposed = null;
@@ -183,6 +203,31 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Добавить 2,16 ГБ прошлых дней к 240 МБ за сегодня, сохранив пороги проверяемого пакета.
+        /// </summary>
+        static void SeedHistory()
+        {
+            int[] volumes = { 80, 144, 52, 94, 89, 205, 76, 182, 146, 40, 82, 61, 190, 149, 56, 122, 85, 200, 107 };
+            for (int index = 0; index < volumes.Length; index++)
+            {
+                var day = DateTime.Today.AddDays(index - volumes.Length);
+                long total = volumes[index] * 1000000L;
+                TrafficStorage.Archive.Add(new TrafficDay
+                {
+                    Day = TrafficDates.Key(day),
+                    Rows =
+                    {
+                        new TrafficRow
+                        {
+                            Direction = "proxy", Profile = "paid", Group = "work", Label = "Работа",
+                            Down = total * 9 / 10, Up = total / 10, Service = "ChatGPT", App = "chrome.exe"
+                        }
+                    }
+                });
+            }
+        }
+
+        /// <summary>
         /// Отрисовать окна без запуска реального туннеля, записи профилей и регистрации расширения.
         /// </summary>
         /// <param name="args">Необязательный каталог для снимков с вымышленными данными.</param>
@@ -218,29 +263,28 @@ namespace RelativeProxy
             string folder = args.Length == 1 ? Path.GetFullPath(args[0]) : null;
             if (folder != null)
                 Directory.CreateDirectory(folder);
-            var initial = new TrafficDay
-            {
-                Day = TrafficDates.Key(DateTime.Today),
-                Rows =
-                {
-                    new TrafficRow { Direction = "proxy", Profile = "paid", Group = "work", Label = "Работа",
-                        Down = 2100000000, Up = 300000000, App = "chrome.exe" },
-                    new TrafficRow { Direction = "vpn", Profile = "de", Group = "video", Label = "Видео",
-                        Down = 8500000000, Up = 200000000, App = "chrome.exe", Service = "YouTube" },
-                    new TrafficRow { Direction = "direct", Profile = ExitRoute.Direct, Group = "bank", Label = "Банк",
-                        Down = 22000000, Up = 3000000, App = "bank.exe" }
-                }
-            };
+            CheckBudgetLabel();
+            CheckRouteLabel();
+            var initial = SampleToday();
             using (var wake = new ManualResetEvent(false))
             using (var log = new Journal(Path.Combine(Path.GetTempPath(), "RelativeProxy-forms-" + Guid.NewGuid().ToString("N"))))
             {
                 foreach (float factor in new[] { 1f, 1.25f, 1.5f, 2f })
                 {
+                    CheckPoolHeight(factor);
                     TrafficStorage.Reset(initial);
-                    UserSettings.Sample = Example();
+                    SeedHistory();
+                    var settings = Example();
+                    var source = new SubscriptionRecord { Name = "Моя подписка", Url = "https://provider.example/source" };
+                    settings.Subscriptions.Add(source);
+                    foreach (var profile in settings.Connections.Where(item => !item.Server.IsProxy))
+                        profile.Source = source.Id;
+                    UserSettings.Sample = settings;
                     using (var form = new MainWindow(false, wake, log, factor))
                         form.CheckPages(folder);
                 }
+                if (folder != null)
+                    DialogScenes.Capture(folder, Example(), log);
                 TrafficStorage.Reset(new TrafficDay { Day = TrafficDates.Key(DateTime.Today) });
                 UserSettings.Sample = new ClientSettings();
                 using (var form = new MainWindow(false, wake, log, 1f))
@@ -249,6 +293,87 @@ namespace RelativeProxy
             Console.WriteLine("Route inspector, group and subscription editors, four sections, " +
                 "shortcuts, 100/125/150/200% layout, partial failure, " +
                 "resumed exits and empty state passed.");
+        }
+
+        /// <summary>
+        /// Проверить, что перенос полного имени сервера не скрывает управление выбором выхода.
+        /// </summary>
+        /// <param name="factor">Проверяемый масштаб интерфейса.</param>
+        static void CheckPoolHeight(float factor)
+        {
+            var settings = Example();
+            settings.Connections[0].Name = "Рабочий сервер с длинным именем для потокового видео и голосовой связи";
+            using (var editor = new ServerPoolEditor(factor, settings, settings.Connections.ToArray()))
+            {
+                editor.Width = editor.Px(385);
+                editor.Edit(settings.Pools.Single(), "");
+                var list = editor.Controls.OfType<TickList>().Single();
+                var pin = editor.Controls.OfType<ComboBox>().Single();
+                int originalHeight = editor.Height;
+                list.SelectedIndex = 0;
+                if (list.Width != editor.ClientSize.Width || editor.Width != editor.Px(385))
+                    throw new InvalidOperationException("Nested server selectors must fill the available width");
+                if (editor.Height <= originalHeight || pin.Bottom > editor.ClientSize.Height)
+                    throw new InvalidOperationException("Wrapped server names must leave room for the pin selector");
+                list.SelectedIndex = -1;
+                if (editor.Height != originalHeight)
+                    throw new InvalidOperationException("Clearing the selection must restore the compact layout");
+            }
+        }
+
+        /// <summary>
+        /// Проверить доступные подписи при отказе и последующем восстановлении маршрута.
+        /// </summary>
+        static void CheckRouteLabel()
+        {
+            using (var card = new OverviewCard(1, () => { }, true, true))
+            {
+                var active = new RouteLabel("Германия", "Франкфурт", Glyph.Play, Theme.Sky, "DE", 38);
+                card.Set("Видео", "YouTube", active, "1 МБ");
+                if (!card.AccessibleDescription.Contains("38 мс"))
+                    throw new InvalidOperationException("The measured latency must be announced");
+                card.Set("Видео", "YouTube", RouteLabel.Problem("Нет ответа", "Франкфурт"), "1 МБ");
+                if (card.AccessibleDescription.Contains("38 мс") || card.AccessibleName.Contains("Германия"))
+                    throw new InvalidOperationException("An unavailable route must clear its country and latency");
+                card.Set("Видео", "YouTube", active, "2 МБ");
+                if (!card.AccessibleName.Contains("Германия") || !card.AccessibleDescription.Contains("2 МБ"))
+                    throw new InvalidOperationException("Recovery must restore the measured exit and current usage");
+            }
+        }
+
+        /// <summary>
+        /// Различить отсутствующие записи и измеренный ноль.
+        /// </summary>
+        static void CheckBudgetLabel()
+        {
+            var limit = Example().Limits.Single();
+            var seed = new TrafficSeed { Profile = limit.Profile };
+            if (!TrafficPage.Summary(limit, seed).Contains("нет данных"))
+                throw new InvalidOperationException("An empty archive is not a measured zero");
+            seed.Recorded = true;
+            if (!TrafficPage.Summary(limit, seed).Contains("0 Б из"))
+                throw new InvalidOperationException("A recorded zero must stay visible");
+        }
+
+        /// <summary>
+        /// Задать объёмы текущих суток независимо от расхода в предыдущие дни.
+        /// </summary>
+        /// <returns>Синтетическая запись с тремя направлениями.</returns>
+        static TrafficDay SampleToday()
+        {
+            return new TrafficDay
+            {
+                Day = TrafficDates.Key(DateTime.Today),
+                Rows =
+                {
+                    new TrafficRow { Direction = "proxy", Profile = "paid", Group = "work", Label = "Работа",
+                        Down = 210000000, Up = 30000000, App = "chrome.exe" },
+                    new TrafficRow { Direction = "vpn", Profile = "de", Group = "video", Label = "Видео",
+                        Down = 8500000000, Up = 200000000, App = "chrome.exe", Service = "YouTube" },
+                    new TrafficRow { Direction = "direct", Profile = ExitRoute.Direct, Group = "bank", Label = "Банк",
+                        Down = 22000000, Up = 3000000, App = "bank.exe" }
+                }
+            };
         }
     }
 }

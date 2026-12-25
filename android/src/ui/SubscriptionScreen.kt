@@ -6,6 +6,7 @@ package app.relativeproxy
 import android.app.AlertDialog
 import android.text.InputType
 import android.widget.CheckBox
+import android.widget.LinearLayout
 import java.text.DateFormat
 import java.util.Date
 import kotlin.concurrent.thread
@@ -60,8 +61,8 @@ internal fun Main.subscription(existing: SubscriptionRecord? = null) {
             },
             top = 10,
         )
-    fields.note(
-        "Проверка покажет состав и причины пропусков. Назначения, DNS и лимиты остаются под вашим контролем."
+    fields.notice(
+        "Проверка покажет состав и причины пропусков. Правила, DNS и лимиты останутся вашими."
     )
     if (existing != null) {
         fields.note(existing.summary())
@@ -71,33 +72,42 @@ internal fun Main.subscription(existing: SubscriptionRecord? = null) {
         fields,
         "Проверить",
     ) {
-        val title = name.text.toString().trim()
-        if (title.isBlank() || !isSafeText(title)) throw DisplayIssue("Укажите название подписки.")
-        val url = SubscriptionClient.address(address.text.toString()).toASCIIString()
-        val duplicate = SubscriptionChange.find(data, url)
-        if (duplicate != null && existing != null && existing.id != duplicate.id)
-            throw DisplayIssue("Ссылка уже добавлена в «${duplicate.name}».")
-        if (
-            data.subscriptions.any {
-                it.id != (existing ?: duplicate)?.id && it.name.equals(title, true)
-            }
-        )
-            throw DisplayIssue("Выберите другое название, чтобы различать поставщиков.")
-        val source =
-            existing?.copy(name = title, url = url, auto = auto.isChecked)
-                ?: duplicate
-                ?: SubscriptionRecord(title, url, auto = auto.isChecked)
-        address.text.clear()
-        if (duplicate != null && existing == null)
-            confirm(
-                "Подписка уже добавлена",
-                "Обновить «${duplicate.name}» с сохранением назначений и избранного?",
-                "Обновить",
-            ) {
-                checkSubscription(source)
-            }
-        else checkSubscription(source)
+        submitSubscription(existing, name.text.toString().trim(), address, auto.isChecked)
     }
+}
+
+/** Проверить дубликаты до сетевого запроса и сразу очистить поле принятой ссылки. */
+private fun Main.submitSubscription(
+    existing: SubscriptionRecord?,
+    title: String,
+    address: android.widget.EditText,
+    automatic: Boolean,
+) {
+    if (title.isBlank() || !isSafeText(title)) throw DisplayIssue("Укажите название подписки.")
+    val url = SubscriptionClient.address(address.text.toString()).toASCIIString()
+    val duplicate = SubscriptionChange.find(data, url)
+    if (duplicate != null && existing != null && existing.id != duplicate.id)
+        throw DisplayIssue("Ссылка уже добавлена в «${duplicate.name}».")
+    if (
+        data.subscriptions.any {
+            it.id != (existing ?: duplicate)?.id && it.name.equals(title, true)
+        }
+    )
+        throw DisplayIssue("Выберите другое название, чтобы различать поставщиков.")
+    val source =
+        existing?.copy(name = title, url = url, auto = automatic)
+            ?: duplicate
+            ?: SubscriptionRecord(title, url, auto = automatic)
+    address.text.clear()
+    if (duplicate != null && existing == null)
+        confirm(
+            "Подписка уже добавлена",
+            "Обновить «${duplicate.name}» с сохранением назначений и избранного?",
+            "Обновить",
+        ) {
+            checkSubscription(source)
+        }
+    else checkSubscription(source)
 }
 
 /** Проверить состав без записи до согласия либо обновить по явно разрешённому расписанию. */
@@ -178,7 +188,7 @@ private fun Main.showSubscriptionResult(
         return
     }
     if (!automatic) {
-        reviewSubscription(change, preview.details(change), now)
+        reviewSubscription(change, preview, now)
         return
     }
     if (sameSource(source) && save(change.next)) {
@@ -188,30 +198,39 @@ private fun Main.showSubscriptionResult(
 }
 
 /** Показать изменения, пропуски и срок действия без ссылок и данных авторизации. */
-private fun SubscriptionPreview.details(change: SubscriptionChange): String = buildString {
-    appendLine(
-        "Совместимы $available из ${items.size} · Новых ${change.added} · Удалено ${change.removed.size}"
-    )
-    appendLine("Проверен формат. Доступность проверяется отдельно.")
-    if (change.error != null) appendLine("\n${change.error}")
-    if (items.any { it.damaged }) appendLine("\nОтвет неполный. Прежние серверы сохранятся.")
-    if (change.affected.isNotEmpty())
-        appendLine("\nПроверьте замену в группах «" + change.affected.joinToString("», «") + "».")
-    expires?.let { seconds ->
-        val date = DateFormat.getDateTimeInstance().format(Date(seconds * 1000))
-        appendLine("\nСрок действия · $date")
+private fun SubscriptionPreview.details(change: SubscriptionChange, full: Boolean = true): String =
+    buildString {
+        appendLine(
+            "Совместимы $available из ${items.size} · Новых ${change.added} · Удалено ${change.removed.size}"
+        )
+        appendLine("Проверен формат. Доступность проверяется отдельно.")
+        if (change.error != null) appendLine("\n${change.error}")
+        if (items.any { it.damaged }) appendLine("\nОтвет неполный. Прежние серверы сохранятся.")
+        if (change.affected.isNotEmpty())
+            appendLine(
+                "\nПроверьте замену в группах «" + change.affected.joinToString("», «") + "»."
+            )
+        expires?.let { seconds ->
+            val date = DateFormat.getDateTimeInstance().format(Date(seconds * 1000))
+            appendLine("\nСрок действия · $date")
+        }
+        if (!full) return@buildString
+        items.forEachIndexed { index, item ->
+            val country =
+                item.country?.let { Status(countryCode = it).country } ?: "Страна неизвестна"
+            appendLine()
+            appendLine("${index + 1}. ${item.name} · $country")
+            append(item.reason ?: "✓ " + item.server?.description)
+            if (index < items.lastIndex) appendLine()
+        }
     }
-    items.forEachIndexed { index, item ->
-        val country = item.country?.let { Status(countryCode = it).country } ?: "Страна неизвестна"
-        appendLine()
-        appendLine("${index + 1}. ${item.name} · $country")
-        append(item.reason ?: "✓ " + item.server?.description)
-        if (index < items.lastIndex) appendLine()
-    }
-}
 
 /** Согласовать замену отозванных серверов, не меняя другие назначения источника. */
-private fun Main.reviewSubscription(change: SubscriptionChange, message: String, now: Long) {
+internal fun Main.reviewSubscription(
+    change: SubscriptionChange,
+    preview: SubscriptionPreview,
+    now: Long,
+) {
     val draft = change.next
     val body = column()
     val replacements = mutableMapOf<String, String>()
@@ -224,7 +243,8 @@ private fun Main.reviewSubscription(change: SubscriptionChange, message: String,
                     .map { it.id to draft.display(it) }
         body.section("Серверы без однозначной замены")
         body.note(
-            "Выбор затронет все связанные группы и может изменить расход платного пакета. Без замены останутся только ранее разрешённые серверы. Если их нет, передача остановится."
+            "Выбор затронет все связанные группы и может изменить расход платного пакета. " +
+                "Без замены останутся только ранее разрешённые серверы. Если их нет, передача остановится."
         )
         chooseMapping(
             body,
@@ -234,7 +254,11 @@ private fun Main.reviewSubscription(change: SubscriptionChange, message: String,
             replacements,
         )
     }
-    body.note(message)
+    body.notice(
+        preview.details(change, full = false).trim(),
+        if (preview.available == preview.items.size) Mint else Amber,
+    )
+    previewRows(body, preview)
     form("Состав подписки", body, "Применить") {
         val next = change.resolve(replacements)
         if (save(next)) {
@@ -243,6 +267,44 @@ private fun Main.reviewSubscription(change: SubscriptionChange, message: String,
             navigate(PROFILES_PAGE)
         }
     }
+}
+
+/** Показать страны и причины пропусков с ограниченным числом одновременно созданных элементов. */
+private fun Main.previewRows(body: LinearLayout, preview: SubscriptionPreview) {
+    val size = 8
+    val entries = body.card()
+    val pages = body.add(row(), top = 4)
+
+    /** Сменить страницу без изменения черновика замены серверов. */
+    fun render(first: Int) {
+        entries.removeAllViews()
+        pages.removeAllViews()
+        val limit = minOf(first + size, preview.items.size)
+        for (index in first until limit) {
+            val server = preview.items[index]
+            val allowed = server.server != null
+            val row = entries.listRow()
+            val country = server.country?.let { Status(countryCode = it).countryWithFlag }
+            val details =
+                listOfNotNull(
+                    server.name.takeUnless { country == null },
+                    server.reason ?: server.server?.description,
+                )
+            val labels = row.add(column(), 0, weight = 1f)
+            labels.add(label(country ?: server.name, 14, Text, true))
+            labels.add(
+                label(details.joinToString(" · "), 13, if (allowed) Soft else Amber),
+                top = 4,
+            )
+            val icon = if (allowed) R.drawable.ic_check else R.drawable.ic_warn
+            row.add(symbol(icon, if (allowed) Mint else Amber), dp(20), dp(20), left = 8)
+        }
+        if (first > 0) pages.add(link("Назад") { render(first - size) }, 0, weight = 1f)
+        if (preview.items.size > size)
+            pages.add(label("${first+1}–$limit из ${preview.items.size}", 12), Auto)
+        if (limit < preview.items.size) pages.add(link("Далее") { render(limit) }, 0, weight = 1f)
+    }
+    render(0)
 }
 
 /** Удалить источник после указания всех затронутых назначений. */
