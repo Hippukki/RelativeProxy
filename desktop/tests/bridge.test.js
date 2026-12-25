@@ -178,8 +178,8 @@ function worker(stale = false) {
        * @param {Object} filter Запрошенные идентификаторы.
        * @returns {Promise<Object[]>} Активные регистрации.
        */
-      async getRegisteredContentScripts({ ids }) {
-        assert.equal(ids.length, 258);
+      async getRegisteredContentScripts(filter) {
+        assert.deepEqual(Object.keys(filter), []);
         return state.scripts;
       },
 
@@ -241,10 +241,12 @@ function worker(stale = false) {
     },
   };
   vm.runInNewContext(
-    read("extension/worker.js"),
+    read("extension/routes.js") + "\n" + read("extension/worker.js"),
     {
       chrome,
       URL,
+      atob,
+      TextDecoder,
 
       /**
        * Зарегистрировать управляемый таймер.
@@ -310,7 +312,7 @@ test("Manifest, host, relay and compiled extension origin agree. Required proxy 
   assert.deepEqual(manifest.optional_permissions, ["privacy", "webRequest", "webRequestAuthProvider"]);
   assert.equal(manifest.incognito, "not_allowed");
   assert.match(manifest.content_security_policy.extension_pages, /connect-src https:\/\/get\.geojs\.io;/);
-  for (const name of ["worker", "popup", "page-region", "position"])
+  for (const name of ["worker", "routes", "popup", "page-region", "position"])
     assert.doesNotMatch(
       read("extension/" + name + ".js"),
       /chrome\.proxy\b|connectNative\(.*\)\.postMessage|XMLHttpRequest|\bfetch\s*\(/,
@@ -686,5 +688,191 @@ test(
     w.connections[0].disconnect();
     await settle();
     assert.equal(w.rules.length + w.scripts.length, 0);
+  },
+);
+
+/** Создать набор из двух подтверждённых регионов с вложенными прямыми и закрытыми сайтами. */
+function sharedBrowserFrame() {
+  return {
+    state: "pending",
+    browser: {
+      version: 2,
+      basis: "default",
+      routes: [
+        { name: "Остальной трафик", kind: "direct" },
+        { name: "Видео", kind: "vpn", country: "NL", region: ready },
+        { name: "Работа", kind: "proxy", country: "JP", region: jp },
+        { name: "Остановлено", kind: "blocked" },
+      ],
+      domains: [
+        ["video.org", 1, "YouTube"],
+        ["files.video.org", 0, ""],
+        ["private.files.video.org", 2, ""],
+        ["work.org", 2, "ChatGPT"],
+        ["closed.work.org", 3, ""],
+        ["cdn.video.org", 1, "YouTube"],
+      ],
+    },
+  };
+}
+
+test("Browser projection maps each document to its own region and keeps exceptions direct", async () => {
+  const client = worker();
+  await settle();
+  client.chrome.scripting.executeScript = async (call) => {
+    client.calls.push(call);
+    if (call.func && call.func.toString().includes("location.origin"))
+      return [
+        { documentId: "media", result: "https://cdn.video.org" },
+        { documentId: "office", result: "https://work.org" },
+        { documentId: "direct", result: "https://files.video.org" },
+      ];
+  };
+  client.frame(sharedBrowserFrame());
+  await settle();
+  const status = (host) => client.send("status", {}, "https://" + host + "/");
+  assert.equal(status("cdn.video.org").country, "NL");
+  assert.equal(status("work.org").country, "JP");
+  assert.equal(status("files.video.org").status, "bypass");
+  assert.equal(status("x.private.files.video.org").zone, "Asia/Tokyo");
+  assert.equal(status("notvideo.org").status, "bypass");
+  assert.equal(status("closed.work.org").status, "blocked");
+  assert.match(status("work.org").reason, /ChatGPT/);
+  assert.match(status("files.video.org").reason, /Ручное/);
+  assert.match(status("work.org").expected, /Работа.*Прокси/);
+  assert.equal(client.send("status", {}, "chrome://flags/").status, "internal");
+  assert.equal(client.position({ url: "https://private.files.video.org/" }).latitude, jp.latitude);
+  assert.equal(client.position({ url: "https://video.org/" }).latitude, ready.latitude);
+  assert.equal(client.position({ url: "https://files.video.org/" }), null);
+  const files = client.calls.filter((call) => call.files);
+  assert.ok(
+    files.some(
+      (call) => call.target.documentIds.includes("office") && call.files.includes("data/country/JP.js"),
+    ),
+  );
+  assert.ok(
+    files.some(
+      (call) => call.target.documentIds.includes("media") && call.files.includes("data/country/NL.js"),
+    ),
+  );
+  assert.ok(files.every((call) => !call.target.documentIds.includes("direct")));
+  const video = client.rules.find((rule) => rule.condition.requestDomains?.includes("video.org"));
+  assert.deepEqual(video.condition.excludedRequestDomains, ["files.video.org"]);
+  assert.match(video.action.requestHeaders[0].value, /^nl-NL/);
+  const count = client.registered;
+  client.frame(sharedBrowserFrame());
+  await settle();
+  assert.equal(client.registered, count);
+});
+
+test("A blocked server, changed country or broken bridge immediately revokes stale coordinates", async () => {
+  const client = worker();
+  await settle();
+  const video = "https://cdn.video.org/";
+  const office = "https://work.org/";
+  const packet = sharedBrowserFrame();
+  client.frame(packet);
+  await settle();
+  packet.browser.routes[1] = { name: "Видео", kind: "blocked" };
+  client.frame(packet);
+  assert.equal(client.position({ url: video }), null);
+  await settle();
+  assert.equal(client.send("status", {}, video).status, "blocked");
+  assert.equal(client.position({ url: office }).longitude, jp.longitude);
+  packet.browser.routes[1] = { name: "Видео", kind: "vpn", country: "NL", region: { state: "mismatch" } };
+  client.frame(packet);
+  await settle();
+  assert.equal(client.send("status", {}, video).status, "mismatch");
+  assert.equal(client.position({ url: office }).longitude, jp.longitude);
+  packet.browser.routes[1] = { name: "Видео", kind: "vpn", region: jp };
+  client.frame(packet);
+  await settle();
+  assert.equal(client.send("status", {}, video).country, "JP");
+  client.connections.at(-1).disconnect();
+  assert.equal(client.position({ url: video }), null);
+  await settle();
+  assert.equal(client.send("status", {}, video).status, "unlinked");
+  assert.equal(client.scripts.length + client.rules.length, 0);
+});
+
+test("Invalid browser rules cannot fall back to a ready global region", async () => {
+  const client = worker();
+  await settle();
+  for (const change of [
+    (policy) => (policy.version = 9),
+    (policy) => policy.domains.push(["video.org", 1, ""]),
+    (policy) => policy.domains.push(["*.user.test", 1, ""]),
+    (policy) => policy.domains.push(["test.org", 42, ""]),
+    (policy) => (policy.routes[0].region = ready),
+    (policy) => (policy.routes[1].country = "JP"),
+    (policy) => (policy.routes[1].name = "bad\nname"),
+    (policy) => (policy.basis = "always"),
+  ]) {
+    client.frame(ready);
+    await settle();
+    const frame = sharedBrowserFrame();
+    change(frame.browser);
+    client.frame({ ...ready, browser: frame.browser });
+    await settle();
+    assert.equal(client.position(), null);
+    assert.equal(client.rules.length + client.scripts.length, 0);
+    assert.equal(client.status().status, "unavailable");
+  }
+});
+
+test(
+  "Only validated .NET snapshots reach the browser, including chunk boundaries",
+  { skip: !process.env.REGION_TEST_DLL },
+  async () => {
+    for (const large of [false, true]) {
+      const client = worker();
+      await settle();
+      const data = execFileSync("dotnet", [
+        process.env.REGION_TEST_DLL,
+        large ? "--large-browser-frames" : "--browser-frames",
+      ]);
+      const frames = [];
+      for (let offset = 0; offset < data.length; ) {
+        const length = data.readUInt32LE(offset);
+        offset += 4;
+        assert.ok(length > 0 && length <= 49152);
+        frames.push(JSON.parse(data.subarray(offset, offset + length).toString("utf8")));
+        offset += length;
+      }
+      assert.equal(frames.length > 1, large);
+      if (large) {
+        client.frame(frames[1]);
+        await settle();
+        assert.equal(client.status().status, "unavailable");
+      }
+      for (const frame of frames.slice(0, -1)) {
+        client.frame(frame);
+        await settle();
+        assert.equal(client.position({ url: "https://youtube.com" }), null);
+      }
+      client.frame(frames.at(-1));
+      await settle();
+      for (const [site, expected] of [
+        ["r1.googlevideo.com", "NL"],
+        ["twitch.tv", "NL"],
+        ["chatgpt.com", "JP"],
+        ["private.files.youtube.com", "JP"],
+        ["files.youtube.com", "bypass"],
+        ["notyoutube.com", "bypass"],
+      ]) {
+        const answer = client.send("status", {}, "https://" + site);
+        assert.equal(answer.country || answer.status, expected);
+      }
+      if (large) {
+        const endpoint = "https://catalog-1849.large.example";
+        assert.equal(client.send("status", {}, endpoint).country, "NL");
+        client.frame({ state: "pending", keep: frames[0].batch });
+        await settle();
+        assert.equal(client.send("status", {}, endpoint).country, "NL");
+        client.frame({ state: "pending", keep: "unknown" });
+        await settle();
+        assert.equal(client.position({ url: endpoint }), null);
+      }
+    }
   },
 );

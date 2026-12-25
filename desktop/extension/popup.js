@@ -22,13 +22,21 @@ const messages = {
     "Прямой маршрут сайта",
     "Сайт использует регион браузера. После изменения маршрута обновите вкладку.",
   ],
+  blocked: [
+    "Маршрут остановлен",
+    "Проверьте доступность серверов и лимит в Desktop. Для этого сайта другой выход не выбран.",
+  ],
+  internal: ["Откройте сайт", "Для просмотра маршрута нужна обычная вкладка HTTP или HTTPS."],
   starting: ["Проверяем связь…", "Ожидаем ответ клиента."],
   unlinked: [
     "Нужна связь с Desktop",
     "В Desktop откройте «Регион Chrome» и включите связь. Затем нажмите «Повторить».",
   ],
   desktop_off: ["Ожидаем Desktop", "Запустите Relative Proxy Desktop. Пока действует регион браузера."],
-  offline: ["Туннель отключён", "Подключитесь в Desktop. Расширение определит регион по IP прокси."],
+  offline: [
+    "Туннель отключён",
+    "Подключитесь в Desktop. Регион будет определён отдельно для каждого выхода.",
+  ],
   pending: ["Определяем регион…", "Ждём подтверждения внешнего IP и часового пояса."],
   unavailable: ["Регион недоступен", "До следующей проверки сайты используют регион браузера."],
   mismatch: [
@@ -40,7 +48,8 @@ const messages = {
 };
 let last,
   profile,
-  revision = 0;
+  revision = 0,
+  requestId = 0;
 
 /**
  * Найти флаг в сетке 26 × 26. Первая буква задаёт строку, вторая — столбец.
@@ -69,9 +78,18 @@ function display(state) {
   document.body.className =
     ready || status === "proxy"
       ? "ready"
-      : ["error", "mismatch", "unavailable", "badLogin"].includes(status)
+      : ["error", "mismatch", "unavailable", "badLogin", "blocked"].includes(status)
         ? "warning"
         : "";
+  byId("site").hidden = !state.site;
+  byId("site").textContent = state.site || "";
+  byId("route").hidden = !state.expected;
+  byId("expected").textContent = state.expected || "";
+  byId("reason").textContent = state.reason || "";
+  byId("exitCountry").hidden = !state.exitCountry;
+  byId("exitCountry").textContent = state.exitCountry
+    ? "Страна выхода · " + new Intl.DisplayNames(["ru"], { type: "region" }).of(state.exitCountry)
+    : "";
   byId("title").textContent = title;
   byId("detail").textContent = detail;
   byId("region").hidden = !ready;
@@ -89,12 +107,14 @@ function display(state) {
  * @returns {Promise<void>} Завершение обновления.
  */
 async function check(type = "status") {
+  const request = ++requestId;
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const url = /^https?:\/\//i.test(tab?.url || "") ? new URL(tab.url).origin : undefined;
-    display(await chrome.runtime.sendMessage({ type, url }));
+    const response = await chrome.runtime.sendMessage({ type, url });
+    if (request === requestId) display({ ...response, site: url ? new URL(url).hostname : undefined });
   } catch {
-    display({ status: "error" });
+    if (request === requestId) display({ status: "error" });
   }
 }
 

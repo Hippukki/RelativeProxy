@@ -45,6 +45,40 @@ section {
   background:
     radial-gradient(ellipse at 115% 0%, #1b635f, transparent 58%), linear-gradient(110deg, #182637, #0f343f);
 }
+#site {
+  overflow-wrap: anywhere;
+  color: #b6dbd8;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+#route {
+  margin-top: 12px;
+  padding: 13px 15px;
+  background: var(--panel);
+  border: 1px solid var(--stroke);
+  border-radius: 13px;
+  overflow-wrap: anywhere;
+}
+#route > span {
+  color: #aabed5;
+  font-size: 12px;
+}
+#route strong {
+  display: block;
+  margin: 4px 0;
+  color: var(--mint);
+  font-size: 16px;
+}
+.warning #route strong {
+  color: #ffbc7c;
+}
+#reason,
+#exitCountry {
+  font-size: 13px;
+}
+#exitCountry {
+  margin-top: 6px;
+}
 h1 {
   font-size: 19px;
   display: flex;

@@ -201,7 +201,7 @@ function env() {
        * @returns {Promise<Object[]>} Активные регистрации.
        */
       async getRegisteredContentScripts({ ids }) {
-        return ids.map((id) => scripts.get(id)).filter(Boolean);
+        return ids ? ids.map((id) => scripts.get(id)).filter(Boolean) : [...scripts.values()];
       },
 
       /**
@@ -574,4 +574,28 @@ test("Replacing and removing a normalized domain preserves the standalone activa
   const empty = await client.api("domain", { name: "example.org", remove: true });
   assert.deepEqual(empty.rules.items, []);
   assert.ok((await client.api("start")).error);
+});
+
+test("The first Desktop projection releases standalone PAC even while the exit is being checked", async () => {
+  const client = env();
+  await client.create();
+  await client.api("start");
+  assert.ok(client.proxy.current());
+  client.channel.onMessage.emit({
+    state: "pending",
+    browser: {
+      version: 2,
+      basis: "default",
+      routes: [
+        { name: "Остальные", kind: "direct" },
+        { name: "Работа", kind: "proxy" },
+      ],
+      domains: [["work.test", 1, ""]],
+    },
+  });
+  const result = await client.api("info");
+  assert.equal(result.mode, "desktop");
+  assert.equal(client.proxy.current(), null);
+  assert.equal(client.rtc.current(), null);
+  assert.ok((await client.api("mode", { mode: "solo" })).error);
 });

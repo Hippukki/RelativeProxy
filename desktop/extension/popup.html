@@ -23,9 +23,16 @@
     <p id="error" role="alert" hidden></p>
     <main>
       <section aria-live="polite">
+        <p id="site" hidden></p>
         <h1 id="title">Проверяем связь…</h1>
         <p id="detail">Ожидаем ответ клиента.</p>
       </section>
+      <div id="route" hidden>
+        <span>Ожидаемый маршрут · Desktop</span>
+        <strong id="expected"></strong>
+        <p id="reason"></p>
+        <p id="exitCountry" hidden></p>
+      </div>
       <div id="standalone" hidden>
         <div class="row">
           <select id="profiles" aria-label="Активный профиль"></select>
@@ -60,7 +67,7 @@
           <div class="row">
             <label>
               Логин
-              <input id="login" maxlength="256" autocomplete="off" />
+              <input id="login" type="password" maxlength="256" autocomplete="off" />
             </label>
             <label>
               Пароль
