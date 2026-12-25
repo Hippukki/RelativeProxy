@@ -17,6 +17,11 @@ namespace RelativeProxy
         public static ClientSettings Sample { get; set; }
 
         /// <summary>
+        /// При работе с тестовыми данными диспетчер учётных данных не используется.
+        /// </summary>
+        public static bool CleanupFailed => false;
+
+        /// <summary>
         /// Получить независимый снимок примера.
         /// </summary>
         /// <returns>Данные тестовой конфигурации.</returns>

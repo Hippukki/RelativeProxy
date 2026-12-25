@@ -20,6 +20,7 @@ internal partial class Runner
         var slots = new[] { new ProfileSlot(3, "Работа"), new ProfileSlot(9, "Личный") };
         byte[] file = null;
         bool fail = false;
+        bool denyCleanup = false;
         int reads = 0;
         var store = new SettingsStore(() => file?.ToArray(), data =>
         {
@@ -31,7 +32,12 @@ internal partial class Runner
             reads++;
             return ClientSettings.Migrate(slots, slot => credentials[slot.Id.ToString()], 9, TrafficPlan.Sample());
         }, key => credentials.GetValueOrDefault(key),
-            (p, key, name) => credentials.Add(key, p), key => credentials.Remove(key));
+            (p, key, name) => credentials.Add(key, p), key =>
+            {
+                if (denyCleanup)
+                    throw new System.ComponentModel.Win32Exception(5);
+                credentials.Remove(key);
+            });
         fail = true;
         Check(Rejected(() => store.Load()) && file == null && credentials.Count == 2, "Migration rollback");
         fail = false;
@@ -112,5 +118,11 @@ internal partial class Runner
         catch (System.Runtime.Serialization.SerializationException) { }
         Check(reads == 2 && Encoding.UTF8.GetString(file) == "{}", "Damaged v2 never restored from stale v1");
         file = saved;
+        denyCleanup = true;
+        var edited = store.Load();
+        var updated = edited.Put(slots[0], Sample(host: "replacement.example"));
+        store.Commit(edited);
+        Check(store.CleanupFailed && store.Load().Connections.Single(connection => connection.Id == updated.Id)
+            .Server.Host == "replacement.example", "Cleanup failure is visible without rolling back a successful replacement");
     }
 }
