@@ -64,11 +64,18 @@ internal fun SessionPlan.choose(
     if (previous != null && previous in primary) {
         if (previous in available)
             return RouteDecision(previous, "Сохраняем работающий сервер.", available - previous)
-        if (g.failure == "immediate")
+        if (g.failure == "immediate") {
+            if (latency != null && previous in permitted && previous !in latency)
+                return RouteDecision(
+                    ExitRoute.BLOCK,
+                    "Повторно проверяем выбранный сервер.",
+                    pending = true,
+                )
             return RouteDecision(
                 ExitRoute.BLOCK,
                 "При отказе выбранного сервера задана немедленная остановка.",
             )
+        }
     }
     if (available.isNotEmpty()) {
         val reason =

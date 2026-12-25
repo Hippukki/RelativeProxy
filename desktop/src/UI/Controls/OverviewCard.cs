@@ -110,6 +110,7 @@ namespace RelativeProxy
             country = code;
             accent = color;
             progress = fraction;
+            FitHeight();
             AccessibleName = title + " · " + state;
             AccessibleDescription = subtitle + " · " + value;
             Invalidate();
@@ -121,6 +122,30 @@ namespace RelativeProxy
         /// <param name="units">Логический размер.</param>
         /// <returns>Размер в пикселях.</returns>
         int Px(int units) => (int)Math.Round(units * scale);
+
+        /// <summary>
+        /// Расположить назначение и значения под заголовком при недостатке горизонтального места.
+        /// </summary>
+        void FitHeight()
+        {
+            if (scale <= 0 || heading == null)
+                return;
+            int height = Width < Px(420) ? 113 : 66;
+            if (icon == Glyph.Signal)
+                height += 10;
+            if (Height != Px(height))
+                Height = Px(height);
+        }
+
+        /// <summary>
+        /// Учесть смену ширины при разворачивании окна или изменении масштаба.
+        /// </summary>
+        /// <param name="args">Событие изменения размеров.</param>
+        protected override void OnResize(EventArgs args)
+        {
+            base.OnResize(args);
+            FitHeight();
+        }
 
         /// <summary>
         /// Показать направление текстом и значком, разделяя подписи и результаты измерений.
@@ -141,13 +166,17 @@ namespace RelativeProxy
             Theme.Symbol(g, icon, Px(32), center, Px(20), accent);
             Theme.Symbol(g, Glyph.Right, Width - Px(20), center, Px(17), Theme.Hint);
             int left = Px(64), right = Width - Px(40), available = right - left;
-            int first = Math.Min(Px(362), available * 42 / 100);
-            int second = left + first + Px(10);
-            int top = center - Px(25);
+            bool stacked = Width < Px(420);
+            int first = stacked ? available : Math.Min(Px(362), available * 42 / 100);
+            int second = stacked ? left : left + first + Px(10);
+            int valueLeft = second;
+            int top = stacked ? Px(7) : center - Px(25);
             if (progress.HasValue)
                 top -= Px(3);
             Theme.Write(g, heading, new Rectangle(left, top, first, Px(24)), Theme.Text, Px(16), true);
             Theme.Write(g, hint, new Rectangle(left, top + Px(26), first, Px(22)), Theme.Soft, Px(13));
+            if (stacked)
+                top += Px(48);
             if (country != null)
             {
                 ConnectionStrip.PaintFlag(g, new Rectangle(second, top + Px(5), Px(21), Px(14)), country);
@@ -155,7 +184,6 @@ namespace RelativeProxy
             }
             int width = right - second;
             Theme.Write(g, status, new Rectangle(second, top, width, Px(24)), accent, Px(15), true);
-            int valueLeft = left + first + Px(10);
             Theme.Write(g, detail, new Rectangle(valueLeft, top + Px(26), right - valueLeft, Px(22)), Theme.Soft, Px(13));
             if (progress.HasValue)
             {

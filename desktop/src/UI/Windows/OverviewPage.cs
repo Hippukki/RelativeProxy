@@ -139,10 +139,11 @@ namespace RelativeProxy
                 var closed = capped.Contains(limit.Profile) || limit.Stop && (seed.Unavailable || used >= 1);
                 var state = closed ? "Приостановлено" : seed.Unavailable ? "Расход неизвестен" :
                     used >= 1 ? "Лимит исчерпан" : "Осталось " + TrafficDates.Format(limit.Bytes - seed.Used);
-                budgets[limit.Profile].Set(Glyph.Signal, profile.Name, "Прокси · с " +
+                bool warn = used * 100 >= limit.Warn;
+                budgets[limit.Profile].Set(Glyph.Signal, profile.Name, (warn ? "Порог " + limit.Warn + "% · с " : "Прокси · с ") +
                     TrafficDates.Date(seed.Period).ToString("dd.MM", CultureInfo.InvariantCulture), state,
                     seed.Unavailable ? "Откройте «Трафик»" : TrafficDates.Format(seed.Used) + " из " +
-                    TrafficDates.Format(limit.Bytes) + " · оценка", closed ? Theme.Rose : Theme.Amber, fraction: used);
+                    TrafficDates.Format(limit.Bytes) + " · оценка", closed ? Theme.Rose : warn ? Theme.Amber : Theme.Mint, fraction: used);
             }
             foreach (var group in plan.Groups.Values)
                 UpdateGroup(group, capped);
@@ -205,8 +206,7 @@ namespace RelativeProxy
             bool direct = output == ExitRoute.Direct || output == null && group.Target == "direct";
             bool stopped = output == ExitRoute.Block || group.Paused;
             bool failed = stopped || reading != null && !reading.Available;
-            var target = RouteText.Target(data, group);
-            string title = !running ? target : output == null ? "Ожидаем выход" :
+            string title = !running ? RouteText.Target(data, group) : output == null ? "Ожидаем выход" :
                 stopped ? "Остановлено" : direct ? "Напрямую" : plan.Describe(output);
             bool limited = stopped && plan.Routes.Single(r => r.Id == group.Id).Servers.Any(capped.Contains);
             string detail = !running ? "Отключено · Настроить" : stopped ?

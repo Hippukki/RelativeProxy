@@ -51,6 +51,11 @@ namespace RelativeProxy
         readonly Dictionary<string, string> selected = new Dictionary<string, string>();
 
         /// <summary>
+        /// Решения, для которых проверка завершилась. Временная блокировка до ответа не означает отказа.
+        /// </summary>
+        readonly Dictionary<string, string> confirmed = new Dictionary<string, string>();
+
+        /// <summary>
         /// Последние успешные назначения для режима немедленной остановки.
         /// </summary>
         readonly Dictionary<string, string> lastWorking = new Dictionary<string, string>();
@@ -262,10 +267,8 @@ namespace RelativeProxy
                             selected[route.Id] = id;
                             if (id != ExitRoute.Block)
                                 lastWorking[route.Id] = id;
-                            var reason = prior != null && id != ExitRoute.Block && previous != null && id != previous ?
-                                "Выход изменился. Открытая передача может прерваться. " + choice.Reason : choice.Reason;
-                            report("ROUTE", route.Id + "|" + id + "|" + reason);
                         }
+                        PublishRoute(route.Id, choice, previous);
                         if (choice.Pending || id == ExitRoute.Direct && !readings.ContainsKey(id))
                             checking = true;
                         else if (id == ExitRoute.Block || id == ExitRoute.Direct && !readings[id].Available)
@@ -292,7 +295,7 @@ namespace RelativeProxy
                     }
                     first = false;
                 }
-                var packet = regions?.Update(changed, now, selected, readings);
+                var packet = regions?.Update(changed, now, confirmed, readings);
                 if (packet != null)
                     report("BROWSER", packet);
                 foreach (var id in schedule.Take(now, Concurrency - running.Count, lastWorking.Values,
@@ -305,6 +308,28 @@ namespace RelativeProxy
                 if (await threshold.WaitAsync(250, cancel).ConfigureAwait(false))
                     lastFlush = long.MinValue;
             }
+        }
+
+        /// <summary>
+        /// Не выдавать временное ожидание пробы за отказ направления на экране и в Chrome.
+        /// </summary>
+        /// <param name="group">Ключ селектора группы.</param>
+        /// <param name="choice">Решение, применённое ядром.</param>
+        /// <param name="previous">Последний работавший выход.</param>
+        void PublishRoute(string group, RouteDecision choice, string previous)
+        {
+            if (choice.Pending)
+            {
+                if (confirmed.Remove(group))
+                    report("PROBING", group);
+                return;
+            }
+            if (confirmed.TryGetValue(group, out var shown) && shown == choice.Selected)
+                return;
+            confirmed[group] = choice.Selected;
+            bool switched = previous != null && choice.Selected != ExitRoute.Block && previous != choice.Selected;
+            var reason = switched ? "Выход изменился. Открытая передача может прерваться. " + choice.Reason : choice.Reason;
+            report("ROUTE", group + "|" + choice.Selected + "|" + reason);
         }
 
         /// <summary>

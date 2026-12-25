@@ -110,6 +110,9 @@ internal fun checkGroups() {
     val stream = plan.routes.first()
     val paid = plan.routes[1]
     check(stream.servers == listOf("a", "b") && !stream.allowDirect)
+    val strict = SessionPlan(data.copy(groups = listOf(video.copy(failure = "immediate"))))
+    check(strict.choose(strict.routes.first(), emptyMap(), "a", emptySet(), 0).pending)
+    check(!strict.choose(strict.routes.first(), mapOf("a" to 0), "a", emptySet(), 0).pending)
     val latency = mutableMapOf("a" to 42, "b" to 50, "paid" to 16)
     check(plan.choose(stream, latency, null, emptySet(), 0).selected == "a")
     latency["b"] = 41

@@ -89,7 +89,7 @@ namespace RelativeProxy
             string folder = args.Length == 1 ? Path.GetFullPath(args[0]) : null;
             if (folder != null)
                 Directory.CreateDirectory(folder);
-            TrafficStorage.Archive.Add(new TrafficDay
+            var initial = new TrafficDay
             {
                 Day = TrafficDates.Key(DateTime.Today),
                 Rows =
@@ -101,16 +101,18 @@ namespace RelativeProxy
                     new TrafficRow { Direction = "direct", Profile = ExitRoute.Direct, Group = "bank", Label = "Банк",
                         Down = 22000000, Up = 3000000, App = "bank.exe" }
                 }
-            });
+            };
             using (var wake = new ManualResetEvent(false))
             using (var log = new Journal(Path.Combine(Path.GetTempPath(), "RelativeProxy-forms-" + Guid.NewGuid().ToString("N"))))
             {
                 foreach (float factor in new[] { 1f, 1.25f, 1.5f, 2f })
                 {
+                    TrafficStorage.Reset(initial);
                     UserSettings.Sample = Example();
                     using (var form = new MainWindow(false, wake, log, factor))
                         form.CheckPages(folder);
                 }
+                TrafficStorage.Reset(new TrafficDay { Day = TrafficDates.Key(DateTime.Today) });
                 UserSettings.Sample = new ClientSettings();
                 using (var form = new MainWindow(false, wake, log, 1f))
                     form.CheckEmpty(folder);

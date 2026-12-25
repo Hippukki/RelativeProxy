@@ -126,18 +126,21 @@ namespace RelativeProxy
                     if (observed.Count > 256)
                         observed.RemoveRange(0, observed.Count - 256);
                     break;
+                case "PROBING":
+                    exits.Remove(message);
+                    break;
                 case "ROUTE":
                     var change = message.Split('|');
                     if (change.Length != 3)
                         break;
-                    string Display(string key) => key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
+                    string Display(string key) => key == null ? "Первичная проверка" : key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
                         "Остановлено" : runningSettings.Connections.Find(c => c.Id == key)?.Name ?? "Нет выбора";
                     var group = runningSettings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
                     exits.TryGetValue(change[0], out var previous);
                     exits[change[0]] = change[1];
                     if (change[1] == ExitRoute.Block && previous != null && capped.Contains(previous))
                         checks.Remove(previous);
-                    if (group != null && previous != null)
+                    if (group != null && (previous != null || change[1] == ExitRoute.Block))
                         journal.RouteChanged(group.Name + " · " + Display(previous) + " → " + Display(change[1]) +
                             ". " + change[2], change[1] == ExitRoute.Block);
                     break;

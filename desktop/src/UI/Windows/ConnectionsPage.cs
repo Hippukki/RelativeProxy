@@ -78,6 +78,16 @@ namespace RelativeProxy
         readonly Label detail;
 
         /// <summary>
+        /// Действия выбора и проверки, доступные при наличии выделенного профиля.
+        /// </summary>
+        readonly TableLayoutPanel selectionActions;
+
+        /// <summary>
+        /// Дополнительные действия над найденными подключениями.
+        /// </summary>
+        readonly TableLayoutPanel managementActions;
+
+        /// <summary>
         /// Снимок на момент последней загрузки.
         /// </summary>
         ClientSettings data;
@@ -121,11 +131,11 @@ namespace RelativeProxy
                 }
             };
             detail = Note("Нет подключений.");
-            Row(Button("Выбрать", SelectCurrent, Surface.Main, Glyph.Done),
+            selectionActions = Row(Button("Выбрать", SelectCurrent, Surface.Main, Glyph.Done),
                 Button("Проверить", () => Measure(false), Surface.Secondary, Glyph.Pulse),
                 Button("Избранное", Favorite, Surface.Secondary, Glyph.Pin));
-            Row(Button("Сведения", Edit), Button("Сравнить задержку", () => Measure(true)),
-                Button("Удалить", Remove, Surface.Danger, Glyph.Remove));
+            managementActions = Row(Button("Сведения", Edit), Button("Сравнить задержку", () => Measure(true)),
+                Button("Удалить", Remove, Surface.Bare, Glyph.Remove));
             search.TextChanged += (s, e) => Filter();
             favorites.CheckedChanged += (s, e) => Filter();
             list.SelectedIndexChanged += (s, e) => Describe();
@@ -240,10 +250,23 @@ namespace RelativeProxy
         /// </summary>
         void Describe()
         {
-            var c = list.SelectedItem as ConnectionRecord;
-            detail.Text = c == null ? data.Connections.Count == 0 ? "Добавьте подписку или свой HTTP/HTTPS-прокси." :
-                "Совпадений нет. Измените поиск или фильтр избранного." :
-                c.Name + "  ·  " + Source(c) + "  ·  " + Status(c, true);
+            var record = list.SelectedItem as ConnectionRecord;
+            bool available = record != null;
+            selectionActions.Visible = managementActions.Visible = available;
+            selectionActions.Enabled = managementActions.Enabled = available;
+            list.Visible = list.Items.Count != 0;
+            list.Height = Px(62 * Math.Max(1, Math.Min(5, list.Items.Count)));
+            if (!available)
+            {
+                detail.Text = data.Connections.Count == 0 ? "Здесь будут ваши подключения. Нажмите «Добавить», чтобы вставить ссылку подписки или создать HTTP/HTTPS-прокси." :
+                    "Совпадений нет. Измените поиск или фильтр избранного.";
+                return;
+            }
+            detail.Text = record.Name + "  ·  " + Source(record) + "  ·  " + Status(record, true);
+            var remove = managementActions.Controls[2];
+            remove.Text = record.Manual ? "Удалить" : "Источник";
+            remove.AccessibleName = remove.Text;
+            remove.ForeColor = record.Manual ? Theme.Rose : Theme.Soft;
         }
 
         /// <summary>

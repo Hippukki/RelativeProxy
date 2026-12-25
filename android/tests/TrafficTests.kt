@@ -16,6 +16,9 @@ internal fun checkTraffic() {
     check(TrafficDates.period(LocalDate.of(2027, 2, 28), 31) == LocalDate.of(2027, 2, 28))
     check(TrafficDates.period(LocalDate.of(2027, 1, 1), 15) == LocalDate.of(2026, 12, 15))
     check(TrafficDates.format(null) == "Нет данных" && TrafficDates.format(0) == "0 Б")
+    check(TrafficDates.format(300) == "300 Б")
+    check(TrafficDates.format(10_000_000_000) == "10 ГБ")
+    check(TrafficDates.format(2_400_000_000) == "2,4 ГБ")
     val vpn = ServerSpec("hysteria2", "test.example", 443, "demo")
     val data =
         ClientSettings(

@@ -8,7 +8,6 @@ import android.text.InputType
 import android.widget.CheckBox
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.concurrent.thread
 
 /** Показать период и объёмы поставщика с явными пропусками. */
@@ -18,8 +17,7 @@ internal fun SubscriptionRecord.summary(): String {
         else
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                 .format(Date(t * 1000))
-    fun bytes(n: Long?) =
-        n?.let { String.format(Locale("ru"), "%.3f ГБ", it / 1e9) } ?: "Нет данных"
+    fun bytes(value: Long?) = TrafficDates.format(value)
     return "Провайдер · сведения на " +
         date(lastSuccess) +
         "\nСрок действия · " +

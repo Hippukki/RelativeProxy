@@ -24,7 +24,7 @@ namespace RelativeProxy
         {
             string Date(long? value) => value.HasValue && value > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(value.Value).LocalDateTime.ToString("g") : "Нет данных";
-            string Bytes(long? value) => value.HasValue ? (value.Value / 1e9).ToString("0.###") + " ГБ" : "Нет данных";
+            string Bytes(long? value) => TrafficDates.Format(value);
             return "Провайдер · сведения на " + Date(source.LastSuccess) + Environment.NewLine +
                 "Срок действия · " + Date(source.Expires) + Environment.NewLine +
                 "Получено · " + Bytes(source.Download) + "     Отправлено · " + Bytes(source.Upload) +

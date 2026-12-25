@@ -144,6 +144,13 @@ internal partial class Runner
         Check(Rejected(() => ServiceCatalog.Read("{}")), "Bad catalog");
         CheckFlowEvents();
         CheckProbeSchedule();
+        var strict = BusinessPlan();
+        strict.Groups[0].Failure = "immediate";
+        var strictPlan = new SessionPlan(strict);
+        var pending = new System.Collections.Generic.Dictionary<string, int>();
+        Check(strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Pending, "No false failure before first probe");
+        pending["a"] = 0;
+        Check(!strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Pending, "Failed attempt ends the pending stage");
     }
 
     /// <summary>

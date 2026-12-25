@@ -31,6 +31,9 @@ internal class ManagedRuntime(
     /** Только подтверждённые смены направлений. */
     private val selected = mutableMapOf<String, String>()
 
+    /** Только завершённые решения, без временной блокировки на время первой пробы. */
+    private val confirmed = mutableMapOf<String, String>()
+
     /** Последние рабочие назначения для ручного выбора и немедленной остановки. */
     private val lastWorking = mutableMapOf<String, String>()
 
@@ -49,6 +52,35 @@ internal class ManagedRuntime(
     /** Блокировать платные направления, для которых утрачена возможность наблюдения. */
     fun stopMetered() {
         accountingUnavailable = true
+    }
+
+    /** Отделить начальное ожидание ответа от настоящего отказа и восстановления в журнале. */
+    private fun publishDecision(id: String, name: String, decision: RouteDecision) {
+        if (decision.pending) {
+            confirmed.remove(id)
+            return
+        }
+        val chosen = decision.selected
+        val old = confirmed.put(id, chosen)
+        val stopped = chosen == ExitRoute.BLOCK
+        if (old == chosen || old == null && !stopped) return
+        val origin = old?.let(plan::describe) ?: "Первичная проверка"
+        val interrupted = old != null && old != ExitRoute.BLOCK
+        val text =
+            name +
+                " · " +
+                origin +
+                " → " +
+                plan.describe(chosen) +
+                ". " +
+                decision.reason +
+                if (interrupted) " Уже открытая передача может прерваться." else ""
+        journal.record(
+            if (stopped) Severity.WARNING else Severity.INFO,
+            if (stopped) "GroupStopped" else "GroupChanged",
+            "",
+            text,
+        )
     }
 
     /** Сбросить результаты прежнего интерфейса при сохранении выбора пользователя. */
@@ -100,29 +132,10 @@ internal class ManagedRuntime(
                     if (chosen == ExitRoute.DIRECT || chosen == ExitRoute.BLOCK) chosen
                     else "cap-$chosen"
                 control.select(r.tag, target)
-                val old = selected[r.id]
-                if (old != null) {
-                    val stopped = chosen == ExitRoute.BLOCK
-                    val text =
-                        name +
-                            " · " +
-                            plan.describe(old) +
-                            " → " +
-                            plan.describe(chosen) +
-                            ". " +
-                            decision.reason +
-                            (if (old != ExitRoute.BLOCK) " Уже открытая передача может прерваться."
-                            else "")
-                    journal.record(
-                        if (stopped) Severity.WARNING else Severity.INFO,
-                        if (stopped) "GroupStopped" else "GroupChanged",
-                        "",
-                        text,
-                    )
-                }
                 if (chosen != ExitRoute.BLOCK) lastWorking[r.id] = chosen
                 selected[r.id] = chosen
             }
+            publishDecision(r.id, name, decision)
         }
         for (id in
             schedule.take(now, 4 - jobs.size, lastWorking.values, ::permitted, jobs::containsKey)) {
@@ -148,7 +161,7 @@ internal class ManagedRuntime(
             if (failed.isNotEmpty())
                 failed.joinToString() + " · Откройте «Маршруты», чтобы проверить выход."
             else "",
-            selected.toMap(),
+            confirmed.toMap(),
             readings.toMap(),
             capped,
         )
