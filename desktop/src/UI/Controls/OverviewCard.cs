@@ -13,9 +13,9 @@ namespace RelativeProxy
     internal sealed class OverviewCard : CardButton
     {
         /// <summary>
-        /// Символ сервиса или типа выхода.
+        /// Сохранённое назначение или последнее измерение выбранного выхода.
         /// </summary>
-        Glyph icon;
+        RouteLabel target;
 
         /// <summary>
         /// Название группы.
@@ -28,26 +28,6 @@ namespace RelativeProxy
         string hint;
 
         /// <summary>
-        /// Страна подтверждённого выхода либо состояние правила.
-        /// </summary>
-        string status;
-
-        /// <summary>
-        /// Имя профиля или причина остановки.
-        /// </summary>
-        string detail;
-
-        /// <summary>
-        /// Код страны для флага. Прямой маршрут помечается глобусом.
-        /// </summary>
-        string country;
-
-        /// <summary>
-        /// Результат проверки с единицей измерения.
-        /// </summary>
-        string latency;
-
-        /// <summary>
         /// Расход группы за день или краткая характеристика правила.
         /// </summary>
         string amount;
@@ -56,16 +36,6 @@ namespace RelativeProxy
         /// Реальный выход при просмотре сохранённых правил, отдельно от настроенного.
         /// </summary>
         string live;
-
-        /// <summary>
-        /// Цвет значка назначения.
-        /// </summary>
-        Color accent;
-
-        /// <summary>
-        /// Выделять остановленный маршрут текстом и цветом.
-        /// </summary>
-        bool warning;
 
         /// <summary>
         /// Переход к изменению вместо открытия подробностей.
@@ -108,37 +78,53 @@ namespace RelativeProxy
         /// <summary>
         /// Заменить значения без пересоздания кнопки и потери фокуса.
         /// </summary>
-        /// <param name="glyph">Значок назначения.</param>
         /// <param name="title">Группа.</param>
         /// <param name="subtitle">Состав группы.</param>
-        /// <param name="state">Заголовок выхода.</param>
-        /// <param name="value">Подпись профиля.</param>
-        /// <param name="color">Цвет значка.</param>
-        /// <param name="code">Код страны.</param>
-        /// <param name="delay">Задержка с единицами или прочерк.</param>
+        /// <param name="output">Сведения о выходе.</param>
         /// <param name="usage">Расход за день либо число правил.</param>
-        /// <param name="failed">Признак остановки.</param>
-        public void Set(Glyph glyph, string title, string subtitle, string state, string value,
-            Color color, string code, string delay, string usage, bool failed)
+        public void Set(string title, string subtitle, RouteLabel output, string usage)
         {
-            if (heading == title && hint == subtitle && status == state && detail == value && icon == glyph &&
-                accent == color && country == code && latency == delay && amount == usage && warning == failed)
+            if (heading == title && hint == subtitle && amount == usage && output.Matches(target))
                 return;
-            icon = glyph;
             heading = title;
             hint = subtitle;
-            status = state;
-            detail = value;
-            country = code;
-            accent = color;
-            latency = delay;
             amount = usage;
-            warning = failed;
-            AccessibleName = title + " · " + state + " · " + value;
-            AccessibleDescription = subtitle + " · " + delay + " · " + usage;
+            target = output;
+            AccessibleName = title + " · " + target.Title + " · " + target.Detail;
+            RefreshDescription();
             FitHeight();
             Invalidate();
         }
+
+        /// <summary>
+        /// Сообщить диктору только актуальные значения, без пустых колонок редактора.
+        /// </summary>
+        void RefreshDescription()
+        {
+            var description = hint;
+            if (!editing)
+                description += " · " + target.Latency;
+            if (!string.IsNullOrEmpty(amount))
+                description += " · " + amount;
+            if (live != null)
+                description += " · Сейчас · " + live;
+            AccessibleDescription = description;
+        }
+
+        /// <summary>
+        /// В очень узком окне выход переходит под название группы.
+        /// </summary>
+        bool Stacked => Width < Px(440);
+
+        /// <summary>
+        /// Для всех колонок в одну строку требуется не менее 635 логических пикселей.
+        /// </summary>
+        bool Compact => Width < Px(635);
+
+        /// <summary>
+        /// Под основными данными остаётся строка измерений или работающего выхода.
+        /// </summary>
+        bool ExtraLine => Compact && (!editing || live != null);
 
         /// <summary>
         /// Обновить высоту при переходе между горизонтальным и двухрядным представлением.
@@ -147,7 +133,9 @@ namespace RelativeProxy
         {
             if (scale <= 0 || heading == null)
                 return;
-            int height = Width < Px(440) ? 124 : Width < Px(635) && (!editing || live != null) ? 91 : rowHeight;
+            int height = ExtraLine ? 91 : rowHeight;
+            if (Stacked)
+                height = 124;
             if (Height != Px(height))
                 Height = Px(height);
         }
@@ -173,7 +161,8 @@ namespace RelativeProxy
             ContextMenuStrip = menu;
             var button = new AppButton(scale, "", Surface.Bare, Glyph.More)
             {
-                AccessibleName = "Действия · " + heading, BackColor = Theme.Box
+                AccessibleName = "Действия · " + heading,
+                BackColor = Theme.Box
             };
             button.Click += (sender, args) => menu.OpenBelow(button);
             button.SetBounds(Width - Px(51), (Height - Px(40)) / 2, Px(40), Px(40));
@@ -189,7 +178,7 @@ namespace RelativeProxy
             if (live == output)
                 return;
             live = output;
-            AccessibleDescription = hint + " · " + amount + (live == null ? "" : " · Сейчас · " + live);
+            RefreshDescription();
             FitHeight();
             Invalidate();
         }
@@ -202,26 +191,27 @@ namespace RelativeProxy
         {
             if (heading == null || Width < Px(200))
                 return;
-            bool stacked = Width < Px(440);
-            bool compact = Width < Px(635);
-            int center = stacked ? Px(28) : compact && (!editing || live != null) ? Px(32) : Height / 2;
-            int left = Px(compact ? 12 : 19);
-            int tile = Px(compact || rowHeight < 62 ? 34 : 40);
-            int label = left + tile + Px(compact ? 10 : 14);
+            int center = ExtraLine ? Px(32) : Height / 2;
+            if (Stacked)
+                center = Px(28);
+            int left = Px(Compact ? 12 : 19);
+            int tile = Px(Compact || rowHeight < 62 ? 34 : 40);
+            int label = left + tile + Px(Compact ? 10 : 14);
             int right = Width - Px(editing ? 54 : 40);
-            int end = compact ? right : right - Px(editing ? 146 : 199);
-            int split = stacked ? label : label + (end - label) * 46 / 100;
-            Tile(graphics, icon, accent, left, tile, center);
-            Pair(graphics, heading, hint, label, stacked ? right : split - Px(9), center, Theme.Text);
-            if (!stacked)
+            int end = Compact ? right : right - Px(editing ? 146 : 199);
+            int split = Stacked ? label : label + (end - label) * 46 / 100;
+            Tile(graphics, target.Icon, target.Accent, left, tile, center);
+            Pair(graphics, heading, hint, label, Stacked ? right : split - Px(9), center, Theme.Text);
+            if (!Stacked)
                 Theme.Symbol(graphics, Glyph.Right, split, center, Px(16), Theme.Hint);
-            int destination = stacked ? left : split + Px(compact ? 12 : 24);
-            int middle = stacked ? Px(76) : center;
+            int destination = Stacked ? left : split + Px(Compact ? 12 : 24);
+            int middle = Stacked ? Px(76) : center;
             int start = DrawMarker(graphics, destination, middle);
-            Pair(graphics, status, detail, start, end - Px(4), middle, warning ? accent : Theme.Text, 16);
+            Pair(graphics, target.Title, target.Detail, start, end - Px(4), middle,
+                target.Warning ? target.Accent : Theme.Text, 16);
             if (!editing || !HasChildren)
                 Theme.Symbol(graphics, Glyph.Chevron, Width - Px(20), Height / 2f, Px(15), Theme.Hint);
-            DrawMetrics(graphics, compact, right, end, label);
+            DrawMetrics(graphics, right, end, label);
         }
 
         /// <summary>
@@ -233,11 +223,19 @@ namespace RelativeProxy
         /// <returns>Левый край названия выхода в пикселях.</returns>
         int DrawMarker(Graphics graphics, int left, int middle)
         {
-            if (country != null)
-                ConnectionStrip.PaintFlag(graphics, new Rectangle(left, middle - Px(8), Px(25), Px(17)), country);
+            if (target.Country != null)
+            {
+                var flag = new Rectangle(left, middle - Px(8), Px(25), Px(17));
+                ConnectionStrip.PaintFlag(graphics, flag, target.Country);
+            }
             else
-                Theme.Symbol(graphics, warning ? Glyph.Warn : icon == Glyph.Globe || icon == Glyph.Apps ? Glyph.Globe : Glyph.Routes,
-                    left + Px(12), middle, Px(21), accent);
+            {
+                bool direct = target.Icon == Glyph.Globe || target.Icon == Glyph.Apps;
+                var marker = direct ? Glyph.Globe : Glyph.Routes;
+                if (target.Warning)
+                    marker = Glyph.Warn;
+                Theme.Symbol(graphics, marker, left + Px(12), middle, Px(21), target.Accent);
+            }
             return left + Px(35);
         }
 
@@ -245,15 +243,14 @@ namespace RelativeProxy
         /// Разнести показатели по колонкам либо подписям нижнего ряда.
         /// </summary>
         /// <param name="graphics">Холст строки.</param>
-        /// <param name="compact">Сокращённый вид.</param>
         /// <param name="right">Правый край текста.</param>
         /// <param name="end">Конец колонки назначения.</param>
         /// <param name="label">Начало текста группы.</param>
-        void DrawMetrics(Graphics graphics, bool compact, int right, int end, int label)
+        void DrawMetrics(Graphics graphics, int right, int end, int label)
         {
             if (live != null)
             {
-                if (compact)
+                if (Compact)
                 {
                     var line = new Rectangle(label, Height - Px(27), right - label, Px(22));
                     Theme.Write(graphics, "Сейчас · " + live, line, Theme.Soft, Px(13));
@@ -264,17 +261,17 @@ namespace RelativeProxy
                 }
                 return;
             }
-            if (editing && compact)
+            if (editing && Compact)
                 return;
-            int middle = compact ? Height - Px(16) : Height / 2;
+            int middle = Compact ? Height - Px(16) : Height / 2;
             if (!editing)
             {
-                int left = compact ? label : end + Px(5);
-                bool measured = latency != "—";
+                int left = Compact ? label : end + Px(5);
+                bool measured = target.Milliseconds.HasValue;
                 if (measured)
                     Theme.Symbol(graphics, Glyph.Signal, left + Px(8), middle, Px(15), Theme.Mint);
                 var time = new Rectangle(left + Px(measured ? 21 : 0), middle - Px(11), Px(76), Px(22));
-                Theme.Write(graphics, latency, time, measured ? Theme.Text : Theme.Hint, Px(13));
+                Theme.Write(graphics, target.Latency, time, measured ? Theme.Text : Theme.Hint, Px(13));
             }
             var value = new Rectangle(right - Px(103), middle - Px(12), Px(103), Px(24));
             Theme.Write(graphics, amount, value, editing || amount == "—" ? Theme.Soft : Theme.Text,

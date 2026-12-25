@@ -22,7 +22,8 @@ namespace RelativeProxy
             Body.Note("При входе в Windows", Theme.Text, 16, true);
             var startup = Body.Append(new Toggle(Body.ScaleFactor, "Запускать Relative Proxy в трее")
             {
-                Enabled = auto.HasValue, Checked = auto == true
+                Enabled = auto.HasValue,
+                Checked = auto == true
             }, 36);
             Body.Note(auto.HasValue ? "Туннель останется выключенным до подключения." :
                 "Windows не предоставила доступ к автозапуску.", auto.HasValue ? Theme.Soft : Theme.Amber);

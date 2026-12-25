@@ -66,6 +66,90 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Нарисовать переход к подробностям.
+        /// </summary>
+        void DrawChevron()
+        {
+            Line(9, 5, 16, 12);
+            Line(16, 12, 9, 19);
+        }
+
+        /// <summary>
+        /// Нарисовать лупу.
+        /// </summary>
+        void DrawSearch()
+        {
+            canvas.DrawEllipse(pen, 3, 3, 13, 13);
+            Line(15, 15, 21, 21);
+        }
+
+        /// <summary>
+        /// Нарисовать меню действий.
+        /// </summary>
+        void DrawMore()
+        {
+            foreach (int center in new[] { 5, 12, 19 })
+                Theme.Circle(canvas, center, 12, 1.5f, color);
+        }
+
+        /// <summary>
+        /// Нарисовать воспроизведение.
+        /// </summary>
+        void DrawPlay()
+        {
+            canvas.DrawEllipse(pen, 2, 2, 20, 20);
+            canvas.DrawPolygon(pen, new[] { new Point(10, 8), new Point(16, 12), new Point(10, 16) });
+        }
+
+        /// <summary>
+        /// Нарисовать портфель профиля.
+        /// </summary>
+        void DrawBriefcase()
+        {
+            Outline(2, 7, 20, 14);
+            Line(8, 7, 8, 3);
+            Line(8, 3, 16, 3);
+            Line(16, 3, 16, 7);
+            Line(3, 13, 21, 13);
+            Line(12, 12, 12, 15);
+        }
+
+        /// <summary>
+        /// Нарисовать набор серверов.
+        /// </summary>
+        void DrawLayers()
+        {
+            canvas.DrawPolygon(pen, new[] { new Point(2, 8), new Point(12, 3), new Point(22, 8), new Point(12, 13) });
+            foreach (int top in new[] { 12, 16 })
+            {
+                Line(2, top, 12, top + 5);
+                Line(12, top + 5, 22, top);
+            }
+        }
+
+        /// <summary>
+        /// Нарисовать отметку избранного.
+        /// </summary>
+        void DrawStar()
+        {
+            canvas.DrawPolygon(pen, new[] { new Point(12, 2), new Point(15, 9), new Point(22, 9),
+                new Point(17, 14), new Point(19, 21), new Point(12, 17), new Point(5, 21),
+                new Point(7, 14), new Point(2, 9), new Point(9, 9) });
+        }
+
+        /// <summary>
+        /// Нарисовать столбцы расхода.
+        /// </summary>
+        void DrawChart()
+        {
+            Line(4, 3, 4, 21);
+            Line(4, 21, 22, 21);
+            Line(9, 11, 9, 16);
+            Line(14, 6, 14, 16);
+            Line(19, 13, 19, 16);
+        }
+
+        /// <summary>
         /// Нарисовать отрезок текущим пером.
         /// </summary>
         /// <param name="startX">Начальная координата по горизонтали.</param>
@@ -94,85 +178,133 @@ namespace RelativeProxy
             switch (glyph)
             {
                 case Glyph.Chevron:
-                    Line(9, 5, 16, 12);
-                    Line(16, 12, 9, 19);
+                    DrawChevron();
                     return;
                 case Glyph.Search:
-                    canvas.DrawEllipse(pen, 3, 3, 13, 13);
-                    Line(15, 15, 21, 21);
+                    DrawSearch();
                     return;
-                case Glyph.Qr: DrawQr(); return;
+                case Glyph.Qr:
+                    DrawQr();
+                    return;
                 case Glyph.More:
-                    foreach (int center in new[] { 5, 12, 19 })
-                        Theme.Circle(canvas, center, 12, 1.5f, color);
+                    DrawMore();
                     return;
                 case Glyph.Play:
-                    canvas.DrawEllipse(pen, 2, 2, 20, 20);
-                    canvas.DrawPolygon(pen, new[] { new Point(10, 8), new Point(16, 12), new Point(10, 16) });
+                    DrawPlay();
                     return;
                 case Glyph.Briefcase:
-                    Outline(2, 7, 20, 14);
-                    Line(8, 7, 8, 3);
-                    Line(8, 3, 16, 3);
-                    Line(16, 3, 16, 7);
-                    Line(3, 13, 21, 13);
-                    Line(12, 12, 12, 15);
+                    DrawBriefcase();
                     return;
                 case Glyph.Layers:
-                    canvas.DrawPolygon(pen, new[] { new Point(2, 8), new Point(12, 3), new Point(22, 8), new Point(12, 13) });
-                    foreach (int top in new[] { 12, 16 })
-                    {
-                        Line(2, top, 12, top + 5);
-                        Line(12, top + 5, 22, top);
-                    }
+                    DrawLayers();
                     return;
                 case Glyph.Star:
-                    canvas.DrawPolygon(pen, new[] { new Point(12, 2), new Point(15, 9), new Point(22, 9),
-                        new Point(17, 14), new Point(19, 21), new Point(12, 17), new Point(5, 21),
-                        new Point(7, 14), new Point(2, 9), new Point(9, 9) });
+                    DrawStar();
                     return;
-                case Glyph.Settings: DrawSettings(); return;
+                case Glyph.Settings:
+                    DrawSettings();
+                    return;
                 case Glyph.Chart:
-                    Line(4, 3, 4, 21);
-                    Line(4, 21, 22, 21);
-                    Line(9, 11, 9, 16);
-                    Line(14, 6, 14, 16);
-                    Line(19, 13, 19, 16);
+                    DrawChart();
                     return;
-                case Glyph.Logo: DrawLogo(); return;
-                case Glyph.Apps: DrawApps(); return;
-                case Glyph.Plus: DrawPlus(); return;
-                case Glyph.Left: DrawLeft(); return;
-                case Glyph.Right: DrawRight(); return;
-                case Glyph.Routes: DrawRoutes(); return;
-                case Glyph.Minimize: DrawMinimize(); return;
-                case Glyph.Maximize: DrawMaximize(); return;
-                case Glyph.Restore: DrawRestore(); return;
+                case Glyph.Logo:
+                    DrawLogo();
+                    return;
+                case Glyph.Apps:
+                    DrawApps();
+                    return;
+                case Glyph.Plus:
+                    DrawPlus();
+                    return;
+                case Glyph.Left:
+                    DrawLeft();
+                    return;
+                case Glyph.Right:
+                    DrawRight();
+                    return;
+                case Glyph.Routes:
+                    DrawRoutes();
+                    return;
+                case Glyph.Minimize:
+                    DrawMinimize();
+                    return;
+                case Glyph.Maximize:
+                    DrawMaximize();
+                    return;
+                case Glyph.Restore:
+                    DrawRestore();
+                    return;
                 case Glyph.Expand:
-                case Glyph.Collapse: DrawSize(glyph); return;
-                case Glyph.Globe: DrawGlobe(); return;
-                case Glyph.Pin: DrawPin(); return;
-                case Glyph.Signal: DrawSignal(); return;
-                case Glyph.Close: DrawClose(); return;
-                case Glyph.Info: DrawInfo(); return;
-                case Glyph.Server: DrawServer(); return;
-                case Glyph.Port: DrawPort(); return;
-                case Glyph.User: DrawUser(); return;
-                case Glyph.Key: DrawKey(); return;
+                case Glyph.Collapse:
+                    DrawSize(glyph);
+                    return;
+                case Glyph.Globe:
+                    DrawGlobe();
+                    return;
+                case Glyph.Pin:
+                    DrawPin();
+                    return;
+                case Glyph.Signal:
+                    DrawSignal();
+                    return;
+                case Glyph.Close:
+                    DrawClose();
+                    return;
+                case Glyph.Info:
+                    DrawInfo();
+                    return;
+                case Glyph.Server:
+                    DrawServer();
+                    return;
+                case Glyph.Port:
+                    DrawPort();
+                    return;
+                case Glyph.User:
+                    DrawUser();
+                    return;
+                case Glyph.Key:
+                    DrawKey();
+                    return;
                 case Glyph.Eye:
-                case Glyph.EyeOff: DrawEye(glyph); return;
-                case Glyph.Lock: DrawLock(); return;
-                case Glyph.Edit: DrawEdit(); return;
-                case Glyph.Remove: DrawRemove(); return;
-                case Glyph.Pulse: DrawPulse(); return;
-                case Glyph.Power: DrawPower(); return;
-                case Glyph.Shield: DrawShield(); return;
-                case Glyph.Undo: DrawUndo(); return;
-                case Glyph.Warn: DrawWarn(); return;
-                case Glyph.Done: DrawDone(); return;
-                case Glyph.File: DrawFile(); return;
-                case Glyph.Copy: DrawCopy(); return;
-                case Glyph.Folder: DrawFolder(); return;
+                case Glyph.EyeOff:
+                    DrawEye(glyph);
+                    return;
+                case Glyph.Lock:
+                    DrawLock();
+                    return;
+                case Glyph.Edit:
+                    DrawEdit();
+                    return;
+                case Glyph.Remove:
+                    DrawRemove();
+                    return;
+                case Glyph.Pulse:
+                    DrawPulse();
+                    return;
+                case Glyph.Power:
+                    DrawPower();
+                    return;
+                case Glyph.Shield:
+                    DrawShield();
+                    return;
+                case Glyph.Undo:
+                    DrawUndo();
+                    return;
+                case Glyph.Warn:
+                    DrawWarn();
+                    return;
+                case Glyph.Done:
+                    DrawDone();
+                    return;
+                case Glyph.File:
+                    DrawFile();
+                    return;
+                case Glyph.Copy:
+                    DrawCopy();
+                    return;
+                case Glyph.Folder:
+                    DrawFolder();
+                    return;
             }
         }
 

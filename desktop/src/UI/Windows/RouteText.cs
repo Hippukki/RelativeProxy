@@ -105,12 +105,15 @@ namespace RelativeProxy
                 return "Только обычная сеть. Сайт видит ваш IP.";
             switch (group.Failure)
             {
-                case "direct": return "При отказе перейти напрямую. Изменится видимый IP.";
-                case "immediate": return "При обрыве остановить передачу сразу.";
+                case "direct":
+                    return "При отказе перейти напрямую. Изменится видимый IP.";
+                case "immediate":
+                    return "При обрыве остановить передачу сразу.";
                 case "backup":
                     var backup = data.Connections.Find(connection => connection.Id == group.Backup);
                     return "Резерв · " + Profile(data, backup) + (backup?.Server.IsProxy == true ? ". Будет расходоваться пакет." : ".");
-                default: return "Использовать только разрешённые серверы. Если они недоступны, остановить передачу.";
+                default:
+                    return "Использовать только разрешённые серверы. Если они недоступны, остановить передачу.";
             }
         }
 

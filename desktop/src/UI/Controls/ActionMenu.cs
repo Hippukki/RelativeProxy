@@ -59,7 +59,8 @@ namespace RelativeProxy
             item.Click += (sender, args) =>
             {
                 var form = SourceControl?.FindForm();
-                try { action(); }
+                try
+                { action(); }
                 catch (Exception ex) { Prompt.Tell(form, "Не удалось выполнить действие", Session.SafeMessage(ex), Notice.Caution); }
             };
             Items.Add(item);

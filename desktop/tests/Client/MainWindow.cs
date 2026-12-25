@@ -59,7 +59,8 @@ namespace RelativeProxy
             Require(!tray.Visible, "No tray registration during the test");
             if (page == overview)
                 Require(connect.Visible && connect.Parent == banner && banner.ClientRectangle.Contains(connect.Bounds) &&
-                    (connect.Top > Px(90) || connect.Left >= banner.Width / 2) && banner.Bottom < overview.Top, "The action must fit inside the fixed session card");
+                    (connect.Top > Px(90) || connect.Left >= banner.Width / 2) && banner.Bottom < overview.Top,
+                    "The action must fit inside the fixed session card");
             using (var bitmap = new Bitmap(Width, Height))
             {
                 DrawToBitmap(bitmap, ClientRectangle);
@@ -93,6 +94,7 @@ namespace RelativeProxy
             CaptureFrame(folder, "idle");
             CheckLiveGroups(folder);
             CheckPendingSettings();
+            CheckReadingIdentity();
             CheckBudgetDisplay(folder);
             CheckHeldSession();
             CheckNavigation(folder);
@@ -149,6 +151,23 @@ namespace RelativeProxy
             RefreshOverview(true);
             Require(!connection.IsWarning && Selected("Видео").Contains("Франкфурт"), "Recovery must clear the warning");
             CaptureFrame(folder, "recovered");
+        }
+
+        /// <summary>
+        /// Проверить, что прежнее имя или отметка не влияют на замер, а смена адреса и доступа его скрывает.
+        /// </summary>
+        void CheckReadingIdentity()
+        {
+            var findReading = SessionReadings();
+            var profile = runningSettings.Copy().Connections.Single(item => item.Id == "paid");
+            profile.Favorite = !profile.Favorite;
+            profile.Name = "Работа";
+            Require(findReading(profile)?.Milliseconds == 71, "Labels must not discard an active measurement");
+            profile.Server = new ServerSpec("https", "changed.example", 443, "fixture", "demo");
+            Require(findReading(profile) == null, "A new endpoint cannot inherit the prior measurement");
+            profile.Server = new ServerSpec("https", "paid.example", 443, "changed", "demo");
+            Require(findReading(profile) == null, "Changed credentials invalidate measurements on the same host");
+            Require(findReading(runningSettings.Active)?.Milliseconds == 71, "The running server remains measured");
         }
 
         /// <summary>
@@ -304,7 +323,10 @@ namespace RelativeProxy
             var meter = new TrafficMeter(plan, archive.Seed(settings.Limits, today), today);
             var flow = new TrafficFlow(new EngineApi.Connection
             {
-                Inbound = "tun-in", Outbound = "out-paid", Domain = "chatgpt.com", ChainList = { "via-work" }
+                Inbound = "tun-in",
+                Outbound = "out-paid",
+                Domain = "chatgpt.com",
+                ChainList = { "via-work" }
             });
             Require(meter.Add(flow, 0, 5600000000L, today), "One threshold at 80%");
             var warning = meter.Drain().Single();

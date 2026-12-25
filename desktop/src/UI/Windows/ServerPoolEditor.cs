@@ -62,6 +62,20 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Сохранять ширину родительской страницы и отводить место под изменившиеся подписи списка.
+        /// </summary>
+        /// <param name="args">Причина перерасчёта расположения полей.</param>
+        protected override void OnLayout(LayoutEventArgs args)
+        {
+            base.OnLayout(args);
+            if (Controls.Count == 0 || Disposing)
+                return;
+            int required = Controls.Cast<Control>().Sum(item => item.Height + item.Margin.Vertical);
+            if (Height != required)
+                Height = required;
+        }
+
+        /// <summary>
         /// Показать общий список и затронутые им назначения.
         /// </summary>
         /// <param name="pool">Исходный или новый набор серверов.</param>
@@ -90,7 +104,6 @@ namespace RelativeProxy
                     selection = "country/" + pool.Country;
                 ShowPins(selection);
                 servers.Changed = () => ShowPins(pinKeys[pin.SelectedIndex]);
-                Height = Controls.Cast<Control>().Sum(item => item.Height + item.Margin.Vertical);
             }
             finally { ResumeLayout(true); }
         }

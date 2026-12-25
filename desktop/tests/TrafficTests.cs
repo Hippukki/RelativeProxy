@@ -153,9 +153,11 @@ internal partial class Runner
     {
         return new TrafficFlow(new Connection
         {
-            Inbound = probe ? "probe" : "tun-in", Domain = domain,
+            Inbound = probe ? "probe" : "tun-in",
+            Domain = domain,
             Outbound = profile == "direct" ? "direct" : "out-" + profile,
-            ChainList = { "via-" + group }, ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\browser.exe" }
+            ChainList = { "via-" + group },
+            ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\browser.exe" }
         });
     }
 

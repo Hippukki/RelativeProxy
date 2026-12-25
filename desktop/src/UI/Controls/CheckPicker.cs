@@ -161,7 +161,9 @@ namespace RelativeProxy
                 {
                     var toggle = new TickBox(factor, item.Value, selected.Contains(item.Key))
                     {
-                        Dock = DockStyle.Fill, Margin = Padding.Empty, TabIndex = grid.Controls.Count
+                        Dock = DockStyle.Fill,
+                        Margin = Padding.Empty,
+                        TabIndex = grid.Controls.Count
                     };
                     toggle.GotFocus += (sender, args) => focused = item.Key;
                     toggle.CheckedChanged += (sender, args) => Select(item.Key, toggle.Checked);

@@ -46,11 +46,11 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать заголовок события.
         /// </summary>
-        /// <param name="e">Контекст и область перерисовки.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Контекст и область перерисовки.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
-            Theme.Write(e.Graphics, Text, Area(28, 12, 483, 43), Theme.Text, 20 * scale, true);
+            base.OnPaint(eventArgs);
+            Theme.Write(eventArgs.Graphics, Text, Area(28, 12, 483, 43), Theme.Text, 20 * scale, true);
         }
     }
 }

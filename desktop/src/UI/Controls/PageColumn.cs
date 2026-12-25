@@ -81,8 +81,8 @@ namespace RelativeProxy
         /// <param name="child">Добавляемый элемент.</param>
         void Fit(Control child)
         {
-            int width = Math.Max(Px(100), ClientSize.Width - Padding.Horizontal -
-                (VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth) - Px(2));
+            int reserved = AutoScroll && !VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
+            int width = Math.Max(Px(100), ClientSize.Width - Padding.Horizontal - reserved - (AutoScroll ? Px(2) : 0));
             child.Width = width;
             if (child is TableLayoutPanel row && row.Tag is Control[] buttons)
                 FitActions(row, buttons, width);
@@ -126,8 +126,11 @@ namespace RelativeProxy
         {
             var label = Append(new Label
             {
-                Text = text, UseMnemonic = false, Font = Theme.Font(Px(size), bold),
-                ForeColor = color ?? Theme.Soft, TextAlign = ContentAlignment.MiddleLeft
+                Text = text,
+                UseMnemonic = false,
+                Font = Theme.Font(Px(size), bold),
+                ForeColor = color ?? Theme.Soft,
+                TextAlign = ContentAlignment.MiddleLeft
             });
             label.TextChanged += (sender, args) => Fit(label);
             return label;
@@ -160,16 +163,24 @@ namespace RelativeProxy
             var bar = Append(new Panel { BackColor = Theme.Ink }, 39, 7);
             var heading = new Label
             {
-                Text = title, UseMnemonic = false, Font = Theme.Font(Px(size), true),
-                TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, AutoEllipsis = true
+                Text = title,
+                UseMnemonic = false,
+                Font = Theme.Font(Px(size), true),
+                TextAlign = ContentAlignment.MiddleLeft,
+                Dock = DockStyle.Fill,
+                AutoEllipsis = true
             };
             bar.Controls.Add(heading);
             if (context != null)
             {
                 var help = new Label
                 {
-                    Text = context, Font = Theme.Font(Px(13)), ForeColor = Theme.Soft,
-                    TextAlign = ContentAlignment.MiddleLeft, AutoSize = true, UseMnemonic = false
+                    Text = context,
+                    Font = Theme.Font(Px(13)),
+                    ForeColor = Theme.Soft,
+                    TextAlign = ContentAlignment.MiddleLeft,
+                    AutoSize = true,
+                    UseMnemonic = false
                 };
                 heading.Controls.Add(help);
                 int start = TextRenderer.MeasureText(title, heading.Font).Width + Px(11);
@@ -205,7 +216,8 @@ namespace RelativeProxy
             var button = new AppButton(ScaleFactor, text, style, glyph, size) { AccessibleName = text };
             button.Click += (sender, args) =>
             {
-                try { action(); }
+                try
+                { action(); }
                 catch (Exception ex) { Prompt.Tell(FindForm(), "Не удалось выполнить действие", Session.SafeMessage(ex), Notice.Caution); }
             };
             return button;
@@ -235,7 +247,8 @@ namespace RelativeProxy
         {
             var card = new EntryCard(ScaleFactor, title, detail, glyph, accent, () =>
             {
-                try { click(); }
+                try
+                { click(); }
                 catch (Exception ex) { Prompt.Tell(FindForm(), title, Session.SafeMessage(ex), Notice.Caution); }
             });
             return Append(card, 72, 12);
@@ -252,7 +265,10 @@ namespace RelativeProxy
         {
             var bar = new TableLayoutPanel
             {
-                ColumnCount = labels.Length, RowCount = 1, BackColor = Theme.Sidebar, Padding = new Padding(Px(4))
+                ColumnCount = labels.Length,
+                RowCount = 1,
+                BackColor = Theme.Sidebar,
+                Padding = new Padding(Px(4))
             };
             for (int index = 0; index < labels.Length; index++)
             {
@@ -327,9 +343,15 @@ namespace RelativeProxy
             Note(title, Theme.Soft, 13, true);
             var input = new TextBox
             {
-                Text = text, AccessibleName = title, MaxLength = limit, Font = Theme.Font(Px(15)),
-                BackColor = Theme.Box, ForeColor = Theme.Text, BorderStyle = BorderStyle.None,
-                UseSystemPasswordChar = secret, Dock = DockStyle.Fill
+                Text = text,
+                AccessibleName = title,
+                MaxLength = limit,
+                Font = Theme.Font(Px(15)),
+                BackColor = Theme.Box,
+                ForeColor = Theme.Text,
+                BorderStyle = BorderStyle.None,
+                UseSystemPasswordChar = secret,
+                Dock = DockStyle.Fill
             };
             Append(new InputPanel(input, ScaleFactor), 44, 13);
             return input;

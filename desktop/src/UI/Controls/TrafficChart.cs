@@ -125,12 +125,23 @@ namespace RelativeProxy
             base.OnKeyDown(args);
             switch (args.KeyCode)
             {
-                case Keys.Left: selected = selected < 0 ? dates.Length - 1 : Math.Max(0, selected - 1); break;
-                case Keys.Right: selected = Math.Min(dates.Length - 1, selected + 1); break;
-                case Keys.Home: selected = 0; break;
-                case Keys.End: selected = dates.Length - 1; break;
-                case Keys.Escape: selected = -1; break;
-                default: return;
+                case Keys.Left:
+                    selected = selected < 0 ? dates.Length - 1 : Math.Max(0, selected - 1);
+                    break;
+                case Keys.Right:
+                    selected = Math.Min(dates.Length - 1, selected + 1);
+                    break;
+                case Keys.Home:
+                    selected = 0;
+                    break;
+                case Keys.End:
+                    selected = dates.Length - 1;
+                    break;
+                case Keys.Escape:
+                    selected = -1;
+                    break;
+                default:
+                    return;
             }
             hovered = -1;
             args.Handled = true;

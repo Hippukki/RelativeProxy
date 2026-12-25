@@ -337,29 +337,43 @@ namespace RelativeProxy
                     Theme.Amber, Glyph.Warn);
                 form.Submit = () =>
                 {
-                    var next = data.Copy();
-                    next.Limits.RemoveAll(limit => limit.Profile == connection.Id);
-                    string effect = "Лимит будет снят. История сохранится.";
-                    if (remove?.Checked != true)
-                    {
-                        var limit = TrafficLimit.FromInput(connection.Id, number.Text, start.Text, percent.Text, stop.Checked);
-                        var seed = TrafficStorage.Archive.Seed(new[] { limit }, DateTime.Today).Single();
-                        effect = Summary(limit, seed) + ". " + (limit.Stop ?
-                            "При исчерпании остановятся все передачи этого профиля." : "Только предупреждение. Прокси продолжит работу.");
-                        next.Limits.Add(limit);
-                    }
-                    if (running)
-                        effect += "\nИзменение лимита вступит в силу после переподключения.";
-                    if (!Prompt.Ask(form, "Применить лимит?", effect, "Сохранить"))
-                        return false;
-                    UserSettings.Save(next);
-                    data = next;
-                    saved(next);
-                    return true;
+                    var limit = remove?.Checked == true ? null :
+                        TrafficLimit.FromInput(connection.Id, number.Text, start.Text, percent.Text, stop.Checked);
+                    return SaveLimit(form, connection.Id, limit);
                 };
                 if (form.ShowDialog(FindForm()) == DialogResult.OK)
                     Render();
             }
+        }
+
+        /// <summary>
+        /// Проверить последствия изменения лимита и сохранить только подтверждённый снимок.
+        /// </summary>
+        /// <param name="form">Владелец диалога подтверждения.</param>
+        /// <param name="profile">Постоянный ключ подключения.</param>
+        /// <param name="limit">Новый лимит или отсутствие при удалении.</param>
+        /// <returns>Истина при успешном сохранении.</returns>
+        bool SaveLimit(Form form, string profile, TrafficLimit limit)
+        {
+            var next = data.Copy();
+            next.Limits.RemoveAll(previous => previous.Profile == profile);
+            string effect = "Лимит будет снят. История сохранится.";
+            if (limit != null)
+            {
+                var seed = TrafficStorage.Archive.Seed(new[] { limit }, DateTime.Today).Single();
+                effect = Summary(limit, seed) + ". " + (limit.Stop ?
+                    "При исчерпании остановятся все передачи этого профиля." : "Только предупреждение. Прокси продолжит работу.");
+                next.Limits.Add(limit);
+            }
+            if (running)
+                effect += "\nИзменение лимита вступит в силу после переподключения.";
+            if (!Prompt.Ask(form, "Применить лимит?", effect, "Сохранить"))
+                return false;
+
+            UserSettings.Save(next);
+            data = next;
+            saved(next);
+            return true;
         }
     }
 }

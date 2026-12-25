@@ -141,7 +141,8 @@ namespace RelativeProxy
             var seeds = Seed(limits, today);
             if (!limits.Any(limit => limit.Stop))
                 return seeds;
-            try { Add(new TrafficDay { Day = TrafficDates.Key(today) }); }
+            try
+            { Add(new TrafficDay { Day = TrafficDates.Key(today) }); }
             catch (Exception)
             {
                 foreach (var seed in seeds)
@@ -161,7 +162,8 @@ namespace RelativeProxy
         {
             var seeds = limits.Select(limit => new TrafficSeed
             {
-                Profile = limit.Profile, Period = TrafficDates.Key(TrafficDates.Period(today, limit.Day))
+                Profile = limit.Profile,
+                Period = TrafficDates.Key(TrafficDates.Period(today, limit.Day))
             }).ToArray();
             if (seeds.Length == 0 && overview == null)
                 return seeds;

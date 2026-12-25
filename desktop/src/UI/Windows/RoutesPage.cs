@@ -153,10 +153,12 @@ namespace RelativeProxy
                 (group.Target == "active" ? "Активный · " : "") + connection.Name;
             if (direct && !group.AlwaysDirect && !paused)
                 detail = "Обычная сеть";
-            var glyph = paused ? Glyph.Warn : RouteText.Symbol(group, direct, proxy);
-            var color = paused ? Theme.Amber : RouteText.Accent(direct, proxy);
+            var target = paused
+                ? RouteLabel.Problem(title, detail)
+                : new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
+                    RouteText.Accent(direct, proxy), connection?.Country);
             string summary = fallback ? "" : "Правил · " + group.Items.Count;
-            card.Set(glyph, group.Name, items, title, detail, color, paused ? null : connection?.Country, "", summary, paused);
+            card.Set(group.Name, items, target, summary);
             cards.Add(group.Id, card);
             UpdateOutput(group.Id);
             if (!fallback)

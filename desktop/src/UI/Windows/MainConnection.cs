@@ -255,6 +255,21 @@ namespace RelativeProxy
                     journal.Add(EventId.Degraded);
                     SetStatus(kind, "Связь не подтверждена", message);
                     break;
+                default:
+                    UpdateStoppedSession(kind, message);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Отделить штатную остановку от ошибок процесса и действующей блокировки.
+        /// </summary>
+        /// <param name="kind">Тип события сетевого процесса.</param>
+        /// <param name="message">Безопасное пояснение к состоянию.</param>
+        void UpdateStoppedSession(string kind, string message)
+        {
+            switch (kind)
+            {
                 case "HELD":
                     MarkSessionStopped();
                     journal.Add(EventId.AccessBlocked);
@@ -502,7 +517,8 @@ namespace RelativeProxy
             runningSettings = null;
             saveLoginOnSuccess = false;
             ClearSessionReadings();
-            try { TrafficStorage.Archive.Flush(); }
+            try
+            { TrafficStorage.Archive.Flush(); }
             catch { trafficUnavailable = true; }
 
             isDisconnecting = isBusy = false;

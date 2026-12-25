@@ -107,7 +107,8 @@ namespace RelativeProxy
         {
             if (page == null || !page.Enabled || routesUnavailable)
                 return;
-            try { page.AddItem?.Invoke(); }
+            try
+            { page.AddItem?.Invoke(); }
             catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
         }
 
@@ -162,6 +163,21 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Сопоставлять сохранённые профили с узлами сеанса, даже когда редактор оставил прежний ключ.
+        /// </summary>
+        /// <returns>Поиск текущего замера без переноса результата на изменённый сервер.</returns>
+        Func<ConnectionRecord, ExitReading> SessionReadings()
+        {
+            var servers = runningSettings.Connections.ToDictionary(record => record.Id, record => record.Server);
+            return record =>
+            {
+                if (!servers.TryGetValue(record.Id, out var server) || !record.Server.SameConnection(server))
+                    return null;
+                return checks.TryGetValue(record.Id, out var reading) ? reading : null;
+            };
+        }
+
+        /// <summary>
         /// Подготовить новый раздел до освобождения прежнего на случай ошибки загрузки.
         /// </summary>
         /// <param name="target">Выбранный пункт меню.</param>
@@ -173,7 +189,7 @@ namespace RelativeProxy
             {
                 case DesktopPage.Connections:
                     return new ConnectionsPage(scale, OnSettingsSaved, () => Navigate(DesktopPage.Home),
-                        ConnectLogin, connected ? checks : null);
+                        ConnectLogin, connected ? SessionReadings() : null);
                 case DesktopPage.Routes:
                     return new RoutesPage(scale, settings, connected, checks, exits, observed, OnSettingsSaved);
                 case DesktopPage.Traffic:

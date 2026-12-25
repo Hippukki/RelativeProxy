@@ -168,13 +168,7 @@ namespace RelativeProxy
             Icon = Icon.ExtractAssociatedIcon(Session.Exe);
             ShowInTaskbar = !minimized;
             WindowHints();
-            navigation = new[]
-            {
-                Nav("Обзор", DesktopPage.Home, Glyph.Apps),
-                Nav("Подключения", DesktopPage.Connections, Glyph.Server),
-                Nav("Маршруты", DesktopPage.Routes, Glyph.Routes),
-                Nav("Трафик", DesktopPage.Traffic, Glyph.Chart)
-            };
+            navigation = CreateNavigation();
             logs = SideButton("Журнал", ShowJournal, Glyph.File, 10);
             transfer = SideButton("Перенос по QR", ShowTransfer, Glyph.Qr, 11);
             chrome = SideButton("Регион Chrome", ShowChrome, Glyph.Globe, 12);
@@ -189,36 +183,15 @@ namespace RelativeProxy
             Hint(verify, "Проверить маршрут сайта или программы · Ctrl+K");
             banner = Place(new TunnelStatus(scale), 0, 0, 700, 156);
             banner.TabIndex = 7;
-            connect = new AppButton(scale, "Подключить", Surface.Main, Glyph.Power, 13)
-            {
-                Backdrop = banner.PaintBehind, TabIndex = 0
-            };
-            connect.Click += (sender, args) => ConnectClicked();
-            banner.Controls.Add(connect);
+            connect = CreateConnectionAction();
             overview = Place(new OverviewPage(scale, OpenGroup, ShowTraffic, ShowProfiles, ShowRoutes), 0, 0, 700, 380);
             overview.TabIndex = 8;
             trayAction = new ToolStripMenuItem("Подключить", null, (sender, args) => ConnectClicked());
             trayProfiles = new ToolStripMenuItem("Профили");
             tray = CreateTrayIcon();
             wakeTimer = new System.Windows.Forms.Timer { Interval = 400 };
-            wakeTimer.Tick += (sender, args) =>
-            {
-                if (wake.WaitOne(0))
-                    ShowWindow();
-                region.Tick();
-                session?.RequestBrowser(region.Connected && !isDisconnecting);
-                ChromeColor();
-                CheckSubscriptions();
-                RefreshOverview();
-                if (Visible && Enabled && !cleanupReported && UserSettings.CleanupFailed)
-                {
-                    cleanupReported = true;
-                    journal.Add(EventId.CredentialDeleteFailed);
-                    Warn("Windows не удалила прежнюю запись входа. " +
-                        "Проверьте раздел RelativeProxy/Desktop в диспетчере учётных данных. " +
-                        "Не удаляйте действующие записи.");
-                }
-            };
+            wakeTimer.Tick += (sender, args) => PollDesktop(wake);
+
             ChromeColor();
             BindWindowEvents();
             SetStatus("OFF", "Отключено", "Для подключения Windows запросит права администратора.");
@@ -231,6 +204,57 @@ namespace RelativeProxy
             built = true;
             ResumeLayout(true);
             PerformLayout();
+        }
+
+        /// <summary>
+        /// Создать постоянные разделы в порядке клавиатурных сочетаний.
+        /// </summary>
+        /// <returns>Кнопки переключения страниц.</returns>
+        AppButton[] CreateNavigation() => new[]
+        {
+            Nav("Обзор", DesktopPage.Home, Glyph.Apps),
+            Nav("Подключения", DesktopPage.Connections, Glyph.Server),
+            Nav("Маршруты", DesktopPage.Routes, Glyph.Routes),
+            Nav("Трафик", DesktopPage.Traffic, Glyph.Chart)
+        };
+
+        /// <summary>
+        /// Разместить единственную команду сеанса с общим фоном карточки.
+        /// </summary>
+        /// <returns>Кнопка управления туннелем.</returns>
+        AppButton CreateConnectionAction()
+        {
+            var action = new AppButton(scale, "Подключить", Surface.Main, Glyph.Power, 13)
+            {
+                Backdrop = banner.PaintBehind,
+                TabIndex = 0
+            };
+            action.Click += (sender, args) => ConnectClicked();
+            banner.Controls.Add(action);
+            return action;
+        }
+
+        /// <summary>
+        /// Обновить состояние окна и подключённых служб по системному таймеру.
+        /// </summary>
+        /// <param name="wake">Сигнал повторного запуска программы.</param>
+        void PollDesktop(EventWaitHandle wake)
+        {
+            if (wake.WaitOne(0))
+                ShowWindow();
+            region.Tick();
+            session?.RequestBrowser(region.Connected && !isDisconnecting);
+            ChromeColor();
+            CheckSubscriptions();
+            RefreshOverview();
+
+            if (!Visible || !Enabled || cleanupReported || !UserSettings.CleanupFailed)
+                return;
+            cleanupReported = true;
+            journal.Add(EventId.CredentialDeleteFailed);
+            Warn("Windows не удалила прежнюю запись входа. " +
+                "Проверьте раздел RelativeProxy/Desktop в диспетчере учётных данных. " +
+                "Не удаляйте действующие записи.");
         }
 
         /// <summary>
@@ -253,7 +277,8 @@ namespace RelativeProxy
         {
             if (routesUnavailable || settings == null)
                 return;
-            try { TransferWindow.Show(this, settings); }
+            try
+            { TransferWindow.Show(this, settings); }
             catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
         }
 
@@ -263,7 +288,8 @@ namespace RelativeProxy
         void ShowPreferences()
         {
             bool? auto = null;
-            try { auto = Program.Auto; }
+            try
+            { auto = Program.Auto; }
             catch (Exception) { journal.Add(EventId.SettingsUnavailable); }
             using (var dialog = new PreferencesWindow(auto, isBusy, SaveStartup))
             {
@@ -278,7 +304,8 @@ namespace RelativeProxy
         /// <param name="enabled">Истина для запуска в трее при входе.</param>
         void SaveStartup(bool enabled)
         {
-            try { Program.Auto = enabled; }
+            try
+            { Program.Auto = enabled; }
             catch (Exception)
             {
                 journal.Add(EventId.SettingsUnavailable);

@@ -55,7 +55,7 @@ namespace RelativeProxy
         /// <summary>
         /// Измерения действующего сеанса. Вне сеанса доступны собственные проверки списка.
         /// </summary>
-        readonly IReadOnlyDictionary<string, ExitReading> live;
+        readonly Func<ConnectionRecord, ExitReading> live;
 
         /// <summary>
         /// Текстовый фильтр названия, страны и поставщика.
@@ -111,7 +111,7 @@ namespace RelativeProxy
         /// <param name="login">Обработчик запуска с введёнными данными.</param>
         /// <param name="live">Измерения активной сессии или отсутствие вне туннеля.</param>
         public ConnectionsPage(float scale, Action<ClientSettings> saved, Action chosen, Action<ClientSettings, bool> login,
-            IReadOnlyDictionary<string, ExitReading> live) : base(scale)
+            Func<ConnectionRecord, ExitReading> live) : base(scale)
         {
             this.chosen = chosen;
             this.saved = saved;
@@ -213,6 +213,14 @@ namespace RelativeProxy
             .Expired(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) == true;
 
         /// <summary>
+        /// Найти результат проверки, запущенной пользователем до подключения.
+        /// </summary>
+        /// <param name="id">Постоянный ключ записи.</param>
+        /// <returns>Последний ручной замер или отсутствие данных.</returns>
+        ExitReading ManualReading(string id) =>
+            checks.TryGetValue(id, out var reading) ? reading : null;
+
+        /// <summary>
         /// Показать последнюю проверку с временной отметкой.
         /// </summary>
         /// <param name="connection">Запись сервера в пределах одного источника.</param>
@@ -222,7 +230,8 @@ namespace RelativeProxy
         {
             if (Expired(connection))
                 return "Истёк доступ";
-            if (!(live ?? checks).TryGetValue(connection.Id, out var reading))
+            var reading = live != null ? live(connection) : ManualReading(connection.Id);
+            if (reading == null)
                 return "Не проверено";
             string result = reading.Available ? reading.Milliseconds + " мс" : "Нет ответа";
             if (!full)

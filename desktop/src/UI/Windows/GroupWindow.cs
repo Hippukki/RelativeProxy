@@ -182,8 +182,8 @@ namespace RelativeProxy
             services = new CheckPicker(Body, "Поиск сервиса", choices, Names("service"), 132, inspect);
             var domainFields = Names("domain");
             var programFields = Names("windows");
-            var custom = Body.Button("Свои домены", () => domains.Focus(), Surface.Secondary, Glyph.Plus);
-            var programs = Body.Button("Программы", () => applications.Focus(), Surface.Secondary, Glyph.Apps);
+            var custom = new AppButton(Body.ScaleFactor, "Свои домены", Surface.Secondary, Glyph.Plus, 13);
+            var programs = new AppButton(Body.ScaleFactor, "Программы", Surface.Secondary, Glyph.Apps, 13);
             Body.Row(custom, programs);
             domains = Lines(Body, "Домены с поддоменами · по одному в строке", domainFields, custom);
             applications = Lines(Body, "Программы Windows · по одному имени .exe в строке", programFields, programs);
@@ -224,15 +224,18 @@ namespace RelativeProxy
         {
             switch (original.Target)
             {
-                case "direct": return 0;
-                case "active": return 1;
+                case "direct":
+                    return 0;
+                case "active":
+                    return 1;
                 case "profile":
                     int serverIndex = Array.FindIndex(eligible, server => server.Id == original.Reference);
                     return serverIndex < 0 ? -1 : ProfilesStart + serverIndex;
                 case "pool":
                     int poolIndex = settings.Pools.FindIndex(pool => pool.Id == original.Reference);
                     return poolIndex < 0 ? -1 : SavedPoolsStart + poolIndex;
-                default: return -1;
+                default:
+                    return -1;
             }
         }
 
@@ -255,12 +258,15 @@ namespace RelativeProxy
         {
             switch (original.Failure)
             {
-                case "direct": return 2;
-                case "immediate": return 1;
+                case "direct":
+                    return 2;
+                case "immediate":
+                    return 1;
                 case "backup":
                     int index = Array.FindIndex(eligible, server => server.Id == original.Backup);
                     return index < 0 ? -1 : BackupsStart + index;
-                default: return 0;
+                default:
+                    return 0;
             }
         }
 
@@ -412,12 +418,21 @@ namespace RelativeProxy
             var label = body.Note(title, Theme.Soft, 13, true);
             var input = new TextBox
             {
-                Multiline = true, AcceptsReturn = true, Lines = values, WordWrap = false, ScrollBars = ScrollBars.Vertical,
-                BackColor = Theme.Box, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle,
-                AccessibleName = title, Font = Theme.Font(body.Px(15)), MaxLength = TrafficPlan.MaxBytes
+                Multiline = true,
+                AcceptsReturn = true,
+                Lines = values,
+                WordWrap = false,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Theme.Box,
+                ForeColor = Theme.Text,
+                BorderStyle = BorderStyle.FixedSingle,
+                AccessibleName = title,
+                Font = Theme.Font(body.Px(15)),
+                MaxLength = TrafficPlan.MaxBytes
             };
             var box = body.Append(new InputPanel(input, body.ScaleFactor), 78);
             label.Visible = box.Visible = values.Length > 0;
+            reveal.AccessibleName = reveal.Text;
             reveal.Click += (sender, args) =>
             {
                 label.Visible = box.Visible = true;

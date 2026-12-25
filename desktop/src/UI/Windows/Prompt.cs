@@ -76,11 +76,11 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать значок, заголовок и текст сообщения.
         /// </summary>
-        /// <param name="e">Контекст и область перерисовки.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Контекст и область перерисовки.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
-            var canvas = e.Graphics;
+            base.OnPaint(eventArgs);
+            var canvas = eventArgs.Graphics;
             Theme.Line(canvas, Theme.Stroke, 0, Px(63), Width, Px(63), scale);
             Theme.Line(canvas, Theme.Stroke, 0, Height - Px(76), Width, Height - Px(76), scale);
             Theme.Write(canvas, heading, Area(24, 11, 386, 42), Theme.Text,
