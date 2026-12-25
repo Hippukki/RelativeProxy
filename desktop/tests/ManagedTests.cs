@@ -5,7 +5,10 @@ using RelativeProxy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 /// <remarks>Управление несколькими выходами и обмен с локальным тестовым ядром.</remarks>
 internal partial class Runner
@@ -82,10 +85,85 @@ internal partial class Runner
             Check(Rejected(() => TunnelConfig.Managed(invalid, DemoRoutes(false), ports)),
                 "Reserved names cannot create extra selectors");
         }
+        CheckDirectProbeScope(ports, rules);
+        CheckDirectProbeRetry();
         var policy = Guard.ConnectPolicy(Guard.BasePolicy(), 1234);
         Check(policy.Count(rule => !rule.Allow) == 2 && policy.All(rule => rule.Number >= 1 && rule.Number <= 12) &&
             policy.All(rule => rule.Layer == Guard.Connect4 || rule.Layer == Guard.Connect6), "WFP protection and recovery range");
         Check(!policy.Any(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer)),
             "No endpoint exceptions for other processes");
+    }
+
+    /// <summary>
+    /// Ограничить повторную проверку прямого выхода авторизованным входом и одним контрольным узлом.
+    /// </summary>
+    /// <param name="ports">Одноразовые реквизиты локального стенда.</param>
+    /// <param name="rules">Правила сеанса с прямым выходом.</param>
+    static void CheckDirectProbeScope(EnginePorts ports, List<JsonElement> rules)
+    {
+        var retry = rules.Single(rule => rule.TryGetProperty("auth_user", out var user) &&
+            user.GetString() == TunnelConfig.DirectProbeRetry);
+        Check(retry.GetProperty("inbound").GetString() == "probe" && retry.GetProperty("port").GetInt32() == 443 &&
+            retry.GetProperty("domain").GetString() == "one.one.one.one" &&
+            retry.GetProperty("outbound").GetString() == ExitRoute.Direct &&
+            retry.GetProperty("override_address").GetString() == TunnelConfig.Resolver,
+            "Only the authenticated direct check may retry the same HTTPS host through the resolver address");
+
+        var profile = DemoServers()["paid"];
+        var onlyPaid = new[] { new ExitRoute(ExitRoute.Default, new[] { "paid" }) };
+        var settings = TunnelConfig.Managed(new Dictionary<string, ServerSpec> { ["paid"] = profile }, onlyPaid, ports);
+        foreach (var bytes in new[] { settings, TunnelConfig.Test(profile, ports) })
+            Check(!System.Text.Encoding.UTF8.GetString(bytes).Contains(TunnelConfig.DirectProbeRetry),
+                "No direct retry in a protected session or a manual server test");
+    }
+
+    /// <summary>
+    /// Проверить единый срок, отмену и отсутствие прямого запроса после отказа прокси или VPN.
+    /// </summary>
+    static void CheckDirectProbeRetry()
+    {
+        var targets = new List<string>();
+        var tokens = new List<CancellationToken>();
+        var success = ExitReading.ReadTrace(ExitRoute.Direct, CancellationToken.None, (tag, cancel) =>
+        {
+            targets.Add(tag);
+            return Task.FromResult(new byte[] { 1 });
+        });
+        Check(success.GetAwaiter().GetResult().Single() == 1 && targets.SequenceEqual(new[] { ExitRoute.Direct }),
+            "The normal direct check uses only one request");
+        targets.Clear();
+        var trace = ExitReading.ReadTrace(ExitRoute.Direct, CancellationToken.None, (tag, cancel) =>
+        {
+            targets.Add(tag);
+            tokens.Add(cancel);
+            return targets.Count == 1 ? Task.FromException<byte[]>(new HttpRequestException()) :
+                Task.FromResult(new byte[] { 1 });
+        });
+        Check(trace.GetAwaiter().GetResult().Single() == 1 &&
+            targets.SequenceEqual(new[] { ExitRoute.Direct, TunnelConfig.DirectProbeRetry }),
+            "The failed direct request may retry once without changing exit");
+        Check(tokens.Count == 2 && tokens[0].CanBeCanceled && tokens[0] == tokens[1], "Both attempts share one deadline");
+
+        foreach (string target in new[] { "cap-paid", "cap-a", "test", ExitRoute.Direct })
+        {
+            targets.Clear();
+            var failed = ExitReading.ReadTrace(target, CancellationToken.None, (tag, cancel) =>
+            {
+                targets.Add(tag);
+                return Task.FromException<byte[]>(new HttpRequestException());
+            });
+            Check(failed.Exception?.GetBaseException() is HttpRequestException && targets.First() == target &&
+                targets.Count == (target == ExitRoute.Direct ? 2 : 1), "Never probe a different direction");
+        }
+
+        using var stop = new CancellationTokenSource();
+        targets.Clear();
+        var stopped = ExitReading.ReadTrace(ExitRoute.Direct, stop.Token, (tag, cancel) =>
+        {
+            targets.Add(tag);
+            stop.Cancel();
+            return Task.FromCanceled<byte[]>(cancel);
+        });
+        Check(stopped.IsCanceled && targets.Count == 1, "Cancellation prevents the fallback request");
     }
 }

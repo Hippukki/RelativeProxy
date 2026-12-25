@@ -13,6 +13,16 @@ namespace RelativeProxy
     internal static partial class TunnelConfig
     {
         /// <summary>
+        /// Метка повторной проверки только прямой сети по адресу того же HTTPS-сервиса.
+        /// </summary>
+        internal const string DirectProbeRetry = "direct-ipv4";
+
+        /// <summary>
+        /// Имя узла определения выхода. При повторе меняется только адрес соединения внутри ядра.
+        /// </summary>
+        internal const string TraceHost = "one.one.one.one";
+
+        /// <summary>
         /// Подготовить изолированный вход проверки ровно одного сервера без TUN и изменения системных маршрутов.
         /// </summary>
         /// <param name="server">Проверенный транспорт.</param>
@@ -264,7 +274,14 @@ namespace RelativeProxy
             {
                 users.Add(Obj("username", target, "password", ports.ProbeSecret));
                 rules.Add(Obj("inbound", "probe", "auth_user", target, "port", 443,
-                    "domain", new[] { "one.one.one.one", "get.geojs.io" }, "action", "route", "outbound", target));
+                    "domain", new[] { TraceHost, "get.geojs.io" }, "action", "route", "outbound", target));
+                if (target == ExitRoute.Direct)
+                {
+                    users.Add(Obj("username", DirectProbeRetry, "password", ports.ProbeSecret));
+                    rules.Add(Obj("inbound", "probe", "auth_user", DirectProbeRetry, "port", 443,
+                        "domain", TraceHost, "action", "route", "outbound", ExitRoute.Direct,
+                        "override_address", Resolver));
+                }
             }
             if (users.Count == 0)
                 return null;

@@ -148,15 +148,30 @@ def check_closed_flows(closed):
     assert "closed out-paid/cap-paid/via-shared 4 8" in closed, closed
 
 
-def check_probe(probe):
-    """Проверить маршрутизацию запроса измерений через защищённый локальный вход."""
-    user = next(account for account in probe["users"] if account["username"] == "cap-b")
-    auth = base64.b64encode(("cap-b:" + user["password"]).encode()).decode()
+def probe_exit(probe, tag, target="one.one.one.one:443"):
+    """Вернуть метку приёмника или отсутствие при отклонении служебного запроса ядром."""
+    user = next(account for account in probe["users"] if account["username"] == tag)
+    auth = base64.b64encode((tag + ":" + user["password"]).encode()).decode()
     with socket.create_connection((HOST, probe["listen_port"]), timeout=4) as sock:
-        sock.sendall(("CONNECT one.one.one.one:443 HTTP/1.1\r\nHost: one.one.one.one:443\r\n"
-                      f"Proxy-Authorization: Basic {auth}\r\n\r\n").encode())
-        assert b" 200 " in headers(sock)
-        assert exchange(sock) == b"out-b"
+        try:
+            sock.sendall((f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n"
+                          f"Proxy-Authorization: Basic {auth}\r\n\r\n").encode())
+            return exchange(sock) if b" 200 " in headers(sock) else None
+        except (EOFError, ConnectionResetError, ConnectionAbortedError):
+            return None
+
+
+def check_probe_scope(probe, calls):
+    """Проверить ограничение служебного входа конкретными узлами и портом 443."""
+    assert probe_exit(probe, "cap-b") == b"out-b"
+    assert not probe_exit(probe, "cap-b", "work.test:443")
+    if any(user["username"] == "direct-ipv4" for user in probe["users"]):
+        assert probe_exit(probe, "direct-ipv4") == b"direct"
+        assert calls["direct"][-1] == b"1.1.1.1:443"
+        count = len(calls["direct"])
+        for target in ("work.test:443", "one.one.one.one:80", "get.geojs.io:443"):
+            assert not probe_exit(probe, "direct-ipv4", target)
+        assert len(calls["direct"]) == count
 
 
 def check(config, api):
@@ -213,7 +228,7 @@ def check(config, api):
         check_closed_flows(closed)
         select("cap-paid out-paid")
         assert exchange(open_flow("work.test")) == b"out-paid"
-        check_probe(config["inbounds"][1])
+        check_probe_scope(config["inbounds"][1], calls)
 
 
 def main():
