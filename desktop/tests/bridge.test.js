@@ -655,6 +655,25 @@ test("Popup checks actual tab language and timezone only on demand and handles r
   assert.equal(elements.flag.style.backgroundPosition, "");
   assert.equal(elements.actions.hidden, true);
   assert.equal(elements.result.hidden, true);
+  assert.equal(elements.result.textContent, "");
+  assert.equal(elements.flag.hidden, true);
+  response = {
+    status: "pending",
+    expected: "Видео · VPN",
+    exitCountry: "FI",
+    reason: "Обновляем параметры региона.",
+  };
+  await tick();
+  assert.equal(elements.title.textContent, "Финляндия");
+  assert.equal(elements.region.hidden, true);
+  assert.equal(elements.expected.textContent, "Видео · VPN");
+  assert.equal(elements.country.textContent, "");
+  response = { status: "unlinked" };
+  await tick();
+  assert.equal(elements.flag.hidden, true);
+  assert.equal(elements.retry.hidden, false);
+  assert.equal(elements.expected.textContent, "");
+  assert.equal(elements.projection.hidden, true);
 });
 
 test("Mixed Chrome routing scopes headers, page scripts, coordinates and popup to the same domains", async () => {

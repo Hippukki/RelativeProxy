@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+/** @file Проверка самостоятельного редактора с вымышленными ответами API в отдельной локальной странице. */
+"use strict";
+
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+/** Предоставить только локальной странице состояние без доступа к разрешениям настоящего расширения. */
+function installFixture() {
+  if (location.protocol !== "file:") return;
+  const settings = {
+    mode: "desktop",
+    profiles: [],
+    active: 0,
+    enabled: false,
+    autoRegion: false,
+    rtc: "udp",
+    rules: { defaultProxy: true, items: [] },
+  };
+  let granted = false;
+
+  /** Возвращать панели только публичные свойства профиля, как в ответе фонового процесса. */
+  function apply(message) {
+    if (message.type !== "solo") {
+      if (settings.mode === "desktop") return { status: "unlinked" };
+      return { status: settings.enabled ? "proxy" : "standby" };
+    }
+    switch (message.command) {
+      case "mode":
+        settings.mode = message.mode;
+        break;
+      case "save": {
+        const { name, host, port, scheme } = message.value;
+        if (!name || !host || !port) return { error: "Заполните профиль." };
+        settings.profiles = [{ name, host, port, scheme }];
+        break;
+      }
+      case "domain":
+        settings.rules.items = settings.rules.items.filter((item) => item.name !== message.name);
+        if (!message.remove)
+          settings.rules.items.push({ kind: "domain", name: message.name, proxy: message.proxy });
+        break;
+      case "settings":
+        settings.rtc = message.rtc;
+        settings.autoRegion = message.autoRegion;
+        break;
+      case "start":
+      case "stop":
+        settings.enabled = message.command === "start";
+        break;
+      case "remove":
+        settings.profiles = [];
+        break;
+    }
+    return structuredClone(settings);
+  }
+
+  window.chrome.runtime = {
+    getManifest: () => ({ optional_permissions: ["privacy"] }),
+    sendMessage: async (message) => apply(message),
+  };
+  window.chrome.tabs = {
+    query: async () => [{ id: 1, url: "https://work.example/private/path?hidden=1" }],
+  };
+  window.chrome.storage = { onChanged: { addListener() {} } };
+  window.chrome.permissions = {
+    async request() {
+      const wasGranted = granted;
+      granted = true;
+      return wasGranted;
+    },
+  };
+}
+
+/**
+ * Убедиться, что ни контент, ни длинные названия не требуют горизонтальной прокрутки.
+ * @param {Object} popup Страница с открытым редактором.
+ * @returns {Promise<void>} Подтверждение размеров.
+ */
+async function checkWidth(popup) {
+  const size = await popup.evaluate(() => ({
+    outer: document.documentElement.scrollWidth,
+    viewport: window.innerWidth,
+    body: document.body.clientWidth,
+    content: document.body.scrollWidth,
+  }));
+  assert.ok(size.outer <= size.viewport && size.content <= size.body, JSON.stringify(size));
+}
+
+/**
+ * Сохранить вымышленный профиль и отменить повторное редактирование с клавиатуры.
+ * @param {Object} popup Изолированная страница расширения.
+ * @param {Function} capture Сохранение снимка по запросу.
+ * @returns {Promise<void>} Успешная проверка очистки формы.
+ */
+async function checkEditor(popup, capture) {
+  await popup.locator("#solo").click();
+  await popup.locator("#error").waitFor({ state: "visible" });
+  assert.equal(await popup.locator("#standalone").isVisible(), false);
+  await popup.locator("#solo").click();
+  await popup.locator("#name").waitFor({ state: "visible" });
+  assert.equal(await popup.locator("#login").getAttribute("type"), "password");
+  assert.equal(await popup.locator("#password").getAttribute("type"), "password");
+  await checkWidth(popup);
+  await capture(popup, "chrome-editor");
+  await popup.locator("#save").click();
+  await popup.locator("#error").waitFor({ state: "visible" });
+  await popup.locator("#scheme").selectOption("http");
+  assert.match(await popup.locator("#tip").innerText(), /без шифрования/);
+  await popup.locator("#scheme").selectOption("https");
+  await popup.locator("#name").fill("Рабочий");
+  await popup.locator("#host").fill("proxy.example");
+  await popup.locator("#port").fill("8443");
+  await popup.locator("#login").fill("fixture-user");
+  await popup.locator("#password").fill("fixture-password");
+  await popup.locator("#password").press("Enter");
+  await popup.locator("#controls").waitFor({ state: "visible" });
+  await popup.locator("#edit").click();
+  assert.equal(await popup.locator("#login").inputValue(), "");
+  assert.equal(await popup.locator("#password").inputValue(), "");
+  await capture(popup, "chrome-edit");
+  await popup.locator("#name").press("Escape");
+  assert.equal(await popup.locator("#controls").isVisible(), true);
+}
+
+/**
+ * Проверить длинный домен, выбор маршрута и параметры региона при ширине 320 пикселей.
+ * @param {Object} popup Изолированная страница расширения.
+ * @param {Function} capture Сохранение иллюстрации для локального просмотра.
+ * @returns {Promise<void>} Проверка переключателей и состояния запущенного профиля.
+ */
+async function checkRules(popup, capture) {
+  await popup.locator("#routing summary").click();
+  await popup.locator("#domain").fill("work.example");
+  await popup.locator("#domain").press("Enter");
+  await popup.locator("#rules .route").first().waitFor();
+  await popup.locator("#rules .route").first().click();
+  await popup.waitForFunction(() => document.querySelector("#rules .route").textContent === "Напрямую");
+  await popup.locator("#domain").fill("a".repeat(62) + ".long.example");
+  await popup.locator("#insert").click();
+  await popup.waitForFunction(() => document.querySelectorAll("#rules .route").length === 2);
+  await checkWidth(popup);
+  await popup.locator("#rules").scrollIntoViewIfNeeded();
+  await capture(popup, "chrome-rules");
+  await popup.setViewportSize({ width: 320, height: 596 });
+  await checkWidth(popup);
+  await popup.locator("#rules .square").last().click();
+  await popup.waitForFunction(() => document.querySelectorAll("#rules .route").length === 1);
+  await popup.locator("#routing summary").click();
+  await popup.locator("#options summary").click();
+  await popup.locator("#rtc").selectOption("block");
+  await checkWidth(popup);
+  await popup.locator("#rtc").scrollIntoViewIfNeeded();
+  await capture(popup, "chrome-options");
+  await popup.locator("#options summary").click();
+  await popup.setViewportSize({ width: 384, height: 596 });
+  await popup.locator("#toggle").click();
+  await popup.waitForFunction(() => document.getElementById("toggle").dataset.active === "true");
+  assert.equal(await popup.locator("#edit").isDisabled(), true);
+  assert.equal(await popup.locator("#site").innerText(), "work.example");
+  assert.doesNotMatch(await popup.locator("body").innerText(), /private|fixture-password|fixture-user/);
+  await popup.waitForFunction(() => document.getElementById("title").textContent === "Напрямую");
+  assert.match(await popup.locator("#detail").innerText(), /work\.example/);
+  await capture(popup, "chrome-solo");
+  await popup.locator("#toggle").click();
+  await popup.locator("#edit").click();
+  await popup.locator("#remove").click();
+  assert.equal(await popup.locator("#remove").innerText(), "Точно?");
+  await popup.locator("#cancel").click();
+  await popup.locator("#desktop").click();
+  await popup.locator("#standalone").waitFor({ state: "hidden" });
+  await popup.locator("#retry").waitFor({ state: "visible" });
+}
+
+/**
+ * Открыть локальные HTML, CSS и JavaScript редактора без подключения к реальным серверам.
+ * @param {Object} context Тестовый профиль Chromium.
+ * @param {string} extension Путь к тестовой копии расширения.
+ * @param {Function} capture Необязательная запись кадров.
+ * @returns {Promise<void>} Успешная проверка состояния формы и отсутствия ошибок страницы.
+ */
+async function verifyEditor(context, extension, capture) {
+  const popup = await context.newPage();
+  const errors = [];
+  popup.on("pageerror", (error) => errors.push(String(error)));
+  try {
+    await popup.setViewportSize({ width: 384, height: 596 });
+    await popup.addInitScript(installFixture);
+    await popup.goto(pathToFileURL(path.join(extension, "popup.html")).href);
+    await checkEditor(popup, capture);
+    await checkRules(popup, capture);
+    assert.deepEqual(errors, []);
+  } finally {
+    await popup.close();
+  }
+}
+
+module.exports = { verifyEditor };
