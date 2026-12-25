@@ -83,34 +83,13 @@ namespace RelativeProxy
             string name = Text(root, "remarks") ?? Text(item, "remarks") ?? Text(item, "name") ?? Text(item, "tag");
             string country = Text(item, "country") ?? Text(root, "country");
             string external = Text(item, "server_id") ?? Text(root, "server_id");
-            var stream = item["streamSettings"] as JObject;
             var tls = item["tls"] as JObject;
-            var reality = (stream?["realitySettings"] ?? tls?["reality"]) as JObject;
-            var tr = item["transport"] as JObject;
-            var grpc = stream?["grpcSettings"] as JObject;
-            var obfs = item["obfs"] as JObject;
+            var fields = TransportFields(item, tls);
             var settings = item["settings"] as JObject;
-            var fields = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["type"] = Text(stream, "network") ?? Text(tr, "type") ?? Text(item, "network") ?? "tcp",
-                ["security"] = Text(stream, "security") ?? (string.Equals(Text(reality, "enabled"), "true",
-                    StringComparison.OrdinalIgnoreCase) ? "reality" : null),
-                ["sni"] = Text(reality, "serverName") ?? Text(tls, "server_name") ?? Text(item, "sni"),
-                ["pbk"] = Text(reality, "publicKey") ?? Text(reality, "password") ?? Text(reality, "public_key"),
-                ["sid"] = Text(reality, "shortId") ?? Text(reality, "short_id"),
-                ["fp"] = Text(reality, "fingerprint") ?? Text(tls?["utls"], "fingerprint"),
-                ["serviceName"] = Text(grpc, "serviceName") ?? Text(tr, "service_name"),
-                ["mode"] = string.Equals(Text(grpc, "multiMode"), "true", StringComparison.OrdinalIgnoreCase) ? "multi" : null,
-                ["obfs"] = Text(obfs, "type"),
-                ["obfs-password"] = Text(obfs, "password"),
-                ["insecure"] = Text(tls, "insecure") ?? Text(item, "insecure"),
-                ["allowInsecure"] = Text(reality, "allowInsecure")
-            };
             string Get(string key) => fields.TryGetValue(key, out var value) ? value : null;
             if (fields["type"] == "xhttp" || fields["type"] == "splithttp" || scheme == "xhttp")
                 return new ImportItem(name, country, null, null, XHttp);
-            if (item["detour"] != null || item["server_ports"] != null || item["multiplex"]?["enabled"]?.Value<bool>() == true ||
-                tls?["certificate"] != null || tls?["certificate_public_key_sha256"] != null || tls?["ech"]?["enabled"]?.Value<bool>() == true)
+            if (NeedsUnsupportedOptions(item, tls))
                 return Skip("Составное подключение или дополнительные параметры TLS не поддерживаются.");
             string address = Text(item, "server");
             string port = Text(item, "server_port") ?? Text(item, "port");
@@ -135,5 +114,47 @@ namespace RelativeProxy
                 return Skip(Damaged, true);
             return ParseSpec(scheme, name, country, external, address, number, auth, Get);
         }
+
+        /// <summary>
+        /// Привести названия параметров двух форматов к полям общего разбора ссылок.
+        /// </summary>
+        /// <param name="item">Объект одного выхода sing-box или Xray.</param>
+        /// <param name="tls">Необязательные параметры TLS.</param>
+        /// <returns>Карта параметров до добавления полей учётной записи.</returns>
+        static Dictionary<string, string> TransportFields(JObject item, JObject tls)
+        {
+            var stream = item["streamSettings"] as JObject;
+            var reality = (stream?["realitySettings"] ?? tls?["reality"]) as JObject;
+            var transport = item["transport"] as JObject;
+            var grpc = stream?["grpcSettings"] as JObject;
+            var obfs = item["obfs"] as JObject;
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["type"] = Text(stream, "network") ?? Text(transport, "type") ?? Text(item, "network") ?? "tcp",
+                ["security"] = Text(stream, "security") ?? (string.Equals(Text(reality, "enabled"), "true",
+                    StringComparison.OrdinalIgnoreCase) ? "reality" : null),
+                ["sni"] = Text(reality, "serverName") ?? Text(tls, "server_name") ?? Text(item, "sni"),
+                ["pbk"] = Text(reality, "publicKey") ?? Text(reality, "password") ?? Text(reality, "public_key"),
+                ["sid"] = Text(reality, "shortId") ?? Text(reality, "short_id"),
+                ["fp"] = Text(reality, "fingerprint") ?? Text(tls?["utls"], "fingerprint"),
+                ["serviceName"] = Text(grpc, "serviceName") ?? Text(transport, "service_name"),
+                ["mode"] = string.Equals(Text(grpc, "multiMode"), "true", StringComparison.OrdinalIgnoreCase) ? "multi" : null,
+                ["obfs"] = Text(obfs, "type"),
+                ["obfs-password"] = Text(obfs, "password"),
+                ["insecure"] = Text(tls, "insecure") ?? Text(item, "insecure"),
+                ["allowInsecure"] = Text(reality, "allowInsecure")
+            };
+        }
+
+        /// <summary>
+        /// Проверить, потребовалось бы отбросить важные ограничения поставщика.
+        /// </summary>
+        /// <param name="item">Объект одного выхода sing-box или Xray.</param>
+        /// <param name="tls">Необязательные параметры TLS.</param>
+        /// <returns>Истина, когда безопасное воспроизведение подключения недоступно.</returns>
+        static bool NeedsUnsupportedOptions(JObject item, JObject tls) =>
+            item["detour"] != null || item["server_ports"] != null ||
+            item["multiplex"]?["enabled"]?.Value<bool>() == true || tls?["certificate"] != null ||
+            tls?["certificate_public_key_sha256"] != null || tls?["ech"]?["enabled"]?.Value<bool>() == true;
     }
 }

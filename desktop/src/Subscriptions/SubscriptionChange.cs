@@ -101,7 +101,7 @@ namespace RelativeProxy
             Next = current.Copy();
             Removed = Array.Empty<ConnectionRecord>();
             Affected = Array.Empty<string>();
-            var existing = Next.Subscriptions.Find(s => s.Id == selected.Id);
+            var existing = Next.Subscriptions.Find(sourceRecord => sourceRecord.Id == selected.Id);
             Error = preview.Error(now);
             if (Error != null)
             {
@@ -115,6 +115,44 @@ namespace RelativeProxy
                 return;
             }
 
+            var source = UpdateSource(selected, existing, preview, now);
+            var old = Next.Connections.Where(server => server.Source == source.Id).ToArray();
+            var incoming = ReadIncoming(preview, source.Id);
+            var linked = new HashSet<string>();
+            var matched = new HashSet<ConnectionRecord>();
+            Match(old, incoming, linked, matched, ExternalKey);
+            Match(old, incoming, linked, matched, Exact);
+            Match(old, incoming, linked, matched, Endpoint);
+            Added = incoming.Count - matched.Count;
+
+            // Повреждённая строка не доказывает отзыв сервера у провайдера.
+            bool partial = preview.Items.Any(item => item.Damaged);
+            var missing = old.Where(server => !linked.Contains(server.Id)).ToArray();
+            if (!partial)
+                Removed = missing;
+            Affected = ConnectionActions.Affected(Next, Removed.Select(item => item.Id)).Select(group => group.Name).ToArray();
+            var referenced = ConnectionActions.Referenced(Next);
+            Unresolved = Removed.Where(item => referenced.Contains(item.Id) || item.Id == Next.ActiveId).ToArray();
+
+            source.Result = DescribeUpdate(incoming.Count, preview.Items.Count, partial);
+            Next.Connections.RemoveAll(server => server.Source == source.Id);
+            Next.Connections.AddRange(incoming);
+            if (partial)
+                Next.Connections.AddRange(missing);
+            Next.Validate();
+        }
+
+        /// <summary>
+        /// Обновить сведения поставщика только в черновике успешной проверки.
+        /// </summary>
+        /// <param name="selected">Проверяемая подписка.</param>
+        /// <param name="existing">Сохранённая ранее запись либо отсутствие при добавлении.</param>
+        /// <param name="preview">Разобранный ответ поставщика.</param>
+        /// <param name="now">Текущее время UTC в секундах Unix.</param>
+        /// <returns>Копия подписки, включённая в следующий снимок.</returns>
+        SubscriptionRecord UpdateSource(SubscriptionRecord selected, SubscriptionRecord existing,
+            SubscriptionPreview preview, long now)
+        {
             var source = SettingsCodec.Clone(selected);
             if (existing != null)
                 Next.Subscriptions.Remove(existing);
@@ -124,39 +162,54 @@ namespace RelativeProxy
             source.Download = preview.Download;
             source.Total = preview.Total;
             source.Expires = preview.Expires;
-            var old = Next.Connections.Where(c => c.Source == source.Id).ToArray();
-            var incoming = preview.Items.Where(i => i.Server != null)
-                .Select(i => new ConnectionRecord
-                {
-                    Name = i.Name, Country = i.Country, Source = source.Id, Server = i.Server, ExternalId = i.ExternalId
-                }).ToList();
-            var seen = new HashSet<string>();
-            int duplicates = incoming.RemoveAll(c => !seen.Add(Exact(c)));
-            var linked = new HashSet<string>();
-            var matched = new HashSet<ConnectionRecord>();
-            Match(old, incoming, linked, matched, c => c.ExternalId == null ? null : c.Server.Scheme + "/" + c.ExternalId);
-            Match(old, incoming, linked, matched, Exact);
-            Match(old, incoming, linked, matched, Endpoint);
-            Added = incoming.Count - matched.Count;
-
-            // Повреждённая строка не доказывает отзыв сервера у провайдера.
-            bool partial = preview.Items.Any(i => i.Damaged);
-            var missing = old.Where(c => !linked.Contains(c.Id)).ToArray();
-            if (partial)
-                incoming.AddRange(missing);
-            else
-                Removed = missing;
-            Affected = ConnectionActions.Affected(Next, Removed.Select(item => item.Id)).Select(group => group.Name).ToArray();
-            var referenced = ConnectionActions.Referenced(Next);
-            Unresolved = Removed.Where(item => referenced.Contains(item.Id) || item.Id == Next.ActiveId).ToArray();
-            Next.Connections.RemoveAll(c => c.Source == source.Id);
-            Next.Connections.AddRange(incoming);
-            source.Result = "Получено " + (preview.Available - duplicates) + " из " + preview.Items.Count +
-                (partial ? ". Ответ неполный, прежние серверы сохранены." : "") +
-                (Removed.Length == 0 ? "" : ". Выведено из выбора " + Removed.Length + ".") +
-                (Unresolved.Length == 0 ? "" : " Проверьте назначения в «Маршрутах».");
-            Next.Validate();
+            return source;
         }
+
+        /// <summary>
+        /// Удалить точные повторы до сопоставления с ранее сохранёнными узлами.
+        /// </summary>
+        /// <param name="preview">Разобранный ответ поставщика.</param>
+        /// <param name="sourceId">Ключ обновляемой подписки.</param>
+        /// <returns>Готовые подключения в порядке ответа поставщика.</returns>
+        static List<ConnectionRecord> ReadIncoming(SubscriptionPreview preview, string sourceId)
+        {
+            var seen = new HashSet<string>();
+            return preview.Items.Where(item => item.Server != null)
+                .Select(item => new ConnectionRecord
+                {
+                    Name = item.Name, Country = item.Country, Source = sourceId,
+                    Server = item.Server, ExternalId = item.ExternalId
+                })
+                .Where(server => seen.Add(Exact(server)))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Составить пояснение результата без ссылок и реквизитов.
+        /// </summary>
+        /// <param name="received">Число совместимых уникальных серверов.</param>
+        /// <param name="total">Число всех строк ответа.</param>
+        /// <param name="partial">Есть повреждённые записи.</param>
+        /// <returns>Статус подписки с предупреждениями об отозванных серверах.</returns>
+        string DescribeUpdate(int received, int total, bool partial)
+        {
+            string result = "Получено " + received + " из " + total;
+            if (partial)
+                result += ". Ответ неполный, прежние серверы сохранены.";
+            if (Removed.Length > 0)
+                result += ". Выведено из выбора " + Removed.Length + ".";
+            if (Unresolved.Length > 0)
+                result += " Проверьте назначения в «Маршрутах».";
+            return result;
+        }
+
+        /// <summary>
+        /// Отличить серверы разных протоколов с одинаковой меткой поставщика.
+        /// </summary>
+        /// <param name="server">Узел текущего источника.</param>
+        /// <returns>Составной ключ либо отсутствие идентификатора поставщика.</returns>
+        static string ExternalKey(ConnectionRecord server) =>
+            server.ExternalId == null ? null : server.Server.Scheme + "/" + server.ExternalId;
 
         /// <summary>
         /// Связать только однозначные пары. При нескольких кандидатах решение остаётся за пользователем.

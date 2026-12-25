@@ -18,6 +18,7 @@ internal fun checkSubscriptions() {
     checkRetiredServers(saved, source, plain)
     checkIndependentSources(saved, preview)
     checkSubscriptionSafety()
+    checkAmbiguousAccounts(source)
     checkSubscriptionRemoval(saved)
     println("Subscription formats, updates, limits and failure cases passed")
 }
@@ -211,4 +212,30 @@ private fun checkSubscriptionRemoval(saved: ClientSettings) {
     check(removed.groups.single().paused && removed.rest.paused)
     val changed = saved.removeConnection(chosen.id, saved.connections[1].id)
     check(changed.pools.single().members.single() == changed.activeId)
+}
+
+/** Не приписывать выбор другому аккаунту на том же сервере по порядку или отображаемому имени. */
+private fun checkAmbiguousAccounts(source: SubscriptionRecord) {
+    val first = "hy2://first@node.example:443#First"
+    val second = "hy2://second@node.example:443#Second"
+    val changed = "hy2://new@node.example:443#First"
+    val preview = SubscriptionParser.parse("$first\n$second\n$first")
+    val initial = SubscriptionChange.prepare(ClientSettings(), source, preview, 100).next
+    check(initial.connections.size == 2)
+    val favorite = initial.connections.first().copy(favorite = true)
+    val saved =
+        initial.copy(
+            activeId = favorite.id,
+            connections = listOf(favorite, initial.connections.last()),
+        )
+
+    val ambiguous = SubscriptionParser.parse("$changed\nhy2://another@node.example:443#Second")
+    val reset = SubscriptionChange.prepare(saved, source, ambiguous, 200)
+    check(reset.added == 2 && reset.unresolved.single().id == saved.activeId)
+    check(reset.next.current == null && reset.next.connections.none { it.favorite })
+
+    val unique = SubscriptionParser.parse("$second\n$changed")
+    val update = SubscriptionChange.prepare(saved, source, unique, 200)
+    check(update.added == 0 && update.removed.isEmpty())
+    check(update.next.current?.favorite == true && update.next.current?.server?.password == "new")
 }

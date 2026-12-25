@@ -79,42 +79,11 @@ private fun fromJson(root: JSONObject, item: JSONObject): ImportItem {
     val name = root.text("remarks") ?: item.text("remarks") ?: item.text("name") ?: item.text("tag")
     val country = item.text("country") ?: root.text("country")
     val external = item.text("server_id") ?: root.text("server_id")
-    val stream = item.optJSONObject("streamSettings")
     val tls = item.optJSONObject("tls")
-    val reality = stream?.optJSONObject("realitySettings") ?: tls?.optJSONObject("reality")
-    val tr = item.optJSONObject("transport")
-    val grpc = stream?.optJSONObject("grpcSettings")
-    val obfs = item.optJSONObject("obfs")
-    val fields =
-        mutableMapOf(
-            "type" to (stream.text("network") ?: tr.text("type") ?: item.text("network") ?: "tcp"),
-            "security" to
-                (stream.text("security")
-                    ?: if (reality?.optBoolean("enabled") == true) "reality" else null),
-            "sni" to (reality.text("serverName") ?: tls.text("server_name") ?: item.text("sni")),
-            "pbk" to
-                (reality.text("publicKey")
-                    ?: reality.text("password")
-                    ?: reality.text("public_key")),
-            "sid" to (reality.text("shortId") ?: reality.text("short_id")),
-            "fp" to (reality.text("fingerprint") ?: tls?.optJSONObject("utls").text("fingerprint")),
-            "servicename" to (grpc.text("serviceName") ?: tr.text("service_name")),
-            "mode" to (if (grpc?.optBoolean("multiMode") == true) "multi" else null),
-            "obfs" to obfs.text("type"),
-            "obfs-password" to obfs.text("password"),
-            "insecure" to (tls.text("insecure") ?: item.text("insecure")),
-            "allowinsecure" to reality.text("allowInsecure"),
-        )
+    val fields = transportFields(item, tls)
     if (fields["type"] in setOf("xhttp", "splithttp") || scheme == "xhttp")
         return ImportItem.create(name, country, null, null, SubscriptionParser.XHTTP)
-    if (
-        item.has("detour") ||
-            item.has("server_ports") ||
-            item.optJSONObject("multiplex")?.optBoolean("enabled") == true ||
-            tls?.has("certificate") == true ||
-            tls?.has("certificate_public_key_sha256") == true ||
-            tls?.optJSONObject("ech")?.optBoolean("enabled") == true
-    )
+    if (needsUnsupportedOptions(item, tls))
         return SubscriptionParser.skip(
             "Составное подключение или дополнительные параметры TLS не поддерживаются."
         )
@@ -147,3 +116,39 @@ private fun fromJson(root: JSONObject, item: JSONObject): ImportItem {
         fields,
     )
 }
+
+/** Привести параметры Xray и sing-box к полям общего разбора ссылок. */
+private fun transportFields(item: JSONObject, tls: JSONObject?): MutableMap<String, String?> {
+    val stream = item.optJSONObject("streamSettings")
+    val reality = stream?.optJSONObject("realitySettings") ?: tls?.optJSONObject("reality")
+    val transport = item.optJSONObject("transport")
+    val grpc = stream?.optJSONObject("grpcSettings")
+    val obfs = item.optJSONObject("obfs")
+    return mutableMapOf(
+        "type" to
+            (stream.text("network") ?: transport.text("type") ?: item.text("network") ?: "tcp"),
+        "security" to
+            (stream.text("security")
+                ?: if (reality?.optBoolean("enabled") == true) "reality" else null),
+        "sni" to (reality.text("serverName") ?: tls.text("server_name") ?: item.text("sni")),
+        "pbk" to
+            (reality.text("publicKey") ?: reality.text("password") ?: reality.text("public_key")),
+        "sid" to (reality.text("shortId") ?: reality.text("short_id")),
+        "fp" to (reality.text("fingerprint") ?: tls?.optJSONObject("utls").text("fingerprint")),
+        "servicename" to (grpc.text("serviceName") ?: transport.text("service_name")),
+        "mode" to (if (grpc?.optBoolean("multiMode") == true) "multi" else null),
+        "obfs" to obfs.text("type"),
+        "obfs-password" to obfs.text("password"),
+        "insecure" to (tls.text("insecure") ?: item.text("insecure")),
+        "allowinsecure" to reality.text("allowInsecure"),
+    )
+}
+
+/** Не терять при импорте ограничения поставщика, которые ядро не сможет воспроизвести. */
+private fun needsUnsupportedOptions(item: JSONObject, tls: JSONObject?) =
+    item.has("detour") ||
+        item.has("server_ports") ||
+        item.optJSONObject("multiplex")?.optBoolean("enabled") == true ||
+        tls?.has("certificate") == true ||
+        tls?.has("certificate_public_key_sha256") == true ||
+        tls?.optJSONObject("ech")?.optBoolean("enabled") == true

@@ -36,7 +36,34 @@ internal partial class Runner
         CheckRetiredProfiles(saved, source, plain);
         CheckIndependentSources(saved, preview);
         CheckSubscriptionSafety();
+        CheckAmbiguousAccounts(source);
         CheckDependencyRemoval(saved);
+    }
+
+    /// <summary>
+    /// Исключить перенос выбора на соседнюю учётную запись с тем же адресом.
+    /// </summary>
+    /// <param name="source">Тестовый поставщик с несколькими аккаунтами одного сервера.</param>
+    static void CheckAmbiguousAccounts(SubscriptionRecord source)
+    {
+        const string first = "hy2://first@node.example:443#First";
+        const string second = "hy2://second@node.example:443#Second";
+        const string changed = "hy2://new@node.example:443#First";
+        var preview = SubscriptionParser.Parse(first + "\n" + second + "\n" + first);
+        var saved = new SubscriptionChange(new ClientSettings(), source, preview, 100).Next;
+        Check(saved.Connections.Count == 2, "Remove only identical accounts");
+        saved.ActiveId = saved.Connections[0].Id;
+        saved.Active.Favorite = true;
+
+        var ambiguous = SubscriptionParser.Parse(changed + "\nhy2://another@node.example:443#Second");
+        var reset = new SubscriptionChange(saved, source, ambiguous, 200);
+        Check(reset.Added == 2 && reset.Unresolved.Single().Id == saved.ActiveId && reset.Next.Active == null &&
+            reset.Next.Connections.All(server => !server.Favorite), "Do not infer account identity from display names");
+
+        var unique = SubscriptionParser.Parse(second + "\n" + changed);
+        var update = new SubscriptionChange(saved, source, unique, 200);
+        Check(update.Added == 0 && update.Removed.Length == 0 && update.Next.Active.Favorite &&
+            update.Next.Active.Server.Password == "new", "Exact match leaves one unambiguous account rotation");
     }
 
     /// <summary>
