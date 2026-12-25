@@ -381,12 +381,43 @@ namespace RelativeProxy
         /// <returns>Задача на весь срок работы сеанса.</returns>
         async Task StartSession(ClientSettings snapshot, bool saveLogin)
         {
+            var current = BeginConnection(snapshot, saveLogin);
+            try
+            {
+                await Task.Run(() => RunConnection(current, snapshot));
+            }
+            catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+            {
+                journal.Add(EventId.ElevationCancelled);
+                SetStatus("OFF", "Подключение отменено", "Права не предоставлены. Сеть не менялась.");
+            }
+            catch (Exception error)
+            {
+                journal.Error(error);
+                needsRecovery = connection.RequiresRecovery(error);
+                if (needsRecovery)
+                    SetStatus("RECOVER", "Проверьте блокировку",
+                        "Связь с сетевым процессом потеряна. Для прямого доступа нажмите «Восстановить сеть».");
+                else
+                    SetStatus("ERROR", "Не удалось подключиться", Session.SafeMessage(error));
+            }
+            finally
+            {
+                EndConnection();
+            }
+        }
+
+        /// <summary>
+        /// Создать новый сеанс и показать ожидание прав для запуска туннеля.
+        /// </summary>
+        /// <param name="snapshot">Фиксированные назначения на момент запуска.</param>
+        /// <param name="saveLogin">Сохранить новый вход после подтверждения работоспособности.</param>
+        /// <returns>Инициализированный сеанс для запуска в фоне.</returns>
+        Session BeginConnection(ClientSettings snapshot, bool saveLogin)
+        {
             isBusy = true;
             isDisconnecting = false;
-            checks.Clear();
-            exits.Clear();
-            observed.Clear();
-            capped.Clear();
+            ClearSessionReadings();
             connection.BeginSession();
             runningSettings = snapshot;
             saveLoginOnSuccess = saveLogin;
@@ -396,71 +427,77 @@ namespace RelativeProxy
             current.RequestBrowser(region.Connected);
             RefreshButtons();
             SetStatus("STAGE", "Ожидаем разрешения", "Windows запросит права для TUN и блокировки прямого выхода.");
-            try
-            {
-                void Report(string code, string message)
-                {
-                    if (code == "USAGE")
-                    {
-                        ReceiveTraffic(message);
-                        return;
-                    }
-                    if (code == "NET")
-                    {
-                        journal.AddNetwork(message);
-                        return;
-                    }
-                    Invoke(new Action(() => UpdateSession(code, message)));
-                }
+            return current;
+        }
 
-                await Task.Run(() =>
-                {
-                    var initial = TrafficStorage.Archive.Prepare(snapshot.Limits, DateTime.Today);
-                    trafficUnavailable = initial.Any(seed => seed.Unavailable);
-                    if (trafficUnavailable)
-                        journal.Add(EventId.TrafficUnavailable);
-                    current.Run(snapshot, initial, Report);
-                });
-            }
-            catch (Win32Exception w) when (w.NativeErrorCode == 1223)
+        /// <summary>
+        /// Восстановить расход перед запуском сети в рабочем потоке.
+        /// </summary>
+        /// <param name="current">Сеанс, которому принадлежат счётчики и команды остановки.</param>
+        /// <param name="snapshot">Фиксированные назначения на момент запуска.</param>
+        void RunConnection(Session current, ClientSettings snapshot)
+        {
+            var initial = TrafficStorage.Archive.Prepare(snapshot.Limits, DateTime.Today);
+            trafficUnavailable = initial.Any(seed => seed.Unavailable);
+            if (trafficUnavailable)
+                journal.Add(EventId.TrafficUnavailable);
+            current.Run(snapshot, initial, ReceiveSessionEvent);
+        }
+
+        /// <summary>
+        /// Записать расход и диагностику в фоне, остальные события передать в поток интерфейса.
+        /// </summary>
+        /// <param name="code">Код события сетевого процесса.</param>
+        /// <param name="message">Содержимое проверенного сообщения.</param>
+        void ReceiveSessionEvent(string code, string message)
+        {
+            if (code == "USAGE")
+                ReceiveTraffic(message);
+            else if (code == "NET")
+                journal.AddNetwork(message);
+            else
+                Invoke(new Action(() => UpdateSession(code, message)));
+        }
+
+        /// <summary>
+        /// Сбросить временные результаты проверок, наблюдений и блокировок между подключениями.
+        /// </summary>
+        void ClearSessionReadings()
+        {
+            checks.Clear();
+            exits.Clear();
+            observed.Clear();
+            capped.Clear();
+        }
+
+        /// <summary>
+        /// Завершить публикацию региона, сохранить расход и показать отложенные изменения после отключения.
+        /// </summary>
+        void EndConnection()
+        {
+            session = null;
+            region.SetTunnel(false);
+            runningSettings = null;
+            saveLoginOnSuccess = false;
+            ClearSessionReadings();
+            try { TrafficStorage.Archive.Flush(); }
+            catch { trafficUnavailable = true; }
+
+            isDisconnecting = isBusy = false;
+            if (pendingSettings)
             {
-                journal.Add(EventId.ElevationCancelled);
-                SetStatus("OFF", "Подключение отменено", "Права не предоставлены. Сеть не менялась.");
+                pendingSettings = false;
+                LoadSettings();
             }
-            catch (Exception ex)
-            {
-                journal.Error(ex);
-                needsRecovery = connection.RequiresRecovery(ex);
-                SetStatus(needsRecovery ? "RECOVER" : "ERROR", needsRecovery ? "Проверьте блокировку" : "Не удалось подключиться",
-                    needsRecovery ? "Связь с сетевым процессом потеряна. Для прямого доступа нажмите «Восстановить сеть»." : Session.SafeMessage(ex));
-            }
-            finally
-            {
-                session = null;
-                region.SetTunnel(false);
-                runningSettings = null;
-                saveLoginOnSuccess = false;
-                checks.Clear();
-                exits.Clear();
-                observed.Clear();
-                capped.Clear();
-                try { TrafficStorage.Archive.Flush(); }
-                catch { trafficUnavailable = true; }
-                isDisconnecting = isBusy = false;
-                if (pendingSettings)
-                {
-                    pendingSettings = false;
-                    LoadSettings();
-                }
-                if (page != overview)
-                    Navigate(section, true);
-                else
-                    RefreshButtons();
-                if (exitRequested && !needsRecovery)
-                    Close();
-                else
-                    exitRequested = false;
-            }
+            if (page != overview)
+                Navigate(section, true);
+            else
+                RefreshButtons();
+
+            if (exitRequested && !needsRecovery)
+                Close();
+            else
+                exitRequested = false;
         }
 
         /// <summary>
