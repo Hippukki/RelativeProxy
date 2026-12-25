@@ -143,6 +143,35 @@ internal partial class Runner
             new SessionPlan(other).Index.Match(null, "new.example").Group.Id == "video", "Accepted versus draft");
         Check(Rejected(() => ServiceCatalog.Read("{}")), "Bad catalog");
         CheckFlowEvents();
+        CheckProbeSchedule();
+    }
+
+    /// <summary>
+    /// Большой список одной группы не задерживает другие выходы, включая повторные измерения после сбоя.
+    /// </summary>
+    static void CheckProbeSchedule()
+    {
+        var settings = BusinessPlan();
+        for (int index = 0; index < 512; index++)
+        {
+            string key = "alternative-" + index;
+            settings.Connections.Add(new ConnectionRecord { Id = key, Name = key, Server = settings.Connections[0].Server });
+            settings.Pools[0].Members.Add(key);
+        }
+        var schedule = new ProbeSchedule(new SessionPlan(settings));
+        var active = new[] { "a", "paid", ExitRoute.Direct };
+        var first = schedule.Take(100, 4, Array.Empty<string>(), id => true, id => false).ToArray();
+        Check(active.All(first.Contains), "First batch reaches all groups despite a large video pool");
+        foreach (var id in first)
+            schedule.Complete(id, id != "paid", 100);
+        var retry = schedule.Take(109, 2, active, id => true, id => false).ToArray();
+        Check(retry.Contains("paid") && !retry.Contains("a"), "Failed group retries before walking the large pool");
+        var closed = schedule.Take(121, 6, active, id => id != "paid", id => id == "b").ToArray();
+        Check(closed.Contains("a") && !closed.Contains("paid") && !closed.Contains("b"),
+            "No expired, capped or already running probes");
+        schedule.Forget("paid");
+        Check(schedule.Take(121, 4, active, id => true, id => false).Contains("paid"),
+            "Paid exit is rechecked when the period reopens");
     }
 
     /// <summary>

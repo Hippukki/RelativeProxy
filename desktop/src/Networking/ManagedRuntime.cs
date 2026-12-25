@@ -184,13 +184,8 @@ namespace RelativeProxy
         /// <param name="regions">Получение региона через выходы Chrome при наличии подписки.</param>
         async Task Monitor(Task observer, CancellationToken cancel, BrowserRegions regions)
         {
-            var next = new Dictionary<string, long>();
+            var schedule = new ProbeSchedule(plan);
             var running = new Dictionary<string, Task<ExitReading>>();
-            var outputs = plan.Servers.Keys.ToList();
-            if (plan.Routes.Any(r => r.AllowDirect))
-                outputs.Add(ExitRoute.Direct);
-            foreach (var id in outputs)
-                next[id] = 0;
             bool first = true;
             string last = null;
             var closed = new HashSet<string>();
@@ -208,11 +203,14 @@ namespace RelativeProxy
                 var capped = meter.Blocked(TrafficDates.Local(now));
                 bool changed = first || !capped.SetEquals(closed);
                 // Сначала закрыть общий выход. Проверки и публикация в интерфейсе могут занять время.
-                foreach (string profile in capped.Where(allowed.Contains))
+                bool Permitted(string id) => id == ExitRoute.Direct || !plan.Expired(id, now) && !capped.Contains(id);
+                foreach (string profile in allowed.Where(id => !Permitted(id)).ToArray())
                 {
                     await control.Select("cap-" + profile, ExitRoute.Block, cancel).ConfigureAwait(false);
                     allowed.Remove(profile);
                     readings.Remove(profile);
+                    schedule.Forget(profile);
+                    changed = true;
                 }
                 if (now != lastFlush || changed)
                 {
@@ -232,36 +230,17 @@ namespace RelativeProxy
                 }
                 if (events.Length != 0)
                     report("OBSERVED", Convert.ToBase64String(SettingsCodec.Write(events)));
-                foreach (string id in outputs)
+                foreach (var id in running.Keys.Where(key => running[key].IsCompleted).ToArray())
                 {
-                    bool open = id == ExitRoute.Direct || !plan.Expired(id, now) && !closed.Contains(id);
-                    if (open != allowed.Contains(id))
-                    {
-                        if (id != ExitRoute.Direct)
-                            await control.Select("cap-" + id, open ? "out-" + id : ExitRoute.Block, cancel).ConfigureAwait(false);
-                        if (open)
-                        {
-                            allowed.Add(id);
-                            next[id] = 0;
-                        }
-                        else
-                            allowed.Remove(id);
-                        readings.Remove(id);
-                        changed = true;
-                    }
-                    if (running.TryGetValue(id, out var job) && job.IsCompleted)
-                    {
-                        running.Remove(id);
-                        var value = await job.ConfigureAwait(false);
-                        if (open)
-                        {
-                            readings[id] = value;
-                            next[id] = now + (value.Available ? 20 : 8);
-                            changed = true;
-                            report("READING", id + "|" + value.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
-                                (value.Exit?.Encode() ?? "-"));
-                        }
-                    }
+                    var value = await running[id].ConfigureAwait(false);
+                    running.Remove(id);
+                    if (!allowed.Contains(id))
+                        continue;
+                    readings[id] = value;
+                    schedule.Complete(id, value.Available, now);
+                    changed = true;
+                    report("READING", id + "|" + value.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
+                        (value.Exit?.Encode() ?? "-"));
                 }
                 if (changed)
                 {
@@ -314,9 +293,13 @@ namespace RelativeProxy
                 var packet = regions?.Update(changed, now, selected, readings);
                 if (packet != null)
                     report("BROWSER", packet);
-                foreach (var id in outputs.Where(id => allowed.Contains(id) && !running.ContainsKey(id) && next[id] <= now)
-                    .OrderBy(id => next[id]).Take(Math.Max(0, Concurrency - running.Count)))
+                foreach (var id in schedule.Take(now, Concurrency - running.Count, lastWorking.Values,
+                    Permitted, running.ContainsKey))
+                {
+                    if (allowed.Add(id) && id != ExitRoute.Direct)
+                        await control.Select("cap-" + id, "out-" + id, cancel).ConfigureAwait(false);
                     running[id] = measure(id == ExitRoute.Direct ? id : "cap-" + id, cancel);
+                }
                 if (await threshold.WaitAsync(250, cancel).ConfigureAwait(false))
                     lastFlush = long.MinValue;
             }
