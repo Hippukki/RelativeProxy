@@ -51,7 +51,8 @@ bash test.sh "$PWD/../desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/tests/t
 | [src/subscriptions](../src/subscriptions/) | Получение, разбор и согласование изменений провайдера |
 | [src/traffic](../src/traffic/) | Дневные агрегаты и контроль пакетов |
 | [src/vpn](../src/vpn/) | VpnService, выбор сетевого интерфейса, проверка выхода, определение приложения и плитка быстрых настроек |
-| `tests/Contract.kt` | Тесты модели и протокола обмена |
+| `tests/Contract.kt`, `tests/LocalSocket.kt` | Тесты модели и обмен с тестовым процессом Windows через локальную петлю |
+| `tests/device/EngineTest.kt`, `TestVpn.kt`, `TestQuota.kt` | Отдельный тестовый APK для проверки libbox, событий соединений и остановки платного выхода. В обычные APK не включаются |
 
 ## Зависимости и лицензии
 
