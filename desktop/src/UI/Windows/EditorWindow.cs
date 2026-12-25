@@ -10,7 +10,7 @@ namespace RelativeProxy
     /// <summary>
     /// Редактор с прокручиваемым содержимым и постоянно доступной кнопкой подтверждения.
     /// </summary>
-    internal sealed class EditorWindow : AppWindow
+    internal class EditorWindow : AppWindow
     {
         /// <summary>
         /// Прокручиваемые поля формы.
