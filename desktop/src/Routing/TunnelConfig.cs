@@ -65,15 +65,9 @@ namespace RelativeProxy
             if (!Profile.Allowed(proxyAddress))
                 throw new InvalidDataException("Proxy address");
             plan = plan ?? TrafficPlan.All;
-            var inbound = Obj("type", "tun", "tag", "tun-in", "interface_name", Adapter, "mtu", 1400,
-                "address", new[] { V4 + "/30", V6 + "/126" }, "stack", "gvisor", "auto_route", true,
-                "strict_route", true, "dns_mode", "hijack");
-            var upstream = Obj("type", "http", "tag", ProxyOutbound, "server", proxyAddress.ToString(), "server_port", profile.Port,
-                "username", profile.User, "password", profile.Password, "connect_timeout", "12s");
-            if (profile.Scheme == "https")
-                upstream.Add("tls", Obj("enabled", true, "server_name", profile.Host));
-            var resolver = Obj("type", "https", "tag", "remote", "server", Resolver, "server_port", 443,
-                "path", "/dns-query", "tls", Obj("enabled", true, "server_name", ResolverName), "detour", ProxyOutbound);
+            var inbound = TunInbound();
+            var upstream = HttpOutbound(ProxyOutbound, profile, proxyAddress.ToString());
+            var resolver = ResolverFor("remote", ProxyOutbound);
 
             var outbounds = plan.Split
                 ? new[] { upstream, Obj("type", "direct", "tag", DirectOutbound, "domain_resolver", "remote") }
@@ -81,6 +75,21 @@ namespace RelativeProxy
             return JsonData.Encode(Obj("log", Obj("level", "info", "timestamp", false),
                 "inbounds", new[] { inbound }, "outbounds", outbounds,
                 "dns", BuildDns(resolver, plan), "route", plan.Split ? SplitRoutes(plan) : FullRoutes()));
+        }
+
+        /// <summary>Сформировать вход виртуального сетевого адаптера Windows.</summary>
+        static JsonObject TunInbound() => Obj("type", "tun", "tag", "tun-in", "interface_name", Adapter, "mtu", 1400,
+            "address", new[] { V4 + "/30", V6 + "/126" }, "stack", "gvisor", "auto_route", true,
+            "strict_route", true, "dns_mode", "hijack");
+
+        /// <summary>Сохранить имя для проверки сертификата при подключении к выбранному адресу.</summary>
+        internal static JsonObject HttpOutbound(string tag, Profile profile, string address)
+        {
+            var upstream = Obj("type", "http", "tag", tag, "server", address, "server_port", profile.Port,
+                "username", profile.User, "password", profile.Password, "connect_timeout", "12s");
+            if (profile.Scheme == "https")
+                upstream.Add("tls", Obj("enabled", true, "server_name", profile.Host));
+            return upstream;
         }
 
         /// <summary>

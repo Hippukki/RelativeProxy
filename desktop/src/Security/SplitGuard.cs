@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 
@@ -117,9 +118,13 @@ namespace RelativeProxy
         /// <returns>Набор правил для раздельной маршрутизации.</returns>
         internal static GuardRule[] SplitPolicy(IPAddress ip, int port, ulong luid)
         {
-            var rules = new GuardRule[12];
-            Policy(ip, port).CopyTo(rules, 0);
-            TunnelRules(luid).CopyTo(rules, 10);
+            return ConnectPolicy(Policy(ip, port), luid);
+        }
+
+        /// <summary>Перенести исходные ограничения и доступ к TUN на слой ALE.</summary>
+        internal static GuardRule[] ConnectPolicy(GuardRule[] initial, ulong luid)
+        {
+            var rules = initial.Concat(TunnelRules(luid)).ToArray();
             foreach (var r in rules)
                 r.Layer = r.Layer == Layer4 ? Connect4 : Connect6;
             return rules;
@@ -135,13 +140,24 @@ namespace RelativeProxy
         /// <returns>Сеанс, закрытие которого снимает исключение для ядра.</returns>
         public static IDisposable AllowSplit(ulong luid, IPAddress ip, int port, string engine)
         {
-            var rules = SplitPolicy(ip, port, luid);
+            return AllowEngineWithTunnel(Policy(ip, port), luid, engine);
+        }
+
+        /// <summary>Разрешить физические TCP и UDP только проверенному ядру до закрытия сеанса.</summary>
+        public static IDisposable AllowManaged(ulong luid, string engine) =>
+            AllowEngineWithTunnel(BasePolicy(), luid, engine);
+
+        /// <summary>Заменить полный исходный набор и выдать временное разрешение процессу ядра.</summary>
+        static IDisposable AllowEngineWithTunnel(GuardRule[] initial, ulong luid, string engine)
+        {
+            var rules = ConnectPolicy(initial, luid);
             Transaction(h =>
             {
                 if (!HasLayer(h) || !HasFilter(h, 1, Block) || !HasFilter(h, 2, Block))
                     throw new DisplayError("Блокировка WFP недоступна.", EventId.WfpUnavailable);
-                for (int i = 1; i <= 10; i++)
+                foreach (var original in initial)
                 {
+                    int i = original.Number;
                     if (!HasFilter(h, i))
                         throw new DisplayError("Набор правил WFP изменился.", EventId.WfpUnavailable);
                     var key = Key(i);
@@ -193,13 +209,20 @@ namespace RelativeProxy
         /// <param name="path">Полный путь к сетевому ядру.</param>
         public static void CheckSplit(ulong luid, string path)
         {
+            CheckPolicy(SplitPolicy(IPAddress.Parse("192.0.2.17"), 8443, luid), path);
+            CheckPolicy(ConnectPolicy(BasePolicy(), luid), path);
+        }
+
+        /// <summary>Проверить фильтры без изменения активной политики Windows.</summary>
+        static void CheckPolicy(GuardRule[] rules, string path)
+        {
             var h = Open();
             try
             {
                 Check(FwpmTransactionBegin0(h, 0));
                 try
                 {
-                    Install(h, SplitPolicy(IPAddress.Parse("192.0.2.17"), 8443, luid));
+                    Install(h, rules);
                     EngineRules(h, path);
                 }
                 finally { Check(FwpmTransactionAbort0(h)); }

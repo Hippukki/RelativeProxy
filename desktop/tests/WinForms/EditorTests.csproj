@@ -2,6 +2,7 @@
 <!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
 
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../EngineApi.props" />
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -11,6 +12,9 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Net.Http" />
+    <Compile Include="../../src/Networking/EngineControl.cs" />
+    <Compile Include="../ManagedControl.cs" />
     <EmbeddedResource Include="../../extension/flags.png" LogicalName="RelativeProxy.flags.png" />
     <Compile Include="../../src/UI/Controls/ConnectionStrip.cs" />
     <!-- Редактор использует тестовые диалоги и настройки в памяти. -->

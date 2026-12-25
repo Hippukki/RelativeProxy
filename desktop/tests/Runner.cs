@@ -485,6 +485,26 @@ internal partial class Runner
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--check-guard" && OperatingSystem.IsWindows())
+        {
+            Guard.ValidateLayout();
+            ulong luid = 0;
+            foreach (var adapter in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+                if (Guard.ConvertInterfaceAliasToLuid(adapter.Name, out luid) == 0 && luid != 0)
+                    break;
+            Check(luid != 0, "Test interface");
+            Guard.CheckRules(luid);
+            Guard.CheckSplit(luid, Path.GetFullPath(args[1]));
+            Console.WriteLine("WFP accepted the protected policies. Test transactions rolled back.");
+            return 0;
+        }
+        if (args.Length == 1 && args[0] == "--managed-config")
+        {
+            Console.OpenStandardOutput().Write(TunnelConfig.Managed(DemoServers(), DemoRoutes(false), new EnginePorts()));
+            return 0;
+        }
+        if (args.Length == 2 && args[0] == "--managed-control")
+            return ManagedControl.Run(int.Parse(args[1])).GetAwaiter().GetResult();
         if (args.Length == 1 && args[0] == "--read-network-trace")
             return ReadNetworkTrace();
         if (args.Length > 0 && args[0] == "--emit")
@@ -527,6 +547,7 @@ internal partial class Runner
             return 0;
         }
         CheckRouting();
+        CheckManaged();
         CheckRouteEditor();
         CheckRegion();
         CheckReadings();

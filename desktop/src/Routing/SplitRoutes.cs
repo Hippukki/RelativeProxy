@@ -127,8 +127,10 @@ namespace RelativeProxy
         static void RestoreTlsNames(List<JsonObject> rules, TrafficPlan plan)
         {
             foreach (string host in plan.DomainsByPriority.Where(rule => rule.Proxy).Select(rule => rule.Name))
-                rules.Add(Obj("network", "tcp", "port", 443, "protocol", "tls", "domain", host,
-                    "action", "route-options", "override_address", host));
+                rules.Add(RestoreName(host));
         }
+
+        static JsonObject RestoreName(string host) => Obj("network", "tcp", "port", 443,
+            "protocol", "tls", "domain", host, "action", "route-options", "override_address", host);
     }
 }

@@ -81,7 +81,7 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="host">Адрес без протокола и порта.</param>
         /// <returns>Канонический IP-адрес или домен в ASCII.</returns>
-        static string NormalizeHost(string host)
+        internal static string NormalizeHost(string host)
         {
             host = (host ?? "").Trim();
             if (host.StartsWith("[") && host.EndsWith("]") && host.Contains(":"))

@@ -12,20 +12,21 @@ kotlinc/bin/kotlinc \
     "$root"/src/model/*.kt \
     "$root/src/vpn/Status.kt" \
     "$root/src/pairing/PairClient.kt" \
-    "$root/src/routing/Config.kt" \
+    "$root"/src/routing/*.kt \
     "$root/src/diagnostics/Severity.kt" \
     "$root/src/diagnostics/LogRow.kt" \
     "$root/src/diagnostics/EventJournal.kt" \
     "$root/src/diagnostics/NetworkFlow.kt" \
     "$root/src/diagnostics/EngineEvents.kt" \
     "$root/tests/JournalTests.kt" \
+    "$root/tests/ManagedTests.kt" \
     "$root/tests/Contract.kt" \
     -cp json.jar:zxing.jar -include-runtime -d contract.jar
 
 java -cp contract.jar:json.jar:zxing.jar app.relativeproxy.ContractKt "$@"
 
 if command -v sing-box >/dev/null; then
-    for file in config[0-4].json; do
+    for file in config[0-4].json config-managed.json; do
         sing-box check -c "$file"
     done
 fi

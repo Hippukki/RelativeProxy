@@ -67,7 +67,7 @@ class Tunnel : VpnService() {
     private var server: CommandServer? = null
 
     /** Клиент подписки на статистику. */
-    private var stats: CommandClient? = null
+    private var stats: EngineControl? = null
 
     /** Дескриптор открытого VPN-интерфейса. */
     private var tunnel: ParcelFileDescriptor? = null
@@ -187,7 +187,7 @@ class Tunnel : VpnService() {
             val configuration = config(profile, ip, rules)
             Libbox.checkConfig(configuration)
             journal.info("ConfigChecked")
-            val handler = Platform(this)
+            val handler = Platform(this, ::openInterface, ::networkChanged, ::disconnect)
             platform = handler
             val box = Libbox.newCommandServer(handler, handler)
             server = box
@@ -236,19 +236,10 @@ class Tunnel : VpnService() {
     /** Подписаться на счётчики трафика и журнал ядра. */
     private fun startTrafficMeter() {
         runCatching {
-                val trafficMeter = Meter()
-                val client =
-                    Libbox.newCommandClient(
-                        trafficMeter,
-                        CommandClientOptions().apply {
-                            addCommand(Libbox.CommandStatus)
-                            addCommand(Libbox.CommandLog)
-                            statusInterval = 1_000_000_000L
-                        },
-                    )
-                stats = client
+                val client = EngineControl()
                 client.connect()
-                meter = trafficMeter
+                stats = client
+                meter = client.meter
             }
             .onFailure { journal.error("MeterStartFailed", it) }
     }
@@ -381,8 +372,7 @@ class Tunnel : VpnService() {
     private fun finishVpn(message: String) {
         closing = true
         monitor?.cancel(false)
-        meter?.close()
-        runCatching { stats?.disconnect() }
+        stats?.close()
         runCatching { server?.closeService() }
         runCatching { server?.close() }
         runCatching { platform?.release() }
