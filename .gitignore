@@ -7,6 +7,10 @@
 node_modules/
 desktop/RelativeProxy.exe
 desktop/RelativeProxy.exe.config
+desktop/Google.Protobuf.dll
+desktop/Grpc.*.dll
+desktop/Microsoft.*.dll
+desktop/System.*.dll
 desktop/bridge/RelativeProxy.RegionHost.exe
 desktop/bridge/RelativeProxy.RegionHost.exe.config
 desktop/SHA256SUMS.txt

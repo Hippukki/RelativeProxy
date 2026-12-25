@@ -676,6 +676,9 @@ namespace RelativeProxy
             Transaction(h => Install(h, rules));
         }
 
+        /// <summary>Установить защиту до запуска туннеля с несколькими выходами.</summary>
+        public static void ArmManaged() => Transaction(h => Install(h, BasePolicy()));
+
         /// <summary>
         /// Проверить установку фильтров без фиксации транзакции.
         /// </summary>

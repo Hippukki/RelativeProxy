@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using RelativeProxy;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+
+/// <remarks>Управление несколькими выходами и обмен с локальным тестовым ядром.</remarks>
+internal partial class Runner
+{
+    static Dictionary<string, ServerSpec> DemoServers() => new Dictionary<string, ServerSpec>
+    {
+        ["a"] = new ServerSpec("vless-tcp", "192.0.2.10", 443, "00000000-0000-4000-8000-000000000001",
+            sni: "test.example.org", publicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+            shortId: "0123456789abcdef", fingerprint: "chrome", flow: "xtls-rprx-vision"),
+        ["b"] = new ServerSpec("hysteria2", "192.0.2.11", 443, "demo", sni: "test.example.org"),
+        ["c"] = new ServerSpec("vless-grpc", "grpc.example.org", 443, "00000000-0000-4000-8000-000000000002",
+            sni: "test.example.org", publicKey: "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+            shortId: "01", fingerprint: "chrome", serviceName: "demo"),
+        ["paid"] = new ServerSpec(Sample())
+    };
+
+    static ExitRoute[] DemoRoutes(bool apps) => new[]
+    {
+        new ExitRoute(ExitRoute.Default, Array.Empty<string>(), true),
+        new ExitRoute("video", new[] { "a", "b", "c" }, domains: new[] { "media.test", "live.test" }),
+        new ExitRoute("work", new[] { "paid" }, domains: new[] { "work.test" }),
+        new ExitRoute("shared", new[] { "paid" }, domains: new[] { "other.test" }),
+        new ExitRoute("exception", Array.Empty<string>(), true, new[] { "direct.media.test" }),
+        new ExitRoute("bank", Array.Empty<string>(), true,
+            applications: apps ? new[] { "bank.exe" } : null, alwaysDirect: true)
+    };
+
+    /// <summary>Проверить структуру групп, фильтров и независимых резолверов без настройки системы.</summary>
+    static void CheckManaged()
+    {
+        var ports = new EnginePorts();
+        var servers = DemoServers();
+        using var config = JsonDocument.Parse(TunnelConfig.Managed(servers, DemoRoutes(true), ports));
+        var root = config.RootElement;
+        var api = root.GetProperty("services")[0];
+        Check(api.GetProperty("listen").GetString() == "127.0.0.1" &&
+            ports.Api != ports.Probe && ports.ApiSecret.Length >= 32 && ports.ApiSecret != ports.ProbeSecret,
+            "Private controller and separate probe credential");
+        var outs = root.GetProperty("outbounds").EnumerateArray().ToDictionary(x => x.GetProperty("tag").GetString());
+        Check(outs["via-video"].GetProperty("outbounds").EnumerateArray().Select(v => v.GetString())
+            .SequenceEqual(new[] { "stopped", "cap-a", "cap-b", "cap-c" }), "Video cannot select paid or direct");
+        Check(outs["cap-paid"].GetProperty("default").GetString() == "stopped", "Budget closed on startup");
+        Check(outs["via-default"].GetProperty("default").GetString() == "direct", "Default direct independent");
+        Check(outs["out-c"].GetProperty("transport").GetProperty("type").GetString() == "grpc", "gRPC retained");
+        Check(outs["out-b"].GetProperty("type").GetString() == "hysteria2", "Hysteria2 retained");
+        var resolvers = root.GetProperty("dns").GetProperty("servers").EnumerateArray()
+            .ToDictionary(x => x.GetProperty("tag").GetString());
+        Check(!resolvers["bootstrap"].TryGetProperty("detour", out _), "Independent endpoint DNS");
+        Check(resolvers["dns-video"].GetProperty("detour").GetString() == "via-video", "Scoped video DNS");
+        Check(resolvers["remote"].GetProperty("detour").GetString() == "via-default", "Default DNS follows rest");
+        var rules = root.GetProperty("route").GetProperty("rules").EnumerateArray().ToList();
+        Check(rules.FindIndex(r => r.TryGetProperty("process_path_regex", out _)) <
+            rules.FindIndex(r => r.TryGetProperty("domain_suffix", out _)), "Bank has priority over domain rules");
+        Check(Rejected(() => new ServerSpec("xhttp", "test.example", 443, "demo")), "No conversion of unknown transport");
+        Check(Rejected(() => TunnelConfig.Managed(new Dictionary<string, ServerSpec>(), DemoRoutes(true), ports)),
+            "No unresolved server references at execution");
+        var policy = Guard.ConnectPolicy(Guard.BasePolicy(), 1234);
+        Check(policy.Count(r => !r.Allow) == 2 && policy.All(r => r.Number >= 1 && r.Number <= 12) &&
+            policy.All(r => r.Layer == Guard.Connect4 || r.Layer == Guard.Connect6), "WFP protection and recovery range");
+        Check(!policy.Any(r => r.Conditions.Any(c => c.Field == Guard.Peer)), "No endpoint exceptions for other processes");
+    }
+}

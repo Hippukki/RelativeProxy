@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace RelativeProxy
+{
+    /// <summary>Результат разрешения ссылок в маршруте перед сборкой конфигурации ядра.</summary>
+    internal sealed class ExitRoute
+    {
+        public const string Default = "default";
+        public const string Direct = "direct";
+        public const string Block = "stopped";
+        public readonly string Id;
+        public readonly string[] Servers;
+        public readonly bool AllowDirect;
+        public readonly bool AlwaysDirect;
+        public readonly string[] Domains;
+        public readonly string[] Applications;
+        public string Tag => "via-" + Id;
+        public bool DirectOnly => AllowDirect && Servers.Length == 0;
+
+        /// <summary>Ограничить метки внутренними идентификаторами, исключая имена и адреса профилей.</summary>
+        public static string Token(string id)
+        {
+            if (!Regex.IsMatch(id ?? "", @"\A[a-z0-9_-]{1,64}\z"))
+                throw new InvalidDataException("Route id");
+            return id;
+        }
+
+        /// <summary>Сохранить разрешённые выходы и нормализованные условия одного маршрута.</summary>
+        public ExitRoute(string id, IEnumerable<string> servers, bool allowDirect = false,
+            IEnumerable<string> domains = null, IEnumerable<string> applications = null, bool alwaysDirect = false)
+        {
+            Id = Token(id);
+            Servers = servers.Select(Token).Distinct().ToArray();
+            AllowDirect = allowDirect;
+            AlwaysDirect = alwaysDirect;
+            Domains = (domains ?? Array.Empty<string>()).Select(RouteEntry.Domain).Distinct().ToArray();
+            Applications = (applications ?? Array.Empty<string>()).Select(RouteEntry.AppName).Distinct().ToArray();
+            if ((alwaysDirect && (!DirectOnly || Domains.Length != 0)) ||
+                (Id == Default && (Applications.Length != 0 || Domains.Length != 0 || alwaysDirect)))
+                throw new InvalidDataException("Route");
+        }
+    }
+}

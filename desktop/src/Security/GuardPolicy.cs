@@ -61,13 +61,23 @@ namespace RelativeProxy
                 MatchField(Peer, isIPv4 ? U32 : Array16, ipv4Address), MatchField(Protocol, U8, 6), MatchField(RemotePort, U16, (ushort)port));
             if (!isIPv4)
                 upstream.Indirect = addressBytes;
+            var rules = new System.Collections.Generic.List<GuardRule>(BasePolicy());
+            rules.Insert(4, upstream);
+            return rules.ToArray();
+        }
+
+        /// <summary>
+        /// Закрыть обе сети без общесистемных разрешений для адресов подписки.
+        /// Номер 5 зарезервирован для проверки единственного HTTP-прокси прежнего клиента.
+        /// </summary>
+        internal static GuardRule[] BasePolicy()
+        {
             return new[]
             {
                 CreateRule(1, Layer4, "Block physical IPv4"),
                 CreateRule(2, Layer6, "Block physical IPv6"),
                 CreateRule(3, Layer4, "Local loopback", MatchField(Flags, U32, 1, FlagsAll)),
                 CreateRule(4, Layer6, "Local loopback", MatchField(Flags, U32, 1, FlagsAll)),
-                upstream,
                 CreateRule(6, Layer4, "DHCPv4",
                     MatchField(Protocol, U8, 17), MatchField(LocalPort, U16, 68), MatchField(RemotePort, U16, 67)),
                 CreateRule(7, Layer6, "DHCPv6",

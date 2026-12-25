@@ -274,8 +274,13 @@ namespace RelativeProxy
         /// Проверить окно журнала и редактор с настройками в памяти.
         /// </summary>
         [STAThread]
-        public static void Main()
+        public static void Main(string[] args)
         {
+            if (args.Length == 2 && args[0] == "--managed-control")
+            {
+                ManagedControl.Run(int.Parse(args[1])).GetAwaiter().GetResult();
+                return;
+            }
             Application.EnableVisualStyles();
             CheckConnectionStrip();
             CheckJournalWindow();

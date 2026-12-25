@@ -2,6 +2,7 @@
 <!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
 
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../EngineApi.props" />
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -9,6 +10,11 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../src/Networking/EngineControl.cs" />
+    <Compile Include="../src/Networking/EnginePorts.cs" />
+    <Compile Include="../src/Routing/ManagedConfig.cs" />
+    <Compile Include="../src/Routing/ExitRoute.cs" />
+    <Compile Include="../src/Models/ServerSpec.cs" />
     <Compile Include="../src/Routing/TrafficPlan.cs" />
     <Compile Include="../src/Routing/RouteEntry.cs" />
     <Compile Include="../src/Storage/TrafficPlanCodec.cs" />
@@ -55,6 +61,8 @@
     <Compile Include="../src/Chrome/RegionWire.cs" />
     <Compile Include="../src/Models/ProfileSlot.cs" />
     <Compile Include="Routing.cs" />
+    <Compile Include="ManagedTests.cs" />
+    <Compile Include="ManagedControl.cs" />
     <Compile Include="Runner.cs" />
   </ItemGroup>
 </Project>
