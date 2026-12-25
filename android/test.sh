@@ -20,6 +20,7 @@ kotlinc/bin/kotlinc \
     "$root/src/diagnostics/EngineEvents.kt" \
     "$root/tests/JournalTests.kt" \
     "$root/tests/ManagedTests.kt" \
+    "$root/tests/SettingsTests.kt" \
     "$root/tests/Contract.kt" \
     -cp json.jar:zxing.jar -include-runtime -d contract.jar
 

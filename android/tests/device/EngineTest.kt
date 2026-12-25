@@ -62,6 +62,7 @@ class TestVpn : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         thread {
             try {
+                checkVaultMigration(applicationContext)
                 checkNative(intent?.getStringExtra("local"))
                 Log.i("RPCheck", "PASS")
             } catch (e: Throwable) {

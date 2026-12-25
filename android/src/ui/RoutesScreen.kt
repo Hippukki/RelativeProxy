@@ -22,7 +22,7 @@ internal fun Main.renderRoutes(body: LinearLayout) =
                     AlertDialog.Builder(this@renderRoutes).setTitle("Остальной трафик").setItems(
                         arrayOf("Через прокси", "Напрямую")
                     ) { _, i ->
-                        save(data.copy(rules = plan.copy(defaultProxy = i == 0)))
+                        save(data.withRules(plan.copy(defaultProxy = i == 0)))
                     }
                 )
         }
@@ -72,7 +72,7 @@ private fun Main.showRuleActions(title: String, entry: Rule) {
         AlertDialog.Builder(this).setTitle(title).setItems(actions.toTypedArray()) { _, action ->
             when (action) {
                 0 -> changeRule(entry.copy(proxy = !entry.proxy))
-                1 -> save(data.copy(rules = plan.copy(items = plan.items - entry)))
+                1 -> save(data.withRules(plan.copy(items = plan.items - entry)))
                 else -> selectApplication(entry.proxy, entry)
             }
         }
@@ -93,7 +93,7 @@ private fun Main.changeRule(rule: Rule, previous: Rule? = null) {
             say("Можно сохранить до ${Rules.LIMIT} правил.")
             return
         }
-    val next = data.copy(rules = change.rules)
+    val next = data.withRules(change.rules)
     if (change.changesRoute) confirm("Изменить маршрут?", rule.name, "Перенести") { save(next) }
     else save(next)
 }

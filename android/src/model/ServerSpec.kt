@@ -142,6 +142,39 @@ internal data class ServerSpec(
         return out
     }
 
+    /** Подготовить реквизиты для шифрования в локальном хранилище. */
+    fun json() =
+        obj("scheme" to scheme, "host" to host, "port" to port, "password" to password)
+            .put("username", username)
+            .put("sni", sni)
+            .put("publicKey", publicKey)
+            .put("shortId", shortId)
+            .put("fingerprint", fingerprint)
+            .put("flow", flow)
+            .put("serviceName", serviceName)
+            .put("obfsPassword", obfsPassword)
+
+    companion object {
+        /** Разобрать только известные параметры одним и тем же конструктором. */
+        fun read(j: JSONObject) =
+            with(j) {
+                ServerSpec(
+                    str("scheme"),
+                    server(str("host")),
+                    get("port") as Int,
+                    str("password"),
+                    nullableText("username"),
+                    nullableText("sni")?.let(::server),
+                    nullableText("publicKey"),
+                    nullableText("shortId"),
+                    nullableText("fingerprint"),
+                    nullableText("flow"),
+                    nullableText("serviceName"),
+                    nullableText("obfsPassword"),
+                )
+            }
+    }
+
     /** Вернуть только тип подключения для безопасного отображения. */
     override fun toString() = description
 }

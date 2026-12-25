@@ -26,7 +26,7 @@ def main():
             shutil.copy2(android / name, checkout / name)
         tests = checkout / "src/device"
         tests.mkdir()
-        for path in (here / "EngineTest.kt", here.parent / "ManagedTests.kt"):
+        for path in (*here.glob("*.kt"), here.parent / "ManagedTests.kt"):
             shutil.copyfile(path, tests / path.name)
         manifest = (android / "AndroidManifest.xml").read_text(encoding="utf-8")
         extra = """
