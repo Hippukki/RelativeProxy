@@ -13,57 +13,123 @@ import java.util.Date
  *
  * @param sample Начальная группа для примера, если проверка открыта из её строки.
  */
-internal fun Main.verifyRoute(sample: RouteGroup? = null) {
-    val snapshot = applied
-    val plan = SessionPlan(snapshot)
-    val first = sample?.items?.firstOrNull()
-    val address =
+internal fun Main.verifyRoute(sample: RouteGroup? = null) = RouteInspector(this, sample).show()
+
+/**
+ * Прогноз по правилам действующей сессии и последний ответ для того же сайта и приложения.
+ *
+ * @param sample Группа, из которой открыли проверку.
+ * @property screen Владелец защищённого диалога.
+ */
+private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
+    /** Снимок действующих назначений, включая исключения системного VPN. */
+    private val snapshot = screen.applied
+
+    /** Индекс приоритетов и разрешённых выходов. */
+    private val plan = SessionPlan(snapshot)
+
+    /** Прокручиваемые поля и результаты проверки. */
+    private val body =
+        screen.column().apply { setPadding(screen.dp(20), 0, screen.dp(20), screen.dp(10)) }
+
+    /** Идентификатор приложения или отсутствие фильтра. */
+    private var app = sample?.items?.firstOrNull()?.takeIf { it.kind == "android" }?.name
+
+    /** Сайт или адрес доставки для поиска по правилам. */
+    private val host =
+        body.field(
+            "Сайт или адрес доставки",
+            "Например, r1.googlevideo.com",
+            initialDomain(sample?.items?.firstOrNull()),
+            2048,
+        )
+
+    /** Выбор приложения для проверки приоритета исключений. */
+    private val choose = body.add(screen.button("") { chooseApp() }, top = 8)
+
+    init {
+        body.note("Достаточно одного поля. Введённый сайт не открывается.")
+        body.section("Прогноз по правилам")
+    }
+
+    /** Название группы и прогнозируемый выход. */
+    private val output = body.add(screen.label("", 16, Mint, true), top = 7)
+
+    /** Причина совпадения и разрешённые альтернативы. */
+    private val reason = body.add(screen.label("", 14, Soft), top = 7)
+
+    /** Возможный расход пакета на файл. */
+    private val estimate = body.add(screen.label("", 14, Text), top = 7)
+
+    /** Последний фактический ответ с теми же условиями. */
+    private val observed =
+        body.run {
+            section("Последний ответ в этой сессии")
+            add(screen.label("Нет данных", 14, Soft), top = 6)
+        }
+
+    /** Окно текущей проверки. */
+    private lateinit var dialog: AlertDialog
+
+    /** Вернуть первый известный адрес группы, если он ещё есть в действующем каталоге. */
+    private fun initialDomain(first: RouteMember?): String =
         when (first?.kind) {
             "service" ->
                 runCatching {
                         ServiceCatalog.read(snapshot.catalog).get(first.name).domains.firstOrNull()
                     }
                     .getOrNull()
+                    .orEmpty()
             "domain" -> first.name
-            else -> null
+            else -> ""
         }
-    val body = column()
-    body.setPadding(dp(20), 0, dp(20), dp(10))
-    val host =
-        body.field(
-            "Сайт или адрес доставки",
-            "Например, r1.googlevideo.com",
-            address.orEmpty(),
-            2048,
+
+    /** Открыть прогноз и обновлять его при вводе без обращения к сайту. */
+    fun show() {
+        body.note(
+            "Собственный DNS, скрытое имя сервера и повторное использование соединения могут мешать распознаванию. " +
+                "Расчёт на файл исключает служебный расход."
         )
-    var app = first?.takeIf { it.kind == "android" }?.name
-    val choose = body.add(button("") {}, top = 8)
-    body.note("Достаточно одного поля. Введённый сайт не открывается.")
-    body.section("Прогноз по правилам")
-    val output = body.add(label("", 16, Mint, true), top = 7)
-    val reason = body.add(label("", 14, Soft), top = 7)
-    val estimate = body.add(label("", 14, Text), top = 7)
-    body.section("Последний ответ в этой сессии")
-    val observed = body.add(label("Нет данных", 14, Soft), top = 6)
-    body.note(
-        "Собственный DNS, скрытое имя сервера и повторное использование соединения могут мешать распознаванию. Расчёт на файл исключает служебный расход."
-    )
-    val dialog =
-        secureDialog(
-            AlertDialog.Builder(this)
-                .setTitle("Проверить маршрут")
-                .setView(ScrollView(this).apply { addView(body) })
-                .setNegativeButton("Закрыть", null)
-                .setPositiveButton("Изменить правило", null)
-        )
-    val edit = dialog.getButton(-1)
-    fun check() {
+        dialog =
+            screen.secureDialog(
+                AlertDialog.Builder(screen)
+                    .setTitle("Проверить маршрут")
+                    .setView(ScrollView(screen).apply { addView(body) })
+                    .setNegativeButton("Закрыть", null)
+                    .setPositiveButton("Изменить правило", null)
+            )
+        host.watchText { check() }
+        check()
+    }
+
+    /** Снять фильтр или выбрать пакет по видимому имени приложения. */
+    private fun chooseApp() {
+        val available =
+            listOf("" to "Без приложения") +
+                screen.installed.entries
+                    .sortedBy { it.value.lowercase() }
+                    .map { it.key to (it.value + "\n" + it.key) }
+        screen.pick("Приложение", available, listOf(app.orEmpty()), true) { answer ->
+            app = answer.single().ifEmpty { null }
+            check()
+        }
+    }
+
+    /** Очистить прошлый результат перед проверкой введённого домена или приложения. */
+    private fun check() {
+        val edit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         edit.isEnabled = false
-        choose.text = app?.let { installed[it] ?: it } ?: "Выбрать приложение"
+        edit.setOnClickListener(null)
+        choose.text = app?.let { screen.installed[it] ?: it } ?: "Выбрать приложение"
         val value = host.text.toString().trim()
         reason.text = ""
         estimate.text = ""
         observed.text = "Нет подходящих наблюдений."
+        output.setTextColor(Mint)
+        if (screen.applied.revision != snapshot.revision) {
+            output.text = "Назначения изменились. Откройте проверку заново."
+            return
+        }
         if (app == null && value.isEmpty()) {
             output.text = "Укажите домен или приложение."
             return
@@ -75,73 +141,87 @@ internal fun Main.verifyRoute(sample: RouteGroup? = null) {
                 output.text = "Проверьте домен."
                 return
             }
+
+        val state = Tunnel.state
         if (app in snapshot.excludedApps) {
-            output.text = "Вне системного VPN"
-            reason.text = "Приложение исключено из VPN. " + Tunnel.state.exclusionNotice()
-            output.setTextColor(if (Tunnel.state.lockdown == true) Rose else Mint)
-            estimate.text = "Расход вне VPN не учитывается."
-            observed.text = "Исключённые приложения не наблюдаются."
+            showExcluded(state)
             return
         }
-        val state = Tunnel.state
         val match = plan.index.match(app, site)
+        showForecast(match, state)
+        showObservation(site)
+        edit.isEnabled =
+            (!snapshot.single || match.group.alwaysDirect) &&
+                snapshot.revision == screen.editing.revision
+        edit.setOnClickListener { editRule(match.group) }
+    }
+
+    /** Исключение действует раньше правил. Расход и ответы такого приложения не видны. */
+    private fun showExcluded(state: Status) {
+        output.text = "Вне системного VPN"
+        reason.text = "Приложение исключено из VPN. " + state.exclusionNotice()
+        output.setTextColor(if (state.lockdown == true) Rose else Mint)
+        estimate.text = "Расход вне VPN не учитывается."
+        observed.text = "Исключённые приложения не наблюдаются."
+    }
+
+    /** Применить последние измерения и лимиты к тому же правилу, что использует активный VPN. */
+    private fun predict(route: ExitRoute, state: Status) =
+        plan.choose(
+            route,
+            if (state.running) state.checks.mapValues { it.value.milliseconds } else null,
+            state.selections[route.id],
+            if (state.running) state.capped else Vault.traffic(screen).closed(snapshot),
+            System.currentTimeMillis() / 1000,
+            if (state.running) state.checks.mapValues { it.value.country } else null,
+        )
+
+    /** Объяснить выбор сервера, допустимые замены и оценку трафика. */
+    private fun showForecast(match: RuleMatch, state: Status) {
         val route = plan.routes.single { it.id == match.group.id }
-        val decision =
-            plan.choose(
-                route,
-                if (state.running) state.checks.mapValues { it.value.milliseconds } else null,
-                state.selections[route.id],
-                if (state.running) state.capped else Vault.traffic(this).closed(snapshot),
-                System.currentTimeMillis() / 1000,
-                if (state.running) state.checks.mapValues { it.value.country } else null,
-            )
+        val decision = predict(route, state)
         val id = decision.selected
         val multi = !state.running && decision.alternatives.isNotEmpty()
         val country = state.checks[id]?.country?.let { Status(countryCode = it).countryWithFlag }
         val title = if (multi) snapshot.target(match.group) else plan.describe(id)
         output.text = match.group.name + " → " + title + (country?.let { " · " + it } ?: "")
         output.setTextColor(if (id == ExitRoute.BLOCK) Rose else Mint)
-        reason.text =
-            match.reason() +
-                " " +
-                decision.reason +
-                (if (decision.alternatives.isEmpty()) ""
-                else
+        reason.text = buildString {
+            append(match.reason() + " " + decision.reason)
+            if (decision.alternatives.isNotEmpty())
+                append(
                     "\nДругие разрешённые выходы · " +
-                        decision.alternatives.joinToString { plan.describe(it) }) +
-                if (state.running) " " else "\nТуннель отключён. Это прогноз после подключения."
+                        decision.alternatives.joinToString { plan.describe(it) }
+                )
+            if (!state.running) append("\nТуннель отключён. Это прогноз после подключения.")
+        }
+        val mixed =
+            multi && route.servers.map { plan.servers.getValue(it).isProxy }.distinct().size > 1
         estimate.text =
-            if (
-                multi && route.servers.map { plan.servers.getValue(it).isProxy }.distinct().size > 1
-            )
+            if (mixed)
                 "Расход на файл 1 ГБ составит 0 или около 1 ГБ в зависимости от выбранного выхода."
             else plan.estimate(id)
-        Tunnel.tracker?.last(site, app)?.let { record ->
-            observed.text =
-                DateFormat.getDateTimeInstance().format(Date(record.time * 1000)) +
-                    " · " +
-                    (plan.groups.find { it.id == record.group }?.name ?: "Прежняя группа") +
-                    " → " +
-                    plan.describe(record.exit)
-        }
-        edit.isEnabled =
-            (!snapshot.single || match.group.alwaysDirect) && snapshot.revision == editing.revision
-        edit.setOnClickListener {
-            dialog.dismiss()
-            editGroup(match.group)
-        }
     }
-    choose.setOnClickListener {
-        val available =
-            listOf("" to "Без приложения") +
-                installed.entries
-                    .sortedBy { it.value.lowercase() }
-                    .map { it.key to (it.value + "\n" + it.key) }
-        pick("Приложение", available, listOf(app.orEmpty()), true) { answer ->
-            app = answer.single().ifEmpty { null }
+
+    /** Найти ответ, совпадающий со всеми указанными условиями. */
+    private fun showObservation(site: String?) {
+        val record = Tunnel.tracker?.last(site, app) ?: return
+        val time = DateFormat.getDateTimeInstance().format(Date(record.time * 1000))
+        val group = plan.groupsById[record.group]?.name ?: "Прежняя группа"
+        observed.text = time + " · " + group + " → " + plan.describe(record.exit)
+    }
+
+    /** Отказаться от редактирования по устаревшей ревизии, даже если просмотр ещё открыт. */
+    private fun editRule(group: RouteGroup) {
+        if (
+            snapshot.revision != screen.editing.revision ||
+                snapshot.revision != screen.applied.revision
+        ) {
             check()
+            screen.say("Настройки изменились. Откройте проверку заново.")
+            return
         }
+        dialog.dismiss()
+        screen.editGroup(group)
     }
-    host.watchText { check() }
-    check()
 }
