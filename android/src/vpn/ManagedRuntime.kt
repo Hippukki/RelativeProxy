@@ -3,6 +3,7 @@
 
 package app.relativeproxy
 
+import java.time.LocalDate
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -22,8 +23,11 @@ internal class ManagedRuntime(
     private val traffic: TrafficMeter,
     private val measure: (String) -> ExitReading = { tag -> ExitReading.measure(probe, tag) },
 ) : AutoCloseable {
+    /** Число одновременных измерений и размер пула исполнителей. */
+    private val concurrency = 4
+
     /** Фоновые измерения с ограниченной параллельностью. */
-    private val executor = Executors.newFixedThreadPool(4)
+    private val executor = Executors.newFixedThreadPool(concurrency)
 
     /** Результаты текущей сети, независимые от порядка ответов. */
     private val readings = mutableMapOf<String, ExitReading>()
@@ -91,60 +95,99 @@ internal class ManagedRuntime(
         readings.clear()
     }
 
-    /** Проверить состояние выходов и опубликовать только фактический выбор ядра. */
-    fun tick(today: java.time.LocalDate = java.time.LocalDate.now()): Status {
+    /**
+     * Закрыть запрещённые выходы до обработки результатов проб и применения новых назначений.
+     *
+     * @param today Местная дата для начала нового расчётного периода.
+     * @return Состояние после подтверждения маршрутов ядром.
+     */
+    fun tick(today: LocalDate = LocalDate.now()): Status {
         val now = System.currentTimeMillis() / 1000
-        val capped = traffic.blocked(today).toMutableSet()
-        if (accountingUnavailable)
-            capped.addAll(plan.settings.limits.filter { it.stop }.map { it.profile })
+        val capped = blockedProfiles(today)
         fun permitted(id: String) =
             id == ExitRoute.DIRECT || !plan.expired(id, now) && id !in capped
-        for (id in allowed.filterNot(::permitted)) {
-            control.select("cap-$id", ExitRoute.BLOCK)
+
+        closeDenied(::permitted)
+        collectReadings(now)
+        val state = updateRoutes(now, capped)
+        startProbes(now, ::permitted)
+        return state
+    }
+
+    /** Применить стоп-лимиты и при невозможности сохранить расход. */
+    private fun blockedProfiles(today: LocalDate): Set<String> {
+        val capped = traffic.blocked(today).toMutableSet()
+        if (accountingUnavailable)
+            plan.settings.limits.filter { it.stop }.mapTo(capped) { it.profile }
+        return capped
+    }
+
+    /** Отозвать разрешение сразу у всех групп и отменить пробы закрытых выходов. */
+    private fun closeDenied(permitted: (String) -> Boolean) {
+        for (id in allowed.filterNot(permitted)) {
+            control.select(ExitRoute.selectionTag(id), ExitRoute.BLOCK)
             allowed.remove(id)
             readings.remove(id)
             schedule.forget(id)
             jobs.remove(id)?.cancel(true)
         }
+    }
+
+    /** Учесть только завершённые проверки, не задерживая остальные группы. */
+    private fun collectReadings(now: Long) {
         for (id in jobs.filterValues { it.isDone }.keys) {
             val result = jobs.remove(id)?.get() ?: continue
             if (id !in allowed) continue
             readings[id] = result
             schedule.complete(id, result.available, now)
         }
+    }
+
+    /** Запустить разрешённые проверки в пределах числа свободных исполнителей. */
+    private fun startProbes(now: Long, permitted: (String) -> Boolean) {
+        val capacity = concurrency - jobs.size
+        for (id in schedule.take(now, capacity, lastWorking.values, permitted, jobs::containsKey)) {
+            val tag = ExitRoute.selectionTag(id)
+            if (allowed.add(id) && id != ExitRoute.DIRECT)
+                control.select(tag, ExitRoute.OUTBOUND_PREFIX + id)
+            jobs[id] = executor.submit<ExitReading> { measure(tag) }
+        }
+    }
+
+    /** Применить назначения по одному снимку задержек и подтверждённых стран. */
+    private fun updateRoutes(now: Long, capped: Set<String>): Status {
         val latency = readings.mapValues { it.value.milliseconds }
         val countries = readings.mapValues { it.value.country }
         var checking = false
         val failed = mutableListOf<String>()
-        for (r in plan.routes) {
-            val decision = plan.choose(r, latency, lastWorking[r.id], capped, now, countries)
+        val direct = readings[ExitRoute.DIRECT]
+        for (route in plan.routes) {
+            val decision =
+                plan.choose(route, latency, lastWorking[route.id], capped, now, countries)
             val chosen = decision.selected
-            val name = plan.groups.single { it.id == r.id }.name
-            if (decision.pending || chosen == ExitRoute.DIRECT && chosen !in readings)
-                checking = true
-            else if (
-                chosen == ExitRoute.BLOCK ||
-                    chosen == ExitRoute.DIRECT && readings[chosen]?.available == false
-            )
-                failed += name
-            if (selected[r.id] != chosen) {
-                val target =
-                    if (chosen == ExitRoute.DIRECT || chosen == ExitRoute.BLOCK) chosen
-                    else "cap-$chosen"
-                control.select(r.tag, target)
-                if (chosen != ExitRoute.BLOCK) lastWorking[r.id] = chosen
-                selected[r.id] = chosen
+            val name = plan.groupsById.getValue(route.id).name
+            applyRoute(route, chosen)
+            publishDecision(route.id, name, decision)
+            when {
+                decision.pending -> checking = true
+                chosen == ExitRoute.BLOCK -> failed += name
+                chosen == ExitRoute.DIRECT && direct == null -> checking = true
+                chosen == ExitRoute.DIRECT && direct?.available == false -> failed += name
             }
-            publishDecision(r.id, name, decision)
         }
-        for (id in
-            schedule.take(now, 4 - jobs.size, lastWorking.values, ::permitted, jobs::containsKey)) {
-            if (allowed.add(id) && id != ExitRoute.DIRECT) control.select("cap-$id", "out-$id")
-            jobs[id] =
-                executor.submit<ExitReading> {
-                    measure(if (id == ExitRoute.DIRECT) id else "cap-$id")
-                }
-        }
+        return status(failed, checking, capped)
+    }
+
+    /** Запомнить смену выхода только после ответа ядра. */
+    private fun applyRoute(route: ExitRoute, chosen: String) {
+        if (selected[route.id] == chosen) return
+        control.select(route.tag, ExitRoute.selectionTag(chosen))
+        if (chosen != ExitRoute.BLOCK) lastWorking[route.id] = chosen
+        selected[route.id] = chosen
+    }
+
+    /** Показать общий IP только при совпадении выходов. Отказ важнее первичной проверки. */
+    private fun status(failed: List<String>, checking: Boolean, capped: Set<String>): Status {
         val current = readings[selected.values.distinct().singleOrNull()]
         val title =
             when {
@@ -171,6 +214,6 @@ internal class ManagedRuntime(
     override fun close() {
         resetNetwork()
         executor.shutdownNow()
-        for (r in plan.routes) runCatching { control.select(r.tag, ExitRoute.BLOCK) }
+        for (route in plan.routes) runCatching { control.select(route.tag, ExitRoute.BLOCK) }
     }
 }
