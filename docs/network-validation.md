@@ -18,6 +18,7 @@
 
 ~~~powershell
 python desktop/tests/managed_loopback.py desktop/engine/sing-box.exe --net48
+python desktop/tests/site_loopback.py desktop/engine/sing-box.exe
 python desktop/tests/transport_loopback.py desktop/engine/sing-box.exe
 ~~~
 
@@ -25,6 +26,10 @@ python desktop/tests/transport_loopback.py desktop/engine/sing-box.exe
 
 Уберите `--net48` для запуска управляющего клиента на .NET 10. После JVM-тестов можно передать `--android-configs android/.cache` для второго прохода с конфигурацией Android. Это проверяет генератор, но не нативный модуль телефона.
 
-Вторая проверка использует локальные входы VLESS TCP REALITY, VLESS gRPC REALITY и Hysteria2, временные ключи и сертификат. Для каждого транспорта сверяется маркер, вернувшийся от конечного сервера. Для проверки реального libbox на Android смотрите [инструкцию эмулятора](../android/tests/device/README.md).
+Стенд `site_loopback.py` принимает запросы на локальных HTTPS-серверах. Проверяется путь страницы YouTube, обложки и фрагментов видео, включая перемотку, отдельный прямой выход для эфира и WebSocket-чата Twitch и только рабочий выход для HTTPS-запросов диалога и отправки тестового сообщения. Проверка повторяется с новыми соединениями. После JVM-тестов добавьте `--android-configs android/.cache` для проверки маршрутов обеих платформ. Ключи и сертификаты создаются на один запуск. Имя сайта служит для выбора маршрута, его серверы и аккаунты не используются.
+
+При наличии проверенного ядра по пути `desktop/engine/sing-box.exe` можно отдельно запустить `dotnet run --project desktop/tests/Client/ClientTests.csproj -c Release -- --probe`. В этом режиме настоящий клиент .NET Framework проверяет внешний адрес через локальный вход ядра без TUN и WFP. Будет обращение к службе Cloudflare. Адрес не печатается.
+
+Стенд `transport_loopback.py` использует локальные входы VLESS TCP REALITY, VLESS gRPC REALITY и Hysteria2, временные ключи и сертификат. Для каждого транспорта сверяется маркер, вернувшийся от конечного сервера. Для проверки реального libbox на Android смотрите [инструкцию эмулятора](../android/tests/device/README.md).
 
 В Windows Actions дополнительно проверяется приём политик WFP с откатом транзакций. Это не меняет системные маршруты. Аварийное завершение, исчезновение TUN, сон и ручное восстановление при реальной фильтрации требуют отдельной Windows-машины с локальным доступом.

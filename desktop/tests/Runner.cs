@@ -485,9 +485,9 @@ internal partial class Runner
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "--business-config")
+        if (args.Length == 1 && (args[0] == "--business-config" || args[0] == "--site-config"))
         {
-            var live = new SessionPlan(BusinessPlan());
+            var live = new SessionPlan(args[0] == "--site-config" ? SitePlan() : BusinessPlan());
             Console.OpenStandardOutput().Write(TunnelConfig.Managed(live.Servers, live.Routes, new EnginePorts()));
             return 0;
         }

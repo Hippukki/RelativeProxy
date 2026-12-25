@@ -50,6 +50,23 @@ internal partial class Runner
     }
 
     /// <summary>
+    /// Перенести Twitch в прямую группу, оставив доставку YouTube и запросы рабочего профиля раздельными.
+    /// </summary>
+    /// <returns>Назначения для локальной проверки страниц, прямого эфира и чата.</returns>
+    static ClientSettings SitePlan()
+    {
+        var settings = BusinessPlan();
+        var video = settings.Groups.Single(group => group.Id == "video");
+        video.Items.RemoveAll(member => member.Kind == "service" && member.Name == "twitch");
+        settings.Groups.Add(new RouteGroup
+        {
+            Id = "live", Name = "Эфир", Target = "direct",
+            Items = { new RouteMember("service", "twitch") }
+        });
+        return settings;
+    }
+
+    /// <summary>
     /// Подтвердить границы каталога, выбор по задержке, разрешённые замены и явную остановку.
     /// </summary>
     static void CheckGroups()

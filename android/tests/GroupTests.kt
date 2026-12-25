@@ -72,6 +72,13 @@ internal fun checkGroups() {
             groups = listOf(video, work, bank, special),
             rest = RouteGroup.rest(false),
         )
+    val splitVideo = video.copy(items = video.items.filterNot { it.name == "twitch" })
+    val live = RouteGroup("Эфир", listOf(RouteMember("service", "twitch")), "live", "direct")
+    val sites = SessionPlan(data.copy(groups = listOf(splitVideo, work, bank, special, live)))
+    File("config-sites.json").writeText(managedConfig(sites.servers, sites.routes, ProbePort()))
+    check(sites.index.match(null, "irc-ws.chat.twitch.tv").group.id == "live")
+    check(sites.index.match(null, "video-weaver.test.ttvnw.net").group.id == "live")
+    check(sites.index.match(null, "chatgpt.com").group.id == "work")
     val plan = SessionPlan(data)
     val samples = JSONArray(File("../../shared/tests/routes.json").readText())
     for (i in 0 until samples.length()) {
