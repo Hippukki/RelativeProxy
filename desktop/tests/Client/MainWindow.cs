@@ -76,6 +76,8 @@ namespace RelativeProxy
             CaptureFrame(folder, "empty");
             ConnectClicked();
             Require(section == DesktopPage.Connections && session == null, "First launch must not request elevation");
+            Require(!page.Controls.OfType<TableLayoutPanel>().Where(row => row.Visible).SelectMany(row => row.Controls.OfType<AppButton>())
+                .Any(action => action.Text == "Удалить" || action.Text == "Выбрать"), "Empty list has no destructive commands");
             CaptureFrame(folder, "empty-list");
         }
 
@@ -119,11 +121,24 @@ namespace RelativeProxy
             RefreshOverview(true);
             Require(!connection.IsWarning && Selected("Видео").Contains("Франкфурт"), "Recovery must clear the warning");
             CaptureFrame(folder, "recovered");
+            var changed = settings.Copy();
+            changed.Single = true;
+            OnSettingsSaved(changed);
+            Require(pendingSettings && Selected("Видео").Contains("Франкфурт") && !runningSettings.Single,
+                "Saving a draft cannot replace the running group");
+            settings = runningSettings.Copy();
+            pendingSettings = false;
+            RefreshButtons();
+            CheckBudgetDisplay(folder);
+            UpdateSession("HELD", "Сетевое ядро остановлено. Защита действует.");
+            Require(connection.GuardActive && checks.Count == 0 && Selected("Видео").Contains("Остановлено"),
+                "No stale successful check after an engine failure");
             session = null;
             runningSettings = null;
             isBusy = false;
             checks.Clear();
             exits.Clear();
+            capped.Clear();
             SetStatus("OFF", "Отключено", "Действует обычная сеть.");
             RefreshButtons();
             var msg = new Message();
@@ -148,7 +163,48 @@ namespace RelativeProxy
                 ClientSize = new Size(1044, 788);
                 Navigate(DesktopPage.Home);
                 CaptureFrame(folder, "limited-desktop");
+                foreach (var target in new[] { DesktopPage.Connections, DesktopPage.Routes, DesktopPage.Traffic })
+                {
+                    Navigate(target);
+                    CaptureFrame(folder, "limited-" + target);
+                }
             }
+        }
+
+        /// <summary>
+        /// Передать пороговые значения через штатный счётчик и сверить отображение всех групп.
+        /// </summary>
+        /// <param name="folder">Необязательный каталог для снимков.</param>
+        void CheckBudgetDisplay(string folder)
+        {
+            var today = DateTime.Today;
+            var plan = new SessionPlan(runningSettings);
+            var archive = TrafficStorage.Archive;
+            var meter = new TrafficMeter(plan, archive.Seed(settings.Limits, today), today);
+            var flow = new TrafficFlow(new EngineApi.Connection
+            {
+                Inbound = "tun-in", Outbound = "out-paid", Domain = "chatgpt.com", ChainList = { "via-work" }
+            });
+            Require(meter.Add(flow, 0, 5600000000L, today), "One threshold at 80%");
+            var warning = meter.Drain().Single();
+            Require(warning.Alerts.Count == 1, "The warning must appear only once");
+            archive.Add(warning);
+            RefreshOverview(true);
+            var budget = overview.Controls.OfType<OverviewCard>().First();
+            Require(budget.AccessibleDescription.Contains("80%"), "Warning visible on the overview");
+            CaptureFrame(folder, "warning");
+
+            Require(meter.Add(flow, 0, 2000000000L, today), "Stop at 100%");
+            var final = meter.Drain().Single();
+            Require(final.Alerts.Count == 0, "No repeated warning at 100%");
+            archive.Add(final);
+            UpdateSession("CAPS", string.Join(",", meter.Blocked(today)));
+            UpdateSession("ROUTE", "work|stopped|Исчерпан лимит подключения");
+            UpdateSession("PARTIAL", "work");
+            RefreshOverview(true);
+            Require(budget.AccessibleName.Contains("Приостановлено") && exits["video"] == "de" &&
+                exits["bank"] == ExitRoute.Direct, "Only the paid group must close");
+            CaptureFrame(folder, "capped");
         }
     }
 }

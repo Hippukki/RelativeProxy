@@ -70,6 +70,20 @@ internal class TrafficArchive(
             .map { day -> TrafficDay(day).apply { merge(get(day)) } }
             .toList()
 
+    /**
+     * Проверить запись перед открытием защищённого пакета. Обычный просмотр использует только seed.
+     */
+    fun prepare(limits: List<TrafficLimit>, today: LocalDate): List<TrafficSeed> {
+        val seeds = seed(limits, today)
+        if (limits.any { it.stop })
+            try {
+                add(TrafficDay(today))
+            } catch (_: Exception) {
+                seeds.forEach { it.unavailable = true }
+            }
+        return seeds
+    }
+
     /** Восстановить суммы и отметки в единственном проходе по нужному периоду. */
     @Synchronized
     fun seed(limits: List<TrafficLimit>, today: LocalDate): List<TrafficSeed> {

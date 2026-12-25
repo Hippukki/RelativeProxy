@@ -45,6 +45,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'Managed controls failed' }
           python desktop/tests/business_loopback.py $engine
           if ($LASTEXITCODE) { throw 'Business routing scenarios failed' }
+          python desktop/tests/site_loopback.py $engine
+          if ($LASTEXITCODE) { throw 'Site routing scenarios failed' }
           python desktop/tests/transport_loopback.py $engine
       - run: node desktop/tests/data.js
       - name: Chrome and native messaging

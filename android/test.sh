@@ -35,7 +35,7 @@ kotlinc/bin/kotlinc \
 java -cp contract.jar:json.jar:zxing.jar app.relativeproxy.ContractKt "$@"
 
 if command -v sing-box >/dev/null; then
-    for file in config[0-4].json config-managed.json config-probe.json; do
+    for file in config[0-4].json config-managed.json config-sites.json config-probe.json; do
         sing-box check -c "$file"
     done
 fi

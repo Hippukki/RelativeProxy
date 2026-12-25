@@ -78,6 +78,11 @@ namespace RelativeProxy
             int width = Math.Max(Px(100), ClientSize.Width - Padding.Horizontal -
                 (VerticalScroll.Visible ? 0 : SystemInformation.VerticalScrollBarWidth) - Px(2));
             child.Width = width;
+            if (child is TableLayoutPanel row && row.Tag is Control[] buttons)
+                FitActions(row, buttons, width);
+            if (child is CheckBox check)
+                check.Height = Math.Max(Px(32), TextRenderer.MeasureText(check.Text, check.Font,
+                    new Size(Math.Max(1, width - Px(28)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(7));
             if (child is Label label)
                 child.Height = Math.Max(label.Font.Height + Px(5),
                     TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue),
@@ -147,18 +152,47 @@ namespace RelativeProxy
         /// <returns>Панель с добавленными элементами.</returns>
         public TableLayoutPanel Row(params Control[] controls)
         {
-            var row = new TableLayoutPanel { ColumnCount = controls.Length, RowCount = 1, BackColor = Theme.Ink };
-            row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            for (int i = 0; i < controls.Length; i++)
-            {
-                row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / controls.Length));
-                var control = controls[i];
-                control.TabIndex = i;
-                control.Dock = DockStyle.Fill;
-                control.Margin = new Padding(i == 0 ? 0 : Px(4), 0, i == controls.Length - 1 ? 0 : Px(4), 0);
-                row.Controls.Add(control, i, 0);
-            }
+            var row = new TableLayoutPanel { BackColor = Theme.Ink, Tag = controls };
             return Append(row, 43);
+        }
+
+        /// <summary>
+        /// На узком экране вынести действия в отдельные строки, сохраняя читаемые подписи.
+        /// </summary>
+        /// <param name="row">Панель одной команды или нескольких связанных действий.</param>
+        /// <param name="buttons">Элементы управления в порядке обхода клавишей Tab.</param>
+        /// <param name="width">Доступное место в пикселях.</param>
+        void FitActions(TableLayoutPanel row, Control[] buttons, int width)
+        {
+            var stacked = buttons.Length > 1 && width < Px(139 * buttons.Length);
+            int columns = stacked ? 1 : buttons.Length;
+            int lines = stacked ? buttons.Length : 1;
+            if (row.ColumnCount == columns && row.RowCount == lines)
+                return;
+            row.SuspendLayout();
+            try
+            {
+                row.Controls.Clear();
+                row.ColumnStyles.Clear();
+                row.RowStyles.Clear();
+                row.ColumnCount = columns;
+                row.RowCount = lines;
+                row.Height = Px(lines * 43 + (lines - 1) * 6);
+                for (int column = 0; column < columns; column++)
+                    row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
+                for (int line = 0; line < lines; line++)
+                    row.RowStyles.Add(new RowStyle(SizeType.Percent, 100f / lines));
+                for (int index = 0; index < buttons.Length; index++)
+                {
+                    var button = buttons[index];
+                    button.TabIndex = index;
+                    button.Dock = DockStyle.Fill;
+                    button.Margin = stacked ? new Padding(0, Px(3), 0, Px(3)) :
+                        new Padding(index == 0 ? 0 : Px(4), 0, index == buttons.Length - 1 ? 0 : Px(4), 0);
+                    row.Controls.Add(button, index % columns, index / columns);
+                }
+            }
+            finally { row.ResumeLayout(true); }
         }
 
         /// <summary>
@@ -212,7 +246,28 @@ namespace RelativeProxy
             var combo = new ComboBox
             {
                 AccessibleName = title, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-                Font = Theme.Font(Px(16)), BackColor = Theme.Box, ForeColor = Theme.Text, MaxDropDownItems = 12
+                Font = Theme.Font(Px(16)), BackColor = Theme.Box, ForeColor = Theme.Text, MaxDropDownItems = 12,
+                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Px(32)
+            };
+            combo.DrawItem += (sender, args) =>
+            {
+                bool selectedRow = (args.State & DrawItemState.Selected) != 0;
+                using (var fill = new SolidBrush(selectedRow ? Theme.Raised : Theme.Box))
+                    args.Graphics.FillRectangle(fill, args.Bounds);
+                if (args.Index < 0 || args.Index >= combo.Items.Count)
+                    return;
+                var area = args.Bounds;
+                area.Inflate(-Px(7), 0);
+                Theme.Write(args.Graphics, combo.Items[args.Index].ToString(), area,
+                    selectedRow ? Theme.Mint : Theme.Text, Px(15));
+                args.DrawFocusRectangle();
+            };
+            combo.DropDown += (sender, args) =>
+            {
+                int maximum = Screen.FromControl(combo).WorkingArea.Width - Px(32);
+                int content = combo.Items.Cast<object>().Select(item =>
+                    TextRenderer.MeasureText(item.ToString(), combo.Font).Width).DefaultIfEmpty().Max();
+                combo.DropDownWidth = Math.Min(maximum, Math.Max(combo.Width, content + Px(42)));
             };
             combo.Items.AddRange(items);
             combo.SelectedIndex = selected >= items.Length ? -1 : selected;

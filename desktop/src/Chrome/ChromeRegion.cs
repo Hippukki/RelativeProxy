@@ -146,10 +146,11 @@ namespace RelativeProxy
         /// <summary>
         /// Проверить наличие манифестов и исполняемого файла моста.
         /// </summary>
-        static void CheckFiles()
+        internal static void CheckFiles()
         {
-            if (!File.Exists(Relay) || !File.Exists(Host) || !File.Exists(Path.Combine(Extension, "manifest.json")))
-                throw new FileNotFoundException();
+            if (!File.Exists(Relay) || !File.Exists(Host) || !File.Exists(Path.Combine(Extension, "manifest.json")) ||
+                !File.Exists(Path.Combine(Extension, "worker.js")) || !File.Exists(Path.Combine(Extension, "routes.js")))
+                throw new DisplayError("Мост Chrome или файлы расширения отсутствуют. Распакуйте клиент целиком.");
         }
 
         /// <summary>

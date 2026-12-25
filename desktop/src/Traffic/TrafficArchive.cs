@@ -130,6 +130,27 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Перед открытием ограниченного профиля проверить возможность сохранить текущий день.
+        /// Обычный просмотр статистики никогда не пишет в архив.
+        /// </summary>
+        /// <param name="limits">Настройки расхода на момент запуска.</param>
+        /// <param name="today">Местная дата начала сеанса.</param>
+        /// <returns>Состояние пакетов с отметкой об ошибке чтения или записи.</returns>
+        public TrafficSeed[] Prepare(IReadOnlyCollection<TrafficLimit> limits, DateTime today)
+        {
+            var seeds = Seed(limits, today);
+            if (!limits.Any(limit => limit.Stop))
+                return seeds;
+            try { Add(new TrafficDay { Day = TrafficDates.Key(today) }); }
+            catch (Exception)
+            {
+                foreach (var seed in seeds)
+                    seed.Unavailable = true;
+            }
+            return seeds;
+        }
+
+        /// <summary>
         /// Рассчитать исходный расход каждого профиля за его собственный расчётный период.
         /// </summary>
         /// <param name="limits">Ограничения подключения на устройстве.</param>

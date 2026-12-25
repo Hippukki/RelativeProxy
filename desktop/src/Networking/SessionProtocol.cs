@@ -28,6 +28,11 @@ namespace RelativeProxy
         public const byte BrowserOff = 0x43;
 
         /// <summary>
+        /// Дневные значения не записались в хранилище текущего пользователя.
+        /// </summary>
+        public const byte StorageFailure = 0x45;
+
+        /// <summary>
         /// Отрицательное значение отделяет версионированный снимок от длины старого профиля.
         /// </summary>
         const int Managed = -2;
@@ -184,13 +189,19 @@ namespace RelativeProxy
         /// <param name="pipe">Канал связи с сетевым процессом.</param>
         /// <returns>Прочитанный байт или −1 при потере канала.</returns>
         /// <param name="browser">Обработчик подписки на безопасные сведения о регионе.</param>
-        public static int ReadStop(Stream pipe, Action<bool> browser = null)
+        /// <param name="failure">Отзыв разрешения на работу ограниченных выходов после ошибки записи.</param>
+        public static int ReadStop(Stream pipe, Action<bool> browser = null, Action failure = null)
         {
             try
             {
                 while (true)
                 {
                     int command = pipe.ReadByte();
+                    if (command == StorageFailure)
+                    {
+                        failure?.Invoke();
+                        continue;
+                    }
                     if (command != BrowserOn && command != BrowserOff)
                         return command;
                     browser?.Invoke(command == BrowserOn);

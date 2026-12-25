@@ -70,7 +70,7 @@ internal class EventJournal(
     /** Разрешённые имена и состав значений полей журнала. */
     private val field =
         Regex(
-            """(?:platform|api|version|engine|scheme|proxyIPv|port|default|domains|apps|inactive|cause|phase|type|ms|probesOk|probesFailed|next_ms|code|id|age|domain|query|network|route|inbound|target|proxyAttempts|directAttempts|openErrors|streamErrors|timeouts|httpErrors|affectedFlows|upBytes|downBytes)=[a-zA-Z0-9.\[\]:_-]{1,263}"""
+            """(?:platform|api|version|engine|scheme|proxyIPv|port|default|domains|apps|inactive|cause|phase|type|ms|probesOk|probesFailed|next_ms|code|id|age|domain|query|network|route|inbound|target|proxyAttempts|directAttempts|vpnAttempts|openErrors|streamErrors|timeouts|httpErrors|affectedFlows|upBytes|downBytes)=[a-zA-Z0-9.\[\]:_-]{1,263}"""
         )
 
     /**

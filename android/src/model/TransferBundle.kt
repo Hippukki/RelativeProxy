@@ -62,14 +62,8 @@ private constructor(
                     id to name
                 }
             require(missing.size == missing.distinctBy { it.first }.size)
-            val required = data.pools.flatMapTo(mutableSetOf()) { it.members }
+            val required = if (rules) data.referenced() else emptySet()
             if (rules) {
-                for (g in data.allGroups) {
-                    if (g.target == "profile") required += requireNotNull(g.ref)
-                    if (g.failure == "backup") required += requireNotNull(g.backup)
-                }
-                if (data.single || data.allGroups.any { it.target == "active" })
-                    data.activeId?.let { required += it }
                 RuleIndex(data.allGroups, ServiceCatalog.read(data.catalog))
             } else
                 require(

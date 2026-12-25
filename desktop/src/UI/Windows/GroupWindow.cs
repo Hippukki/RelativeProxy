@@ -229,9 +229,7 @@ namespace RelativeProxy
                     int fail = choice == 0 ? 0 : action.SelectedIndex;
                     item.Failure = fail == 0 ? "stop" : fail == 1 ? "immediate" : fail == 2 ? "direct" : "backup";
                     item.Backup = fail >= 3 ? eligible[fail - 3].Id : null;
-                    if (item.Backup != null && (item.Target == "profile" && item.Reference == item.Backup ||
-                        item.Target == "active" && item.Backup == next.ActiveId ||
-                        item.Target == "pool" && next.Pools.Single(p => p.Id == item.Reference).Members.Contains(item.Backup)))
+                    if (ConnectionActions.OverlapsBackup(next, item))
                         throw new DisplayError("Резерв должен отличаться от основного выхода.");
                     if (rest)
                         next.Rest = item;

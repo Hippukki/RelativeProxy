@@ -20,6 +20,7 @@ internal partial class Runner
         var slots = new[] { new ProfileSlot(3, "Работа"), new ProfileSlot(9, "Личный") };
         byte[] file = null;
         bool fail = false;
+        bool denyCleanup = false;
         int reads = 0;
         var store = new SettingsStore(() => file?.ToArray(), data =>
         {
@@ -31,7 +32,12 @@ internal partial class Runner
             reads++;
             return ClientSettings.Migrate(slots, slot => credentials[slot.Id.ToString()], 9, TrafficPlan.Sample());
         }, key => credentials.GetValueOrDefault(key),
-            (p, key, name) => credentials.Add(key, p), key => credentials.Remove(key));
+            (p, key, name) => credentials.Add(key, p), key =>
+            {
+                if (denyCleanup)
+                    throw new System.ComponentModel.Win32Exception(5);
+                credentials.Remove(key);
+            });
         fail = true;
         Check(Rejected(() => store.Load()) && file == null && credentials.Count == 2, "Migration rollback");
         fail = false;
@@ -90,10 +96,33 @@ internal partial class Runner
             copy.Connections.Last().Favorite && copy.Pools.Single().Members.Single() == copy.Connections.Last().Id,
             "Subscriptions, favorites, pools and 64-bit limits persist");
         var saved = file.ToArray();
+        int credentialCount = credentials.Count;
+        var badCatalog = copy.Copy();
+        badCatalog.Catalog = "{}";
+        Check(Rejected(() => store.Commit(badCatalog)) && credentials.Count == credentialCount && file.SequenceEqual(saved),
+            "An unusable catalog never becomes the current revision");
+        var hiddenConflict = copy.Copy();
+        hiddenConflict.Single = true;
+        hiddenConflict.Groups.Add(new RouteGroup
+        {
+            Name = "Конфликт", Target = "direct", Items = { new RouteMember("domain", "site.test") }
+        });
+        Check(Rejected(() => store.Commit(hiddenConflict)) && store.Load().Revision == copy.Revision,
+            "Dormant rules validated before writing single mode");
+        var corruptRules = SettingsCodec.Read<ClientSettings>(saved);
+        corruptRules.Catalog = "{}";
+        file = SettingsCodec.Write(corruptRules);
+        Check(Rejected(() => store.Load()) && reads == 2, "Bad catalog is rejected before the UI and never triggers a reset");
         file = Encoding.UTF8.GetBytes("{}");
         try { store.Load(); throw new Exception("Corrupt settings accepted"); }
         catch (System.Runtime.Serialization.SerializationException) { }
         Check(reads == 2 && Encoding.UTF8.GetString(file) == "{}", "Damaged v2 never restored from stale v1");
         file = saved;
+        denyCleanup = true;
+        var edited = store.Load();
+        var updated = edited.Put(slots[0], Sample(host: "replacement.example"));
+        store.Commit(edited);
+        Check(store.CleanupFailed && store.Load().Connections.Single(connection => connection.Id == updated.Id)
+            .Server.Host == "replacement.example", "Cleanup failure is visible without rolling back a successful replacement");
     }
 }

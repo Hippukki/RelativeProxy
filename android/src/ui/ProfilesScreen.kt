@@ -81,7 +81,7 @@ internal fun Main.renderProfiles(body: LinearLayout) =
                         sources[c.source]?.expired(System.currentTimeMillis() / 1000) == true ->
                             "Истёк доступ"
                         measurement == null -> "Не проверено"
-                        !measurement.available -> "Нет ответа"
+                        !measurement.available -> measurement.failure ?: "Нет ответа"
                         else -> "${measurement.milliseconds} мс"
                     }
                 rows.item(
@@ -227,9 +227,22 @@ private fun Main.chooseProfile(c: ConnectionRecord, single: Boolean) {
             "Останутся безусловные прямые исключения. Все группы сохранятся. Вернуться к ним можно через выбор для активных правил."
         else
             "Выбранный сервер будет использоваться в назначениях «Активный профиль». Остальные назначения сохранятся."
+    val impacted =
+        data.allGroups.filter {
+            !it.alwaysDirect && (single || it.target == "active" || data.single)
+        }
+    if (impacted.any { it.target == "active" && it.backup == c.id } && !single) {
+        say("В одной из групп этот профиль уже выбран резервным. Сначала измените резерв.")
+        return
+    }
+    val affected =
+        if (impacted.isEmpty()) "" else "\nЗатронуты · " + impacted.joinToString { it.name }
+    val cost =
+        if (c.server.isProxy && impacted.isNotEmpty()) "\nВозможен расход платного пакета прокси."
+        else ""
     val resume = !single && data.allGroups.any { it.target == "active" && it.paused }
     val impact = if (resume) " Приостановленные назначения активного профиля возобновятся." else ""
-    confirm("Выбрать «${c.name}»?", message + impact, "Выбрать") {
+    confirm("Выбрать «${c.name}»?", message + impact + affected + cost, "Выбрать") {
         fun apply(g: RouteGroup) = if (resume && g.target == "active") g.copy(paused = false) else g
         if (
             save(
@@ -263,7 +276,11 @@ private fun Main.removeProfile(c: ConnectionRecord) {
             if (replacement == null) "Затронутые маршруты остановятся."
             else "Замена на «${replacement.name}» может изменить расход и видимый IP."
         confirm("Удалить «${c.name}»?", note + "\n" + action, "Удалить") {
-            save(data.removeConnection(c.id, replacement?.id))
+            try {
+                save(data.removeConnection(c.id, replacement?.id))
+            } catch (error: DisplayIssue) {
+                say(error.message.orEmpty())
+            }
         }
     }
     if (affected.isEmpty() || choices.isEmpty()) remove(null)

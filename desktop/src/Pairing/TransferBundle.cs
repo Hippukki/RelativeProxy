@@ -85,19 +85,7 @@ namespace RelativeProxy
                 var pools = new HashSet<string>(snapshot.AllGroups.Where(g => g.Target == "pool").Select(g => g.Reference));
                 snapshot.Pools.RemoveAll(pool => !pools.Contains(pool.Id));
             }
-            var references = new HashSet<string>(snapshot.Pools.SelectMany(pool => pool.Members));
-            if (rules)
-            {
-                foreach (var g in snapshot.AllGroups)
-                {
-                    if (g.Target == "profile")
-                        references.Add(g.Reference);
-                    if (g.Failure == "backup")
-                        references.Add(g.Backup);
-                }
-                if ((snapshot.Single || snapshot.AllGroups.Any(g => g.Target == "active")) && snapshot.ActiveId != null)
-                    references.Add(snapshot.ActiveId);
-            }
+            var references = rules ? ConnectionActions.Referenced(snapshot) : new HashSet<string>();
             if (!chosen.Contains(snapshot.ActiveId) && !references.Contains(snapshot.ActiveId))
                 snapshot.ActiveId = null;
             references.ExceptWith(chosen);

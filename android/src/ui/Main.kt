@@ -209,14 +209,20 @@ class Main : Activity() {
             ) {
                 if (page == HOME_PAGE) finish() else navigate(HOME_PAGE)
             }
+        readSettings()
+        if (state == null && intent.action == Tunnel.REVIEW_STOP) confirmDisconnect()
+    }
+
+    /** Повторное чтение не изменяет недоступные или повреждённые настройки. */
+    private fun readSettings() {
         try {
             data = Vault.load(this)
-        } catch (e: Exception) {
-            journal.error("VaultReadFailed", e)
+            vaultUnavailable = false
+        } catch (error: Exception) {
+            journal.error("VaultReadFailed", error)
             vaultUnavailable = true
         }
         render()
-        if (state == null && intent.action == Tunnel.REVIEW_STOP) confirmDisconnect()
     }
 
     /** Открыть расход из уведомления в уже запущенном приложении. */
@@ -403,19 +409,27 @@ class Main : Activity() {
     private fun renderVaultError(body: LinearLayout) {
         body.section("Хранилище недоступно")
         body.note(
-            "Не удалось расшифровать профили. После сброса можно добавить их вручную или перенести с компьютера."
+            "Не удалось проверить сохранённые настройки. Повторите чтение после разблокировки устройства. Сброс удалит профили и правила."
         )
+        body.add(button("Повторить чтение", true) { readSettings() }, top = 12)
+        if (Tunnel.state.running) body.add(button("Отключить VPN") { confirmDisconnect() }, top = 8)
         body.add(
             button("Сбросить данные", false, Rose) {
+                if (!editable()) return@button
                 confirm(
                     "Сбросить хранилище?",
                     "Все локальные профили и правила будут удалены.",
                     "Сбросить",
                 ) {
-                    Vault.reset(this)
-                    data = ClientSettings()
-                    vaultUnavailable = false
-                    navigate(HOME_PAGE)
+                    try {
+                        Vault.reset(this)
+                        data = ClientSettings()
+                        vaultUnavailable = false
+                        navigate(HOME_PAGE)
+                    } catch (error: Exception) {
+                        journal.error("VaultWriteFailed", error)
+                        say("Не удалось сбросить хранилище. Проверьте доступ к устройству.")
+                    }
                 }
             },
             top = 15,

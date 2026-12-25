@@ -99,6 +99,14 @@ internal fun checkSubscriptions() {
             330,
         )
     check(expired.error != null && expired.next.subscriptions.single().expired(330))
+    val invalidEdit =
+        SubscriptionChange.prepare(
+            saved,
+            source.copy(url = "https://provider.test/new-address"),
+            SubscriptionParser.parse(plain, "expire=300"),
+            330,
+        )
+    check(invalidEdit.error != null && invalidEdit.next == saved)
     val partial =
         SubscriptionChange.prepare(
             saved,
@@ -114,6 +122,18 @@ internal fun checkSubscriptions() {
             removal.affected.contains("Видео")
     )
     check(removal.next.pools.single() == pool)
+    check(removal.unresolved.single().id == chosen.id)
+    val replacement = removal.next.connections.single()
+    val remapped = removal.resolve(mapOf(chosen.id to replacement.id))
+    check(
+        remapped.activeId == replacement.id &&
+            remapped.pools.single().members.single() == replacement.id
+    )
+    check(removal.next.current == null && saved.current == chosen)
+    check(runCatching { removal.resolve(mapOf(chosen.id to "unknown")) }.isFailure)
+    val conflict =
+        saved.copy(groups = listOf(group.copy(failure = "backup", backup = replacement.id)))
+    check(runCatching { conflict.removeConnection(chosen.id, replacement.id) }.isFailure)
     val second =
         SubscriptionChange.prepare(
             saved,

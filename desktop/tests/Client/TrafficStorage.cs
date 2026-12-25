@@ -15,7 +15,17 @@ namespace RelativeProxy
         /// <summary>
         /// Одноразовый архив без записи на диск.
         /// </summary>
-        public static readonly TrafficArchive Archive = new TrafficArchive(day => null, (day, bytes) => { });
+        public static TrafficArchive Archive { get; private set; }
+
+        /// <summary>
+        /// Дать каждому масштабу собственную независимую историю расхода.
+        /// </summary>
+        /// <param name="initial">Вымышленные начальные данные.</param>
+        public static void Reset(TrafficDay initial)
+        {
+            Archive = new TrafficArchive(day => null, (day, bytes) => { });
+            Archive.Add(initial);
+        }
 
         /// <summary>
         /// Получить выходы, достигшие порога на тестовых данных.

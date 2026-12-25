@@ -52,6 +52,9 @@ namespace RelativeProxy
         {
             if (!RuleIndex.Resolve(next, conflict => Resolve(owner, conflict, preferred)))
                 return false;
+            var conflictGroup = next.AllGroups.FirstOrDefault(group => !group.Paused && ConnectionActions.OverlapsBackup(next, group));
+            if (conflictGroup != null)
+                throw new DisplayError("В группе «" + conflictGroup.Name + "» резерв совпадает с основным выходом. Выберите другой сервер.");
             var plan = new SessionPlan(next);
             var catalog = ServiceCatalog.Read(next.Catalog);
             var prior = before.AllGroups.ToDictionary(g => g.Id);
@@ -75,7 +78,7 @@ namespace RelativeProxy
                 foreach (var group in next.AllGroups)
                 {
                     if (prior.TryGetValue(group.Id, out var old) && Same(group, old) &&
-                        !changedPools.Contains(group.Reference) && before.Catalog == next.Catalog && group.Id != preferred &&
+                        !changedPools.Contains(group.Reference) && (before.Catalog ?? ServiceCatalog.BuiltIn) == (next.Catalog ?? ServiceCatalog.BuiltIn) && group.Id != preferred &&
                         before.Single == next.Single && !affected.Contains(group.Id) &&
                         (group.Target != "active" || before.ActiveId == next.ActiveId))
                         continue;

@@ -119,6 +119,11 @@ namespace RelativeProxy
         bool needsRecovery;
 
         /// <summary>
+        /// Не повторять одно и то же сообщение об оставшейся записи при смене экранов.
+        /// </summary>
+        bool cleanupReported;
+
+        /// <summary>
         /// Текущий сетевой сеанс.
         /// </summary>
         Session session;
@@ -198,6 +203,12 @@ namespace RelativeProxy
                 ChromeColor();
                 CheckSubscriptions();
                 RefreshOverview();
+                if (Visible && Enabled && !cleanupReported && UserSettings.CleanupFailed)
+                {
+                    cleanupReported = true;
+                    journal.Add(EventId.CredentialDeleteFailed);
+                    Warn("Windows не удалила прежнюю запись входа. Проверьте раздел RelativeProxy/Desktop в диспетчере учётных данных. Не удаляйте действующие записи.");
+                }
             };
             ChromeColor();
             BindWindowEvents();
@@ -411,7 +422,7 @@ namespace RelativeProxy
         void SetStatus(string tag, string title, string text)
         {
             region.SetTunnel(session != null && !SessionStatus.IsTerminal(tag));
-            if (tag == "HELD" || tag == "UNSAFE" || isDisconnecting)
+            if (tag == "HELD" || tag == "UNSAFE" || tag == "DEGRADED" || isDisconnecting)
                 region.Reset();
             connection.SetCode(tag);
             bool warning = connection.IsWarning;

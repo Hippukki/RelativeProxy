@@ -4,6 +4,7 @@
 package app.relativeproxy
 
 import java.time.LocalDate
+import java.util.WeakHashMap
 
 /**
  * Обновить лимиты в памяти при получении данных, независимо от отрисовки и сохранения на диск.
@@ -27,6 +28,9 @@ internal class TrafficMeter(
 
     /** Новые значения до очередной записи в дневные файлы. */
     private val pending = mutableMapOf<LocalDate, TrafficDay>()
+
+    /** Не продлевать хранение сетевых адресов после удаления потока из списка активных. */
+    private val categories = WeakHashMap<TrafficFlow, TrafficKey>()
 
     init {
         for (limit in limits.values) {
@@ -72,7 +76,7 @@ internal class TrafficMeter(
     @Synchronized
     fun add(flow: TrafficFlow, up: Long, down: Long, date: LocalDate): Boolean {
         if (flow.exit == null || up == 0L && down == 0L) return false
-        val key = TrafficKey.classify(plan, flow)
+        val key = categories.getOrPut(flow) { TrafficKey.classify(plan, flow) }
         val rows = pending.getOrPut(date) { TrafficDay(date) }.rows
         rows.getOrPut(key) { TrafficRow(key) }.add(up, down)
         val seed = budgets[key.profile] ?: return false

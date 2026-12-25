@@ -4,6 +4,7 @@
 using RelativeProxy;
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -75,11 +76,29 @@ internal partial class Runner
         Check(empty.Error != null && empty.Next.Active.Id == chosen.Id && empty.Next.Connections.Count == 3, "Empty response");
         var expired = new SubscriptionChange(saved, source, SubscriptionParser.Parse(plain, "expire=300"), 330);
         Check(expired.Error != null && expired.Next.Subscriptions[0].Expired(330), "Expired does not look active");
+        var changedUrl = SettingsCodec.Clone(source);
+        changedUrl.Url = "https://provider.test/new-address";
+        var invalidEdit = new SubscriptionChange(saved, changedUrl, SubscriptionParser.Parse(plain, "expire=300"), 330);
+        Check(invalidEdit.Error != null && !invalidEdit.Next.Subscriptions.Single().Expired(330) &&
+            invalidEdit.Next.Subscriptions.Single().LastAttempt == saved.Subscriptions.Single().LastAttempt,
+            "An expired replacement URL must not disable the current subscription");
         var partial = new SubscriptionChange(saved, source, SubscriptionParser.Parse(rows[2] + "\ninvalid"), 340);
         Check(partial.Removed.Length == 0 && partial.Next.Connections.Count == 3, "Damaged row cannot delete old servers");
         var removal = new SubscriptionChange(saved, source, SubscriptionParser.Parse(rows[2]), 350);
         Check(removal.Removed.Length == 2 && removal.Next.Active == null && removal.Affected.Contains("Видео") &&
             removal.Next.Pools[0].Members.SequenceEqual(new[] { chosen.Id }), "Missing does not shift assignments");
+        Check(removal.Unresolved.Single().Id == chosen.Id, "Only referenced retired servers need a replacement");
+        var server = removal.Next.Connections.Single();
+        var remapped = removal.Resolve(new Dictionary<string, string> { [chosen.Id] = server.Id });
+        Check(remapped.ActiveId == server.Id && remapped.Pools.Single().Members.Single() == server.Id &&
+            removal.Next.Active == null && saved.Active.Id == chosen.Id, "Explicit replacement does not mutate prior snapshots");
+        Check(Rejected(() => removal.Resolve(new Dictionary<string, string> { [chosen.Id] = "unknown" })),
+            "Do not replace a retired profile with a nonexistent server");
+        var conflict = saved.Copy();
+        conflict.Groups.First().Failure = "backup";
+        conflict.Groups.First().Backup = server.Id;
+        Check(Rejected(() => ConnectionActions.Remove(conflict, chosen.Id, server.Id)),
+            "A declared backup cannot also become the primary");
         var second = new SubscriptionChange(saved, new SubscriptionRecord { Name = "Ещё", Url = "https://provider.test/two" },
             preview, 400);
         Check(second.Next.Connections.Count == 6 && second.Next.Active.Id == chosen.Id, "Same servers in different sources");

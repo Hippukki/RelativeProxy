@@ -72,6 +72,33 @@ internal fun checkGroups() {
             groups = listOf(video, work, bank, special),
             rest = RouteGroup.rest(false),
         )
+    val splitVideo = video.copy(items = video.items.filterNot { it.name == "twitch" })
+    val live = RouteGroup("Эфир", listOf(RouteMember("service", "twitch")), "live", "direct")
+    val sites = SessionPlan(data.copy(groups = listOf(splitVideo, work, bank, special, live)))
+    File("config-sites.json").writeText(managedConfig(sites.servers, sites.routes, ProbePort()))
+    check(sites.index.match(null, "irc-ws.chat.twitch.tv").group.id == "live")
+    check(sites.index.match(null, "video-weaver.test.ttvnw.net").group.id == "live")
+    check(sites.index.match(null, "chatgpt.com").group.id == "work")
+    val additional =
+        (0 until 512).map { index ->
+            ConnectionRecord("Узел " + index, choices.first().server, "alternative-" + index)
+        }
+    val many =
+        data.copy(
+            connections = choices + additional,
+            pools = listOf(pool.copy(members = pool.members + additional.map { it.id })),
+        )
+    val schedule = ProbeSchedule(SessionPlan(many))
+    val active = listOf("a", "paid", ExitRoute.DIRECT)
+    val first = schedule.take(100, 4, emptyList(), { true }, { false })
+    check(first.containsAll(active))
+    first.forEach { schedule.complete(it, it != "paid", 100) }
+    val retry = schedule.take(109, 2, active, { true }, { false })
+    check("paid" in retry && "a" !in retry)
+    val closed = schedule.take(121, 4, active, { it != "paid" }, { it == "b" })
+    check("a" in closed && "paid" !in closed && "b" !in closed)
+    schedule.clear()
+    check(schedule.take(122, 4, active, { true }, { false }).containsAll(active))
     val plan = SessionPlan(data)
     val samples = JSONArray(File("../../shared/tests/routes.json").readText())
     for (i in 0 until samples.length()) {
@@ -83,6 +110,9 @@ internal fun checkGroups() {
     val stream = plan.routes.first()
     val paid = plan.routes[1]
     check(stream.servers == listOf("a", "b") && !stream.allowDirect)
+    val strict = SessionPlan(data.copy(groups = listOf(video.copy(failure = "immediate"))))
+    check(strict.choose(strict.routes.first(), emptyMap(), "a", emptySet(), 0).pending)
+    check(!strict.choose(strict.routes.first(), mapOf("a" to 0), "a", emptySet(), 0).pending)
     val latency = mutableMapOf("a" to 42, "b" to 50, "paid" to 16)
     check(plan.choose(stream, latency, null, emptySet(), 0).selected == "a")
     latency["b"] = 41

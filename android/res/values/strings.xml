@@ -2,5 +2,5 @@
 <!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
 
 <resources>
-    <string name="app_description">HTTP- и HTTPS-прокси для Android. Выбор маршрута для приложений и сайтов, импорт профилей с компьютера по QR-коду.</string>
+    <string name="app_description">Прокси и VPN для Android. Маршруты сервисов, приложений и сайтов, контроль расхода и перенос настроек по QR.</string>
 </resources>

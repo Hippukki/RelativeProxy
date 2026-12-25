@@ -31,11 +31,14 @@ internal class ManagedRuntime(
     /** Только подтверждённые смены направлений. */
     private val selected = mutableMapOf<String, String>()
 
+    /** Только завершённые решения, без временной блокировки на время первой пробы. */
+    private val confirmed = mutableMapOf<String, String>()
+
     /** Последние рабочие назначения для ручного выбора и немедленной остановки. */
     private val lastWorking = mutableMapOf<String, String>()
 
-    /** Момент следующей проверки каждого выхода в секундах Unix. */
-    private val due = mutableMapOf<String, Long>()
+    /** Общее расписание первичных и повторных измерений. */
+    private val schedule = ProbeSchedule(plan)
 
     /** Незавершённые проверки, отменяемые при смене сети. */
     private val jobs = mutableMapOf<String, Future<ExitReading>>()
@@ -51,16 +54,40 @@ internal class ManagedRuntime(
         accountingUnavailable = true
     }
 
-    /** Серверы и при необходимости обычная сеть. */
-    private val outputs =
-        plan.servers.keys.toList() +
-            if (plan.routes.any { it.allowDirect }) listOf(ExitRoute.DIRECT) else emptyList()
+    /** Отделить начальное ожидание ответа от настоящего отказа и восстановления в журнале. */
+    private fun publishDecision(id: String, name: String, decision: RouteDecision) {
+        if (decision.pending) {
+            confirmed.remove(id)
+            return
+        }
+        val chosen = decision.selected
+        val old = confirmed.put(id, chosen)
+        val stopped = chosen == ExitRoute.BLOCK
+        if (old == chosen || old == null && !stopped) return
+        val origin = old?.let(plan::describe) ?: "Первичная проверка"
+        val interrupted = old != null && old != ExitRoute.BLOCK
+        val text =
+            name +
+                " · " +
+                origin +
+                " → " +
+                plan.describe(chosen) +
+                ". " +
+                decision.reason +
+                if (interrupted) " Уже открытая передача может прерваться." else ""
+        journal.record(
+            if (stopped) Severity.WARNING else Severity.INFO,
+            if (stopped) "GroupStopped" else "GroupChanged",
+            "",
+            text,
+        )
+    }
 
     /** Сбросить результаты прежнего интерфейса при сохранении выбора пользователя. */
     fun resetNetwork() {
         jobs.values.forEach { it.cancel(true) }
         jobs.clear()
-        due.clear()
+        schedule.clear()
         readings.clear()
     }
 
@@ -70,31 +97,20 @@ internal class ManagedRuntime(
         val capped = traffic.blocked(today).toMutableSet()
         if (accountingUnavailable)
             capped.addAll(plan.settings.limits.filter { it.stop }.map { it.profile })
-        for (id in capped.filter { it in allowed }) {
+        fun permitted(id: String) =
+            id == ExitRoute.DIRECT || !plan.expired(id, now) && id !in capped
+        for (id in allowed.filterNot(::permitted)) {
             control.select("cap-$id", ExitRoute.BLOCK)
             allowed.remove(id)
             readings.remove(id)
+            schedule.forget(id)
+            jobs.remove(id)?.cancel(true)
         }
-        for (id in outputs) {
-            val open = id == ExitRoute.DIRECT || !plan.expired(id, now) && id !in capped
-            if (open != (id in allowed)) {
-                if (id != ExitRoute.DIRECT)
-                    control.select("cap-$id", if (open) "out-$id" else ExitRoute.BLOCK)
-                if (open) {
-                    allowed.add(id)
-                    due.remove(id)
-                } else allowed.remove(id)
-                readings.remove(id)
-            }
-            val job = jobs[id]
-            if (job != null && job.isDone) {
-                jobs.remove(id)
-                val result = job.get()
-                if (open) {
-                    readings[id] = result
-                    due[id] = now + if (result.available) 20 else 8
-                }
-            }
+        for (id in jobs.filterValues { it.isDone }.keys) {
+            val result = jobs.remove(id)?.get() ?: continue
+            if (id !in allowed) continue
+            readings[id] = result
+            schedule.complete(id, result.available, now)
         }
         val latency = readings.mapValues { it.value.milliseconds }
         val countries = readings.mapValues { it.value.country }
@@ -116,40 +132,19 @@ internal class ManagedRuntime(
                     if (chosen == ExitRoute.DIRECT || chosen == ExitRoute.BLOCK) chosen
                     else "cap-$chosen"
                 control.select(r.tag, target)
-                val old = selected[r.id]
-                if (old != null) {
-                    val stopped = chosen == ExitRoute.BLOCK
-                    val text =
-                        name +
-                            " · " +
-                            plan.describe(old) +
-                            " → " +
-                            plan.describe(chosen) +
-                            ". " +
-                            decision.reason +
-                            (if (old != ExitRoute.BLOCK) " Уже открытая передача может прерваться."
-                            else "")
-                    journal.record(
-                        if (stopped) Severity.WARNING else Severity.INFO,
-                        if (stopped) "GroupStopped" else "GroupChanged",
-                        "",
-                        text,
-                    )
-                }
                 if (chosen != ExitRoute.BLOCK) lastWorking[r.id] = chosen
                 selected[r.id] = chosen
             }
+            publishDecision(r.id, name, decision)
         }
-        outputs
-            .filter { it in allowed && it !in jobs && (due[it] ?: 0) <= now }
-            .sortedBy { due[it] ?: 0 }
-            .take(4 - jobs.size)
-            .forEach { id ->
-                jobs[id] =
-                    executor.submit<ExitReading> {
-                        measure(if (id == ExitRoute.DIRECT) id else "cap-$id")
-                    }
-            }
+        for (id in
+            schedule.take(now, 4 - jobs.size, lastWorking.values, ::permitted, jobs::containsKey)) {
+            if (allowed.add(id) && id != ExitRoute.DIRECT) control.select("cap-$id", "out-$id")
+            jobs[id] =
+                executor.submit<ExitReading> {
+                    measure(if (id == ExitRoute.DIRECT) id else "cap-$id")
+                }
+        }
         val current = readings[selected.values.distinct().singleOrNull()]
         val title =
             when {
@@ -166,7 +161,7 @@ internal class ManagedRuntime(
             if (failed.isNotEmpty())
                 failed.joinToString() + " · Откройте «Маршруты», чтобы проверить выход."
             else "",
-            selected.toMap(),
+            confirmed.toMap(),
             readings.toMap(),
             capped,
         )

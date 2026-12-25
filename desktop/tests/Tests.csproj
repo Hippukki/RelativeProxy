@@ -19,6 +19,7 @@
     <Compile Include="../src/Networking/ExitReading.cs" />
     <Compile Include="../src/Networking/ManagedRuntime.cs" />
     <Compile Include="../src/Networking/WorkerFrame.cs" />
+    <Compile Include="../src/Networking/WorkerSignals.cs" />
     <Compile Include="../src/Traffic/*.cs" />
     <Compile Include="BusinessControl.cs" />
     <Compile Include="../src/Networking/RouteObservation.cs" />
@@ -26,6 +27,7 @@
     <Compile Include="../src/Routing/ManagedConfig.cs" />
     <Compile Include="../src/Routing/ExitRoute.cs" />
     <Compile Include="../src/Routing/SessionPlan.cs" />
+    <Compile Include="../src/Routing/ProbeSchedule.cs" />
     <Compile Include="../src/Routing/RuleMatch.cs" />
     <Compile Include="../src/Routing/RuleConflict.cs" />
     <Compile Include="../src/Routing/RuleIndex.cs" />

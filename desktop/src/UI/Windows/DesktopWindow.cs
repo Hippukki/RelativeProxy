@@ -165,10 +165,12 @@ namespace RelativeProxy
             if (close == null)
                 return;
             int end = ClientSize.Width - Px(16), y = (Px(TitleHeight) - Px(38)) / 2;
-            close.SetBounds(end - Px(40), y, Px(40), Px(38));
-            maximize.SetBounds(end - Px(82), y, Px(40), Px(38));
-            minimize.SetBounds(end - Px(124), y, Px(40), Px(38));
-            fullScreen.SetBounds(end - Px(182), y, Px(40), Px(38));
+            int width = ClientSize.Width < Px(608) ? 31 : 40;
+            int step = width + 2;
+            close.SetBounds(end - Px(width), y, Px(width), Px(38));
+            maximize.SetBounds(end - Px(step + width), y, Px(width), Px(38));
+            minimize.SetBounds(end - Px(2 * step + width), y, Px(width), Px(38));
+            fullScreen.SetBounds(end - Px(3 * step + width + 16), y, Px(width), Px(38));
         }
 
         /// <summary>

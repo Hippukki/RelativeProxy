@@ -161,7 +161,7 @@ private fun Main.showRoute(
                     (measurement.ip ?: "IP неизвестен") +
                     " · " +
                     time
-            } else "Нет ответа · " + time
+            } else (measurement.failure ?: "Нет ответа") + " · " + time
         labels.add(label(reading, 13, Soft), top = 4)
     }
     panel.add(label("›", 23, Hint), Auto, left = 6)

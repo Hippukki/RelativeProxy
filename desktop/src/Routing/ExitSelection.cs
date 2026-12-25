@@ -48,7 +48,11 @@ namespace RelativeProxy
                     return new RouteDecision(previous, "Сохраняем работающий сервер.",
                         available.Where(k => k != previous).ToArray());
                 if (g.Failure == "immediate")
+                {
+                    if (latency != null && permitted.Contains(previous) && !latency.ContainsKey(previous))
+                        return new RouteDecision(ExitRoute.Block, "Повторно проверяем выбранный сервер.", pending: true);
                     return new RouteDecision(ExitRoute.Block, "При отказе выбранного сервера задана немедленная остановка.");
+                }
             }
             if (available.Length > 0)
             {

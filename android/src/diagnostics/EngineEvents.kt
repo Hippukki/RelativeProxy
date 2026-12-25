@@ -44,6 +44,9 @@ internal class EngineEvents(private val log: EventJournal) {
     /** Число попыток подключения через прокси. */
     private var proxyAttempts = 0L
 
+    /** Попытки через VLESS и Hysteria2 без ключей профилей. */
+    private var vpnAttempts = 0L
+
     /** Число прямых попыток подключения. */
     private var directAttempts = 0L
 
@@ -98,11 +101,18 @@ internal class EngineEvents(private val log: EventJournal) {
             if (query in listOf("A", "AAAA", "HTTPS", "SVCB", "PTR")) flow.query = query
         }
         if (body.startsWith("outbound/") || body.startsWith("connection: open ")) {
-            if ("outbound/http[upstream]" in body) flow.route = "proxy"
+            if ("outbound/http[upstream]" in body || "outbound/http[out-" in body)
+                flow.route = "proxy"
+            else if ("outbound/vless[out-" in body || "outbound/hysteria2[out-" in body)
+                flow.route = "vpn"
             else if ("[direct]" in body) flow.route = "direct"
             flow.target = destination(body) ?: flow.target
-            if (body.startsWith("outbound/") && "outbound connection to " in body) {
+            if (
+                body.startsWith("outbound/") &&
+                    ("outbound connection to " in body || "outbound packet connection to " in body)
+            ) {
                 if (flow.route == "proxy") proxyAttempts++
+                if (flow.route == "vpn") vpnAttempts++
                 if (flow.route == "direct") directAttempts++
             }
         }
@@ -263,7 +273,7 @@ internal class EngineEvents(private val log: EventJournal) {
     fun totals(up: Long, down: Long) {
         log.info(
             "Traffic",
-            "proxyAttempts=$proxyAttempts directAttempts=$directAttempts " +
+            "proxyAttempts=$proxyAttempts directAttempts=$directAttempts vpnAttempts=$vpnAttempts " +
                 "openErrors=$openErrors streamErrors=$streamErrors timeouts=$timeouts httpErrors=$httpErrors " +
                 "affectedFlows=$affectedFlows upBytes=$up downBytes=$down",
         )

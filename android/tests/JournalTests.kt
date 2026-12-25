@@ -93,6 +93,33 @@ fun checkJournal() {
         )
         check(directory.listFiles()!!.size == 1)
 
+        engine.observe(
+            4,
+            "INFO[0001] [601 0ms] outbound/http[out-sensitive]: outbound connection to api.example:443",
+        )
+        engine.observe(
+            2,
+            "ERROR[0001] [601 1ms] connection: open connection to api.example:443 using outbound/http[out-sensitive]: i/o timeout",
+        )
+        engine.observe(
+            4,
+            "INFO[0001] [602 0ms] outbound/hysteria2[out-do-not-export]: outbound packet connection to live.example:443",
+        )
+        engine.observe(
+            2,
+            "ERROR[0001] [602 2ms] connection: open packet connection to live.example:443 using outbound/hysteria2[out-do-not-export]: refused",
+        )
+        engine.observe(
+            4,
+            "INFO[0001] [603 0ms] outbound/vless[out-sensitive]: outbound connection to media.example:443",
+        )
+        engine.totals(115, 243)
+        val managed = log.snapshot()
+        check("proxyAttempts=2 directAttempts=0 vpnAttempts=2" in managed)
+        check(log.entries().any { it.field("id") == "601" && it.field("route") == "proxy" })
+        check(log.entries().any { it.field("id") == "602" && it.field("route") == "vpn" })
+        check("sensitive" !in managed && "do-not-export" !in managed)
+
         val rotating = EventJournal(File(directory, "rotation"), 512)
         repeat(340) { rotating.info("ProbeOk", "ms=$it") }
         val rotated = rotating.snapshot()

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace RelativeProxy
@@ -48,9 +49,15 @@ namespace RelativeProxy
             var pool = data.Pools.Find(p => p.Id == group.Reference);
             if (pool == null)
                 return "Группа серверов недоступна";
-            return pool.Name + " · " + (pool.Pin != null ? "Закреплён сервер" :
-                pool.Country != null ? "Только " + (Countries.Name(pool.Country) ?? pool.Country) :
-                "Автовыбор из " + pool.Members.Count);
+            var members = new HashSet<string>(pool.Members);
+            var known = data.Connections.Where(connection => members.Contains(connection.Id)).ToList();
+            var pinned = known.Find(connection => connection.Id == pool.Pin);
+            if (pool.Pin != null)
+                return pool.Name + " · " + (pinned == null ? "Закрепление недоступно · выберите замену" : "Закреплён · " + pinned.Name);
+            if (pool.Country != null)
+                known.RemoveAll(connection => connection.Country != pool.Country);
+            var choice = pool.Country != null ? "Только " + (Countries.Name(pool.Country) ?? pool.Country) : "Автовыбор";
+            return pool.Name + " · " + choice + (known.Count == 0 ? " · нет серверов" : " · " + known.Count);
         }
 
         /// <summary>

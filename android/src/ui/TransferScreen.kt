@@ -140,7 +140,7 @@ private fun Main.chooseApplications(body: LinearLayout, draft: TransferDraft) {
 }
 
 /** Использовать списки с поиском, не создавая отдельных кнопок для тысяч правил. */
-private fun Main.chooseMapping(
+internal fun Main.chooseMapping(
     body: LinearLayout,
     title: String,
     entries: Map<String, String>,

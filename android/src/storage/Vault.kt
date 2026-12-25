@@ -74,7 +74,7 @@ object Vault {
                 write(c, migrated)
                 return migrated
             }
-            return ClientSettings.read(root)
+            return ClientSettings.read(root).also(::validateRoutes)
         } finally {
             plain.fill(0)
         }
@@ -94,8 +94,14 @@ object Vault {
         return next
     }
 
+    /** Проверить также временно не применяемые группы до записи или возврата данных экрану. */
+    private fun validateRoutes(data: ClientSettings) {
+        RuleIndex(data.allGroups, ServiceCatalog.read(data.catalog))
+    }
+
     /** Перед заменой файла проверить обратное чтение и сохранить существующий ключ устройства. */
     private fun write(c: Context, data: ClientSettings) {
+        validateRoutes(data)
         val plain = data.json().toString().toByteArray()
         try {
             check(ClientSettings.read(JSONObject(plain.toString(Charsets.UTF_8))) == data)

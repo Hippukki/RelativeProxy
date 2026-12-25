@@ -19,9 +19,9 @@ namespace RelativeProxy
         /// <param name="budgets">Данные расчётных периодов защищённых профилей.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Получатель безопасных сообщений о состоянии.</param>
-        /// <param name="browser">Номер текущей подписки расширения или ноль.</param>
+        /// <param name="signals">Состояние подписки расширения и доступности архива.</param>
         static void RunManaged(SessionPlan plan, EnginePorts ports, TrafficSeed[] budgets, Task<int> stop,
-            Action<string, string> report, Func<int> browser)
+            Action<string, string> report, WorkerSignals signals)
         {
             try
             {
@@ -35,13 +35,14 @@ namespace RelativeProxy
                         return;
                     using (Guard.AllowManaged(luid, Engine.PathToExe))
                     using (var api = new EngineControl(ports.Api, ports.ApiSecret))
-                    using (var regions = new BrowserRegions(plan, browser,
+                    using (var regions = new BrowserRegions(plan, signals.BrowserConnection,
                         (tag, token) => ExitReading.Request(ports, tag, true, token)))
                     using (var cancel = new CancellationTokenSource())
                     {
+                        signals.RoutesReady = RouteCheck.UsesTunnel(luid, RouteCheck.InterfaceFor);
                         report("STARTING", "Проверяем каждый выход отдельно…");
                         var runtime = new ManagedRuntime(plan, ports, api, report, budgets);
-                        var monitor = Task.Run(() => runtime.Run(cancel.Token, regions));
+                        var monitor = Task.Run(() => runtime.Run(cancel.Token, regions, signals));
                         try
                         {
                             var guard = Stopwatch.StartNew();
@@ -58,6 +59,7 @@ namespace RelativeProxy
                                 if (guard.ElapsedMilliseconds < 2000)
                                     continue;
                                 VerifyProtection(luid);
+                                signals.RoutesReady = RouteCheck.UsesTunnel(luid, RouteCheck.InterfaceFor);
                                 guard.Restart();
                             }
                         }

@@ -41,13 +41,14 @@ internal partial class Runner
                 foreach (var mark in day.Alerts)
                     Console.WriteLine("warning " + mark);
             }
-            else if (key == "CAPS" || key == "ROUTE" || key == "PARTIAL" || key == "ONLINE")
+            else if (key == "CAPS" || key == "ROUTE" || key == "PARTIAL" || key == "ONLINE" || key == "DEGRADED")
                 Console.WriteLine(key + " " + value.Replace('|', ' '));
         }
         var runtime = new ManagedRuntime(plan, api, Report,
             (tag, _) => Task.FromResult(new ExitReading(readings[tag])), () => Interlocked.Read(ref now),
             new[] { new TrafficSeed { Profile = "paid", Period = TrafficDates.Key(TrafficDates.Period(TrafficDates.Local(now), 1)) } });
-        var monitor = runtime.Run(cancel.Token);
+        var signals = new WorkerSignals();
+        var monitor = runtime.Run(cancel.Token, signals: signals);
         while (!monitor.IsCompleted)
         {
             var input = await Task.WhenAny(Task.Run(Console.ReadLine), monitor);
@@ -56,6 +57,16 @@ internal partial class Runner
             var line = await (Task<string>)input;
             if (line == null)
                 break;
+            if (line == "route-lost" || line == "route-back")
+            {
+                signals.RoutesReady = line == "route-back";
+                continue;
+            }
+            if (line == "storage-error")
+            {
+                signals.StopMetered();
+                continue;
+            }
             if (line == "new-period")
             {
                 Interlocked.Add(ref now, 32 * 86400);

@@ -10,10 +10,12 @@ import com.google.zxing.qrcode.QRCodeReader
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketAddress
 import java.util.Base64
 import javax.imageio.ImageIO
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
 /** Тестовый сокет обмена с Desktop на локальном компьютере. */
@@ -27,6 +29,32 @@ internal class LocalSocket : Socket() {
     override fun connect(endpoint: SocketAddress, timeout: Int) {
         require((endpoint as InetSocketAddress).address.hostAddress == "10.0.2.2")
         super.connect(InetSocketAddress("127.0.0.1", endpoint.port), timeout)
+    }
+}
+
+/** Выход не должен зависнуть, когда вход присылает по байту чаще тайм-аута отдельного чтения. */
+private fun checkProbeDeadline() {
+    val port = ProbePort()
+    ServerSocket(port.port, 1, InetAddress.getByName("127.0.0.1")).use { listener ->
+        val trickle =
+            thread(isDaemon = true) {
+                runCatching {
+                    listener.accept().use { socket ->
+                        repeat(200) {
+                            socket.getOutputStream().write(65)
+                            Thread.sleep(25)
+                        }
+                    }
+                }
+            }
+        val started = System.nanoTime()
+        val reading = ExitReading.measure(port, "test", 300)
+        val elapsed = (System.nanoTime() - started) / 1_000_000
+        check(!reading.available && elapsed in 200..3500)
+        check(reading.ip == null && reading.country == null && reading.failure != null)
+        check(port.secret !in reading.toString())
+        trickle.join(1000)
+        check(!trickle.isAlive)
     }
 }
 
@@ -243,6 +271,7 @@ fun main(args: Array<String>) {
     checkSubscriptions()
     checkGroups()
     checkTraffic()
+    checkProbeDeadline()
     checkJournal()
     checkCountry()
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")

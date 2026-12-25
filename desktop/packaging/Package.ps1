@@ -69,6 +69,15 @@ Copy-Item -LiteralPath "$desktop/engine/LICENSE", "$desktop/engine/README.md" -D
 $engine = "$portable/engine/sing-box.exe"
 Copy-VerifiedEngine -Source "$desktop/engine/sing-box.exe" -Destination $engine -WorkDirectory $stage
 
+# Проверяем именно собранный комплект и его библиотеки. В этом режиме адаптер и WFP не создаются.
+$verification = Start-Process -FilePath "$portable/RelativeProxy.exe" -ArgumentList '--verify-package' `
+    -PassThru -WindowStyle Hidden
+if (!$verification.WaitForExit(60000)) {
+    $verification.Kill()
+    throw 'Packaged client verification timed out'
+}
+if ($verification.ExitCode -ne 0) { throw 'Packaged client configuration check failed' }
+
 python "$desktop/tests/split_loopback.py" $engine
 if ($LASTEXITCODE -ne 0) { throw 'Split routing check failed' }
 python "$desktop/tests/managed_loopback.py" $engine

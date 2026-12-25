@@ -92,7 +92,7 @@ def control(port, secret):
 
 
 @contextmanager
-def local_exits(config, api):
+def local_exits(config, api, handler=EchoExit, **options):
     """Подменить только транспорт и DNS локальными приёмниками, сохранить правила и селекторы."""
     with ExitStack() as stack:
         with socket.socket() as test:
@@ -107,7 +107,7 @@ def local_exits(config, api):
             if not tag.startswith("out-") and tag != "direct":
                 continue
             calls[tag] = []
-            listener = stack.enter_context(serve(EchoExit, calls=calls[tag], tag=tag.encode()))
+            listener = stack.enter_context(serve(handler, calls=calls[tag], tag=tag.encode(), **options))
             outbound.clear()
             outbound.update(type="http", tag=tag, server=HOST, server_port=listener.server_address[1])
         dns = stack.enter_context(local_dns())

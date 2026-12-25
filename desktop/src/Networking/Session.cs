@@ -120,6 +120,24 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Передать сбой архива в процесс с сетевыми полномочиями, сохранив прочие направления.
+        /// </summary>
+        public void StopMetered()
+        {
+            lock (sync)
+            {
+                if (stopRequested || channel == null)
+                    return;
+                try
+                {
+                    channel.WriteByte(SessionProtocol.StorageFailure);
+                    channel.Flush();
+                }
+                catch (IOException) { }
+            }
+        }
+
+        /// <summary>
         /// Запросить однократное отключение туннеля.
         /// </summary>
         public void Disconnect()
@@ -243,11 +261,9 @@ namespace RelativeProxy
                         lock (output)
                             output.WriteLine(code + "|" + msg);
                     };
-                    int browser = 0;
-                    int generation = 0;
-                    var stop = Task.Run(() => SessionProtocol.ReadStop(pipe,
-                        enabled => Volatile.Write(ref browser, enabled ? ++generation : 0)));
-                    return RunWorker(profile, plan, settings, budgets, stop, say, () => Volatile.Read(ref browser));
+                    var signals = new WorkerSignals();
+                    var stop = Task.Run(() => SessionProtocol.ReadStop(pipe, signals.SetBrowser, signals.StopMetered));
+                    return RunWorker(profile, plan, settings, budgets, stop, say, signals);
                 }
             }
         }
@@ -262,9 +278,9 @@ namespace RelativeProxy
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         /// <returns>Ноль при штатной остановке, иначе код сбоя.</returns>
-        /// <param name="browser">Номер подключения браузера либо ноль при отсутствии подписки.</param>
+        /// <param name="signals">Сигналы связи с браузером и доступности архива.</param>
         static int RunWorker(Profile profile, TrafficPlan plan, ClientSettings settings, TrafficSeed[] budgets,
-            Task<int> stop, Action<string, string> report, Func<int> browser)
+            Task<int> stop, Action<string, string> report, WorkerSignals signals)
         {
             bool armed = false;
             try
@@ -298,7 +314,7 @@ namespace RelativeProxy
                         Guard.Arm(ip, profile.Port);
                     armed = true;
                     if (managed != null)
-                        RunManaged(managed, ports, budgets, stop, report, browser);
+                        RunManaged(managed, ports, budgets, stop, report, signals);
                     else
                         RunProtected(profile, ip, plan, stop, report);
                     if (stop.Result != SessionProtocol.Stop)

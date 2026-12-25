@@ -48,8 +48,9 @@ namespace RelativeProxy
         /// <param name="id">Внутренний идентификатор профиля.</param>
         void WarnTraffic(string id)
         {
-            var profile = settings?.Connections.Find(c => c.Id == id);
-            var limit = settings?.Limits.Find(l => l.Profile == id);
+            var current = runningSettings ?? settings;
+            var profile = current?.Connections.Find(c => c.Id == id);
+            var limit = current?.Limits.Find(l => l.Profile == id);
             if (profile == null || limit == null)
                 return;
             journal.Add(EventId.TrafficWarning);
@@ -68,7 +69,6 @@ namespace RelativeProxy
             {
                 var day = SettingsCodec.Read<TrafficDay>(Convert.FromBase64String(packet));
                 TrafficStorage.Archive.Add(day);
-                trafficUnavailable = false;
                 foreach (var mark in day.Alerts)
                 {
                     var profile = mark.Split('/')[0];
@@ -78,6 +78,7 @@ namespace RelativeProxy
             }
             catch (Exception)
             {
+                session?.StopMetered();
                 if (!trafficUnavailable)
                     journal.Add(EventId.TrafficUnavailable);
                 trafficUnavailable = true;
@@ -125,18 +126,21 @@ namespace RelativeProxy
                     if (observed.Count > 256)
                         observed.RemoveRange(0, observed.Count - 256);
                     break;
+                case "PROBING":
+                    exits.Remove(message);
+                    break;
                 case "ROUTE":
                     var change = message.Split('|');
                     if (change.Length != 3)
                         break;
-                    string Display(string key) => key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
+                    string Display(string key) => key == null ? "Первичная проверка" : key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
                         "Остановлено" : runningSettings.Connections.Find(c => c.Id == key)?.Name ?? "Нет выбора";
                     var group = runningSettings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
                     exits.TryGetValue(change[0], out var previous);
                     exits[change[0]] = change[1];
                     if (change[1] == ExitRoute.Block && previous != null && capped.Contains(previous))
                         checks.Remove(previous);
-                    if (group != null && previous != null)
+                    if (group != null && (previous != null || change[1] == ExitRoute.Block))
                         journal.RouteChanged(group.Name + " · " + Display(previous) + " → " + Display(change[1]) +
                             ". " + change[2], change[1] == ExitRoute.Block);
                     break;
@@ -175,10 +179,12 @@ namespace RelativeProxy
                     SetStatus(kind, "Связь не подтверждена", message);
                     break;
                 case "HELD":
+                    MarkSessionStopped();
                     journal.Add(EventId.AccessBlocked);
                     SetStatus(kind, "Выход заблокирован", message);
                     break;
                 case "UNSAFE":
+                    MarkSessionStopped();
                     journal.Add(EventId.ProtectionUnverified);
                     SetStatus(kind, "Защита не подтверждена", message);
                     break;
@@ -197,6 +203,18 @@ namespace RelativeProxy
                     SetStatus(kind, "Ошибка подключения", message);
                     break;
             }
+        }
+
+        /// <summary>
+        /// При аварии ядра не выдавать предыдущие результаты за работающие выходы.
+        /// </summary>
+        void MarkSessionStopped()
+        {
+            checks.Clear();
+            observed.Clear();
+            foreach (var group in runningSettings.AllGroups)
+                exits[group.Id] = ExitRoute.Block;
+            RefreshOverview(true);
         }
 
         /// <summary>
@@ -324,7 +342,14 @@ namespace RelativeProxy
                     Invoke(new Action(() => UpdateSession(code, message)));
                 }
 
-                await Task.Run(() => current.Run(snapshot, TrafficStorage.Archive.Seed(snapshot.Limits, DateTime.Today), Report));
+                await Task.Run(() =>
+                {
+                    var initial = TrafficStorage.Archive.Prepare(snapshot.Limits, DateTime.Today);
+                    trafficUnavailable = initial.Any(seed => seed.Unavailable);
+                    if (trafficUnavailable)
+                        journal.Add(EventId.TrafficUnavailable);
+                    current.Run(snapshot, initial, Report);
+                });
             }
             catch (Win32Exception w) when (w.NativeErrorCode == 1223)
             {

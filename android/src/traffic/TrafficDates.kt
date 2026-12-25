@@ -3,9 +3,10 @@
 
 package app.relativeproxy
 
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
-import java.util.Locale
 
 /** Границы расчётного месяца и десятичные единицы тарифа. */
 internal object TrafficDates {
@@ -20,12 +21,17 @@ internal object TrafficDates {
     /** Не подменять отсутствие измерений нулём. */
     fun format(bytes: Long?): String {
         if (bytes == null) return "Нет данных"
-        val ru = Locale.forLanguageTag("ru")
+        fun amount(exponent: Int, digits: Int) =
+            BigDecimal.valueOf(bytes, exponent)
+                .setScale(digits, RoundingMode.HALF_UP)
+                .stripTrailingZeros()
+                .toPlainString()
+                .replace('.', ',')
         return when {
             bytes < 1000 -> "$bytes Б"
-            bytes < 1_000_000 -> String.format(ru, "%.1f КБ", bytes / 1000.0)
-            bytes < 1_000_000_000 -> String.format(ru, "%.2f МБ", bytes / 1e6)
-            else -> String.format(ru, "%.3f ГБ", bytes / 1e9)
+            bytes < 1_000_000 -> amount(3, 1) + " КБ"
+            bytes < 1_000_000_000 -> amount(6, 2) + " МБ"
+            else -> amount(9, 3) + " ГБ"
         }
     }
 }

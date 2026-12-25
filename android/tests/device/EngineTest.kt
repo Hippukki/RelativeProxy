@@ -6,10 +6,12 @@ package app.relativeproxy
 import android.app.Activity
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
 import io.nekohasekai.libbox.Libbox
@@ -32,6 +34,10 @@ class EngineTest : Activity() {
     /** Запросить системное разрешение эмулятора и начать проверку. */
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (intent.getBooleanExtra("review", false)) {
+            TransferReview().open(this)
+            return
+        }
         val permission = VpnService.prepare(this)
         if (permission == null) runTest() else startActivityForResult(permission, 1)
     }
@@ -44,7 +50,9 @@ class EngineTest : Activity() {
     /** Передать тестовой службе публичные параметры стенда. */
     private fun runTest() {
         startService(
-            Intent(this, TestVpn::class.java).putExtra("local", intent.getStringExtra("local"))
+            Intent(this, TestVpn::class.java)
+                .putExtra("local", intent.getStringExtra("local"))
+                .putExtra("probe", intent.getBooleanExtra("probe", false))
         )
     }
 }
@@ -63,7 +71,8 @@ class TestVpn : VpnService() {
         thread {
             try {
                 checkVaultMigration(applicationContext)
-                checkNative(intent?.getStringExtra("local"))
+                if (intent?.getBooleanExtra("probe", false) == true) checkDirectExit()
+                else checkNative(intent?.getStringExtra("local"))
                 Log.i("RPCheck", "PASS")
             } catch (e: Throwable) {
                 Log.e("RPCheck", "FAIL", e)
@@ -74,6 +83,38 @@ class TestVpn : VpnService() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Проверить штатный HTTPS-выход в отдельном режиме без вывода публичного IP или диагностических
+     * строк.
+     */
+    private fun checkDirectExit() {
+        BoxEnvironment.initialize(applicationContext)
+        val platform = Platform(this, ::open, {}, {})
+        val server = Libbox.newCommandServer(platform, platform)
+        val port = ProbePort()
+        val plan = SessionPlan(ClientSettings(rest = RouteGroup.rest(false)))
+        val configuration = managedConfig(plan.servers, plan.routes, port)
+        try {
+            server.start()
+            server.startOrReloadService(configuration, OverrideOptions())
+            val result = ExitReading.measure(port, ExitRoute.DIRECT)
+            Log.i(
+                "RPCheck",
+                "Direct via libbox · " +
+                    (result.failure ?: "OK") +
+                    " · IP=" +
+                    (result.ip != null) +
+                    " · country=" +
+                    (result.country != null),
+            )
+            check(result.available && result.ip != null)
+        } finally {
+            runCatching { server.closeService() }
+            runCatching { server.close() }
+            platform.release()
+        }
     }
 
     /** Подготовить вход VPN с такой же адресацией, как у клиента. */
@@ -130,15 +171,46 @@ class TestVpn : VpnService() {
         )
     }
 
+    /**
+     * Дождаться назначения VPN активной сетью пакета. До этого момента тест не обращается к
+     * доменам.
+     */
+    private fun activeVpn(): Network {
+        val manager = getSystemService(ConnectivityManager::class.java)
+        val deadline = SystemClock.elapsedRealtime() + 12000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val current = manager.activeNetwork
+            if (
+                current != null &&
+                    manager
+                        .getNetworkCapabilities(current)
+                        ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            )
+                return current
+            Thread.sleep(100)
+        }
+        error("VPN was not activated for the test package")
+    }
+
+    /** Проверить появление разрешённого выхода по реальному результату асинхронной пробы. */
+    private fun awaitPaid(controller: ManagedRuntime, day: java.time.LocalDate) {
+        val deadline = SystemClock.elapsedRealtime() + 6000
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val current = controller.tick(day)
+            if (current.selections["work"] == "paid") return
+            Thread.sleep(50)
+        }
+        error("Paid selector did not become available")
+    }
+
     /** Получить виртуальный IP для домена через VPN и открыть соединение в сети VPN. */
     private fun flow(domain: String): Socket {
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val network = requireNotNull(cm.activeNetwork)
-        check(
-            cm.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ==
-                true
-        )
+        val network = activeVpn()
         val ip = network.getAllByName(domain).first { it.address.size == 4 }
+        val bytes = ip.address
+        check((bytes[0].toInt() and 255) == 198 && (bytes[1].toInt() and 255) in 18..19) {
+            "Expected an IPv4 FakeIP"
+        }
         return network.socketFactory.createSocket().apply {
             soTimeout = 4000
             connect(InetSocketAddress(ip, 443), 4000)
@@ -261,11 +333,8 @@ class TestVpn : VpnService() {
             check(received.await(6, TimeUnit.SECONDS))
             for (id in listOf("a", "b")) control.select("cap-$id", "out-$id")
             control.select("via-video", "cap-a")
-            controller.tick(today)
-            Thread.sleep(100)
-            check(controller.tick(today).selections["work"] == "paid")
+            awaitPaid(controller, today)
             check(runCatching { control.select("via-video", "cap-paid") }.isFailure)
-            Thread.sleep(800)
             val work = flow("work.test")
             val other = flow("other.test")
             val video = flow("r1.googlevideo.com")
@@ -290,9 +359,7 @@ class TestVpn : VpnService() {
             control.select("via-video", "cap-b")
             video.expect(null)
             flow("irc-ws.chat.twitch.tv").use { it.expect("out-b") }
-            controller.tick(today.plusMonths(1))
-            Thread.sleep(100)
-            check(controller.tick(today.plusMonths(1)).selections["work"] == "paid")
+            awaitPaid(controller, today.plusMonths(1))
             flow("work.test").use { it.expect("out-paid") }
             direct.expect("direct")
             listOf(work, other, video, direct).forEach { it.close() }

@@ -85,7 +85,7 @@ namespace RelativeProxy
                     return snapshot;
                 }
                 var data = migrate();
-                data.Validate();
+                ValidateSnapshot(data);
                 var stored = data.Copy();
                 foreach (var c in stored.Connections.Where(c => c.Manual))
                 {
@@ -130,7 +130,22 @@ namespace RelativeProxy
                 c.Server = new ServerSpec(profile);
                 c.Access = null;
             }
+            ValidateSnapshot(data);
+        }
+
+        /// <summary>
+        /// Проверить структуру и все группы, включая временно не применяемые в режиме одного профиля.
+        /// Удалённое подключение допускается, но конфликтующие условия и повреждённый каталог отклоняются.
+        /// </summary>
+        /// <param name="data">Снимок без непрочитанных записей диспетчера учётных данных.</param>
+        static void ValidateSnapshot(ClientSettings data)
+        {
             data.Validate();
+            try { new RuleIndex(data.AllGroups, ServiceCatalog.Read(data.Catalog)); }
+            catch (RuleConflict)
+            {
+                throw new DisplayError("Одно правило попало в несколько групп. Проверьте назначения.");
+            }
         }
 
         /// <summary>
@@ -156,7 +171,7 @@ namespace RelativeProxy
         {
             lock (sync)
             {
-                data.Validate();
+                ValidateSnapshot(data);
                 var previous = Read();
                 if (previous == null || previous.Revision != data.Revision)
                     throw new DisplayError("Настройки изменились. Откройте редактор заново.");

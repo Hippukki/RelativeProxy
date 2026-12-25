@@ -21,20 +21,26 @@ internal fun ClientSettings.target(group: RouteGroup): String =
         group.target == "active" -> "Активный профиль · " + (current?.name ?: "не выбран")
         group.target == "profile" -> display(connections.find { it.id == group.ref })
         else ->
-            pools
-                .find { it.id == group.ref }
-                ?.let { pool ->
-                    pool.name +
-                        " · " +
-                        when {
-                            pool.pin != null -> "Закреплён сервер"
-                            pool.country != null ->
-                                "Только " +
-                                    (Status(countryCode = pool.country).country ?: pool.country)
-                            else -> "Автовыбор из " + pool.members.size
-                        }
-                } ?: "Группа серверов недоступна"
+            pools.find { it.id == group.ref }?.let(::describePool) ?: "Группа серверов недоступна"
     }
+
+/** Не выдавать удалённые серверы за варианты автоматического выбора. */
+private fun ClientSettings.describePool(pool: ServerPool): String {
+    val ids = pool.members.toSet()
+    val known = connections.filter { it.id in ids }
+    if (pool.pin != null) {
+        val pinned = known.find { it.id == pool.pin }
+        return pool.name +
+            " · " +
+            (pinned?.let { "Закреплён · " + it.name } ?: "Закрепление недоступно · выберите замену")
+    }
+    val count = known.count { pool.country == null || it.country == pool.country }
+    val choice =
+        if (pool.country != null)
+            "Только " + (Status(countryCode = pool.country).country ?: pool.country)
+        else "Автовыбор"
+    return pool.name + " · " + choice + if (count == 0) " · нет серверов" else " · " + count
+}
 
 /** Объяснить последствия отказа до изменения работающей сессии. */
 internal fun ClientSettings.failure(group: RouteGroup): String =

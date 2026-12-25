@@ -51,6 +51,11 @@ namespace RelativeProxy
         readonly Dictionary<string, string> selected = new Dictionary<string, string>();
 
         /// <summary>
+        /// Решения, для которых проверка завершилась. Временная блокировка до ответа не означает отказа.
+        /// </summary>
+        readonly Dictionary<string, string> confirmed = new Dictionary<string, string>();
+
+        /// <summary>
         /// Последние успешные назначения для режима немедленной остановки.
         /// </summary>
         readonly Dictionary<string, string> lastWorking = new Dictionary<string, string>();
@@ -121,7 +126,8 @@ namespace RelativeProxy
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Задача до отмены или отказа канала управления.</returns>
         /// <param name="regions">Необязательный потребитель подтверждённых выходов браузера.</param>
-        public async Task Run(CancellationToken cancel, BrowserRegions regions = null)
+        /// <param name="signals">Сигналы от процесса текущего пользователя.</param>
+        public async Task Run(CancellationToken cancel, BrowserRegions regions = null, WorkerSignals signals = null)
         {
             var rest = plan.Routes.Single(r => r.Id == ExitRoute.Default);
             await control.Ready(rest.DirectOnly ? ExitRoute.Direct : ExitRoute.Block, cancel).ConfigureAwait(false);
@@ -141,7 +147,7 @@ namespace RelativeProxy
                     cancel.ThrowIfCancellationRequested();
                     if (first != ready.Task)
                         throw new DisplayError("Счётчики недоступны. Подключения не открыты.");
-                    await Monitor(observer, cancel, regions).ConfigureAwait(false);
+                    await Monitor(observer, cancel, regions, signals).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -182,16 +188,13 @@ namespace RelativeProxy
         /// <param name="cancel">Сигнал завершения сеанса.</param>
         /// <returns>Задача до отказа ядра или отмены.</returns>
         /// <param name="regions">Получение региона через выходы Chrome при наличии подписки.</param>
-        async Task Monitor(Task observer, CancellationToken cancel, BrowserRegions regions)
+        /// <param name="signals">Сигналы от процесса текущего пользователя.</param>
+        async Task Monitor(Task observer, CancellationToken cancel, BrowserRegions regions, WorkerSignals signals)
         {
-            var next = new Dictionary<string, long>();
+            var schedule = new ProbeSchedule(plan);
             var running = new Dictionary<string, Task<ExitReading>>();
-            var outputs = plan.Servers.Keys.ToList();
-            if (plan.Routes.Any(r => r.AllowDirect))
-                outputs.Add(ExitRoute.Direct);
-            foreach (var id in outputs)
-                next[id] = 0;
             bool first = true;
+            bool routed = false;
             string last = null;
             var closed = new HashSet<string>();
             long lastFlush = 0;
@@ -205,14 +208,19 @@ namespace RelativeProxy
                         throw new System.IO.IOException("Connection observer lost");
                     return;
                 }
-                var capped = meter.Blocked(TrafficDates.Local(now));
-                bool changed = first || !capped.SetEquals(closed);
+                var capped = meter.Blocked(TrafficDates.Local(now), signals?.StorageFailed == true);
+                bool ready = signals?.RoutesReady ?? true;
+                bool changed = first || ready != routed || !capped.SetEquals(closed);
+                routed = ready;
                 // Сначала закрыть общий выход. Проверки и публикация в интерфейсе могут занять время.
-                foreach (string profile in capped.Where(allowed.Contains))
+                bool Permitted(string id) => id == ExitRoute.Direct || !plan.Expired(id, now) && !capped.Contains(id);
+                foreach (string profile in allowed.Where(id => !Permitted(id)).ToArray())
                 {
                     await control.Select("cap-" + profile, ExitRoute.Block, cancel).ConfigureAwait(false);
                     allowed.Remove(profile);
                     readings.Remove(profile);
+                    schedule.Forget(profile);
+                    changed = true;
                 }
                 if (now != lastFlush || changed)
                 {
@@ -232,36 +240,17 @@ namespace RelativeProxy
                 }
                 if (events.Length != 0)
                     report("OBSERVED", Convert.ToBase64String(SettingsCodec.Write(events)));
-                foreach (string id in outputs)
+                foreach (var id in running.Keys.Where(key => running[key].IsCompleted).ToArray())
                 {
-                    bool open = id == ExitRoute.Direct || !plan.Expired(id, now) && !closed.Contains(id);
-                    if (open != allowed.Contains(id))
-                    {
-                        if (id != ExitRoute.Direct)
-                            await control.Select("cap-" + id, open ? "out-" + id : ExitRoute.Block, cancel).ConfigureAwait(false);
-                        if (open)
-                        {
-                            allowed.Add(id);
-                            next[id] = 0;
-                        }
-                        else
-                            allowed.Remove(id);
-                        readings.Remove(id);
-                        changed = true;
-                    }
-                    if (running.TryGetValue(id, out var job) && job.IsCompleted)
-                    {
-                        running.Remove(id);
-                        var value = await job.ConfigureAwait(false);
-                        if (open)
-                        {
-                            readings[id] = value;
-                            next[id] = now + (value.Available ? 20 : 8);
-                            changed = true;
-                            report("READING", id + "|" + value.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
-                                (value.Exit?.Encode() ?? "-"));
-                        }
-                    }
+                    var value = await running[id].ConfigureAwait(false);
+                    running.Remove(id);
+                    if (!allowed.Contains(id))
+                        continue;
+                    readings[id] = value;
+                    schedule.Complete(id, value.Available, now);
+                    changed = true;
+                    report("READING", id + "|" + value.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
+                        (value.Exit?.Encode() ?? "-"));
                 }
                 if (changed)
                 {
@@ -281,17 +270,16 @@ namespace RelativeProxy
                             selected[route.Id] = id;
                             if (id != ExitRoute.Block)
                                 lastWorking[route.Id] = id;
-                            var reason = prior != null && id != ExitRoute.Block && previous != null && id != previous ?
-                                "Выход изменился. Открытая передача может прерваться. " + choice.Reason : choice.Reason;
-                            report("ROUTE", route.Id + "|" + id + "|" + reason);
                         }
+                        PublishRoute(route.Id, choice, previous);
                         if (choice.Pending || id == ExitRoute.Direct && !readings.ContainsKey(id))
                             checking = true;
                         else if (id == ExitRoute.Block || id == ExitRoute.Direct && !readings[id].Available)
                             failed.Add(route.Id);
                     }
-                    string state = failed.Count > 0 ? "PARTIAL" : checking ? "STARTING" : "ONLINE";
-                    var message = failed.Count > 0 ? string.Join(",", failed) :
+                    string state = !routed ? "DEGRADED" : failed.Count > 0 ? "PARTIAL" : checking ? "STARTING" : "ONLINE";
+                    var message = !routed ? "Windows пока не выбрала туннель. Проверьте другие VPN и дождитесь восстановления маршрутов." :
+                        failed.Count > 0 ? string.Join(",", failed) :
                         checking ? "Проверяем выходы…" : "Выбранные подключения проверены.";
                     if (last != state + message)
                     {
@@ -311,15 +299,41 @@ namespace RelativeProxy
                     }
                     first = false;
                 }
-                var packet = regions?.Update(changed, now, selected, readings);
+                var packet = regions?.Update(changed, now, confirmed, readings);
                 if (packet != null)
                     report("BROWSER", packet);
-                foreach (var id in outputs.Where(id => allowed.Contains(id) && !running.ContainsKey(id) && next[id] <= now)
-                    .OrderBy(id => next[id]).Take(Math.Max(0, Concurrency - running.Count)))
+                foreach (var id in schedule.Take(now, Concurrency - running.Count, lastWorking.Values,
+                    Permitted, running.ContainsKey))
+                {
+                    if (allowed.Add(id) && id != ExitRoute.Direct)
+                        await control.Select("cap-" + id, "out-" + id, cancel).ConfigureAwait(false);
                     running[id] = measure(id == ExitRoute.Direct ? id : "cap-" + id, cancel);
+                }
                 if (await threshold.WaitAsync(250, cancel).ConfigureAwait(false))
                     lastFlush = long.MinValue;
             }
+        }
+
+        /// <summary>
+        /// Не выдавать временное ожидание пробы за отказ направления на экране и в Chrome.
+        /// </summary>
+        /// <param name="group">Ключ селектора группы.</param>
+        /// <param name="choice">Решение, применённое ядром.</param>
+        /// <param name="previous">Последний работавший выход.</param>
+        void PublishRoute(string group, RouteDecision choice, string previous)
+        {
+            if (choice.Pending)
+            {
+                if (confirmed.Remove(group))
+                    report("PROBING", group);
+                return;
+            }
+            if (confirmed.TryGetValue(group, out var shown) && shown == choice.Selected)
+                return;
+            confirmed[group] = choice.Selected;
+            bool switched = previous != null && choice.Selected != ExitRoute.Block && previous != choice.Selected;
+            var reason = switched ? "Выход изменился. Открытая передача может прерваться. " + choice.Reason : choice.Reason;
+            report("ROUTE", group + "|" + choice.Selected + "|" + reason);
         }
 
         /// <summary>
