@@ -60,8 +60,8 @@ internal object SubscriptionClient {
             } finally {
                 req.disconnect()
             }
-        } catch (e: DisplayIssue) {
-            throw e
+        } catch (error: DisplayIssue) {
+            throw error
         } catch (_: java.net.SocketTimeoutException) {
             throw DisplayIssue("Поставщик не ответил вовремя. Повторите проверку позже.")
         } catch (_: Exception) {

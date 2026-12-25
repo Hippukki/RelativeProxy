@@ -122,6 +122,7 @@ private fun checkTrafficStorage(data: ClientSettings, leap: LocalDate) {
     val plan = SessionPlan(data)
     val storage = mutableMapOf<LocalDate, ByteArray>()
     var fail = false
+    /** Открыть архив поверх общей памяти для имитации перезапуска. */
     fun open() =
         TrafficArchive(
             { storage[it]?.copyOf() },

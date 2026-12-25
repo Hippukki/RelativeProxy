@@ -12,11 +12,13 @@ import kotlin.concurrent.thread
 
 /** Показать период и объёмы поставщика с явными пропусками. */
 internal fun SubscriptionRecord.summary(): String {
+    /** Форматировать время поставщика с явной отметкой об отсутствии данных. */
     fun date(seconds: Long?) =
         if (seconds == null || seconds <= 0) "Нет данных"
         else
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
                 .format(Date(seconds * 1000))
+    /** Показать объём в единицах устройства. */
     fun bytes(value: Long?) = TrafficDates.format(value)
     return "Провайдер · сведения на " +
         date(lastSuccess) +

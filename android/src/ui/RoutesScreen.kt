@@ -29,6 +29,7 @@ internal fun Main.renderRoutes(body: LinearLayout) =
             )
         }
         val names = applied.connections.associate { it.id to it.name }
+        /** Показать сохранённое назначение и фактический выход текущего сеанса. */
         fun rowFor(group: RouteGroup) {
             val current = Tunnel.state.selections[group.id]
             val active = current?.let { "\nСейчас · " + activeExit(it, names) }.orEmpty()
@@ -135,10 +136,10 @@ internal fun Main.importCatalog(uri: Uri) {
                         val out = java.io.ByteArrayOutputStream()
                         val block = ByteArray(8192)
                         while (true) {
-                            val n = input.read(block)
-                            if (n < 0) break
-                            require(out.size() + n <= ServiceCatalog.MAX_BYTES)
-                            out.write(block, 0, n)
+                            val bytesRead = input.read(block)
+                            if (bytesRead < 0) break
+                            require(out.size() + bytesRead <= ServiceCatalog.MAX_BYTES)
+                            out.write(block, 0, bytesRead)
                         }
                         SubscriptionParser.decode(out.toByteArray())
                     }

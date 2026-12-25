@@ -222,6 +222,7 @@ private fun checkCatalogConflicts(plan: SessionPlan) {
 private fun checkTrackedConnections() {
     var bytes = 0L
     val tracker = ConnectionTracker { _, up, down -> bytes += up + down }
+    /** Создать повторяющееся событие одной передачи. */
     fun sample() = TrafficFlow("video", "b", "r1.googlevideo.com", "example.player", false)
     tracker.record("one", sample(), 0, 0, false)
     tracker.record("one", null, 2, 5, false)

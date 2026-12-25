@@ -39,11 +39,11 @@ internal class Meter(
     /**
      * Обновить оба счётчика трафика.
      *
-     * @param s Сводка ядра.
+     * @param status Сводка ядра.
      */
-    override fun writeStatus(s: StatusMessage) {
-        up = s.uplinkTotal
-        down = s.downlinkTotal
+    override fun writeStatus(status: StatusMessage) {
+        up = status.uplinkTotal
+        down = status.downlinkTotal
     }
 
     /** Принять уведомление о подключении клиента статистики. */
@@ -52,9 +52,9 @@ internal class Meter(
     /**
      * Принять уведомление об остановке статистики.
      *
-     * @param s Неиспользуемое пояснение ядра.
+     * @param reason Неиспользуемое пояснение ядра.
      */
-    override fun disconnected(s: String?) {
+    override fun disconnected(reason: String?) {
         if (!closed) {
             journal.warning("MeterDisconnected")
             onFailure()
@@ -67,17 +67,17 @@ internal class Meter(
     /**
      * Пропустить инициализацию неиспользуемых режимов Clash.
      *
-     * @param m Доступные режимы.
-     * @param s Текущий режим.
+     * @param modes Доступные режимы.
+     * @param currentMode Текущий режим.
      */
-    override fun initializeClashMode(m: StringIterator?, s: String?) = Unit
+    override fun initializeClashMode(modes: StringIterator?, currentMode: String?) = Unit
 
     /**
      * Пропустить смену режима Clash.
      *
-     * @param s Новое имя режима.
+     * @param mode Новое имя режима.
      */
-    override fun updateClashMode(s: String?) = Unit
+    override fun updateClashMode(mode: String?) = Unit
 
     /**
      * Пропустить настройку уровня журнала ядра.
@@ -89,12 +89,12 @@ internal class Meter(
     /**
      * Передать события без сохранения необработанных данных ядра в журнал.
      *
-     * @param e Пакет событий.
+     * @param batch Пакет событий.
      */
-    override fun writeConnectionEvents(e: ConnectionEvents?) {
-        if (closed || e == null) return
+    override fun writeConnectionEvents(batch: ConnectionEvents?) {
+        if (closed || batch == null) return
         try {
-            receive?.invoke(e)
+            receive?.invoke(batch)
         } catch (_: Exception) {
             journal.warning("TrafficReadFailed")
             onFailure()
@@ -104,27 +104,27 @@ internal class Meter(
     /**
      * Пропустить список групп выходов.
      *
-     * @param g Группы ядра.
+     * @param groups Группы ядра.
      */
-    override fun writeGroups(g: OutboundGroupIterator?) = Unit
+    override fun writeGroups(groups: OutboundGroupIterator?) = Unit
 
     /**
      * Пропустить список исходящих направлений.
      *
-     * @param o Направления ядра.
+     * @param outbounds Направления ядра.
      */
-    override fun writeOutbounds(o: OutboundGroupItemIterator?) = Unit
+    override fun writeOutbounds(outbounds: OutboundGroupItemIterator?) = Unit
 
     /**
      * Передать события до уровня INFO в обработчик журнала.
      *
-     * @param l Итератор строк.
+     * @param lines Итератор строк.
      */
-    override fun writeLogs(l: LogIterator?) {
-        if (closed || l == null) return
+    override fun writeLogs(lines: LogIterator?) {
+        if (closed || lines == null) return
         try {
-            while (l.hasNext() && !closed) {
-                val entry = l.next()
+            while (lines.hasNext() && !closed) {
+                val entry = lines.next()
                 val level = entry.level
                 if (level in 0..4) events.observe(level, entry.message.orEmpty())
             }

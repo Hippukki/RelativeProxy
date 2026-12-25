@@ -61,8 +61,8 @@ internal data class ConnectionRecord(
 
     companion object {
         /** Загрузить и проверить запись из снимка настроек. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 require(nullableText("access") == null)
                 ConnectionRecord(
                     str("name"),

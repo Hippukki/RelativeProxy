@@ -52,7 +52,9 @@ internal fun SessionPlan.choose(
             "Нет выбранных серверов. Проверьте подключение и закреплённую страну.",
         )
     val pinned = poolFor(group)?.country
+    /** Проверить фактическую страну при наличии сетевых измерений. */
     fun matches(id: String) = pinned == null || countries == null || countries[id] == pinned
+    /** Для прогноза допустить ещё не измеренные выходы, в сеансе требовать успешную проверку. */
     fun live(id: String) = latency == null || (latency[id] ?: 0) > 0 && matches(id)
     val backup = group.backup.takeIf { group.failure == "backup" }
     val primary = route.servers.filterNot { it == backup }

@@ -36,7 +36,9 @@ internal data class ServerSpec(
     val obfsPassword: String? = null,
 ) {
     /** Перенести параметры ручного прокси предыдущей версии. */
-    constructor(p: Profile) : this(p.scheme, p.host, p.port, p.password, p.username)
+    constructor(
+        profile: Profile
+    ) : this(profile.scheme, profile.host, profile.port, profile.password, profile.username)
 
     /** Признак профиля HTTP CONNECT. */
     val isProxy
@@ -170,8 +172,8 @@ internal data class ServerSpec(
 
     companion object {
         /** Разобрать только известные параметры одним и тем же конструктором. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 ServerSpec(
                     str("scheme"),
                     server(str("host")),

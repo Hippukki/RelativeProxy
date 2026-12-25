@@ -45,8 +45,8 @@ internal data class ServerPool(
 
     companion object {
         /** Загрузить и проверить запись из снимка настроек. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 ServerPool(
                     str("name"),
                     getJSONArray("members").strings(ClientSettings.MAX_CONNECTIONS),

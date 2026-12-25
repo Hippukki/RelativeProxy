@@ -51,16 +51,18 @@ class PairClient(private val socket: Socket = Socket()) : AutoCloseable {
         decode: (String) -> T,
     ): T {
         require(qr.length in 96..128)
-        val f = qr.split('|')
+        val fields = qr.split('|')
         require(
-            f.size == 5 && f[0] == protocol && f[1].matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))
+            fields.size == 5 &&
+                fields[0] == protocol &&
+                fields[1].matches(Regex("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))
         )
-        val ip = InetAddress.getByName(f[1])
-        require(ip is Inet4Address && ip.isSiteLocalAddress && ip.hostAddress == f[1])
-        val port = f[2].toInt()
+        val ip = InetAddress.getByName(fields[1])
+        require(ip is Inet4Address && ip.isSiteLocalAddress && ip.hostAddress == fields[1])
+        val port = fields[2].toInt()
         require(port in 1024..65535)
-        val pin = Base64.getDecoder().decode(f[3])
-        val token = Base64.getDecoder().decode(f[4])
+        val pin = Base64.getDecoder().decode(fields[3])
+        val token = Base64.getDecoder().decode(fields[4])
         require(pin.size == 32 && token.size == 32)
         val ctx = tlsContext(pin)
         socket.connect(InetSocketAddress(ip, port), 6500)
@@ -97,9 +99,9 @@ class PairClient(private val socket: Socket = Socket()) : AutoCloseable {
      * @return Профили или правила для импорта.
      */
     private fun <T> readBundle(input: DataInputStream, decode: (String) -> T): T {
-        val n = input.readInt()
-        require(n in 1..524288)
-        val bytes = ByteArray(n)
+        val length = input.readInt()
+        require(length in 1..524288)
+        val bytes = ByteArray(length)
         try {
             input.readFully(bytes)
             return decode(bytes.toString(Charsets.UTF_8))

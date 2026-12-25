@@ -15,6 +15,7 @@ import java.util.Locale
 /**
  * Диаграмма по календарным дням с чтением точного объёма по касанию.
  *
+ * @param context Источник ресурсов и масштаба экрана.
  * @property values Дни от начала периода до текущей даты и суммы, если доступны.
  * @property accent Цвет выбранного направления.
  */
@@ -72,17 +73,17 @@ internal class TrafficChart(
     override fun onDraw(canvas: Canvas) {
         val pad = context.dp(12).toFloat()
         val step = (width - 2 * pad) / values.size
-        val w = minOf(step * .62f, context.dp(30).toFloat())
+        val barWidth = minOf(step * .62f, context.dp(30).toFloat())
         val bottom = height - context.dp(42).toFloat()
-        for ((i, pair) in values.withIndex()) {
-            val left = pad + step * (i + .5f) - w / 2
-            val n = pair.second
-            paint.color = if (n == null) Hint else accent
-            paint.alpha = if (i == selected) 255 else 140
-            val h =
-                if (n == null) context.dp(2).toFloat()
-                else maxOf(1f, (bottom - pad) * n.toFloat() / maximum)
-            canvas.drawRoundRect(left, bottom - h, left + w, bottom, 2f, 2f, paint)
+        for ((index, pair) in values.withIndex()) {
+            val left = pad + step * (index + .5f) - barWidth / 2
+            val amount = pair.second
+            paint.color = if (amount == null) Hint else accent
+            paint.alpha = if (index == selected) 255 else 140
+            val barHeight =
+                if (amount == null) context.dp(2).toFloat()
+                else maxOf(1f, (bottom - pad) * amount.toFloat() / maximum)
+            canvas.drawRoundRect(left, bottom - barHeight, left + barWidth, bottom, 2f, 2f, paint)
         }
         paint.color = Text
         paint.textSize = context.dp(14).toFloat()

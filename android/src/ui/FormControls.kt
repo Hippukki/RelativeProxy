@@ -17,8 +17,10 @@ import android.widget.ScrollView
 internal fun EditText.watchText(changed: (String) -> Unit) {
     addTextChangedListener(
         object : TextWatcher {
+            /** Обновить результаты по окончательному содержимому поля. */
             override fun afterTextChanged(value: Editable?) = changed(value?.toString().orEmpty())
 
+            /** Оставить прежнюю выборку до завершения редактирования. */
             override fun beforeTextChanged(
                 text: CharSequence?,
                 start: Int,
@@ -26,6 +28,7 @@ internal fun EditText.watchText(changed: (String) -> Unit) {
                 after: Int,
             ) = Unit
 
+            /** Пропустить промежуточный текст до завершения правок. */
             override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) =
                 Unit
         }
@@ -156,9 +159,9 @@ internal fun Main.form(
         try {
             submit()
             dialog.dismiss()
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             errorLabel.text =
-                if (e is DisplayIssue) e.message else "Проверьте значения и длину полей."
+                if (error is DisplayIssue) error.message else "Проверьте значения и длину полей."
             errorLabel.post {
                 errorLabel.requestRectangleOnScreen(
                     android.graphics.Rect(0, 0, errorLabel.width, errorLabel.height)

@@ -50,11 +50,11 @@ private constructor(
                 ?.let {
                     return it
                 }
-            for (i in 0 until name.length - 3) {
-                val a = name.codePointAt(i) - 0x1f1e6
-                val b = name.codePointAt(i + 2) - 0x1f1e6
-                if (a in 0..25 && b in 0..25) {
-                    val code = ('A' + a).toString() + ('A' + b)
+            for (index in 0 until name.length - 3) {
+                val firstLetter = name.codePointAt(index) - 0x1f1e6
+                val secondLetter = name.codePointAt(index + 2) - 0x1f1e6
+                if (firstLetter in 0..25 && secondLetter in 0..25) {
+                    val code = ('A' + firstLetter).toString() + ('A' + secondLetter)
                     if (code in codes) return code
                 }
             }
@@ -80,10 +80,10 @@ private constructor(
                 label
                     .orEmpty()
                     .trim()
-                    .takeIf { n ->
-                        n.length <= 128 &&
-                            isSafeText(n) &&
-                            !Regex("(?i)://|@|[?&#=]|[a-z0-9_-]{28,}").containsMatchIn(n) &&
+                    .takeIf { candidate ->
+                        candidate.length <= 128 &&
+                            isSafeText(candidate) &&
+                            !Regex("(?i)://|@|[?&#=]|[a-z0-9_-]{28,}").containsMatchIn(candidate) &&
                             listOfNotNull(
                                     spec?.password,
                                     spec?.username,
@@ -91,7 +91,7 @@ private constructor(
                                     spec?.shortId,
                                     spec?.publicKey,
                                 )
-                                .none { it.length >= 4 && it in n }
+                                .none { it.length >= 4 && it in candidate }
                     }
                     .orEmpty()
             val code = country(name, hint)

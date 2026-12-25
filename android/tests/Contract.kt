@@ -307,7 +307,7 @@ fun main(args: Array<String>) {
             "Офис (2)"
     )
     check(domain("https://пример.рф/path") == "xn--e1afmkfd.xn--p1ai")
-    for (d in
+    for (invalidDomain in
         listOf(
             "127.0.0.1",
             "*.localhost",
@@ -315,7 +315,7 @@ fun main(args: Array<String>) {
             "bad .example",
             "a.example/path",
             "abc.",
-        )) check(runCatching { domain(d) }.isFailure)
+        )) check(runCatching { domain(invalidDomain) }.isFailure)
     check(runCatching { BundleV1.read("""{"version":2,"profiles":[]}""") }.isFailure)
     check(
         runCatching {
@@ -325,7 +325,7 @@ fun main(args: Array<String>) {
             }
             .isFailure
     )
-    for ((i, plan) in
+    for ((index, plan) in
         listOf(
                 data.rules,
                 Rules(),
@@ -337,7 +337,8 @@ fun main(args: Array<String>) {
                 ),
             )
             .withIndex()) {
-        File("config$i.json").writeText(config(profile, InetAddress.getByName("192.0.2.3"), plan))
+        File("config$index.json")
+            .writeText(config(profile, InetAddress.getByName("192.0.2.3"), plan))
     }
     if (args.isEmpty()) {
         println("Model OK")

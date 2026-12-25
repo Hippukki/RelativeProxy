@@ -80,6 +80,8 @@ internal fun tunInbound() =
  *
  * @param domains Домены в порядке приоритета.
  * @param allAppsProxied Признак проксирования всех приложений вне доменных правил.
+ * @param via Метка выхода для удалённых запросов.
+ * @param deferToApp Отложить выбор выхода до определения владельца сокета.
  * @return Раздел DNS для ядра.
  */
 internal fun buildDns(

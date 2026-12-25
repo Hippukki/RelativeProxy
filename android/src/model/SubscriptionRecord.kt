@@ -81,8 +81,8 @@ internal data class SubscriptionRecord(
 
     companion object {
         /** Загрузить и проверить запись из снимка настроек. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 SubscriptionRecord(
                     str("name"),
                     nullableText("url"),

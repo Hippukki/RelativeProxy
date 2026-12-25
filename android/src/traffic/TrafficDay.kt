@@ -41,11 +41,12 @@ internal class TrafficDay(val day: LocalDate) {
         /** Отклонить повреждённую или подменённую запись дня. */
         fun parse(bytes: ByteArray, day: LocalDate): TrafficDay {
             require(bytes.size <= ClientSettings.MAX_BYTES)
-            val j = JSONObject(bytes.toString(Charsets.UTF_8))
-            require(j.str("day") == day.toString())
+            val json = JSONObject(bytes.toString(Charsets.UTF_8))
+            require(json.str("day") == day.toString())
             val result = TrafficDay(day)
-            result.alerts.addAll(j.getJSONArray("alerts").strings(32768))
-            j.getJSONArray("rows")
+            result.alerts.addAll(json.getJSONArray("alerts").strings(32768))
+            json
+                .getJSONArray("rows")
                 .readItems(100000) { TrafficRow.read(this) }
                 .forEach { require(result.rows.put(it.key, it) == null) }
             return result

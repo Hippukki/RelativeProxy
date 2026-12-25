@@ -154,6 +154,7 @@ private constructor(
         ): Map<String, ConnectionRecord> {
             val linked = mutableMapOf<String, ConnectionRecord>()
             val used = mutableSetOf<String>()
+            /** Сопоставить ещё не занятые узлы только при единственной паре для текущего ключа. */
             fun match(key: (ConnectionRecord) -> String?) {
                 val before = old.filterNot { it.id in used }.groupBy(key)
                 val after = incoming.filterNot { it.id in linked }.groupBy(key)

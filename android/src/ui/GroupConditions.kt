@@ -80,6 +80,7 @@ internal class GroupConditions(
     private fun addServices() =
         with(screen) {
             val summary = body.add(label("", 14, Mint), top = 8)
+            /** Показать список выбранных сервисов текущего черновика. */
             fun refresh() {
                 summary.text =
                     services.joinToString { catalog.get(it).name }.ifEmpty { "Сервисы не выбраны" }

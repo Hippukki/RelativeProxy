@@ -51,8 +51,8 @@ private constructor(
 
     companion object {
         /** Прочитать определение с проверкой ограничения размера каждого набора. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 ServiceDefinition(
                     str("id"),
                     str("name"),

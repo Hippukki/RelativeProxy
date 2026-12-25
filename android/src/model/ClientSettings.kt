@@ -126,7 +126,9 @@ internal data class ClientSettings(
             )
             return Rules(
                 rest.target == "active",
-                groups.flatMap { g -> g.items.map { Rule(it.kind, it.name, g.target == "active") } },
+                groups.flatMap { group ->
+                    group.items.map { Rule(it.kind, it.name, group.target == "active") }
+                },
             )
         }
 
@@ -165,7 +167,8 @@ internal data class ClientSettings(
                 activeId = current.id,
             )
         }
-        val slot = (1..BundleV1.PROFILE_LIMIT).first { n -> local.none { it.slot == n } }
+        val slot =
+            (1..BundleV1.PROFILE_LIMIT).first { candidate -> local.none { it.slot == candidate } }
         val record = ConnectionRecord(profile.name, ServerSpec(profile), slot = slot)
         return copy(connections = connections + record, activeId = record.id)
     }
@@ -225,8 +228,8 @@ internal data class ClientSettings(
         /** Однократно перенести индексы и прямые исключения на постоянные ключи. */
         fun migrate(old: BundleV1): ClientSettings {
             val profiles =
-                old.profiles.mapIndexed { i, p ->
-                    ConnectionRecord(p.name, ServerSpec(p), slot = i + 1)
+                old.profiles.mapIndexed { index, profile ->
+                    ConnectionRecord(profile.name, ServerSpec(profile), slot = index + 1)
                 }
             return ClientSettings(
                     connections = profiles,

@@ -34,13 +34,15 @@ internal fun Main.pick(
                     if (single) ListView.CHOICE_MODE_SINGLE else ListView.CHOICE_MODE_MULTIPLE
                 isSaveEnabled = false
             },
-            h = minOf(dp(360), resources.displayMetrics.heightPixels / 3),
+            height = minOf(dp(360), resources.displayMetrics.heightPixels / 3),
             top = 8,
         )
     val chosen = selected.toMutableSet()
+    /** Обновить число отмеченных записей с учётом скрытых поиском. */
     fun count() {
         status.text = "Выбрано ${chosen.size} из ${items.size}"
     }
+    /** Показать подходящие элементы, сохраняя отметки полного списка. */
     fun filter(query: String) {
         val shown = items.filter { it.second.contains(query.trim(), true) }
         list.clearChoices()
@@ -51,11 +53,13 @@ internal fun Main.pick(
                 else android.R.layout.simple_list_item_multiple_choice,
                 shown.map { it.second },
             )
-        shown.forEachIndexed { i, p -> if (p.first in chosen) list.setItemChecked(i, true) }
-        list.setOnItemClickListener { _, _, i, _ ->
+        shown.forEachIndexed { index, option ->
+            if (option.first in chosen) list.setItemChecked(index, true)
+        }
+        list.setOnItemClickListener { _, _, index, _ ->
             if (single) chosen.clear()
-            val id = shown[i].first
-            if (list.isItemChecked(i)) chosen += id else chosen -= id
+            val id = shown[index].first
+            if (list.isItemChecked(index)) chosen += id else chosen -= id
             count()
         }
         count()

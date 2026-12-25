@@ -111,8 +111,11 @@ internal object SubscriptionParser {
         auth: String,
         fields: Map<String, String?>,
     ): ImportItem {
+        /** Найти параметр транспорта независимо от регистра исходного ключа. */
         fun get(key: String) = fields[key.lowercase()]
+        /** Отличить заданный непустой параметр от отсутствующего. */
         fun present(key: String) = !get(key).isNullOrEmpty()
+        /** Определить включённый флаг небезопасного режима. */
         fun unsafe(key: String) = present(key) && get(key) != "0" && !get(key).equals("false", true)
         val type = (get("type") ?: "tcp").lowercase().let { if (it == "raw") "tcp" else it }
         if (type == "xhttp" || type == "splithttp")

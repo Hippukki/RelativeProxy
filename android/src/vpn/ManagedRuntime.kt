@@ -104,6 +104,7 @@ internal class ManagedRuntime(
     fun tick(today: LocalDate = LocalDate.now()): Status {
         val now = System.currentTimeMillis() / 1000
         val capped = blockedProfiles(today)
+        /** Ограничить проверки действующими профилями с доступным остатком. */
         fun permitted(id: String) =
             id == ExitRoute.DIRECT || !plan.expired(id, now) && id !in capped
 

@@ -322,9 +322,10 @@ class Main : Activity() {
     }
 
     /**
-     * Сохранить настройки при отключённом VPN и обновить экран.
+     * Сохранить настройки и обновить экран с учётом отложенных изменений.
      *
      * @param value Предлагаемые данные.
+     * @param deferred Разрешить сохранение для следующего запуска без изменения действующего VPN.
      * @return Истина после успешной записи.
      */
     internal fun save(value: ClientSettings, deferred: Boolean = false): Boolean {
@@ -334,8 +335,8 @@ class Main : Activity() {
         }
         try {
             data = Vault.save(this, value)
-        } catch (e: Exception) {
-            journal.error("VaultWriteFailed", e)
+        } catch (error: Exception) {
+            journal.error("VaultWriteFailed", error)
             say("Не удалось сохранить данные в защищённом хранилище.")
             return false
         }
@@ -360,7 +361,7 @@ class Main : Activity() {
                 Gravity.CENTER_HORIZONTAL,
             ),
         )
-        val scroll = container.add(ScrollView(this), h = 0, weight = 1f)
+        val scroll = container.add(ScrollView(this), height = 0, weight = 1f)
         contentScroll = scroll
         val body = column()
         body.setPadding(dp(16), dp(10), dp(16), dp(18))
@@ -515,13 +516,13 @@ class Main : Activity() {
      * Показать информационный диалог.
      *
      * @param title Заголовок.
-     * @param s Текст сообщения.
+     * @param message Текст сообщения.
      */
-    internal fun info(title: String, s: String) {
+    internal fun info(title: String, message: String) {
         secureDialog(
             AlertDialog.Builder(this)
                 .setTitle(title)
-                .setMessage(s)
+                .setMessage(message)
                 .setPositiveButton("Понятно", null)
         )
     }
@@ -544,7 +545,7 @@ class Main : Activity() {
             navigate(PROFILES_PAGE)
             return
         }
-        val unresolved = data.groups.sumOf { g -> g.items.count { it.kind == "windows" } }
+        val unresolved = data.groups.sumOf { group -> group.items.count { it.kind == "windows" } }
         if (
             data.single &&
                 data.subscriptions

@@ -65,8 +65,8 @@ internal data class TrafficLimit(
         }
 
         /** Загрузить и проверить запись из снимка настроек. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 TrafficLimit(
                     str("profile"),
                     integer("bytes"),

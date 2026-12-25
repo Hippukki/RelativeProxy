@@ -74,8 +74,8 @@ class TestVpn : VpnService() {
                 if (intent?.getBooleanExtra("probe", false) == true) checkDirectExit()
                 else checkNative(intent?.getStringExtra("local"))
                 Log.i("RPCheck", "PASS")
-            } catch (e: Throwable) {
-                Log.e("RPCheck", "FAIL", e)
+            } catch (error: Throwable) {
+                Log.e("RPCheck", "FAIL", error)
             } finally {
                 descriptor?.close()
                 gateways.forEach { it.close() }
@@ -226,8 +226,8 @@ class TestVpn : VpnService() {
             try {
                 getOutputStream().write("test\n".toByteArray())
                 getInputStream().bufferedReader().readLine()
-            } catch (e: SocketTimeoutException) {
-                throw e
+            } catch (error: SocketTimeoutException) {
+                throw error
             } catch (_: IOException) {
                 null
             }
@@ -266,9 +266,9 @@ class TestVpn : VpnService() {
             )
             return
         }
-        for (i in 0 until out.length()) {
-            val tag = out.getJSONObject(i).getString("tag")
-            if (tag.startsWith("out-") || tag == "direct") out.put(i, mock(tag))
+        for (index in 0 until out.length()) {
+            val tag = out.getJSONObject(index).getString("tag")
+            if (tag.startsWith("out-") || tag == "direct") out.put(index, mock(tag))
         }
         val platform = Platform(this, ::open, {}, {})
         val server = Libbox.newCommandServer(platform, platform)
@@ -380,8 +380,8 @@ class TestVpn : VpnService() {
         val outgoing = org.json.JSONArray()
         val rules = org.json.JSONArray()
         val out = config.getJSONArray("outbounds")
-        for (i in 0 until out.length()) {
-            val server = out.getJSONObject(i)
+        for (index in 0 until out.length()) {
+            val server = out.getJSONObject(index)
             val tag = server.getString("tag")
             if (tag !in listOf("out-a", "out-b", "out-c")) continue
             val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
@@ -419,7 +419,7 @@ class TestVpn : VpnService() {
         try {
             server.start()
             server.startOrReloadService(local.toString(), OverrideOptions())
-            for ((i, port) in tests.withIndex()) {
+            for ((index, port) in tests.withIndex()) {
                 Socket("127.0.0.1", port).use {
                     it.soTimeout = 15000
                     val marker =
@@ -433,7 +433,7 @@ class TestVpn : VpnService() {
                 }
                 Log.i(
                     "RPCheck",
-                    "Protocol " + outgoing.getJSONObject(i).getString("tag") + " passed",
+                    "Protocol " + outgoing.getJSONObject(index).getString("tag") + " passed",
                 )
             }
         } finally {

@@ -53,23 +53,23 @@ const val Auto = -2
 /**
  * Перевести независимые от плотности единицы в пиксели.
  *
- * @param n Размер в dp.
+ * @param value Размер в dp.
  * @return Округлённое число пикселей.
  */
-fun Context.dp(n: Int) = (n * resources.displayMetrics.density).roundToInt()
+fun Context.dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
 
 /**
  * Создать скруглённый фон.
  *
- * @param c Цвет заливки.
+ * @param fill Цвет заливки.
  * @param radius Радиус углов в dp.
  * @param stroke Цвет контура или ноль.
  * @return Фон элемента.
  */
-fun Context.shape(c: Int = Panel, radius: Int = 16, stroke: Int = Border) =
+fun Context.shape(fill: Int = Panel, radius: Int = 16, stroke: Int = Border) =
     GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()
-        setColor(c)
+        setColor(fill)
         if (stroke != 0) setStroke(dp(1), stroke)
     }
 
@@ -91,30 +91,30 @@ fun Context.row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL
  * Разместить дочерний элемент.
  *
  * @param T Тип элемента.
- * @param v Добавляемый элемент.
- * @param w Ширина.
- * @param h Высота.
+ * @param child Добавляемый элемент.
+ * @param width Ширина.
+ * @param height Высота.
  * @param top Верхний отступ в dp.
  * @param left Левый отступ в dp.
  * @param weight Вес при распределении места.
  * @return Размещённый элемент.
  */
 fun <T : View> LinearLayout.add(
-    v: T,
-    w: Int = Full,
-    h: Int = Auto,
+    child: T,
+    width: Int = Full,
+    height: Int = Auto,
     top: Int = 0,
     left: Int = 0,
     weight: Float = 0f,
 ): T {
     addView(
-        v,
-        LinearLayout.LayoutParams(w, h, weight).apply {
+        child,
+        LinearLayout.LayoutParams(width, height, weight).apply {
             topMargin = context.dp(top)
             leftMargin = context.dp(left)
         },
     )
-    return v
+    return child
 }
 
 /**
@@ -122,15 +122,15 @@ fun <T : View> LinearLayout.add(
  *
  * @param value Содержимое.
  * @param size Размер шрифта.
- * @param c Цвет текста.
+ * @param color Цвет текста.
  * @param strong Признак выделения.
  * @return Настроенная подпись.
  */
-fun Context.label(value: String, size: Int = 14, c: Int = Soft, strong: Boolean = false) =
+fun Context.label(value: String, size: Int = 14, color: Int = Soft, strong: Boolean = false) =
     TextView(this).apply {
         text = value
         textSize = size.toFloat()
-        setTextColor(c)
+        setTextColor(color)
         setLineSpacing(dp(2).toFloat(), 1f)
         if (strong) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
@@ -138,17 +138,17 @@ fun Context.label(value: String, size: Int = 14, c: Int = Soft, strong: Boolean 
 /**
  * Настроить фон, фокус и реакцию на нажатие.
  *
- * @param v Элемент управления.
+ * @param view Элемент управления.
  * @param fill Цвет заливки.
  * @param outline Цвет контура.
  * @param action Действие при нажатии.
  */
-fun Context.pressable(v: View, fill: Int, outline: Int, action: () -> Unit) {
-    v.background =
+fun Context.pressable(view: View, fill: Int, outline: Int, action: () -> Unit) {
+    view.background =
         RippleDrawable(ColorStateList.valueOf(0x3340eec5), shape(fill, 14, outline), null)
-    v.isClickable = true
-    v.isFocusable = true
-    v.setOnClickListener { action() }
+    view.isClickable = true
+    view.isFocusable = true
+    view.setOnClickListener { action() }
 }
 
 /**
@@ -166,12 +166,12 @@ fun Context.button(
     color: Int = if (primary) Deep else Text,
     click: () -> Unit,
 ): TextView {
-    val v = label(title, if (primary) 17 else 15, color, true)
-    v.gravity = Gravity.CENTER
-    v.minHeight = dp(if (primary) 55 else 48)
-    v.setPadding(dp(10), dp(10), dp(10), dp(10))
-    pressable(v, if (primary) Mint else Panel, if (primary) 0 else Border, click)
-    v.accessibilityDelegate =
+    val buttonView = label(title, if (primary) 17 else 15, color, true)
+    buttonView.gravity = Gravity.CENTER
+    buttonView.minHeight = dp(if (primary) 55 else 48)
+    buttonView.setPadding(dp(10), dp(10), dp(10), dp(10))
+    pressable(buttonView, if (primary) Mint else Panel, if (primary) 0 else Border, click)
+    buttonView.accessibilityDelegate =
         object : View.AccessibilityDelegate() {
             /**
              * Указать роль кнопки для средств доступности.
@@ -187,7 +187,7 @@ fun Context.button(
                 info.className = "android.widget.Button"
             }
         }
-    return v
+    return buttonView
 }
 
 /**
@@ -197,14 +197,14 @@ fun Context.button(
  * @return Открытый диалог.
  */
 fun Activity.secureDialog(builder: AlertDialog.Builder): AlertDialog {
-    val d = builder.create()
-    d.window?.apply {
+    val dialog = builder.create()
+    dialog.window?.apply {
         addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         setBackgroundDrawable(shape(Panel, 22, Border))
     }
-    d.show()
-    return d
+    dialog.show()
+    return dialog
 }
 
 /**
@@ -215,15 +215,15 @@ fun Activity.secureDialog(builder: AlertDialog.Builder): AlertDialog {
 fun Activity.insets(view: View) {
     if (Build.VERSION.SDK_INT >= 30) {
         window.setDecorFitsSystemWindows(false)
-        view.setOnApplyWindowInsetsListener { v, i ->
+        view.setOnApplyWindowInsetsListener { root, insets ->
             val edges =
-                i.getInsets(
+                insets.getInsets(
                     WindowInsets.Type.systemBars() or
                         WindowInsets.Type.displayCutout() or
                         WindowInsets.Type.ime()
                 )
-            v.setPadding(edges.left, edges.top, edges.right, edges.bottom)
-            i
+            root.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            insets
         }
     }
 }

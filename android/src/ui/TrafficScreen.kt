@@ -122,6 +122,7 @@ private fun Main.selectTrafficProfile(
 ) {
     if (trafficProfile !in candidates || candidates.size < 2) trafficProfile = null
     if (candidates.size < 2) return
+    /** Найти название профиля для фильтра, включая записи удалённых подключений. */
     fun label(id: String?) =
         when (id) {
             null -> "Все подключения"
@@ -157,7 +158,7 @@ private fun Main.showTrafficChart(body: LinearLayout, days: List<TrafficDay>) {
             "proxy" -> 0xffffc178.toInt()
             else -> Mint
         }
-    body.add(TrafficChart(this, chart, accent), h = dp(154), top = 13)
+    body.add(TrafficChart(this, chart, accent), height = dp(154), top = 13)
 }
 
 /** Сгруппировать один и тот же объём по выбранному признаку и сохранить строки без разбивки. */
