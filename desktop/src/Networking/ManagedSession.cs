@@ -39,6 +39,7 @@ namespace RelativeProxy
                         (tag, token) => ExitReading.Request(ports, tag, true, token)))
                     using (var cancel = new CancellationTokenSource())
                     {
+                        signals.RoutesReady = RouteCheck.UsesTunnel(luid, RouteCheck.InterfaceFor);
                         report("STARTING", "Проверяем каждый выход отдельно…");
                         var runtime = new ManagedRuntime(plan, ports, api, report, budgets);
                         var monitor = Task.Run(() => runtime.Run(cancel.Token, regions, signals));
@@ -58,6 +59,7 @@ namespace RelativeProxy
                                 if (guard.ElapsedMilliseconds < 2000)
                                     continue;
                                 VerifyProtection(luid);
+                                signals.RoutesReady = RouteCheck.UsesTunnel(luid, RouteCheck.InterfaceFor);
                                 guard.Restart();
                             }
                         }

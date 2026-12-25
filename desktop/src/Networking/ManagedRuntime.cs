@@ -194,6 +194,7 @@ namespace RelativeProxy
             var schedule = new ProbeSchedule(plan);
             var running = new Dictionary<string, Task<ExitReading>>();
             bool first = true;
+            bool routed = false;
             string last = null;
             var closed = new HashSet<string>();
             long lastFlush = 0;
@@ -208,7 +209,9 @@ namespace RelativeProxy
                     return;
                 }
                 var capped = meter.Blocked(TrafficDates.Local(now), signals?.StorageFailed == true);
-                bool changed = first || !capped.SetEquals(closed);
+                bool ready = signals?.RoutesReady ?? true;
+                bool changed = first || ready != routed || !capped.SetEquals(closed);
+                routed = ready;
                 // Сначала закрыть общий выход. Проверки и публикация в интерфейсе могут занять время.
                 bool Permitted(string id) => id == ExitRoute.Direct || !plan.Expired(id, now) && !capped.Contains(id);
                 foreach (string profile in allowed.Where(id => !Permitted(id)).ToArray())
@@ -274,8 +277,9 @@ namespace RelativeProxy
                         else if (id == ExitRoute.Block || id == ExitRoute.Direct && !readings[id].Available)
                             failed.Add(route.Id);
                     }
-                    string state = failed.Count > 0 ? "PARTIAL" : checking ? "STARTING" : "ONLINE";
-                    var message = failed.Count > 0 ? string.Join(",", failed) :
+                    string state = !routed ? "DEGRADED" : failed.Count > 0 ? "PARTIAL" : checking ? "STARTING" : "ONLINE";
+                    var message = !routed ? "Windows пока не выбрала туннель. Проверьте другие VPN и дождитесь восстановления маршрутов." :
+                        failed.Count > 0 ? string.Join(",", failed) :
                         checking ? "Проверяем выходы…" : "Выбранные подключения проверены.";
                     if (last != state + message)
                     {

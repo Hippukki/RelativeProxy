@@ -6,7 +6,7 @@ using System.Threading;
 namespace RelativeProxy
 {
     /// <summary>
-    /// Команды интерфейса для работающего контроллера. Изменяет их только поток защищённого канала.
+    /// Сигналы для контроллера от защищённого канала и наблюдения за таблицей маршрутов Windows.
     /// </summary>
     internal sealed class WorkerSignals
     {
@@ -26,6 +26,11 @@ namespace RelativeProxy
         volatile bool storageFailed;
 
         /// <summary>
+        /// Путь приложений до адаптера подтверждается отдельно от доступности выходов ядра.
+        /// </summary>
+        public volatile bool RoutesReady = true;
+
+        /// <summary>
         /// Отозвать подтверждение возможности продолжать трафик профилей с остановкой.
         /// </summary>
         public void StopMetered() => storageFailed = true;
@@ -39,7 +44,7 @@ namespace RelativeProxy
         /// Передать номер текущей подписки контроллеру запросов регионов.
         /// </summary>
         /// <returns>Действующий номер связи.</returns>
-        public int BrowserConnection() => Volatile.Read(ref browser);
+        public int BrowserConnection() => RoutesReady ? Volatile.Read(ref browser) : 0;
 
         /// <summary>
         /// Изменить интерес расширения без изменения маршрутов.

@@ -120,6 +120,12 @@ def main():
         assert exchange(work) == b"out-paid"
         assert exchange(direct) == b"direct"
         wait("observed video a r1.googlevideo.com")
+        set_delay("route-lost")
+        wait("DEGRADED")
+        set_delay("route-back")
+        wait("ONLINE")
+        assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
+        print("Simulated OS route loss: no false online status, same selections after recovery")
         set_delay("a 0")
         wait("ROUTE video b ")
         assert not exchange(video)

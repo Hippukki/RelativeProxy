@@ -411,7 +411,7 @@ namespace RelativeProxy
         void SetStatus(string tag, string title, string text)
         {
             region.SetTunnel(session != null && !SessionStatus.IsTerminal(tag));
-            if (tag == "HELD" || tag == "UNSAFE" || isDisconnecting)
+            if (tag == "HELD" || tag == "UNSAFE" || tag == "DEGRADED" || isDisconnecting)
                 region.Reset();
             connection.SetCode(tag);
             bool warning = connection.IsWarning;

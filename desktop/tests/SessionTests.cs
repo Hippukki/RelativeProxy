@@ -21,6 +21,11 @@ internal partial class Runner
         var signals = new WorkerSignals();
         Check(SessionProtocol.ReadStop(signalsPipe, signals.SetBrowser, signals.StopMetered) == SessionProtocol.Stop &&
             signals.StorageFailed && signals.BrowserConnection() == 0, "Storage failure cannot release the network guard");
+        signals.SetBrowser(true);
+        signals.RoutesReady = false;
+        Check(signals.BrowserConnection() == 0, "No regional overrides while the OS path is unconfirmed");
+        signals.RoutesReady = true;
+        Check(signals.BrowserConnection() > 0, "Browser interest resumes when routes recover");
         var originalProfile = Sample();
         var originalPlan = TrafficPlan.Sample();
         using var pipe = new MemoryStream();
