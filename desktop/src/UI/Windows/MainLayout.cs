@@ -126,10 +126,23 @@ namespace RelativeProxy
             int width = (int)Math.Round(ClientSize.Width / scale);
             int height = (int)Math.Round(ClientSize.Height / scale);
             int side = width < 820 ? 181 : width < 1000 ? 195 : 216;
+            divider = Px(side);
+            LayoutNavigation(width, height, side);
+            LayoutVerifyButton(width);
+            LayoutContent(width, height, side);
+        }
+
+        /// <summary>
+        /// Разместить основное меню в свободном месте над нижними действиями.
+        /// </summary>
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        /// <param name="height">Высота окна в единицах интерфейса.</param>
+        /// <param name="side">Ширина левого меню.</param>
+        void LayoutNavigation(int width, int height, int side)
+        {
             int inset = width < 820 ? 8 : 14;
             int start = TitleHeight + (height > 700 ? 22 : 10);
             int navWidth = side - 2 * inset;
-            divider = Px(side);
             int y = height - (height < 520 ? 44 : height < 650 ? 56 : 76);
             int secondary = height > 690 ? 44 : height < 520 ? 34 : 39;
             startup.Bounds = Area(inset + 8, y, navWidth - 10, 36);
@@ -144,24 +157,44 @@ namespace RelativeProxy
             int step = Math.Min(preferredStep, (y - start - 14) / navigation.Length);
             for (int index = 0; index < navigation.Length; index++)
                 navigation[index].Bounds = Area(inset, start + index * step, navWidth, Math.Max(1, step - 6));
+        }
 
+        /// <summary>
+        /// Свернуть подпись проверки маршрута, оставив доступную кнопку на узком экране.
+        /// </summary>
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        void LayoutVerifyButton(int width)
+        {
+            bool compact = width < 830;
+            verify.Text = compact ? "" : "Проверить маршрут";
+            int buttonWidth = Px(compact ? 42 : 195);
+            int top = (Px(TitleHeight) - Px(38)) / 2;
+            verify.SetBounds(WindowButtonLeft - buttonWidth - Px(9), top, buttonWidth, Px(38));
+        }
+
+        /// <summary>
+        /// Оставить главное действие над списком, а для остальных разделов использовать всю высоту.
+        /// </summary>
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        /// <param name="height">Высота окна в единицах интерфейса.</param>
+        /// <param name="side">Ширина левого меню.</param>
+        void LayoutContent(int width, int height, int side)
+        {
             int margin = width < 820 ? 16 : 28;
             int body = Math.Min(1120, width - side - 2 * margin);
             int x = side + (width - side - body) / 2;
             contentLeft = Px(x);
             int top = TitleHeight + (height > 690 ? 15 : 9);
             int bottom = height - 12;
-            verify.Text = width < 830 ? "" : "Проверить маршрут";
-            int verifyWidth = Px(width < 830 ? 42 : 195);
-            verify.SetBounds(WindowButtonLeft - verifyWidth - Px(9), (Px(TitleHeight) - Px(38)) / 2, verifyWidth, Px(38));
             int hero = height >= 690 ? 154 : height < 520 ? 123 : 134;
             banner.Bounds = Area(x, top, body, hero);
             int action = height >= 690 ? 49 : 42;
             connect.Bounds = Area(x, top + hero + 9, body, action);
             var first = top + hero + action + 23;
-            overview.Bounds = Area(x, first, body + Math.Min(margin - 6, 16), Math.Max(1, bottom - first));
+            int pageWidth = body + Math.Min(margin - 6, 16);
+            overview.Bounds = Area(x, first, pageWidth, Math.Max(1, bottom - first));
             if (page != null && page != overview)
-                page.Bounds = Area(x, top, body + Math.Min(margin - 6, 16), Math.Max(1, bottom - top));
+                page.Bounds = Area(x, top, pageWidth, Math.Max(1, bottom - top));
         }
 
         /// <summary>

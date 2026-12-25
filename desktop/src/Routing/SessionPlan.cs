@@ -99,6 +99,14 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Найти профиль в индексе текущей ревизии без повторного обхода списка.
+        /// </summary>
+        /// <param name="id">Ключ подключения, служебного выхода или отсутствие выбора.</param>
+        /// <returns>Подключение либо отсутствие для неизвестного или встроенного выхода.</returns>
+        public ConnectionRecord FindProfile(string id) =>
+            id != null && records.TryGetValue(id, out var record) ? record : null;
+
+        /// <summary>
         /// Проверить явно указанный срок действия при каждом измерении, включая возврат из сна.
         /// </summary>
         /// <param name="id">Постоянный идентификатор.</param>

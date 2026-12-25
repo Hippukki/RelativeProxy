@@ -104,54 +104,125 @@ namespace RelativeProxy
             switch (kind)
             {
                 case "CAPS":
-                    capped.Clear();
-                    capped.UnionWith(message.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
-                    foreach (var id in capped)
-                        checks.Remove(id);
-                    if (capped.Count > 0)
-                        journal.Add(EventId.TrafficStopped);
+                    UpdateBlockedProfiles(message);
                     break;
                 case "READING":
-                    var fields = message.Split('|');
-                    if (fields.Length == 3 && int.TryParse(fields[1], out var ms))
-                    {
-                        checks[fields[0]] = new ExitReading(ms, ExitInfo.Decode(fields[2]));
-                        (page as ConnectionsPage)?.UpdateChecks();
-                        if (saveLoginOnSuccess && ms > 0 && fields[0] == runningSettings.ActiveId)
-                            SaveLogin();
-                    }
+                    UpdateReading(message);
                     break;
                 case "OBSERVED":
-                    observed.AddRange(SettingsCodec.Read<RouteObservation[]>(Convert.FromBase64String(message)));
-                    if (observed.Count > 256)
-                        observed.RemoveRange(0, observed.Count - 256);
+                    AddObservations(message);
                     break;
                 case "PROBING":
                     exits.Remove(message);
                     break;
                 case "ROUTE":
-                    var change = message.Split('|');
-                    if (change.Length != 3)
-                        break;
-                    string Display(string key) => key == null ? "Первичная проверка" : key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
-                        "Остановлено" : runningSettings.Connections.Find(c => c.Id == key)?.Name ?? "Нет выбора";
-                    var group = runningSettings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
-                    exits.TryGetValue(change[0], out var previous);
-                    exits[change[0]] = change[1];
-                    if (change[1] == ExitRoute.Block && previous != null && capped.Contains(previous))
-                        checks.Remove(previous);
-                    if (group != null && (previous != null || change[1] == ExitRoute.Block))
-                        journal.RouteChanged(group.Name + " · " + Display(previous) + " → " + Display(change[1]) +
-                            ". " + change[2], change[1] == ExitRoute.Block);
-                    break;
-                case "PARTIAL":
-                    var failed = message.Split(',');
-                    var names = runningSettings.AllGroups.Where(g => failed.Contains(g.Id)).Select(g => g.Name);
-                    SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
-                        " · Откройте «Маршруты», чтобы проверить выход.");
+                    UpdateRoute(message);
                     break;
                 case "BROWSER":
                     region.Accept(message);
+                    break;
+                default:
+                    UpdateSessionStatus(kind, message);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Удалить устаревшие показания по остановленным подключениям.
+        /// </summary>
+        /// <param name="message">Ключи профилей с достигнутым лимитом через запятую.</param>
+        void UpdateBlockedProfiles(string message)
+        {
+            capped.Clear();
+            capped.UnionWith(message.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+            foreach (var id in capped)
+                checks.Remove(id);
+            if (capped.Count > 0)
+                journal.Add(EventId.TrafficStopped);
+        }
+
+        /// <summary>
+        /// Обновить задержку и сохранить данные входа только после успешной проверки активного профиля.
+        /// </summary>
+        /// <param name="message">Ключ выхода, задержка в миллисекундах и сведения об IP.</param>
+        void UpdateReading(string message)
+        {
+            var fields = message.Split('|');
+            if (fields.Length != 3 || !int.TryParse(fields[1], out var milliseconds))
+                return;
+            var id = fields[0];
+            checks[id] = new ExitReading(milliseconds, ExitInfo.Decode(fields[2]));
+            (page as ConnectionsPage)?.UpdateChecks();
+            if (saveLoginOnSuccess && milliseconds > 0 && id == runningSettings.ActiveId)
+                SaveLogin();
+        }
+
+        /// <summary>
+        /// Хранить в памяти только последние подтверждённые ответы для проверки маршрута.
+        /// </summary>
+        /// <param name="message">Кодированный набор наблюдений сетевого процесса.</param>
+        void AddObservations(string message)
+        {
+            const int capacity = 256;
+            observed.AddRange(SettingsCodec.Read<RouteObservation[]>(Convert.FromBase64String(message)));
+            if (observed.Count > capacity)
+                observed.RemoveRange(0, observed.Count - capacity);
+        }
+
+        /// <summary>
+        /// Применить подтверждённый выбор и объяснить смену выхода в журнале.
+        /// </summary>
+        /// <param name="message">Ключ группы, новый выход и причина решения.</param>
+        void UpdateRoute(string message)
+        {
+            var fields = message.Split('|');
+            if (fields.Length != 3)
+                return;
+            var groupId = fields[0];
+            var chosen = fields[1];
+            bool stopped = chosen == ExitRoute.Block;
+            exits.TryGetValue(groupId, out var previous);
+            exits[groupId] = chosen;
+            if (stopped && previous != null && capped.Contains(previous))
+                checks.Remove(previous);
+
+            var group = runningSettings.AllGroups.FirstOrDefault(item => item.Id == groupId);
+            if (group == null || previous == null && !stopped)
+                return;
+            var transition = ExitName(previous) + " → " + ExitName(chosen);
+            journal.RouteChanged(group.Name + " · " + transition + ". " + fields[2], stopped);
+        }
+
+        /// <summary>
+        /// Найти безопасную подпись для записи о переключении.
+        /// </summary>
+        /// <param name="id">Ключ профиля или служебного выхода. При первой проверке отсутствует.</param>
+        /// <returns>Имя или описание состояния без данных доступа.</returns>
+        string ExitName(string id)
+        {
+            if (id == null)
+                return "Первичная проверка";
+            if (id == ExitRoute.Direct)
+                return "Напрямую";
+            if (id == ExitRoute.Block)
+                return "Остановлено";
+            return runningSettings.Connections.Find(profile => profile.Id == id)?.Name ?? "Нет выбора";
+        }
+
+        /// <summary>
+        /// Сопоставить этапы подключения, сбои и восстановление с заголовком окна и журналом.
+        /// </summary>
+        /// <param name="kind">Код сообщения.</param>
+        /// <param name="message">Данные сообщения.</param>
+        void UpdateSessionStatus(string kind, string message)
+        {
+            switch (kind)
+            {
+                case "PARTIAL":
+                    var failed = new HashSet<string>(message.Split(','));
+                    var names = runningSettings.AllGroups.Where(group => failed.Contains(group.Id)).Select(group => group.Name);
+                    SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
+                        " · Откройте «Маршруты», чтобы проверить выход.");
                     break;
                 case "STAGE":
                     journal.Add(EventId.WorkerConnected);
