@@ -22,7 +22,7 @@ namespace RelativeProxy
         /// <summary>
         /// Подписи показателей.
         /// </summary>
-        readonly string[] labels = { "Внешний IP", "Страна", "Пинг до прокси" };
+        readonly string[] labels = { "Внешний IP", "Страна", "Задержка выхода" };
 
         /// <summary>
         /// Значки IP, страны и задержки.
@@ -42,7 +42,7 @@ namespace RelativeProxy
         /// <summary>
         /// Общая с расширением Chrome таблица флагов.
         /// </summary>
-        Bitmap flags;
+        static readonly Lazy<Bitmap> FlagSheet = new Lazy<Bitmap>(() => new Bitmap(typeof(ConnectionStrip), "flags.png"));
 
         /// <summary>
         /// Признак подтверждённого подключения.
@@ -213,7 +213,7 @@ namespace RelativeProxy
                 bool compact = width < P(180);
                 int height = P(compact ? 12 : 16);
                 var flag = new Rectangle(left, middle + P(stacked ? 13 : 11) - height / 2, P(compact ? 18 : 24), height);
-                PaintFlag(g, flag);
+                PaintFlag(g, flag, countryCode);
                 left = flag.Right + P(compact ? 5 : 7);
                 width = area.Right - left;
             }
@@ -263,10 +263,13 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="g">Контекст рисования.</param>
         /// <param name="bounds">Область флага слева от названия.</param>
-        void PaintFlag(Graphics g, Rectangle bounds)
+        /// <param name="countryCode">Двухбуквенный код подтверждённой страны.</param>
+        internal static void PaintFlag(Graphics g, Rectangle bounds, string countryCode)
         {
-            if (flags == null)
-                flags = new Bitmap(typeof(ConnectionStrip), "flags.png");
+            if (countryCode == null || countryCode.Length != 2 || countryCode[0] < 'A' || countryCode[0] > 'Z' ||
+                countryCode[1] < 'A' || countryCode[1] > 'Z')
+                return;
+            var flags = FlagSheet.Value;
             int width = flags.Width / 26, height = flags.Height / 26;
             var source = new Rectangle((countryCode[1] - 'A') * width, (countryCode[0] - 'A') * height, width, height);
             var state = g.Save();
@@ -274,17 +277,6 @@ namespace RelativeProxy
             g.PixelOffsetMode = PixelOffsetMode.Half;
             g.DrawImage(flags, bounds, source, GraphicsUnit.Pixel);
             g.Restore(state);
-        }
-
-        /// <summary>
-        /// Освободить таблицу флагов при закрытии панели.
-        /// </summary>
-        /// <param name="disposing">Признак явного освобождения ресурсов.</param>
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-                flags?.Dispose();
-            base.Dispose(disposing);
         }
 
         /// <summary>

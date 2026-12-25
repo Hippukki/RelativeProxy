@@ -32,6 +32,7 @@ jobs:
       - run: dotnet build desktop/bridge/RegionHost.csproj -c Release
       - run: dotnet run --project desktop/tests/Tests.csproj -c Release
       - run: dotnet run --project desktop/tests/WinForms/EditorTests.csproj -c Release
+      - run: dotnet run --project desktop/tests/Client/ClientTests.csproj -c Release
       - name: Validate managed routing, DNS and exit isolation on loopback
         shell: pwsh
         run: |

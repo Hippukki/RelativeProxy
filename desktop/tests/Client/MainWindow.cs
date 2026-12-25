@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace RelativeProxy
+{
+    /// <remarks>Вспомогательные проверки доступны только в отдельной тестовой сборке.</remarks>
+    internal sealed partial class MainWindow
+    {
+        /// <summary>
+        /// Проверить состояние без запуска диалога при ошибке.
+        /// </summary>
+        /// <param name="value">Результат проверки.</param>
+        /// <param name="description">Описание ожидаемого поведения.</param>
+        static void Require(bool value, string description)
+        {
+            if (!value)
+                throw new InvalidOperationException(description);
+        }
+
+        /// <summary>
+        /// Подготовить невидимую форму с заданной клиентской областью.
+        /// </summary>
+        void PrepareWindow()
+        {
+            Opacity = 0;
+            ShowInTaskbar = false;
+            Show();
+            ClientSize = new Size(Px(1100), Px(796));
+            PerformLayout();
+            Application.DoEvents();
+        }
+
+        /// <summary>
+        /// Отрисовать через WinForms. Снимки сохраняются только по явной команде.
+        /// </summary>
+        /// <param name="folder">Необязательное место сохранения.</param>
+        /// <param name="label">Метка проверяемого состояния.</param>
+        void CaptureFrame(string folder, string label)
+        {
+            PerformLayout();
+            page.PerformLayout();
+            Application.DoEvents();
+            Require(page.Visible && page.Left > divider && page.Right <= ClientSize.Width && page.Bottom <= ClientSize.Height,
+                "The page must fit inside the content area: " + label);
+            Require(!page.HorizontalScroll.Visible, "Unexpected horizontal scrolling: " + label);
+            Require(navigation.All(n => n.Right < divider && n.Top > 0) && navigation.Last().Bottom < logs.Top,
+                "Navigation overlaps secondary actions at " + label + ", divider=" + divider +
+                ", menu=" + string.Join(" / ", navigation.Select(n => n.Bounds.ToString())) + ", logs=" + logs.Bounds);
+            Require(verify.Left > contentLeft && verify.Right <= WindowButtonLeft, "The title action overlaps window controls");
+            Require(!tray.Visible, "No tray registration during the test");
+            if (page == overview)
+                Require(connect.Visible && banner.Bottom < connect.Top && connect.Bottom < overview.Top,
+                    "The primary action must stay visible above the list");
+            using (var bitmap = new Bitmap(Width, Height))
+            {
+                DrawToBitmap(bitmap, ClientRectangle);
+                if (folder != null)
+                    bitmap.Save(Path.Combine(folder, label + "-" + Px(100) + ".png"), ImageFormat.Png);
+            }
+        }
+
+        /// <summary>
+        /// Проверить пустой список и возможность добраться до добавления подключения.
+        /// </summary>
+        /// <param name="folder">Необязательное место сохранения.</param>
+        internal void CheckEmpty(string folder)
+        {
+            PrepareWindow();
+            CaptureFrame(folder, "empty");
+            ConnectClicked();
+            Require(section == DesktopPage.Connections && session == null, "First launch must not request elevation");
+            CaptureFrame(folder, "empty-list");
+        }
+
+        /// <summary>
+        /// Проверить реальные переходы по сочетаниям клавиш и изменения одного выхода при работающих соседних.
+        /// </summary>
+        /// <param name="folder">Необязательное место сохранения.</param>
+        internal void CheckPages(string folder)
+        {
+            PrepareWindow();
+            CaptureFrame(folder, "idle");
+            session = new Session();
+            runningSettings = settings.Copy();
+            isBusy = true;
+            UpdateSession("READING", "de|34|192.0.2.41,DE");
+            UpdateSession("READING", "fi|52|192.0.2.42,FI");
+            UpdateSession("READING", "paid|71|203.0.113.8,NL");
+            UpdateSession("READING", "direct|12|198.51.100.12,DE");
+            foreach (var route in new[] { "video|de", "work|paid", "bank|direct", "default|direct" })
+                UpdateSession("ROUTE", route + "|Проверено");
+            UpdateSession("ONLINE", "Выбранные подключения проверены.");
+            RefreshButtons();
+            CaptureFrame(folder, "online");
+            string Selected(string prefix) => overview.Controls.OfType<OverviewCard>()
+                .Single(c => c.AccessibleName.StartsWith(prefix + " ·", StringComparison.Ordinal)).AccessibleName;
+            Require(Selected("Видео").Contains("Франкфурт") && Selected("Работа").Contains("Рабочий"),
+                "Each group needs its own exit");
+            UpdateSession("ROUTE", "video|fi|Основной сервер недоступен");
+            RefreshOverview(true);
+            Require(Selected("Видео").Contains("Хельсинки") && Selected("Работа").Contains("Рабочий"),
+                "Only the affected group may change");
+            CaptureFrame(folder, "backup");
+            UpdateSession("ROUTE", "video|stopped|Все разрешённые серверы недоступны");
+            UpdateSession("PARTIAL", "video");
+            RefreshOverview(true);
+            Require(connection.IsWarning && Selected("Видео").Contains("Остановлено") && Selected("Банк").Contains("Напрямую"),
+                "Partial failure leaves direct routes working");
+            CaptureFrame(folder, "partial");
+            UpdateSession("ROUTE", "video|de|Доступ восстановлен");
+            UpdateSession("ONLINE", "Выбранные подключения проверены.");
+            RefreshOverview(true);
+            Require(!connection.IsWarning && Selected("Видео").Contains("Франкфурт"), "Recovery must clear the warning");
+            CaptureFrame(folder, "recovered");
+            session = null;
+            runningSettings = null;
+            isBusy = false;
+            checks.Clear();
+            exits.Clear();
+            SetStatus("OFF", "Отключено", "Действует обычная сеть.");
+            RefreshButtons();
+            var msg = new Message();
+            foreach (bool compact in new[] { false, true })
+            {
+                if (compact)
+                {
+                    ClientSize = MinimumSize;
+                    settings.Groups[0].Name = new string('Я', 78);
+                    OnSettingsSaved(settings.Copy());
+                }
+                foreach (DesktopPage target in Enum.GetValues(typeof(DesktopPage)))
+                {
+                    var key = Keys.Control | (Keys.D1 + (int)target);
+                    Require(ProcessCmdKey(ref msg, key) && section == target && page != null, "Keyboard navigation " + target);
+                    CaptureFrame(folder, (compact ? "small-" : "page-") + target);
+                }
+            }
+        }
+    }
+}

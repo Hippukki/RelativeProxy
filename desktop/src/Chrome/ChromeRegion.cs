@@ -190,7 +190,7 @@ namespace RelativeProxy
         /// <summary>
         /// Восстановить связь с Chrome по записи в реестре.
         /// </summary>
-        public ChromeRegion()
+        public void RestoreRegistration()
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
                 return;

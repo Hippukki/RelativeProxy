@@ -248,11 +248,17 @@ namespace RelativeProxy
         /// <returns>Размер шрифта в пикселях.</returns>
         public static float FittedSize(Graphics g, string value, int width, float size, float min, bool bold = true)
         {
-            using (var f = Font(size, bold))
+            while (size > min)
             {
-                int measured = TextRenderer.MeasureText(g, value, f, Size.Empty, Base | TextFormatFlags.SingleLine).Width;
-                return measured <= width ? size : Math.Max(min, size * (width - 2f) / measured);
+                using (var f = Font(size, bold))
+                {
+                    int measured = TextRenderer.MeasureText(g, value, f, Size.Empty, Base | TextFormatFlags.SingleLine).Width;
+                    if (measured <= width)
+                        break;
+                    size = Math.Max(min, Math.Min(size - .5f, size * (width - 2f) / measured));
+                }
             }
+            return size;
         }
 
         /// <summary>

@@ -262,12 +262,13 @@ namespace RelativeProxy
                 g, Text, Font, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
             int iconSize = icon == Glyph.None ? 0 : (int)Math.Round((style == Surface.ChoiceOn || style == Surface.Choice ? 15 : Font.Size / scale < 14 ? 17 : 19) * scale);
             int gap = labelWidth > 0 && iconSize > 0 ? (int)(7 * scale) : 0;
-            int pad = (int)Math.Round(6 * scale);
+            bool aligned = TextAlign == ContentAlignment.MiddleLeft;
+            int pad = (int)Math.Round((aligned ? 12 : 6) * scale);
             int room = Width - iconSize - gap - 2 * pad;
-            float size = labelWidth > room && room > 0 ? Math.Max(11 * scale, Font.Size * (room - 1f) / labelWidth) : Font.Size;
+            float size = labelWidth > room && room > 0 ? Theme.FittedSize(g, Text, room, Font.Size, 11 * scale, Font.Bold) : Font.Size;
             if (size != Font.Size)
                 labelWidth = room;
-            int left = Math.Max(pad, (Width - labelWidth - iconSize - gap) / 2);
+            int left = aligned ? pad : Math.Max(pad, (Width - labelWidth - iconSize - gap) / 2);
             Theme.Symbol(g, icon, left + iconSize * .5f, Height * .5f, iconSize, fg);
             if (labelWidth > 0)
             {
