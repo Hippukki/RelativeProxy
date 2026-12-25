@@ -11,6 +11,19 @@ import java.util.Base64
 internal fun checkSubscriptions() {
     val directory = File("../../shared/tests")
     val plain = File(directory, "subscription.txt").readText().replace("\r", "").trim()
+    val preview = checkSubscriptionFormats(directory, plain)
+    val source = SubscriptionRecord("Личная", "https://provider.test/demo", auto = true)
+    val saved = initialSubscription(source, preview)
+    checkSubscriptionUpdates(saved, source, plain)
+    checkRetiredServers(saved, source, plain)
+    checkIndependentSources(saved, preview)
+    checkSubscriptionSafety()
+    checkSubscriptionRemoval(saved)
+    println("Subscription formats, updates, limits and failure cases passed")
+}
+
+/** Сравнить поддерживаемые форматы и отклонить неподходящие источники. */
+private fun checkSubscriptionFormats(directory: File, plain: String): SubscriptionPreview {
     val encoded = Base64.getEncoder().withoutPadding().encodeToString(plain.toByteArray())
     for (content in listOf(plain, encoded, File(directory, "subscription.json").readText())) {
         val result = SubscriptionParser.parse(content)
@@ -34,8 +47,15 @@ internal fun checkSubscriptions() {
         )) {
         check(runCatching { SubscriptionClient.address(link) }.isFailure)
     }
+    return preview
+}
+
+/** Создать связанный с группой профиль и проверить поведение простого режима. */
+private fun initialSubscription(
+    source: SubscriptionRecord,
+    preview: SubscriptionPreview,
+): ClientSettings {
     val initial = ClientSettings()
-    val source = SubscriptionRecord("Личная", "https://provider.test/demo", auto = true)
     val first = SubscriptionChange.prepare(initial, source, preview, 200)
     check(initial.connections.isEmpty() && first.added == 3)
     val chosen = first.next.connections.first().copy(favorite = true)
@@ -67,6 +87,15 @@ internal fun checkSubscriptions() {
             groups = listOf(group),
         )
     check(SubscriptionChange.find(saved, source.url + "#client")?.id == source.id)
+    return saved
+}
+
+/** Сохранить серверы при отказе и перестановке, отличить истечение от ошибки ввода ссылки. */
+private fun checkSubscriptionUpdates(
+    saved: ClientSettings,
+    source: SubscriptionRecord,
+    plain: String,
+) {
     val failed = SubscriptionChange.failure(saved, source.id, SubscriptionClient.explain(403), 250)
     check(
         failed.subscriptions.single().lastSuccess == 200L && failed.connections == saved.connections
@@ -115,6 +144,14 @@ internal fun checkSubscriptions() {
             340,
         )
     check(partial.removed.isEmpty() && partial.next.connections.size == 3)
+}
+
+/** Проверить явное сопоставление недоступных узлов и конфликт с резервом. */
+private fun checkRetiredServers(saved: ClientSettings, source: SubscriptionRecord, plain: String) {
+    val rows = plain.lines()
+    val chosen = requireNotNull(saved.current)
+    val pool = saved.pools.single()
+    val group = saved.groups.single()
     val removal = SubscriptionChange.prepare(saved, source, SubscriptionParser.parse(rows[2]), 350)
     check(
         removal.removed.size == 2 &&
@@ -134,6 +171,11 @@ internal fun checkSubscriptions() {
     val conflict =
         saved.copy(groups = listOf(group.copy(failure = "backup", backup = replacement.id)))
     check(runCatching { conflict.removeConnection(chosen.id, replacement.id) }.isFailure)
+}
+
+/** Сохранить независимость одинаковых серверов разных поставщиков. */
+private fun checkIndependentSources(saved: ClientSettings, preview: SubscriptionPreview) {
+    val chosen = requireNotNull(saved.current)
     val second =
         SubscriptionChange.prepare(
             saved,
@@ -142,6 +184,10 @@ internal fun checkSubscriptions() {
             360,
         )
     check(second.next.connections.size == 6 && second.next.current == chosen)
+}
+
+/** Проверить ограничения размера и глубины ответа и безопасность подписей. */
+private fun checkSubscriptionSafety() {
     check(
         runCatching {
                 SubscriptionClient.read(
@@ -156,9 +202,13 @@ internal fun checkSubscriptions() {
     check(!masked.items.first().name.contains("secret"))
     check(SubscriptionParser.parse("hy2://demo@test.example/?insecure=1").available == 0)
     check(SubscriptionParser.parse("[".repeat(70) + "]".repeat(70)).available == 0)
+}
+
+/** Согласовать удаление связанного профиля и выбор явной замены. */
+private fun checkSubscriptionRemoval(saved: ClientSettings) {
+    val chosen = requireNotNull(saved.current)
     val removed = saved.removeConnection(chosen.id, null)
     check(removed.groups.single().paused && removed.rest.paused)
     val changed = saved.removeConnection(chosen.id, saved.connections[1].id)
     check(changed.pools.single().members.single() == changed.activeId)
-    println("Subscription formats, updates, limits and failure cases passed")
 }

@@ -40,6 +40,25 @@ internal partial class Runner
     static void CheckTraffic()
     {
         CheckLimitInput();
+        CheckTemporaryLogin();
+        var date = new DateTime(2028, 2, 29);
+        CheckTrafficDates(date);
+        var data = BusinessPlan();
+        var limit = new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = 31, Warn = 80, Stop = true };
+        data.Limits.Add(limit);
+        var plan = new SessionPlan(data);
+        var paid = SampleFlow("paid", "work", "chatgpt.com");
+        var video = SampleFlow("a", "video", "delivery.googlevideo.com");
+        CheckTrafficStorage(plan, date, paid, video);
+        CheckConcurrentTraffic(paid, video, date);
+        MeasureTrafficAllocations(paid, video, date);
+    }
+
+    /// <summary>
+    /// Проверить учёт временного входа и сохранение старой политики неизвестных приложений.
+    /// </summary>
+    static void CheckTemporaryLogin()
+    {
         var original = new ClientSettings();
         original.SetLegacyRules(new TrafficPlan(false, new[] { new RouteEntry(true, true, "demo.exe") }));
         var login = original.WithLogin(Sample(), null, false);
@@ -60,17 +79,49 @@ internal partial class Runner
         edited.Groups[0].Target = "profile";
         edited.Groups[0].Reference = edited.ActiveId;
         Check(new SessionPlan(edited).Routes.All(r => !r.LegacyFallback), "No implicit paid fallback in edited groups");
+    }
 
-        var date = new DateTime(2028, 2, 29);
+    /// <summary>
+    /// Проверить короткие месяцы и отличие нулевого расхода от отсутствующих показаний.
+    /// </summary>
+    /// <param name="date">Тестовая дата, начало расчётного месяца.</param>
+    static void CheckTrafficDates(DateTime date)
+    {
         Check(TrafficDates.Period(date, 31) == date, "Clamp leap February");
         Check(TrafficDates.Period(new DateTime(2028, 3, 29), 31) == date, "Previous month end");
         Check(TrafficDates.Period(new DateTime(2027, 2, 28), 31) == new DateTime(2027, 2, 28), "Non leap year");
         Check(TrafficDates.Period(new DateTime(2027, 1, 1), 15) == new DateTime(2026, 12, 15), "Year boundary");
         Check(TrafficDates.Format(null) == "Нет данных" && TrafficDates.Format(0) == "0 Б", "No reading versus zero");
-        var data = BusinessPlan();
-        var limit = new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = 31, Warn = 80, Stop = true };
-        data.Limits.Add(limit);
-        var plan = new SessionPlan(data);
+    }
+
+    /// <summary>
+    /// Создать событие реального формата ядра с вымышленными метками.
+    /// </summary>
+    /// <param name="profile">Ключ профиля либо прямой выход.</param>
+    /// <param name="group">Маршрут тестового потока.</param>
+    /// <param name="domain">Вымышленный домен проверки.</param>
+    /// <param name="probe">Служебное измерение без разбивки по приложениям.</param>
+    /// <returns>Поток для проверки атрибуции байтов.</returns>
+    static TrafficFlow SampleFlow(string profile, string group, string domain, bool probe = false)
+    {
+        return new TrafficFlow(new Connection
+        {
+            Inbound = probe ? "probe" : "tun-in", Domain = domain,
+            Outbound = profile == "direct" ? "direct" : "out-" + profile,
+            ChainList = { "via-" + group }, ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\browser.exe" }
+        });
+    }
+
+    /// <summary>
+    /// Проверить запуск с недоступной записью, повторную выгрузку и поведение после повреждения архива.
+    /// </summary>
+    /// <param name="plan">Маршруты с активным ограничением.</param>
+    /// <param name="date">Тестовая дата, начало расчётного месяца.</param>
+    /// <param name="paid">Поток через рабочий прокси.</param>
+    /// <param name="video">Первый сервер для маршрута видео.</param>
+    static void CheckTrafficStorage(SessionPlan plan, DateTime date, TrafficFlow paid, TrafficFlow video)
+    {
+        var data = plan.Settings;
         var files = new Dictionary<int, byte[]>();
         bool writeFailed = false;
         TrafficArchive Load() => new TrafficArchive(key => files.GetValueOrDefault(key)?.ToArray(),
@@ -80,6 +131,7 @@ internal partial class Runner
                     throw new IOException("Test write failure");
                 files[key] = bytes.ToArray();
             });
+
         var checkStorage = Load();
         writeFailed = true;
         var unavailable = checkStorage.Prepare(data.Limits, date);
@@ -88,21 +140,46 @@ internal partial class Runner
         writeFailed = false;
         Check(!checkStorage.Prepare(data.Limits, date).Single().Unavailable,
             "The next launch checks whether persistence was restored");
+
         var store = Load();
         var meter = new TrafficMeter(plan, store.Seed(data.Limits, date), date);
-        TrafficFlow Flow(string profile, string group, string domain, bool probe = false) => new TrafficFlow(new Connection
-        {
-            Inbound = probe ? "probe" : "tun-in", Domain = domain,
-            Outbound = profile == "direct" ? "direct" : "out-" + profile,
-            ChainList = { "via-" + group }, ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\browser.exe" }
-        });
-        var a = Flow("a", "video", "delivery.googlevideo.com");
-        var b = Flow("b", "video", "i.ytimg.com");
-        var paid = Flow("paid", "work", "chatgpt.com");
-        var probe = Flow("paid", "work", "one.one.one.one", true);
-        meter.Add(a, 100, 8000000000, date);
-        meter.Add(b, 200, 2000000000, date);
-        meter.Add(Flow("direct", "bank", "bank.example"), 3, 17, date);
+        var first = CheckTrafficAttribution(meter, date, paid, video);
+        store.Add(first);
+        var stored = Encoding.UTF8.GetString(files.Single().Value);
+        Check(!stored.Contains("googlevideo.com") && !stored.Contains("chatgpt.com") &&
+            !stored.Contains("Demo") && !stored.Contains("password"), "No hostnames or credentials in aggregate");
+        Check(meter.Drain().Length == 0, "No repeated delta");
+        var restored = Load();
+        var second = CheckTrafficRestart(plan, date, paid, restored);
+        writeFailed = true;
+        Check(Rejected(() => restored.Add(second)), "Simulated storage error");
+        writeFailed = false;
+        restored.Flush();
+        var persisted = Load();
+        CheckNextBillingCycle(plan, date, paid, persisted);
+
+        files[TrafficDates.Key(date)] = Encoding.UTF8.GetBytes("{}");
+        var invalid = Load().Seed(data.Limits, date);
+        Check(invalid.Single().Unavailable && new TrafficMeter(plan, invalid, date).Blocked(date).Contains("paid"),
+            "Missing trust in counters never grants free paid traffic");
+        Check(new TrafficMeter(plan, Array.Empty<TrafficSeed>(), date).Blocked(date).Contains("paid"), "Lost initial state");
+    }
+
+    /// <summary>
+    /// Проверить атрибуцию трафика при смене VPN и однократное предупреждение с учётом проб.
+    /// </summary>
+    /// <param name="meter">Счётчик нового сеанса.</param>
+    /// <param name="date">Тестовая дата, начало расчётного месяца.</param>
+    /// <param name="paid">Поток через рабочий прокси.</param>
+    /// <param name="video">Первый сервер для маршрута видео.</param>
+    /// <returns>Первые приращения для записи и перезапуска.</returns>
+    static TrafficDay CheckTrafficAttribution(TrafficMeter meter, DateTime date, TrafficFlow paid, TrafficFlow video)
+    {
+        var alternative = SampleFlow("b", "video", "i.ytimg.com");
+        var probe = SampleFlow("paid", "work", "one.one.one.one", true);
+        meter.Add(video, 100, 8000000000, date);
+        meter.Add(alternative, 200, 2000000000, date);
+        meter.Add(SampleFlow("direct", "bank", "bank.example"), 3, 17, date);
         Check(!meter.Add(paid, 100, 7999999899, date), "No alert before 80%");
         Check(meter.Add(probe, 0, 1, date), "Service bytes included in threshold");
         Check(!meter.Add(paid, 0, 100, date), "One warning only");
@@ -112,12 +189,20 @@ internal partial class Runner
         Check(first.Rows.Where(r => r.Service == "YouTube").Sum(r => r.Total) == 10000000300L, "Unambiguous service");
         Check(first.Rows.Single(r => r.Group == "work").Service == null, "Shared service cannot be counted twice");
         Check(first.Rows.Single(r => r.Group == "internal").Total == 1, "Service traffic separated");
-        store.Add(first);
-        var stored = Encoding.UTF8.GetString(files.Single().Value);
-        Check(!stored.Contains("googlevideo.com") && !stored.Contains("chatgpt.com") &&
-            !stored.Contains("Demo") && !stored.Contains("password"), "No hostnames or credentials in aggregate");
-        Check(meter.Drain().Length == 0, "No repeated delta");
-        var restored = Load();
+        return first;
+    }
+
+    /// <summary>
+    /// Убедиться, что перезапуск не сбрасывает предупреждение и не отменяет остановку на границе лимита.
+    /// </summary>
+    /// <param name="plan">Маршруты с активным ограничением.</param>
+    /// <param name="date">Тестовая дата, начало расчётного месяца.</param>
+    /// <param name="paid">Поток через рабочий прокси.</param>
+    /// <param name="restored">Заново открытый архив.</param>
+    /// <returns>Второй пакет приращений для проверки отказа записи.</returns>
+    static TrafficDay CheckTrafficRestart(SessionPlan plan, DateTime date, TrafficFlow paid, TrafficArchive restored)
+    {
+        var data = plan.Settings;
         var seed = restored.Seed(data.Limits, date);
         Check(seed.Single().Warned && seed.Single().Used == 8000000100, "Budget persisted after restart");
         var continued = new TrafficMeter(plan, seed, date);
@@ -125,11 +210,20 @@ internal partial class Runner
         Check(continued.Blocked(date).SetEquals(new[] { "paid" }), "Only paid closed");
         var second = continued.Drain().Single();
         Check(second.Alerts.Count == 0, "No repeated warning on restart");
-        writeFailed = true;
-        Check(Rejected(() => restored.Add(second)), "Simulated storage error");
-        writeFailed = false;
-        restored.Flush();
-        var persisted = Load();
+        return second;
+    }
+
+    /// <summary>
+    /// Проверить снятие блокировки в новом периоде и сохранность старой статистики при смене назначения.
+    /// </summary>
+    /// <param name="plan">Маршруты с активным ограничением.</param>
+    /// <param name="date">Тестовая дата, начало расчётного месяца.</param>
+    /// <param name="paid">Поток через рабочий прокси.</param>
+    /// <param name="persisted">Архив после повторного сохранения предыдущего дня.</param>
+    static void CheckNextBillingCycle(SessionPlan plan, DateTime date, TrafficFlow paid, TrafficArchive persisted)
+    {
+        var data = plan.Settings;
+        var limit = data.Limits.Single();
         var refreshed = persisted.Seed(data.Limits, date);
         Check(refreshed.Single().Used == limit.Bytes, "Retry without duplicate charge");
         var restart = new TrafficMeter(plan, refreshed, date);
@@ -144,13 +238,6 @@ internal partial class Runner
         limit.Stop = false;
         Check(new TrafficMeter(plan, persisted.Seed(data.Limits, date), date).Blocked(date).Count == 0, "Warning only");
         limit.Stop = true;
-        files[TrafficDates.Key(date)] = Encoding.UTF8.GetBytes("{}");
-        var invalid = Load().Seed(data.Limits, date);
-        Check(invalid.Single().Unavailable && new TrafficMeter(plan, invalid, date).Blocked(date).Contains("paid"),
-            "Missing trust in counters never grants free paid traffic");
-        Check(new TrafficMeter(plan, Array.Empty<TrafficSeed>(), date).Blocked(date).Contains("paid"), "Lost initial state");
-        CheckConcurrentTraffic(paid, a, date);
-        MeasureTrafficAllocations(paid, a, date);
     }
 
     /// <summary>

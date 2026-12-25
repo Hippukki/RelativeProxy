@@ -93,6 +93,22 @@ internal partial class Runner
     {
         var data = BusinessPlan();
         var plan = new SessionPlan(data);
+        CheckRulePriority(plan);
+        CheckExitRecovery(plan);
+        CheckPinnedCountry(data);
+        CheckFailureOptions(data);
+        CheckCatalogConflicts(data, plan);
+        CheckFlowEvents();
+        CheckProbeSchedule();
+        CheckImmediateStop();
+    }
+
+    /// <summary>
+    /// Сопоставить результаты с общими примерами приоритетов и пересечений доменов.
+    /// </summary>
+    /// <param name="plan">Активный план демонстрационного сеанса.</param>
+    static void CheckRulePriority(SessionPlan plan)
+    {
         using var scenarios = JsonDocument.Parse(Fixture("routes.json"));
         foreach (var test in scenarios.RootElement.EnumerateArray())
         {
@@ -102,6 +118,14 @@ internal partial class Runner
             Check(result.Group.Id == test.GetProperty("group").GetString(), "Rule " + domain + " " + app);
         }
         Check(plan.Index.Match(null, "chatgpt.com").Services.Count == 2, "Shared domain does not fabricate a service");
+    }
+
+    /// <summary>
+    /// Проверить переходы видео между серверами и независимость рабочего выхода при сбое.
+    /// </summary>
+    /// <param name="plan">Активный план демонстрационного сеанса.</param>
+    static void CheckExitRecovery(SessionPlan plan)
+    {
         var video = plan.Routes.Single(r => r.Id == "video");
         var work = plan.Routes.Single(r => r.Id == "work");
         Check(video.Servers.SequenceEqual(new[] { "a", "b" }) && !video.AllowDirect, "VPN-only selection");
@@ -119,6 +143,14 @@ internal partial class Runner
         latency["paid"] = 0;
         Check(plan.Choose(video, latency, "b", null, 0).Selected == "a" &&
             plan.Choose(work, latency, "paid", null, 0).Selected == "stopped", "Recovery with paid offline");
+    }
+
+    /// <summary>
+    /// Проверить общую страну двух сервисов и несовпадение фактического выхода с меткой подписки.
+    /// </summary>
+    /// <param name="data">Исходные назначения и разрешённые серверы.</param>
+    static void CheckPinnedCountry(ClientSettings data)
+    {
         var pinned = data.Copy();
         pinned.Pools[0].Country = "FI";
         var fi = new SessionPlan(pinned);
@@ -128,14 +160,21 @@ internal partial class Runner
             "Measured country differs from subscription label");
         Check(fi.Index.Match(null, "twitch.tv").Group.Reference == fi.Index.Match(null, "youtube.com").Group.Reference,
             "One country changes two services");
+    }
+
+    /// <summary>
+    /// Разрешать платный и прямой резервы только по решению пользователя и с учётом лимита.
+    /// </summary>
+    /// <param name="data">Исходные назначения и разрешённые серверы.</param>
+    static void CheckFailureOptions(ClientSettings data)
+    {
         var backup = data.Copy();
         backup.Groups[0].Failure = "backup";
         backup.Groups[0].Backup = "paid";
         var fallback = new SessionPlan(backup);
         var fallbackVideo = fallback.Routes.Single(route => route.Id == "video");
         CheckBackupPriority(fallback, fallbackVideo);
-        latency["a"] = 0;
-        latency["paid"] = 8;
+        var latency = new Dictionary<string, int> { ["a"] = 0, ["b"] = 0, ["paid"] = 8 };
         Check(fallback.Choose(fallbackVideo, latency, "b", null, 0).Selected == "paid", "Explicit paid backup");
         var capped = new HashSet<string> { "paid" };
         Check(fallback.Choose(fallbackVideo, latency, "paid", capped, 0).Selected == "stopped", "Cap wins");
@@ -143,6 +182,15 @@ internal partial class Runner
         direct.Groups[0].Failure = "direct";
         var bypass = new SessionPlan(direct);
         Check(bypass.Choose(bypass.Routes[0], latency, "a", null, 0).Selected == "direct", "Explicit direct consent");
+    }
+
+    /// <summary>
+    /// Проверить отмену, выбор владельца общего домена и независимость черновика каталога.
+    /// </summary>
+    /// <param name="data">Исходные назначения и разрешённые серверы.</param>
+    /// <param name="plan">Активный план демонстрационного сеанса.</param>
+    static void CheckCatalogConflicts(ClientSettings data, SessionPlan plan)
+    {
         var moved = data.Copy();
         moved.Groups[3].Items.Add(new RouteMember("service", "twitch"));
         Check(!RuleIndex.Resolve(moved, _ => null), "Cancel duplicate");
@@ -163,8 +211,13 @@ internal partial class Runner
         Check(plan.Index.Match(null, "new.example").Group.Id == "default" &&
             new SessionPlan(other).Index.Match(null, "new.example").Group.Id == "video", "Accepted versus draft");
         Check(Rejected(() => ServiceCatalog.Read("{}")), "Bad catalog");
-        CheckFlowEvents();
-        CheckProbeSchedule();
+    }
+
+    /// <summary>
+    /// Различить ожидание первой пробы и подтверждённый отказ закреплённого выхода.
+    /// </summary>
+    static void CheckImmediateStop()
+    {
         var strict = BusinessPlan();
         strict.Groups[0].Failure = "immediate";
         var strictPlan = new SessionPlan(strict);
