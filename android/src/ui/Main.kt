@@ -24,6 +24,9 @@ internal const val PROFILES_PAGE = 1
 /** Индекс редактора маршрутов. */
 internal const val ROUTES_PAGE = 2
 
+/** Индекс сводки расхода и лимитов. */
+internal const val TRAFFIC_PAGE = 3
+
 /** Код запроса разрешения VPN. */
 private const val REQUEST_VPN = 1
 
@@ -67,6 +70,15 @@ class Main : Activity() {
 
     /** Страница списка подключений с нумерацией от нуля. */
     internal var connectionPage = 0
+
+    /** Период экрана трафика. */
+    internal var trafficRange = 0
+
+    /** Выбранное направление для детализации. */
+    internal var trafficDirection = "proxy"
+
+    /** Выбранный профиль либо отсутствие дополнительного фильтра. */
+    internal var trafficProfile: String? = null
 
     /** Признак выполняющегося запроса поставщику. */
     internal var refreshing = false
@@ -160,6 +172,7 @@ class Main : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         page = state?.getInt("page") ?: HOME_PAGE
+        if (intent.getBooleanExtra("showTraffic", false)) page = TRAFFIC_PAGE
         try {
             data = Vault.load(this)
         } catch (e: Exception) {
@@ -167,6 +180,12 @@ class Main : Activity() {
             vaultUnavailable = true
         }
         render()
+    }
+
+    /** Открыть расход из уведомления в уже запущенном приложении. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("showTraffic", false)) navigate(TRAFFIC_PAGE)
     }
 
     /**
@@ -288,6 +307,7 @@ class Main : Activity() {
             when (page) {
                 PROFILES_PAGE -> renderProfiles(body)
                 ROUTES_PAGE -> renderRoutes(body)
+                TRAFFIC_PAGE -> renderTraffic(body)
                 else -> counter = renderHome(body)
             }
         setContentView(root)
@@ -314,7 +334,16 @@ class Main : Activity() {
                 dp(48),
             )
             header.add(
-                label(if (page == PROFILES_PAGE) "Подключения" else "Маршруты", 23, Text, true),
+                label(
+                    when (page) {
+                        PROFILES_PAGE -> "Подключения"
+                        TRAFFIC_PAGE -> "Трафик"
+                        else -> "Маршруты"
+                    },
+                    23,
+                    Text,
+                    true,
+                ),
                 0,
                 left = 14,
                 weight = 1f,

@@ -13,6 +13,11 @@ namespace RelativeProxy
     internal sealed partial class MainWindow
     {
         /// <summary>
+        /// Снимок запуска, включая возможный разовый вход. Не меняется при правке настроек.
+        /// </summary>
+        ClientSettings runningSettings;
+
+        /// <summary>
         /// Последние измерения по каждому выходу активной сессии.
         /// </summary>
         readonly Dictionary<string, ExitReading> checks = new Dictionary<string, ExitReading>();
@@ -26,6 +31,58 @@ namespace RelativeProxy
         /// Краткоживущие записи фактических ответов. Очищаются при смене сеанса.
         /// </summary>
         readonly List<RouteObservation> observed = new List<RouteObservation>();
+
+        /// <summary>
+        /// Профили, фактически закрытые сетевым процессом по лимиту.
+        /// </summary>
+        readonly HashSet<string> capped = new HashSet<string>();
+
+        /// <summary>
+        /// Состояние последней записи в дневной архив для предупреждения о неполных данных.
+        /// </summary>
+        volatile bool trafficUnavailable;
+
+        /// <summary>
+        /// Предупредить один раз за период каждого профиля без вывода адреса сервера.
+        /// </summary>
+        /// <param name="id">Внутренний идентификатор профиля.</param>
+        void WarnTraffic(string id)
+        {
+            var profile = settings?.Connections.Find(c => c.Id == id);
+            var limit = settings?.Limits.Find(l => l.Profile == id);
+            if (profile == null || limit == null)
+                return;
+            journal.Add(EventId.TrafficWarning);
+            var message = "«" + profile.Name + "» · израсходовано не менее " + limit.Warn + "% пакета.";
+            tray.ShowBalloonTip(9000, "Предупреждение о расходе", message, System.Windows.Forms.ToolTipIcon.Warning);
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Обработать только сводные значения в потоке канала до обновления графического интерфейса.
+        /// </summary>
+        /// <param name="packet">Порция дневных приращений и отметок.</param>
+        void ReceiveTraffic(string packet)
+        {
+            try
+            {
+                var day = SettingsCodec.Read<TrafficDay>(Convert.FromBase64String(packet));
+                TrafficStorage.Archive.Add(day);
+                trafficUnavailable = false;
+                foreach (var mark in day.Alerts)
+                {
+                    var profile = mark.Split('/')[0];
+                    if (!IsDisposed && IsHandleCreated)
+                        BeginInvoke(new Action(() => WarnTraffic(profile)));
+                }
+            }
+            catch (Exception)
+            {
+                if (!trafficUnavailable)
+                    journal.Add(EventId.TrafficUnavailable);
+                trafficUnavailable = true;
+            }
+        }
 
         /// <summary>
         /// Запросить подтверждение передачи данных входа по HTTP.
@@ -81,8 +138,7 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="kind">Код сообщения.</param>
         /// <param name="message">Данные сообщения.</param>
-        /// <param name="profile">Профиль текущего подключения.</param>
-        void UpdateSession(string kind, string message, Profile profile)
+        void UpdateSession(string kind, string message)
         {
             if (kind == "TRACE")
             {
@@ -95,10 +151,20 @@ namespace RelativeProxy
                 return;
             switch (kind)
             {
+                case "CAPS":
+                    capped.Clear();
+                    capped.UnionWith(message.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+                    if (capped.Count > 0)
+                        journal.Add(EventId.TrafficStopped);
+                    break;
                 case "READING":
                     var fields = message.Split('|');
                     if (fields.Length == 3 && int.TryParse(fields[1], out var ms))
+                    {
                         checks[fields[0]] = new ExitReading(ms, ExitInfo.Decode(fields[2]));
+                        if (saveLoginOnSuccess && ms > 0 && fields[0] == runningSettings.ActiveId)
+                            SaveLogin();
+                    }
                     break;
                 case "OBSERVED":
                     observed.AddRange(SettingsCodec.Read<RouteObservation[]>(Convert.FromBase64String(message)));
@@ -110,8 +176,8 @@ namespace RelativeProxy
                     if (change.Length != 3)
                         break;
                     string Display(string key) => key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
-                        "Остановлено" : settings.Connections.Find(c => c.Id == key)?.Name ?? "Нет выбора";
-                    var group = settings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
+                        "Остановлено" : runningSettings.Connections.Find(c => c.Id == key)?.Name ?? "Нет выбора";
+                    var group = runningSettings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
                     exits.TryGetValue(change[0], out var previous);
                     exits[change[0]] = change[1];
                     if (group != null && previous != null)
@@ -120,7 +186,7 @@ namespace RelativeProxy
                     break;
                 case "PARTIAL":
                     var failed = message.Split(',');
-                    var names = settings.AllGroups.Where(g => failed.Contains(g.Id)).Select(g => g.Name);
+                    var names = runningSettings.AllGroups.Where(g => failed.Contains(g.Id)).Select(g => g.Name);
                     SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
                         " · Откройте «Маршруты», чтобы проверить выход.");
                     break;
@@ -146,19 +212,6 @@ namespace RelativeProxy
                     break;
                 case "AUTH":
                     journal.Add(EventId.ProxyAccepted);
-                    if (saveLoginOnSuccess)
-                    {
-                        try
-                        {
-                            SaveLogin(profile);
-                        }
-                        catch
-                        {
-                            journal.Add(EventId.CredentialSaveFailed);
-                            Warn("Вход выполнен. Windows не удалось сохранить данные.");
-                        }
-                        saveLoginOnSuccess = false;
-                    }
                     SetStatus(kind, "Вход выполнен", message);
                     break;
                 case "STARTING":
@@ -230,9 +283,10 @@ namespace RelativeProxy
                 return;
             }
             ShowWindow();
-            if (Managed)
+            try
             {
-                var snapshot = settings.Copy();
+                bool entered = !Managed && !usingSavedLogin;
+                var snapshot = entered ? settings.WithLogin(ReadInput(), selected, remember.Checked) : settings.Copy();
                 if (snapshot.Single && snapshot.Active == null)
                 {
                     Warn("Выберите доступный сервер в «Подключениях».");
@@ -242,23 +296,13 @@ namespace RelativeProxy
                 if (active.Servers.Values.Any(s => s.Scheme == "http") && !Prompt.Ask(this, "HTTP без шифрования",
                     "До выбранного HTTP-прокси логин и пароль передаются без шифрования.", "Подключить"))
                     return;
-                await StartSession(null, snapshot);
-                return;
-            }
-            Profile profile;
-            try
-            {
-                profile = ReadInput();
+                await StartSession(snapshot, entered && remember.Checked);
             }
             catch (Exception ex)
             {
                 journal.Error(ex);
-                SetStatus("ERROR", "Проверьте поля", Session.SafeMessage(ex));
-                return;
+                SetStatus("ERROR", "Проверьте настройки", Session.SafeMessage(ex));
             }
-            if (!Confirm(profile))
-                return;
-            await StartSession(profile);
         }
 
         /// <summary>
@@ -278,22 +322,21 @@ namespace RelativeProxy
         /// <summary>
         /// Запустить сетевой процесс и обработать завершение подключения.
         /// </summary>
-        /// <param name="profile">Профиль прокси.</param>
-        /// <param name="snapshot">Снимок группы подключений или отсутствие для ручного HTTP-профиля.</param>
+        /// <param name="snapshot">Снимок всех назначений и подключений на момент запуска.</param>
+        /// <param name="saveLogin">Сохранить новый вход после подтверждения работоспособности.</param>
         /// <returns>Задача на весь срок работы сеанса.</returns>
-        async Task StartSession(Profile profile, ClientSettings snapshot = null)
+        async Task StartSession(ClientSettings snapshot, bool saveLogin)
         {
             isBusy = true;
             isDisconnecting = false;
             checks.Clear();
             exits.Clear();
             observed.Clear();
+            capped.Clear();
             connection.BeginSession();
-            saveLoginOnSuccess = snapshot == null && !usingSavedLogin && remember.Checked;
-            if (snapshot == null)
-                journal.Begin(profile, plan);
-            else
-                journal.Add(EventId.StartManaged);
+            runningSettings = snapshot;
+            saveLoginOnSuccess = saveLogin;
+            journal.Add(EventId.StartManaged);
             var current = new Session();
             session = current;
             RefreshButtons();
@@ -302,18 +345,20 @@ namespace RelativeProxy
             {
                 void Report(string code, string message)
                 {
+                    if (code == "USAGE")
+                    {
+                        ReceiveTraffic(message);
+                        return;
+                    }
                     if (code == "NET")
                     {
                         journal.AddNetwork(message);
                         return;
                     }
-                    Invoke(new Action(() => UpdateSession(code, message, profile)));
+                    Invoke(new Action(() => UpdateSession(code, message)));
                 }
 
-                if (snapshot == null)
-                    await Task.Run(() => current.Run(profile, plan, Report));
-                else
-                    await Task.Run(() => current.Run(snapshot, Report));
+                await Task.Run(() => current.Run(snapshot, TrafficStorage.Archive.Seed(snapshot.Limits, DateTime.Today), Report));
             }
             catch (Win32Exception w) when (w.NativeErrorCode == 1223)
             {
@@ -330,9 +375,14 @@ namespace RelativeProxy
             finally
             {
                 session = null;
+                runningSettings = null;
+                saveLoginOnSuccess = false;
                 checks.Clear();
                 exits.Clear();
                 observed.Clear();
+                capped.Clear();
+                try { TrafficStorage.Archive.Flush(); }
+                catch { trafficUnavailable = true; }
                 isDisconnecting = isBusy = false;
                 if (pendingSettings)
                 {

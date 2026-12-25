@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
 import java.security.KeyStore
+import java.time.LocalDate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -31,19 +32,20 @@ object Vault {
     /**
      * Получить ключ хранилища.
      *
+     * @param alias Имя ключа настроек или независимого хранилища трафика.
      * @param create Разрешить создание ключа при его отсутствии.
      * @return Ключ шифрования настроек.
      */
-    private fun key(create: Boolean): SecretKey {
+    private fun key(create: Boolean, alias: String = ALIAS): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let {
+        (ks.getKey(alias, null) as? SecretKey)?.let {
             return it
         }
         check(create)
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
-                    ALIAS,
+                    alias,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
                 )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -63,19 +65,7 @@ object Vault {
     @Synchronized
     internal fun load(c: Context): ClientSettings {
         val f = file(c)
-        val data =
-            try {
-                f.openRead().use {
-                    require(it.channel.size() in 28L..(ClientSettings.MAX_BYTES + 28L))
-                    it.readBytes()
-                }
-            } catch (e: java.io.FileNotFoundException) {
-                if (f.baseFile.exists()) throw e
-                return ClientSettings()
-            }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, data, 0, 12))
-        val plain = cipher.doFinal(data, 12, data.size - 12)
+        val plain = decrypt(f, ALIAS, null) ?: return ClientSettings()
         try {
             val text = plain.toString(Charsets.UTF_8)
             val root = JSONObject(text)
@@ -106,19 +96,41 @@ object Vault {
 
     /** Перед заменой файла проверить обратное чтение и сохранить существующий ключ устройства. */
     private fun write(c: Context, data: ClientSettings) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(true))
         val plain = data.json().toString().toByteArray()
-        val encrypted =
+        try {
+            check(ClientSettings.read(JSONObject(plain.toString(Charsets.UTF_8))) == data)
+            encrypt(file(c), ALIAS, null, plain)
+        } finally {
+            plain.fill(0)
+        }
+    }
+
+    /** Расшифровать файл и проверить, что запись принадлежит выбранному дню. */
+    private fun decrypt(f: AtomicFile, alias: String, purpose: String?): ByteArray? {
+        val data =
             try {
-                require(plain.size <= ClientSettings.MAX_BYTES)
-                check(ClientSettings.read(JSONObject(plain.toString(Charsets.UTF_8))) == data)
-                cipher.doFinal(plain)
-            } finally {
-                plain.fill(0)
+                f.openRead().use {
+                    require(it.channel.size() in 28L..(ClientSettings.MAX_BYTES + 28L))
+                    it.readBytes()
+                }
+            } catch (e: java.io.FileNotFoundException) {
+                if (f.baseFile.exists()) throw e
+                return null
             }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(false, alias), GCMParameterSpec(128, data, 0, 12))
+        if (purpose != null) cipher.updateAAD(purpose.toByteArray())
+        return cipher.doFinal(data, 12, data.size - 12)
+    }
+
+    /** Записать зашифрованные данные с атомарной заменой файла. */
+    private fun encrypt(f: AtomicFile, alias: String, purpose: String?, plain: ByteArray) {
+        require(plain.size <= ClientSettings.MAX_BYTES)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(true, alias))
+        if (purpose != null) cipher.updateAAD(purpose.toByteArray())
+        val encrypted = cipher.doFinal(plain)
         check(cipher.iv.size == 12)
-        val f = file(c)
         val stream = f.startWrite()
         try {
             stream.write(cipher.iv)
@@ -128,6 +140,26 @@ object Vault {
             f.failWrite(stream)
             throw e
         }
+    }
+
+    /** Общая ссылка на дневные агрегаты службы и интерфейса. */
+    private var archive: TrafficArchive? = null
+
+    /** Открыть зашифрованный архив независимо от импорта профилей и правил. */
+    @Synchronized
+    internal fun traffic(c: Context): TrafficArchive {
+        return archive ?: openArchive(c.applicationContext).also { archive = it }
+    }
+
+    /** Открыть новый экземпляр для чтения ранее сохранённых дней без общего кеша. */
+    internal fun openArchive(c: Context): TrafficArchive {
+        val root = File(c.noBackupFilesDir, "traffic")
+        val keyName = "relative.traffic.v1"
+        fun dayFile(day: LocalDate) = AtomicFile(File(root, "$day.bin"))
+        return TrafficArchive(
+            { day -> decrypt(dayFile(day), keyName, day.toString()) },
+            { day, bytes -> encrypt(dayFile(day), keyName, day.toString(), bytes) },
+        )
     }
 
     /**

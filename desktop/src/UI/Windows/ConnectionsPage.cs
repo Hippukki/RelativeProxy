@@ -416,7 +416,10 @@ namespace RelativeProxy
         async void Measure(bool all)
         {
             var items = all ? list.Items.Cast<ConnectionRecord>().ToArray() : new[] { list.SelectedItem as ConnectionRecord };
-            items = items.Where(c => c != null && !Expired(c)).ToArray();
+            var blocked = TrafficStorage.Closed(data);
+            if (items.Any(c => c != null && blocked.Contains(c.Id)))
+                detail.Text = "Профили, остановленные по лимиту, пропущены.";
+            items = items.Where(c => c != null && !Expired(c) && !blocked.Contains(c.Id)).ToArray();
             if (items.Length == 0)
                 return;
             if (items.Any(c => c.Server.Scheme == "http") && !Prompt.Ask(FindForm(), "Проверка HTTP",

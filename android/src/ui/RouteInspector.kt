@@ -90,7 +90,7 @@ internal fun Main.verifyRoute(sample: RouteGroup? = null) {
                 route,
                 if (state.running) state.checks.mapValues { it.value.milliseconds } else null,
                 state.selections[route.id],
-                emptySet(),
+                if (state.running) state.capped else Vault.traffic(this).closed(snapshot),
                 System.currentTimeMillis() / 1000,
                 if (state.running) state.checks.mapValues { it.value.country } else null,
             )

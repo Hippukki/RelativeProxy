@@ -18,6 +18,8 @@
     <Compile Include="../src/Networking/Engine.cs" />
     <Compile Include="../src/Networking/ExitReading.cs" />
     <Compile Include="../src/Networking/ManagedRuntime.cs" />
+    <Compile Include="../src/Networking/WorkerFrame.cs" />
+    <Compile Include="../src/Traffic/*.cs" />
     <Compile Include="BusinessControl.cs" />
     <Compile Include="../src/Networking/RouteObservation.cs" />
     <Compile Include="../src/Networking/EnginePorts.cs" />
@@ -46,6 +48,7 @@
     <EmbeddedResource Include="../../shared/tests/subscription.json" LogicalName="subscription.json" />
     <EmbeddedResource Include="../../shared/tests/routes.json" LogicalName="routes.json" />
     <Compile Include="GroupTests.cs" />
+    <Compile Include="TrafficTests.cs" />
     <EmbeddedResource Include="../../shared/catalog/services.json" LogicalName="RelativeProxy.services.json" />
     <Compile Include="../src/Catalog/*.cs" />
     <Compile Include="../src/Routing/TrafficPlan.cs" />

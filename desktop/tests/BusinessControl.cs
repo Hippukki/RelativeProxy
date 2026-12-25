@@ -25,7 +25,9 @@ internal partial class Runner
         readings["cap-paid"] = 15;
         readings["direct"] = 10;
         long now = 100;
-        var plan = new SessionPlan(BusinessPlan());
+        var data = BusinessPlan();
+        data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 60, Warn = 80 });
+        var plan = new SessionPlan(data);
         void Report(string key, string value)
         {
             if (key == "OBSERVED")
@@ -33,11 +35,18 @@ internal partial class Runner
                 foreach (var hit in SettingsCodec.Read<RouteObservation[]>(Convert.FromBase64String(value)))
                     Console.WriteLine("observed " + hit.Group + " " + hit.Exit + " " + hit.Domain);
             }
-            else if (key == "ROUTE" || key == "PARTIAL" || key == "ONLINE")
+            else if (key == "USAGE")
+            {
+                var day = SettingsCodec.Read<TrafficDay>(Convert.FromBase64String(value));
+                foreach (var mark in day.Alerts)
+                    Console.WriteLine("warning " + mark);
+            }
+            else if (key == "CAPS" || key == "ROUTE" || key == "PARTIAL" || key == "ONLINE")
                 Console.WriteLine(key + " " + value.Replace('|', ' '));
         }
         var runtime = new ManagedRuntime(plan, api, Report,
-            (tag, _) => Task.FromResult(new ExitReading(readings[tag])), () => Interlocked.Read(ref now));
+            (tag, _) => Task.FromResult(new ExitReading(readings[tag])), () => Interlocked.Read(ref now),
+            new[] { new TrafficSeed { Profile = "paid", Period = TrafficDates.Key(TrafficDates.Period(TrafficDates.Local(now), 1)) } });
         var monitor = runtime.Run(cancel.Token);
         while (!monitor.IsCompleted)
         {
@@ -47,6 +56,11 @@ internal partial class Runner
             var line = await (Task<string>)input;
             if (line == null)
                 break;
+            if (line == "new-period")
+            {
+                Interlocked.Add(ref now, 32 * 86400);
+                continue;
+            }
             var values = line.Split(' ');
             readings["cap-" + values[0]] = int.Parse(values[1]);
             Interlocked.Add(ref now, 60);

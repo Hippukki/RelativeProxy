@@ -213,6 +213,7 @@ fun main(args: Array<String>) {
     checkManaged()
     checkSubscriptions()
     checkGroups()
+    checkTraffic()
     checkJournal()
     checkCountry()
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")

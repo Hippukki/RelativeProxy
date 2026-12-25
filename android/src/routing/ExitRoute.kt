@@ -12,6 +12,7 @@ package app.relativeproxy
  * @property domains Нормализованные домены вместе с поддоменами.
  * @property applications Идентификаторы установленных пакетов Android.
  * @property alwaysDirect Признак исключения приложения с приоритетом выше доменов.
+ * @property legacyFallback Применять старое правило неизвестного приложения.
  */
 internal data class ExitRoute(
     val id: String,
@@ -20,6 +21,7 @@ internal data class ExitRoute(
     val domains: List<String> = emptyList(),
     val applications: List<String> = emptyList(),
     val alwaysDirect: Boolean = false,
+    val legacyFallback: Boolean = false,
 ) {
     /** Метка селектора маршрута в сетевом ядре. */
     val tag

@@ -85,6 +85,7 @@ internal class SessionPlan(val settings: ClientSettings) {
             items.filter { it.kind == "domain" }.map { it.name },
             items.filter { it.kind == "android" }.map { it.name },
             g.alwaysDirect,
+            g.id == "v1-proxy" && settings.legacyRoutes && items.any { it.kind == "android" },
         )
     }
 

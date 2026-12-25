@@ -60,18 +60,23 @@ internal data class ClientSettings(
 
     /** Нужна ли сессия с селекторами вместо прежнего одиночного HTTP-профиля. */
     val managed
+        get() = !legacyRoutes || activeId != null && current?.manual != true
+
+    /** Правила прежних двух списков без новых назначений, приостановки и резервов. */
+    val legacyRoutes
         get() =
-            single ||
-                groups.sumOf { it.items.size } > Rules.LIMIT ||
-                activeId != null && current?.manual != true ||
-                groups.any { it.id != "v1-proxy" && it.id != "v1-direct" } ||
-                allGroups.any {
-                    it.paused ||
-                        it.alwaysDirect ||
-                        it.failure != "stop" ||
-                        it.target == "profile" ||
-                        it.target == "pool" ||
-                        it.items.any { item -> item.kind == "service" }
+            !single &&
+                groups.sumOf { it.items.size } <= Rules.LIMIT &&
+                groups.all {
+                    it.id == "v1-proxy" && it.target == "active" ||
+                        it.id == "v1-direct" && it.target == "direct"
+                } &&
+                allGroups.all {
+                    !it.paused &&
+                        !it.alwaysDirect &&
+                        it.failure == "stop" &&
+                        (it.target == "active" || it.target == "direct") &&
+                        it.items.none { item -> item.kind == "service" }
                 }
 
     init {

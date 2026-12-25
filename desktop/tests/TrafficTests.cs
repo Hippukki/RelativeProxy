@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using RelativeProxy;
+using RelativeProxy.EngineApi;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+/// <remarks>Фиксированные даты и объёмы для границ расчётного месяца и сохранения расхода.</remarks>
+internal partial class Runner
+{
+    /// <summary>
+    /// Проверить расчёт периода, итог двух серверов, предупреждения и восстановление счётчиков.
+    /// </summary>
+    static void CheckTraffic()
+    {
+        var original = new ClientSettings();
+        original.SetLegacyRules(new TrafficPlan(false, new[] { new RouteEntry(true, true, "demo.exe") }));
+        var login = original.WithLogin(Sample(), null, false);
+        var once = new SessionPlan(login);
+        Check(original.Connections.Count == 0 && !login.Active.Manual && once.Servers.ContainsKey(login.ActiveId),
+            "Temporary login counted without adding a credential");
+        var remembered = original.WithLogin(Sample(), null, true);
+        var slot = new ProfileSlot(remembered.Active.Slot, remembered.Active.Name);
+        remembered.Limits.Add(new TrafficLimit { Profile = remembered.ActiveId, Bytes = 100, Stop = true });
+        var edited = remembered.WithLogin(Sample(host: "alternate.example"), slot, false);
+        Check(edited.ActiveId == remembered.ActiveId && edited.Limits.Single().Profile == edited.ActiveId &&
+            remembered.Active.Server.Host != edited.Active.Server.Host && edited.Revision == remembered.Revision,
+            "An unsaved replacement keeps the limit and original credential");
+        Check(once.Routes.Single(r => r.LegacyFallback).Id == "v1-proxy", "Unknown process keeps v1 protection");
+        var legacyConfig = Encoding.UTF8.GetString(TunnelConfig.Managed(once.Servers, once.Routes, new EnginePorts()));
+        Check(legacyConfig.Contains("\"invert\":true,\"action\":\"route\",\"outbound\":\"via-v1-proxy\""),
+            "Unknown process uses the metered group");
+        edited.Groups[0].Target = "profile";
+        edited.Groups[0].Reference = edited.ActiveId;
+        Check(new SessionPlan(edited).Routes.All(r => !r.LegacyFallback), "No implicit paid fallback in edited groups");
+
+        var date = new DateTime(2028, 2, 29);
+        Check(TrafficDates.Period(date, 31) == date, "Clamp leap February");
+        Check(TrafficDates.Period(new DateTime(2028, 3, 29), 31) == date, "Previous month end");
+        Check(TrafficDates.Period(new DateTime(2027, 2, 28), 31) == new DateTime(2027, 2, 28), "Non leap year");
+        Check(TrafficDates.Period(new DateTime(2027, 1, 1), 15) == new DateTime(2026, 12, 15), "Year boundary");
+        Check(TrafficDates.Format(null) == "Нет данных" && TrafficDates.Format(0) == "0 Б", "No reading versus zero");
+        var data = BusinessPlan();
+        var limit = new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = 31, Warn = 80, Stop = true };
+        data.Limits.Add(limit);
+        var plan = new SessionPlan(data);
+        var files = new Dictionary<int, byte[]>();
+        bool writeFailed = false;
+        TrafficArchive Load() => new TrafficArchive(key => files.GetValueOrDefault(key)?.ToArray(),
+            (key, bytes) =>
+            {
+                if (writeFailed)
+                    throw new IOException("Test write failure");
+                files[key] = bytes.ToArray();
+            });
+        var store = Load();
+        var meter = new TrafficMeter(plan, store.Seed(data.Limits, date), date);
+        TrafficFlow Flow(string profile, string group, string domain, bool probe = false) => new TrafficFlow(new Connection
+        {
+            Inbound = probe ? "probe" : "tun-in", Domain = domain,
+            Outbound = profile == "direct" ? "direct" : "out-" + profile,
+            ChainList = { "via-" + group }, ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\browser.exe" }
+        });
+        var a = Flow("a", "video", "delivery.googlevideo.com");
+        var b = Flow("b", "video", "i.ytimg.com");
+        var paid = Flow("paid", "work", "chatgpt.com");
+        var probe = Flow("paid", "work", "one.one.one.one", true);
+        meter.Add(a, 100, 8000000000, date);
+        meter.Add(b, 200, 2000000000, date);
+        meter.Add(Flow("direct", "bank", "bank.example"), 3, 17, date);
+        Check(!meter.Add(paid, 100, 7999999899, date), "No alert before 80%");
+        Check(meter.Add(probe, 0, 1, date), "Service bytes included in threshold");
+        Check(!meter.Add(paid, 0, 100, date), "One warning only");
+        var first = meter.Drain().Single();
+        Check(first.Alerts.Single() == "paid/20280229", "Alert key");
+        Check(first.Rows.Where(r => r.Group == "video").Sum(r => r.Total) == 10000000300L, "Sum of switched servers");
+        Check(first.Rows.Where(r => r.Service == "YouTube").Sum(r => r.Total) == 10000000300L, "Unambiguous service");
+        Check(first.Rows.Single(r => r.Group == "work").Service == null, "Shared service cannot be counted twice");
+        Check(first.Rows.Single(r => r.Group == "internal").Total == 1, "Service traffic separated");
+        store.Add(first);
+        var stored = Encoding.UTF8.GetString(files.Single().Value);
+        Check(!stored.Contains("googlevideo.com") && !stored.Contains("chatgpt.com") &&
+            !stored.Contains("Demo") && !stored.Contains("password"), "No hostnames or credentials in aggregate");
+        Check(meter.Drain().Length == 0, "No repeated delta");
+        var restored = Load();
+        var seed = restored.Seed(data.Limits, date);
+        Check(seed.Single().Warned && seed.Single().Used == 8000000100, "Budget persisted after restart");
+        var continued = new TrafficMeter(plan, seed, date);
+        Check(continued.Add(paid, 0, 1999999900, date), "Notify controller at 100%");
+        Check(continued.Blocked(date).SetEquals(new[] { "paid" }), "Only paid closed");
+        var second = continued.Drain().Single();
+        Check(second.Alerts.Count == 0, "No repeated warning on restart");
+        writeFailed = true;
+        Check(Rejected(() => restored.Add(second)), "Simulated storage error");
+        writeFailed = false;
+        restored.Flush();
+        var persisted = Load();
+        var refreshed = persisted.Seed(data.Limits, date);
+        Check(refreshed.Single().Used == limit.Bytes, "Retry without duplicate charge");
+        var restart = new TrafficMeter(plan, refreshed, date);
+        Check(restart.Blocked(date).Contains("paid"), "Remains locked on restart");
+        Check(restart.Blocked(new DateTime(2028, 3, 31)).Count == 0, "New billing cycle unlocks");
+        Check(restart.Add(paid, 0, 8000000000, new DateTime(2028, 3, 31)), "New cycle may notify once");
+        data.Groups[0].Target = "direct";
+        data.Groups[0].Reference = null;
+        var history = persisted.Read(date.AddDays(-6), date);
+        Check(history.Length == 7 && history.SelectMany(d => d.Rows).Where(r => r.Direction == "vpn")
+            .Sum(r => r.Total) == 10000000300L, "History independent of rule edits");
+        limit.Stop = false;
+        Check(new TrafficMeter(plan, persisted.Seed(data.Limits, date), date).Blocked(date).Count == 0, "Warning only");
+        limit.Stop = true;
+        files[TrafficDates.Key(date)] = Encoding.UTF8.GetBytes("{}");
+        var invalid = Load().Seed(data.Limits, date);
+        Check(invalid.Single().Unavailable && new TrafficMeter(plan, invalid, date).Blocked(date).Contains("paid"),
+            "Missing trust in counters never grants free paid traffic");
+        Check(new TrafficMeter(plan, Array.Empty<TrafficSeed>(), date).Blocked(date).Contains("paid"), "Lost initial state");
+    }
+}

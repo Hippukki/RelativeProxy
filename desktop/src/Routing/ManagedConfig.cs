@@ -124,8 +124,18 @@ namespace RelativeProxy
             foreach (var r in routes.Where(r => !r.AlwaysDirect))
                 AddManagedApps(rules, r, servers);
 
-            // При потере PID не угадываем защищённую программу и не выбираем за неё платное подключение.
-            if (routes.Any(r => r.Applications.Length != 0 && !r.DirectOnly))
+            // В старых списках неизвестный процесс шёл через тот же прокси, что и защищённые программы.
+            var legacy = routes.SingleOrDefault(r => r.LegacyFallback);
+            if (legacy != null)
+            {
+                if (TcpOnly(legacy, servers))
+                    rules.Add(Obj("type", "logical", "mode", "and", "rules", new[]
+                    {
+                        Obj("process_path_regex", ".+", "invert", true), Obj("network", "udp")
+                    }, "action", "reject", "no_drop", true));
+                rules.Add(Obj("process_path_regex", ".+", "invert", true, "action", "route", "outbound", legacy.Tag));
+            }
+            else if (routes.Any(r => r.Applications.Length != 0 && !r.DirectOnly))
                 rules.Add(Obj("process_path_regex", ".+", "invert", true, "action", "reject", "no_drop", true));
             if (TcpOnly(rest, servers))
                 rules.Add(Obj("network", "udp", "action", "reject", "no_drop", true));

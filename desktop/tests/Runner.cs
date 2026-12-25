@@ -577,6 +577,7 @@ internal partial class Runner
         CheckSettings();
         CheckSubscriptions();
         CheckGroups();
+        CheckTraffic();
         CheckRouteEditor();
         CheckRegion();
         CheckReadings();

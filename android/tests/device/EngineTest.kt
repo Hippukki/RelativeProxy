@@ -202,7 +202,38 @@ class TestVpn : VpnService() {
         val server = Libbox.newCommandServer(platform, platform)
         val received = CountDownLatch(1)
         val closed = CountDownLatch(1)
-        val tracker = ConnectionTracker()
+        val today = java.time.LocalDate.now()
+        val limit = TrafficLimit("paid", 70)
+        val budgetSettings =
+            ClientSettings(
+                activeId = "paid",
+                connections =
+                    listOf(
+                        ConnectionRecord(
+                            "Прокси",
+                            ServerSpec("https", "proxy.example", 443, "demo", "demo"),
+                            "paid",
+                            slot = 1,
+                        )
+                    ),
+                rest = RouteGroup.rest(false),
+                groups =
+                    listOf(
+                        RouteGroup("Работа", listOf(RouteMember("domain", "work.test")), "work"),
+                        RouteGroup("Ещё", listOf(RouteMember("domain", "other.test")), "shared"),
+                    ),
+                limits = listOf(limit),
+            )
+        val plan = SessionPlan(budgetSettings)
+        val meter =
+            TrafficMeter(plan, listOf(TrafficSeed("paid", TrafficDates.period(today, 1))), today)
+        val warning = CountDownLatch(1)
+        val capped = CountDownLatch(1)
+        val tracker = ConnectionTracker { flow, up, down ->
+            if (flow.exit == "paid" && meter.add(flow, up, down, today)) {
+                if ("paid" in meter.blocked(today)) capped.countDown() else warning.countDown()
+            }
+        }
         val control =
             EngineControl(
                 receive = { batch ->
@@ -222,15 +253,17 @@ class TestVpn : VpnService() {
                     }
                 }
             )
+        val controller = ManagedRuntime(plan, ProbePort(), control, meter) { ExitReading(15) }
         try {
             server.start()
             server.startOrReloadService(config.toString(), OverrideOptions())
             control.connect()
             check(received.await(6, TimeUnit.SECONDS))
-            for (id in listOf("a", "b", "paid")) control.select("cap-$id", "out-$id")
+            for (id in listOf("a", "b")) control.select("cap-$id", "out-$id")
             control.select("via-video", "cap-a")
-            control.select("via-work", "cap-paid")
-            control.select("via-shared", "cap-paid")
+            controller.tick(today)
+            Thread.sleep(100)
+            check(controller.tick(today).selections["work"] == "paid")
             check(runCatching { control.select("via-video", "cap-paid") }.isFailure)
             Thread.sleep(800)
             val work = flow("work.test")
@@ -241,7 +274,13 @@ class TestVpn : VpnService() {
             other.expect("out-paid")
             video.expect("out-a")
             direct.expect("direct")
-            control.select("cap-paid", "stopped")
+            work.expect("out-paid")
+            other.expect("out-paid")
+            check(warning.await(6, TimeUnit.SECONDS))
+            check(meter.drain().sumOf { it.alerts.size } == 1)
+            work.expect("out-paid")
+            check(capped.await(6, TimeUnit.SECONDS))
+            check(controller.tick(today).capped == setOf("paid"))
             work.expect(null)
             other.expect(null)
             check(closed.await(5, TimeUnit.SECONDS))
@@ -251,12 +290,15 @@ class TestVpn : VpnService() {
             control.select("via-video", "cap-b")
             video.expect(null)
             flow("irc-ws.chat.twitch.tv").use { it.expect("out-b") }
-            control.select("cap-paid", "out-paid")
+            controller.tick(today.plusMonths(1))
+            Thread.sleep(100)
+            check(controller.tick(today.plusMonths(1)).selections["work"] == "paid")
             flow("work.test").use { it.expect("out-paid") }
             direct.expect("direct")
             listOf(work, other, video, direct).forEach { it.close() }
             Log.i("RPCheck", "TUN + FakeIP, per-flow bytes, quota stop, switches and recovery")
         } finally {
+            controller.close()
             control.close()
             runCatching { server.closeService() }
             server.close()

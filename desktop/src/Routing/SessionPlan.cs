@@ -145,7 +145,8 @@ namespace RelativeProxy
             }
             var items = conditions[g.Id].Select(r => r.Member).ToList();
             return new ExitRoute(g.Id, ids, direct, items.Where(i => i.Kind == "domain").Select(i => i.Name),
-                items.Where(i => i.Kind == "windows").Select(i => i.Name), g.AlwaysDirect);
+                items.Where(i => i.Kind == "windows").Select(i => i.Name), g.AlwaysDirect,
+                g.Id == "v1-proxy" && Settings.LegacyRoutes && items.Any(i => i.Kind == "windows"));
         }
     }
 }

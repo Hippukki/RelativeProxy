@@ -29,6 +29,11 @@ namespace RelativeProxy
         readonly AppButton logs;
 
         /// <summary>
+        /// Переход к расходу устройства и настройке платных профилей.
+        /// </summary>
+        readonly AppButton traffic;
+
+        /// <summary>
         /// Кнопка справки о протоколе.
         /// </summary>
         readonly AppButton help;
@@ -248,6 +253,9 @@ namespace RelativeProxy
             routes.TabIndex = 17;
             logs = ActionButton("Журнал", ShowJournal, Surface.Bare, Glyph.File, 14, false);
             logs.TabIndex = 20;
+            traffic = ActionButton("Трафик", ShowTraffic, Surface.Bare, Glyph.Signal, 14, false);
+            traffic.TabIndex = 18;
+            Hint(traffic, "Открыть трафик и лимиты");
             Hint(logs, "Открыть локальный журнал подключения");
             banner = Place(new TunnelStatus(scale), 0, 0, 700, 156);
             readings = Place(new ConnectionStrip(scale), 0, 0, 700, 80);
@@ -264,6 +272,7 @@ namespace RelativeProxy
             host = Place(new ServerField(scale, "Адрес сервера", "proxy.example.com", 253, Glyph.Server, 396), 0, 0, 396, 44).Input;
             port = Place(new ServerField(scale, "Порт", "8080", 5, Glyph.Port, 138), 0, 0, 138, 44).Input;
             user = Place(new ServerField(scale, "Логин", "Имя пользователя", 256, Glyph.User, 267), 0, 0, 267, 44).Input;
+            user.UseSystemPasswordChar = true;
             secret = Place(new ServerField(scale, "Пароль", "Пароль прокси", 768, Glyph.Key, 267, true), 0, 0, 267, 44);
             pass = secret.Input;
             host.Parent.TabIndex = 3;

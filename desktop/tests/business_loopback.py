@@ -64,9 +64,40 @@ def controller(api):
         assert child.returncode == 0
 
 
+def check_limit(config):
+    """Дождаться порога 48 байт, затем остановки обеих передач на 60 байтах и нового периода."""
+    api = config["services"][0]
+    with ExitStack() as stack:
+        port, calls = stack.enter_context(local_exits(config, api))
+        advance, wait = stack.enter_context(controller(api))
+
+        def flow(domain):
+            """Открыть соединение через тот же сервис, что при проверке отказов."""
+            return stack.enter_context(connect(port, fake_ip(port, domain) + ":443"))
+
+        video = flow("r1.googlevideo.com")
+        direct = flow("files.youtube.com")
+        one = flow("chatgpt.com")
+        two = flow("api.openai.com")
+        for sock in (one, two, one, two):
+            assert exchange(sock) == b"out-paid"
+        wait("warning paid/")
+        assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
+        assert exchange(one) == b"out-paid"
+        wait("CAPS paid")
+        assert not exchange(one) and not exchange(two)
+        assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
+        assert len(calls["out-paid"]) == 2
+        advance("new-period")
+        wait("ROUTE work paid ")
+        assert exchange(flow("chatgpt.com")) == b"out-paid"
+        print("Budget 80% -> 100%: both paid streams closed, other exits alive, next cycle reopened")
+
+
 def main():
     """Проверить выбор, смену, остановку и восстановление для «Видео» и «Работы»."""
     config = json.loads(subprocess.check_output(["dotnet", str(TESTS), "--business-config"]))
+    check_limit(json.loads(json.dumps(config)))
     api = config["services"][0]
     with ExitStack() as stack:
         port, calls = stack.enter_context(local_exits(config, api))

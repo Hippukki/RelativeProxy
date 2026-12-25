@@ -66,6 +66,16 @@ namespace RelativeProxy
         readonly HashSet<string> allowed = new HashSet<string>();
 
         /// <summary>
+        /// Единый счётчик всех потоков сеанса, включая проверки выхода.
+        /// </summary>
+        readonly TrafficMeter meter;
+
+        /// <summary>
+        /// Немедленно разбудить контроллер при пересечении порога или лимита.
+        /// </summary>
+        readonly SemaphoreSlim threshold = new SemaphoreSlim(0, 1);
+
+        /// <summary>
         /// Ограничение количества одновременных запросов проверок.
         /// </summary>
         const int Concurrency = 6;
@@ -77,9 +87,11 @@ namespace RelativeProxy
         /// <param name="ports">Порты и временные ключи текущего запуска.</param>
         /// <param name="control">Канал управления работающим ядром.</param>
         /// <param name="report">Получатель безопасных сообщений о состоянии.</param>
-        public ManagedRuntime(SessionPlan plan, EnginePorts ports, EngineControl control, Action<string, string> report)
+        /// <param name="budgets">Накопленные суммы и отметки предупреждений на момент запуска.</param>
+        public ManagedRuntime(SessionPlan plan, EnginePorts ports, EngineControl control, Action<string, string> report,
+            TrafficSeed[] budgets)
             : this(plan, control, report, (tag, cancel) => ExitReading.Measure(ports, tag, cancel),
-                () => DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+                () => DateTimeOffset.UtcNow.ToUnixTimeSeconds(), budgets)
         {
         }
 
@@ -91,14 +103,16 @@ namespace RelativeProxy
         /// <param name="report">Получатель событий приложения.</param>
         /// <param name="measure">Измерение заданного выхода.</param>
         /// <param name="clock">Время в секундах Unix.</param>
+        /// <param name="budgets">Накопленные суммы и отметки предупреждений на момент запуска.</param>
         internal ManagedRuntime(SessionPlan plan, EngineControl control, Action<string, string> report,
-            Func<string, CancellationToken, Task<ExitReading>> measure, Func<long> clock)
+            Func<string, CancellationToken, Task<ExitReading>> measure, Func<long> clock, TrafficSeed[] budgets = null)
         {
             this.plan = plan;
             this.measure = measure;
             this.clock = clock;
             this.control = control;
             this.report = report;
+            meter = new TrafficMeter(plan, budgets ?? Array.Empty<TrafficSeed>(), TrafficDates.Local(clock()));
         }
 
         /// <summary>
@@ -111,7 +125,63 @@ namespace RelativeProxy
             var rest = plan.Routes.Single(r => r.Id == ExitRoute.Default);
             await control.Ready(rest.DirectOnly ? ExitRoute.Direct : ExitRoute.Block, cancel).ConfigureAwait(false);
             var tracker = new ConnectionTracker();
-            var observer = control.Observe(batch => tracker.Receive(batch, Receive), cancel);
+            using (var events = new CancellationTokenSource())
+            {
+                var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var observer = control.Observe(batch =>
+                {
+                    tracker.Receive(batch, Receive);
+                    if (batch.Reset)
+                        ready.TrySetResult(true);
+                }, events.Token);
+                try
+                {
+                    var first = await Task.WhenAny(ready.Task, observer, Task.Delay(10000, cancel)).ConfigureAwait(false);
+                    cancel.ThrowIfCancellationRequested();
+                    if (first != ready.Task)
+                        throw new DisplayError("Счётчики недоступны. Подключения не открыты.");
+                    await Monitor(observer, cancel).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // При ручной остановке запросить финальные события до разрыва канала наблюдения.
+                    if (cancel.IsCancellationRequested && !observer.IsCompleted)
+                    {
+                        using (var deadline = new CancellationTokenSource(1400))
+                            try
+                            {
+                                await Task.WhenAll(plan.Routes.Select(r =>
+                                    control.Select(r.Tag, ExitRoute.Block, deadline.Token))).ConfigureAwait(false);
+                                await Task.Delay(300).ConfigureAwait(false);
+                            }
+                            catch (Exception) { }
+                    }
+                    events.Cancel();
+                    try { await observer.ConfigureAwait(false); }
+                    catch (Exception) when (events.IsCancellationRequested) { }
+                    FlushTraffic();
+                    threshold.Dispose();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Передать дневные приращения процессу текущего пользователя для защищённого хранения.
+        /// </summary>
+        void FlushTraffic()
+        {
+            foreach (var day in meter.Drain())
+                report("USAGE", Convert.ToBase64String(SettingsCodec.Write(day)));
+        }
+
+        /// <summary>
+        /// Контролировать лимиты и выходы, пока доступны события фактических соединений.
+        /// </summary>
+        /// <param name="observer">Задача подписки на события соединений.</param>
+        /// <param name="cancel">Сигнал завершения сеанса.</param>
+        /// <returns>Задача до отказа ядра или отмены.</returns>
+        async Task Monitor(Task observer, CancellationToken cancel)
+        {
             var next = new Dictionary<string, long>();
             var running = new Dictionary<string, Task<ExitReading>>();
             var outputs = plan.Servers.Keys.ToList();
@@ -121,6 +191,8 @@ namespace RelativeProxy
                 next[id] = 0;
             bool first = true;
             string last = null;
+            var closed = new HashSet<string>();
+            long lastFlush = 0;
             while (!cancel.IsCancellationRequested)
             {
                 long now = clock();
@@ -131,6 +203,25 @@ namespace RelativeProxy
                         throw new System.IO.IOException("Connection observer lost");
                     return;
                 }
+                var capped = meter.Blocked(TrafficDates.Local(now));
+                bool changed = first || !capped.SetEquals(closed);
+                // Сначала закрыть общий выход. Проверки и публикация в интерфейсе могут занять время.
+                foreach (string profile in capped.Where(allowed.Contains))
+                {
+                    await control.Select("cap-" + profile, ExitRoute.Block, cancel).ConfigureAwait(false);
+                    allowed.Remove(profile);
+                    readings.Remove(profile);
+                }
+                if (now != lastFlush || changed)
+                {
+                    FlushTraffic();
+                    lastFlush = now;
+                }
+                if (!capped.SetEquals(closed))
+                {
+                    closed = capped;
+                    report("CAPS", string.Join(",", closed));
+                }
                 RouteObservation[] events;
                 lock (observed)
                 {
@@ -139,16 +230,18 @@ namespace RelativeProxy
                 }
                 if (events.Length != 0)
                     report("OBSERVED", Convert.ToBase64String(SettingsCodec.Write(events)));
-                bool changed = first;
                 foreach (string id in outputs)
                 {
-                    bool open = id == ExitRoute.Direct || !plan.Expired(id, now);
+                    bool open = id == ExitRoute.Direct || !plan.Expired(id, now) && !closed.Contains(id);
                     if (open != allowed.Contains(id))
                     {
                         if (id != ExitRoute.Direct)
                             await control.Select("cap-" + id, open ? "out-" + id : ExitRoute.Block, cancel).ConfigureAwait(false);
                         if (open)
+                        {
                             allowed.Add(id);
+                            next[id] = 0;
+                        }
                         else
                             allowed.Remove(id);
                         readings.Remove(id);
@@ -177,7 +270,7 @@ namespace RelativeProxy
                     foreach (var route in plan.Routes)
                     {
                         lastWorking.TryGetValue(route.Id, out var previous);
-                        var choice = plan.Choose(route, latency, previous, null, now, countries);
+                        var choice = plan.Choose(route, latency, previous, closed, now, countries);
                         string id = choice.Selected;
                         if (!selected.TryGetValue(route.Id, out var prior) || id != prior)
                         {
@@ -219,9 +312,11 @@ namespace RelativeProxy
                 foreach (var id in outputs.Where(id => allowed.Contains(id) && !running.ContainsKey(id) && next[id] <= now)
                     .OrderBy(id => next[id]).Take(Math.Max(0, Concurrency - running.Count)))
                     running[id] = measure(id == ExitRoute.Direct ? id : "cap-" + id, cancel);
-                await Task.Delay(250, cancel).ConfigureAwait(false);
+                if (await threshold.WaitAsync(250, cancel).ConfigureAwait(false))
+                    lastFlush = long.MinValue;
             }
         }
+
         /// <summary>
         /// Сохранить только подтверждённые ответы приложений без служебных проверок.
         /// </summary>
@@ -231,6 +326,8 @@ namespace RelativeProxy
         /// <param name="firstResponse">Первое подтверждение доставки данных в этом потоке.</param>
         void Receive(TrafficFlow flow, long up, long down, bool firstResponse)
         {
+            if (meter.Add(flow, up, down, TrafficDates.Local(clock())) && threshold.CurrentCount == 0)
+                threshold.Release();
             if (!firstResponse || flow.Service || flow.Group == null ||
                 flow.Domain == null && flow.Application == null)
                 return;

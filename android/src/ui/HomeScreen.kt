@@ -120,6 +120,19 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
         ) {
             navigate(ROUTES_PAGE)
         }
+        val limits =
+            applied.limits.filter { lim -> applied.connections.any { it.id == lim.profile } }
+        val totals = Vault.traffic(this@renderHome).seed(limits, java.time.LocalDate.now())
+        val hint =
+            totals
+                .mapIndexed { i, seed ->
+                    (applied.connections.find { it.id == seed.profile }?.name ?: "Прокси") +
+                        " · " +
+                        seed.summary(limits[i])
+                }
+                .joinToString("\n")
+                .ifBlank { "Направления, периоды и лимиты" }
+        item("Трафик", hint) { navigate(TRAFFIC_PAGE) }
         if (profile != null) item("Сканировать QR", "Получить профили и правила с ПК") { scan() }
         item("Журнал подключений", "События сети и сохранение отчёта") { openJournal() }
         if (profile == null)

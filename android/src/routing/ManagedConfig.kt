@@ -141,7 +141,29 @@ internal fun managedConfig(
     routes
         .filterNot { it.alwaysDirect }
         .forEach { rules.route("package_name", it.applications, it) }
-    if (routes.any { it.applications.isNotEmpty() && !it.directOnly })
+    val legacy = routes.singleOrNull { it.legacyFallback }
+    if (legacy != null) {
+        if (tcpOnly(legacy))
+            rules.rule(
+                "type" to "logical",
+                "mode" to "and",
+                "rules" to
+                    JSONArray(
+                        listOf(
+                            obj("package_name_regex" to ".+", "invert" to true),
+                            obj("network" to "udp"),
+                        )
+                    ),
+                "action" to "reject",
+                "no_drop" to true,
+            )
+        rules.rule(
+            "package_name_regex" to ".+",
+            "invert" to true,
+            "action" to "route",
+            "outbound" to legacy.tag,
+        )
+    } else if (routes.any { it.applications.isNotEmpty() && !it.directOnly })
         rules.rule(
             "package_name_regex" to ".+",
             "invert" to true,
