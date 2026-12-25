@@ -98,7 +98,7 @@ internal partial class Runner
         using var shortPacket = new MemoryStream(packet, 0, packet.Length - 2);
         Check(!SessionProtocol.TryReadSettings(shortPacket, out _, out _, out _, out _), "Truncated managed frame");
         var live = new SessionPlan(applied);
-        Check(live.Routes.Any(r => r.DirectOnly) && live.Routes.Any(r => r.Servers.Contains(vpn.Id)),
+        Check(live.Routes.Any(route => route.DirectOnly) && live.Routes.Any(route => route.Servers.Contains(vpn.Id)),
             "Previous rules follow selected subscription server");
         snapshot.Single = true;
         var simple = new SessionPlan(snapshot);

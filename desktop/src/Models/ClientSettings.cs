@@ -107,7 +107,7 @@ namespace RelativeProxy
         /// <summary>
         /// Выбранный профиль либо отсутствие совпадения после его удаления.
         /// </summary>
-        public ConnectionRecord Active => Connections.Find(c => c.Id == ActiveId);
+        public ConnectionRecord Active => Connections.Find(connection => connection.Id == ActiveId);
 
         /// <summary>
         /// Все явные группы и общее назначение.
@@ -117,10 +117,10 @@ namespace RelativeProxy
         /// <summary>
         /// Правила прежних двух списков без новых назначений, приостановки и резервов.
         /// </summary>
-        public bool LegacyRoutes => !Single && Groups.Sum(g => g.Items.Count) <= TrafficPlan.Limit &&
-            Groups.All(g => g.Id == "v1-proxy" && g.Target == "active" || g.Id == "v1-direct" && g.Target == "direct") &&
-            AllGroups.All(g => !g.Paused && !g.AlwaysDirect && g.Failure == "stop" &&
-                (g.Target == "active" || g.Target == "direct") && g.Items.All(m => m.Kind != "service"));
+        public bool LegacyRoutes => !Single && Groups.Sum(group => group.Items.Count) <= TrafficPlan.Limit &&
+            Groups.All(group => group.Id == "v1-proxy" && group.Target == "active" || group.Id == "v1-direct" && group.Target == "direct") &&
+            AllGroups.All(group => !group.Paused && !group.AlwaysDirect && group.Failure == "stop" &&
+                (group.Target == "active" || group.Target == "direct") && group.Items.All(member => member.Kind != "service"));
 
         /// <summary>
         /// Создать снимок для подключения без записи реквизитов на диск.
@@ -135,10 +135,10 @@ namespace RelativeProxy
             var next = Copy();
             if (slot == null && remember)
             {
-                var slots = next.Connections.Where(c => c.Manual).Select(c => new ProfileSlot(c.Slot, c.Name)).ToArray();
+                var slots = next.Connections.Where(connection => connection.Manual).Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
                 var label = slots.Length == 0 ? "Основной" : "Прокси";
                 int index = 2;
-                while (slots.Any(x => x.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))
+                while (slots.Any(candidate => candidate.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))
                     label = "Профиль " + index++;
                 slot = ProfileSlot.Create(slots, label);
             }
@@ -184,7 +184,7 @@ namespace RelativeProxy
         internal static void CheckLabel(string name, int maximum)
         {
             Require(!string.IsNullOrWhiteSpace(name) && name.Length <= maximum &&
-                !name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format));
+                !name.Any(character => char.IsControl(character) || char.GetUnicodeCategory(character) == UnicodeCategory.Format));
         }
 
         /// <summary>
@@ -215,12 +215,12 @@ namespace RelativeProxy
             var identifiers = new HashSet<string>();
             var slots = new HashSet<int>();
             var manualNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var c in Connections)
+            foreach (var connection in Connections)
             {
-                c.Validate();
-                Require(identifiers.Add(c.Id) && (c.Source == null || sources.Contains(c.Source)));
-                if (c.Manual)
-                    Require(slots.Add(c.Slot) && manualNames.Add(c.Name));
+                connection.Validate();
+                Require(identifiers.Add(connection.Id) && (connection.Source == null || sources.Contains(connection.Source)));
+                if (connection.Manual)
+                    Require(slots.Add(connection.Slot) && manualNames.Add(connection.Name));
             }
             if (ActiveId != null)
                 CheckId(ActiveId);
@@ -233,11 +233,11 @@ namespace RelativeProxy
             identifiers.Clear();
             Rest.Validate(true);
             var count = 0;
-            foreach (var g in Groups)
+            foreach (var group in Groups)
             {
-                g.Validate(false);
-                count += g.Items.Count;
-                Require(identifiers.Add(g.Id) && count <= MaxRules);
+                group.Validate(false);
+                count += group.Items.Count;
+                Require(identifiers.Add(group.Id) && count <= MaxRules);
             }
             identifiers.Clear();
             foreach (var limit in Limits)
@@ -266,12 +266,12 @@ namespace RelativeProxy
         public void SetLegacyRules(TrafficPlan plan)
         {
             Rest = RouteGroup.Default(plan.DefaultProxy);
-            Groups = plan.Items.GroupBy(r => r.Proxy).Select(list => new RouteGroup
+            Groups = plan.Items.GroupBy(entry => entry.Proxy).Select(list => new RouteGroup
             {
                 Id = list.Key ? "v1-proxy" : "v1-direct",
                 Name = list.Key ? "Через прокси" : "Напрямую",
                 Target = list.Key ? "active" : "direct",
-                Items = list.Select(r => new RouteMember(r.App ? "windows" : "domain", r.Name)).ToList()
+                Items = list.Select(entry => new RouteMember(entry.App ? "windows" : "domain", entry.Name)).ToList()
             }).ToList();
         }
 
@@ -281,12 +281,12 @@ namespace RelativeProxy
         /// <returns>Эквивалентный набор прежних правил.</returns>
         public TrafficPlan LegacyPlan()
         {
-            if (AllGroups.Any(g => g.AlwaysDirect || g.Paused || g.Failure != "stop" ||
-                (g.Target != "active" && g.Target != "direct") ||
-                g.Items.Any(m => m.Kind != "domain" && m.Kind != "windows")))
+            if (AllGroups.Any(group => group.AlwaysDirect || group.Paused || group.Failure != "stop" ||
+                (group.Target != "active" && group.Target != "direct") ||
+                group.Items.Any(member => member.Kind != "domain" && member.Kind != "windows")))
                 throw new DisplayError("Для этих маршрутов требуется новый формат.");
-            var items = Groups.SelectMany(g => g.Items.Select(m =>
-                new RouteEntry(m.Kind == "windows", g.Target == "active", m.Name)));
+            var items = Groups.SelectMany(group => group.Items.Select(member =>
+                new RouteEntry(member.Kind == "windows", group.Target == "active", member.Name)));
             return new TrafficPlan(Rest.Target == "active", items);
         }
 
@@ -325,7 +325,7 @@ namespace RelativeProxy
         /// <returns>Добавленный или изменённый профиль.</returns>
         public ConnectionRecord Put(ProfileSlot slot, Profile profile)
         {
-            var record = Connections.Find(c => c.Slot == slot.Id);
+            var record = Connections.Find(connection => connection.Slot == slot.Id);
             if (record == null)
             {
                 record = new ConnectionRecord { Slot = slot.Id };

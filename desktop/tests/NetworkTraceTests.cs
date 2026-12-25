@@ -107,8 +107,8 @@ internal partial class Runner
     /// <param name="failure">Повторяемый пример отказа.</param>
     static void CheckTraceBurst(NetworkTrace trace, List<string> rows, Action<string, string> collect, string failure)
     {
-        for (int i = 0; i < 500; i++)
-            trace.Observe("ERROR[0001] [" + i + " 1ms] " + failure);
+        for (int flowId = 0; flowId < 500; flowId++)
+            trace.Observe("ERROR[0001] [" + flowId + " 1ms] " + failure);
         int burst = 0;
         trace.Flush((_, record) =>
         {
@@ -175,7 +175,7 @@ internal partial class Runner
                 Check(journal.Entries().Length == 1 + rows.Count, "One stream for both kinds of event");
                 var export = journal.ExportAsync(Path.Combine(dir, "support.log")).GetAwaiter().GetResult();
                 Check(File.ReadAllLines(export).SequenceEqual(journal.Entries()), "Queued writes included in export");
-                Check(journal.Entries().Select(x => x.Split("session=")[1]).Distinct().Count() == 1, "Session ID stable");
+                Check(journal.Entries().Select(entry => entry.Split("session=")[1]).Distinct().Count() == 1, "Session ID stable");
                 journal.Add(EventId.StartHttps);
                 Check(journal.Entries().First().Split("session=")[1] != journal.Entries().Last().Split("session=")[1],
                     "New connection changes session ID");

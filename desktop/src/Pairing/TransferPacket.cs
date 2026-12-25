@@ -30,14 +30,14 @@ namespace RelativeProxy
         {
             var data = Obj("version", 1, "profiles", profiles.Select(pair =>
             {
-                var p = pair.Value ?? throw new InvalidDataException();
-                return Obj("name", pair.Key, "scheme", p.Scheme, "host", p.Host, "port", p.Port,
-                    "username", p.User, "password", p.Password);
+                var profile = pair.Value ?? throw new InvalidDataException();
+                return Obj("name", pair.Key, "scheme", profile.Scheme, "host", profile.Host, "port", profile.Port,
+                    "username", profile.User, "password", profile.Password);
             }).ToArray());
             if (rules != null)
             {
-                var items = rules.Items.Select(r =>
-                    Obj("kind", r.App ? "windows" : "domain", "name", r.Name, "proxy", r.Proxy));
+                var items = rules.Items.Select(entry =>
+                    Obj("kind", entry.App ? "windows" : "domain", "name", entry.Name, "proxy", entry.Proxy));
                 data["rules"] = Obj("defaultProxy", rules.DefaultProxy, "items", items.ToArray());
             }
 

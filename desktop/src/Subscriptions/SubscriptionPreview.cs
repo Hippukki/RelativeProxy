@@ -20,7 +20,7 @@ namespace RelativeProxy
         /// <summary>
         /// Число поддерживаемых записей, которые можно добавить.
         /// </summary>
-        public int Available => Items.Count(i => i.Server != null);
+        public int Available => Items.Count(item => item.Server != null);
 
         /// <summary>
         /// Срок действия в секундах Unix.

@@ -82,14 +82,14 @@ namespace RelativeProxy
             ButtonAt("Закрыть", 28, 529, 152, 50, Close, Surface.Secondary);
             action = ButtonAt("Подготовка…", 193, 529, 345, 50, Advance, Surface.Main, Glyph.Right, 15);
             action.Enabled = false;
-            ticker.Tick += (s, e) => Invalidate();
-            FormClosed += (s, e) =>
+            ticker.Tick += (sender, args) => Invalidate();
+            FormClosed += (sender, args) =>
             {
                 ticker.Dispose();
                 server?.Dispose();
                 qr?.Dispose();
             };
-            Shown += (s, e) => BeginTransfer();
+            Shown += (sender, args) => BeginTransfer();
         }
 
         /// <summary>
@@ -181,39 +181,39 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать текущий шаг и оставшееся время обмена.
         /// </summary>
-        /// <param name="e">Контекст и область перерисовки.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Контекст и область перерисовки.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
-            var g = e.Graphics;
-            Theme.Symbol(g, Glyph.Signal, Px(41), Px(35), Px(24), Theme.Mint);
-            Theme.Write(g, Text, Area(64, 14, 420, 42), Theme.Text, 22 * scale, true);
+            base.OnPaint(eventArgs);
+            var graphics = eventArgs.Graphics;
+            Theme.Symbol(graphics, Glyph.Signal, Px(41), Px(35), Px(24), Theme.Mint);
+            Theme.Write(graphics, Text, Area(64, 14, 420, 42), Theme.Text, 22 * scale, true);
             if (result != "")
             {
-                Theme.Write(g, result, Area(18, 197, 530, 48), Theme.Text, 23 * scale, true, middle);
-                Theme.Write(g, result.StartsWith("Телефон") ? "Подтвердите импорт в приложении на Android." : "Проверьте сеть и создайте новый QR-код на ПК.",
+                Theme.Write(graphics, result, Area(18, 197, 530, 48), Theme.Text, 23 * scale, true, middle);
+                Theme.Write(graphics, result.StartsWith("Телефон") ? "Подтвердите импорт в приложении на Android." : "Проверьте сеть и создайте новый QR-код на ПК.",
                     Area(18, 252, 530, 44), Theme.Soft, 15 * scale, false, middle);
                 return;
             }
             if (code != "")
             {
-                Theme.Write(g, "Сверьте цифры на обоих устройствах", Area(20, 133, 526, 40), Theme.Text, 19 * scale, true, middle);
-                Theme.Write(g, code.Substring(0, 3) + "  " + code.Substring(3), Area(28, 180, 510, 94),
+                Theme.Write(graphics, "Сверьте цифры на обоих устройствах", Area(20, 133, 526, 40), Theme.Text, 19 * scale, true, middle);
+                Theme.Write(graphics, code.Substring(0, 3) + "  " + code.Substring(3), Area(28, 180, 510, 94),
                     Theme.Mint, 50 * scale, true, middle);
-                Theme.Write(g, "Если цифры различаются, закройте окно.", Area(28, 287, 510, 30), Theme.Amber, 15 * scale, false, middle);
-                Theme.Write(g, summary,
+                Theme.Write(graphics, "Если цифры различаются, закройте окно.", Area(28, 287, 510, 30), Theme.Amber, 15 * scale, false, middle);
+                Theme.Write(graphics, summary,
                     Area(28, 346, 510, 81), Theme.Soft, 15 * scale, false, Theme.Wrap | TextFormatFlags.HorizontalCenter);
             }
             else if (qr != null)
             {
-                Theme.Write(g, "В приложении на Android нажмите «Сканировать QR».", Area(18, 70, 530, 38),
+                Theme.Write(graphics, "В приложении на Android нажмите «Сканировать QR».", Area(18, 70, 530, 38),
                     Theme.Soft, 15 * scale, false, middle);
-                g.DrawImageUnscaled(qr, (ClientSize.Width - qr.Width) / 2, Px(117));
-                Theme.Write(g, "Паролей в QR-коде нет. Не передавайте код другим.", Area(18, 430, 530, 30),
+                graphics.DrawImageUnscaled(qr, (ClientSize.Width - qr.Width) / 2, Px(117));
+                Theme.Write(graphics, "Паролей в QR-коде нет. Не передавайте код другим.", Area(18, 430, 530, 30),
                     Theme.Soft, 14 * scale, false, middle);
             }
             if (server != null)
-                Theme.Write(g, "Осталось  " + server.Remaining + " с", Area(28, 466, 510, 35), Theme.Mint, 15 * scale, true, middle);
+                Theme.Write(graphics, "Осталось  " + server.Remaining + " с", Area(28, 466, 510, 35), Theme.Mint, 15 * scale, true, middle);
         }
     }
 }

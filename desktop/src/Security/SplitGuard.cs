@@ -86,9 +86,9 @@ namespace RelativeProxy
         /// <summary>
         /// Разрешить сетевому ядру открывать исходящие соединения.
         /// </summary>
-        /// <param name="h">Дескриптор динамического сеанса.</param>
+        /// <param name="engineHandle">Дескриптор динамического сеанса.</param>
         /// <param name="path">Путь к проверенному ядру.</param>
-        static void EngineRules(IntPtr h, string path)
+        static void EngineRules(IntPtr engineHandle, string path)
         {
             IntPtr id;
             Check(FwpmGetAppIdFromFileName0(path, out id));
@@ -103,7 +103,7 @@ namespace RelativeProxy
                 int index = 13;
                 foreach (var layer in new[] { Connect4, Connect6 })
                     foreach (byte proto in new byte[] { 6, 17 })
-                        Add(h, CreateRule(index++, layer, "Split routing engine",
+                        Add(engineHandle, CreateRule(index++, layer, "Split routing engine",
                             MatchField(AppId, byteBlob, (ulong)id.ToInt64()), MatchField(Protocol, U8, proto)));
             }
             finally { FwpmFreeMemory0(ref id); }
@@ -130,8 +130,8 @@ namespace RelativeProxy
         internal static GuardRule[] ConnectPolicy(GuardRule[] initial, ulong luid)
         {
             var rules = initial.Concat(TunnelRules(luid)).ToArray();
-            foreach (var r in rules)
-                r.Layer = r.Layer == Layer4 ? Connect4 : Connect6;
+            foreach (var rule in rules)
+                rule.Layer = rule.Layer == Layer4 ? Connect4 : Connect6;
             return rules;
         }
 
@@ -167,20 +167,20 @@ namespace RelativeProxy
         static IDisposable AllowEngineWithTunnel(GuardRule[] initial, ulong luid, string engine)
         {
             var rules = ConnectPolicy(initial, luid);
-            Transaction(h =>
+            Transaction(engineHandle =>
             {
-                if (!HasLayer(h) || !HasFilter(h, 1, Block) || !HasFilter(h, 2, Block))
+                if (!HasLayer(engineHandle) || !HasFilter(engineHandle, 1, Block) || !HasFilter(engineHandle, 2, Block))
                     throw new DisplayError("Блокировка WFP недоступна.", EventId.WfpUnavailable);
                 foreach (var original in initial)
                 {
-                    int i = original.Number;
-                    if (!HasFilter(h, i))
+                    int ruleNumber = original.Number;
+                    if (!HasFilter(engineHandle, ruleNumber))
                         throw new DisplayError("Набор правил WFP изменился.", EventId.WfpUnavailable);
-                    var key = Key(i);
-                    Check(FwpmFilterDeleteByKey0(h, ref key));
+                    var key = Key(ruleNumber);
+                    Check(FwpmFilterDeleteByKey0(engineHandle, ref key));
                 }
-                foreach (var r in rules)
-                    Add(h, r);
+                foreach (var rule in rules)
+                    Add(engineHandle, rule);
             });
             return AllowEngine(engine);
         }
@@ -236,18 +236,18 @@ namespace RelativeProxy
         /// <param name="path">Путь к сетевому ядру.</param>
         static void CheckPolicy(GuardRule[] rules, string path)
         {
-            var h = Open();
+            var engineHandle = Open();
             try
             {
-                Check(FwpmTransactionBegin0(h, 0));
+                Check(FwpmTransactionBegin0(engineHandle, 0));
                 try
                 {
-                    Install(h, rules);
-                    EngineRules(h, path);
+                    Install(engineHandle, rules);
+                    EngineRules(engineHandle, path);
                 }
-                finally { Check(FwpmTransactionAbort0(h)); }
+                finally { Check(FwpmTransactionAbort0(engineHandle)); }
             }
-            finally { FwpmEngineClose0(h); }
+            finally { FwpmEngineClose0(engineHandle); }
         }
     }
 }

@@ -110,10 +110,10 @@ namespace RelativeProxy
                 return "Напрямую";
             if (id == ExitRoute.Block || id == null)
                 return "Остановлено";
-            if (!records.TryGetValue(id, out var c))
+            if (!records.TryGetValue(id, out var connection))
                 return "Профиль недоступен";
-            var source = c.Source == null ? "Свой профиль" : sources[c.Source].Name;
-            return (c.Server.IsProxy ? "Прокси" : "VPN") + " · " + c.Name + " · " + source;
+            var source = connection.Source == null ? "Свой профиль" : sources[connection.Source].Name;
+            return (connection.Server.IsProxy ? "Прокси" : "VPN") + " · " + connection.Name + " · " + source;
         }
 
         /// <summary>
@@ -125,7 +125,7 @@ namespace RelativeProxy
         {
             if (id == ExitRoute.Block)
                 return "Передача остановлена.";
-            return id != null && records.TryGetValue(id, out var c) && c.Server.IsProxy
+            return id != null && records.TryGetValue(id, out var connection) && connection.Server.IsProxy
                 ? "Файл 1 ГБ займёт около 1 ГБ пакета прокси."
                 : "Файл 1 ГБ · из пакета прокси 0 ГБ.";
         }

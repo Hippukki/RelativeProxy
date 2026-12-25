@@ -27,11 +27,11 @@ internal static class ManagedControl
             {
                 if (batch.Reset)
                     ready.TrySetResult(true);
-                foreach (var e in batch.Events)
+                foreach (var connectionEvent in batch.Events)
                 {
-                    if (e.Type == ConnectionEventType.Closed && e.Connection != null)
-                        Console.WriteLine("closed " + string.Join("/", e.Connection.ChainList) +
-                            " " + e.Connection.UplinkTotal + " " + e.Connection.DownlinkTotal);
+                    if (connectionEvent.Type == ConnectionEventType.Closed && connectionEvent.Connection != null)
+                        Console.WriteLine("closed " + string.Join("/", connectionEvent.Connection.ChainList) +
+                            " " + connectionEvent.Connection.UplinkTotal + " " + connectionEvent.Connection.DownlinkTotal);
                 }
             }, cancel.Token);
             await await Task.WhenAny(ready.Task, stream);
@@ -45,14 +45,14 @@ internal static class ManagedControl
                     await api.Select(fields[0], fields[1], cancel.Token);
                     Console.WriteLine("ok");
                 }
-                catch (Grpc.Core.RpcException e) when (e.StatusCode == Grpc.Core.StatusCode.NotFound)
+                catch (Grpc.Core.RpcException rpcError) when (rpcError.StatusCode == Grpc.Core.StatusCode.NotFound)
                 {
                     Console.WriteLine("denied");
                 }
             }
             cancel.Cancel();
             try { await stream; }
-            catch (Exception e) when (e is OperationCanceledException || e is Grpc.Core.RpcException) { }
+            catch (Exception error) when (error is OperationCanceledException || error is Grpc.Core.RpcException) { }
             return 0;
         }
     }

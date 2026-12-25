@@ -58,8 +58,8 @@ namespace RelativeProxy
         public TrafficMeter(SessionPlan plan, IEnumerable<TrafficSeed> initial, DateTime today)
         {
             this.plan = plan;
-            limits = plan.Settings.Limits.Where(l => plan.Servers.ContainsKey(l.Profile)).ToDictionary(l => l.Profile);
-            budgets = initial.Where(s => limits.ContainsKey(s.Profile)).ToDictionary(s => s.Profile);
+            limits = plan.Settings.Limits.Where(limit => plan.Servers.ContainsKey(limit.Profile)).ToDictionary(limit => limit.Profile);
+            budgets = initial.Where(seed => limits.ContainsKey(seed.Profile)).ToDictionary(seed => seed.Profile);
             foreach (var limit in limits.Values)
             {
                 if (!budgets.TryGetValue(limit.Profile, out var budget))

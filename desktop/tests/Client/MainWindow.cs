@@ -50,9 +50,9 @@ namespace RelativeProxy
             Require(page.Visible && page.Left > divider && page.Right <= ClientSize.Width && page.Bottom <= ClientSize.Height,
                 "The page must fit inside the content area: " + label);
             Require(!page.HorizontalScroll.Visible, "Unexpected horizontal scrolling: " + label);
-            Require(navigation.All(n => n.Right < divider && n.Top > 0) && navigation.Last().Bottom + Px(14) < logs.Top,
+            Require(navigation.All(button => button.Right < divider && button.Top > 0) && navigation.Last().Bottom + Px(14) < logs.Top,
                 "Navigation overlaps secondary actions at " + label + ", divider=" + divider +
-                ", menu=" + string.Join(" / ", navigation.Select(n => n.Bounds.ToString())) + ", logs=" + logs.Bounds);
+                ", menu=" + string.Join(" / ", navigation.Select(button => button.Bounds.ToString())) + ", logs=" + logs.Bounds);
             Require(verify.Left > contentLeft && verify.Right <= WindowButtonLeft, "The title action overlaps window controls");
             Require(!tray.Visible, "No tray registration during the test");
             if (page == overview)

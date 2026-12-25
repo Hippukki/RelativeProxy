@@ -76,26 +76,26 @@ namespace RelativeProxy
         /// Получить доступные ручные профили в порядке редактора.
         /// </summary>
         /// <returns>Номера ячеек и названия профилей.</returns>
-        public static ProfileSlot[] List() => Load().Connections.Where(c => c.Manual)
-            .OrderBy(c => c.Slot).Select(c => new ProfileSlot(c.Slot, c.Name)).ToArray();
+        public static ProfileSlot[] List() => Load().Connections.Where(connection => connection.Manual)
+            .OrderBy(connection => connection.Slot).Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
 
         /// <summary>
         /// Прочитать реквизиты выбранной записи.
         /// </summary>
         /// <param name="slot">Ячейка ручного профиля.</param>
         /// <returns>Ручной профиль либо отсутствие записи.</returns>
-        public static Profile Load(ProfileSlot slot) => Load().Connections.Find(c => c.Slot == slot.Id)?.Server.Proxy();
+        public static Profile Load(ProfileSlot slot) => Load().Connections.Find(connection => connection.Slot == slot.Id)?.Server.Proxy();
 
         /// <summary>
         /// Изменить или создать ручной профиль с сохранением прежних назначений.
         /// </summary>
-        /// <param name="p">Ручной профиль, прошедший проверку.</param>
+        /// <param name="profile">Ручной профиль, прошедший проверку.</param>
         /// <param name="slot">Ячейка ручного профиля.</param>
         /// <param name="select">Сделать запись активной в той же операции.</param>
-        public static void Save(Profile p, ProfileSlot slot, bool select = false)
+        public static void Save(Profile profile, ProfileSlot slot, bool select = false)
         {
             var data = Load();
-            var record = data.Put(slot, p);
+            var record = data.Put(slot, profile);
             if (select)
                 data.ActiveId = record.Id;
             Save(data);
@@ -108,7 +108,7 @@ namespace RelativeProxy
         public static void Forget(ProfileSlot slot)
         {
             var data = Load();
-            var old = data.Connections.Single(c => c.Slot == slot.Id);
+            var old = data.Connections.Single(connection => connection.Slot == slot.Id);
             data.Connections.Remove(old);
             if (data.ActiveId == old.Id)
                 data.ActiveId = null;
@@ -123,7 +123,7 @@ namespace RelativeProxy
         public static Profile Select(ProfileSlot slot)
         {
             var data = Load();
-            var selected = data.Connections.Single(c => c.Slot == slot.Id);
+            var selected = data.Connections.Single(connection => connection.Slot == slot.Id);
             if (data.ActiveId != selected.Id)
             {
                 data.ActiveId = selected.Id;

@@ -30,8 +30,8 @@ namespace RelativeProxy
                     "Запись останется только в выбранной группе. Если другая группа опустеет, она будет удалена." :
                     "Для общего адреса или приложения добавится ручное правило. Остальной состав наборов сохранится.");
                 var choices = new[] { conflict.First.Group, conflict.Second.Group };
-                var selected = page.Choice("Оставить в группе", choices.Select(g => g.Name).ToArray(),
-                    Array.FindIndex(choices, g => g.Id == preferred));
+                var selected = page.Choice("Оставить в группе", choices.Select(group => group.Name).ToArray(),
+                    Array.FindIndex(choices, group => group.Id == preferred));
                 dialog.Submit = () => selected.SelectedIndex >= 0;
                 return dialog.ShowDialog(owner) == DialogResult.OK ? choices[selected.SelectedIndex].Id : null;
             }

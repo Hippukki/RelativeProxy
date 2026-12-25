@@ -161,12 +161,12 @@ internal partial class Runner
             Id = "source", Name = "Север", Url = "https://provider.example/private-source-token",
             Auto = true, Result = "source-warning"
         });
-        foreach (var c in data.Connections.Where(c => c.Id != "paid"))
+        foreach (var connection in data.Connections.Where(record => record.Id != "paid"))
         {
-            c.Source = "source";
-            c.Server = new ServerSpec("hysteria2", c.Id + ".example", 443, c.Id == "a" ? "fixture" : "not-selected");
-            c.Name = c.Id == "a" ? "Берлин" : "Хельсинки";
-            c.Favorite = c.Id == "a";
+            connection.Source = "source";
+            connection.Server = new ServerSpec("hysteria2", connection.Id + ".example", 443, connection.Id == "a" ? "fixture" : "not-selected");
+            connection.Name = connection.Id == "a" ? "Берлин" : "Хельсинки";
+            connection.Favorite = connection.Id == "a";
         }
         data.Active.Name = "Рабочий";
         data.Active.Server = new ServerSpec(Sample());

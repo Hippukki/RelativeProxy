@@ -95,8 +95,8 @@ namespace RelativeProxy
             if (Url == null)
                 ClientSettings.Require(!Auto);
             else
-                ClientSettings.Require(Url.Length <= 8192 && Uri.TryCreate(Url, UriKind.Absolute, out var u) &&
-                    u.Scheme == "https" && u.UserInfo.Length == 0 && !u.IsLoopback && u.Host.Length > 0);
+                ClientSettings.Require(Url.Length <= 8192 && Uri.TryCreate(Url, UriKind.Absolute, out var address) &&
+                    address.Scheme == "https" && address.UserInfo.Length == 0 && !address.IsLoopback && address.Host.Length > 0);
             ClientSettings.Require(LastSuccess >= 0 && LastAttempt >= 0 && !(Upload < 0 || Download < 0 ||
                 Total < 0 || Expires < 0 || Expires > 253402300799L));
             if (Result != null)

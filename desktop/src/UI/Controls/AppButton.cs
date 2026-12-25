@@ -73,15 +73,15 @@ namespace RelativeProxy
         /// <summary>
         /// Создать кнопку с указанными подписью и оформлением.
         /// </summary>
-        /// <param name="s">Масштаб интерфейса.</param>
+        /// <param name="uiScale">Масштаб интерфейса.</param>
         /// <param name="text">Текст элемента.</param>
         /// <param name="surface">Оформление кнопки.</param>
         /// <param name="glyph">Значок.</param>
         /// <param name="size">Размер в пикселях.</param>
         /// <param name="bold">Признак полужирного начертания.</param>
-        public AppButton(float s, string text, Surface surface, Glyph glyph, int size = 14, bool bold = true)
+        public AppButton(float uiScale, string text, Surface surface, Glyph glyph, int size = 14, bool bold = true)
         {
-            scale = s;
+            scale = uiScale;
             Text = text;
             style = surface;
             icon = glyph;
@@ -93,7 +93,7 @@ namespace RelativeProxy
             Cursor = Cursors.Hand;
             BackColor = Theme.Ink;
             ForeColor = Theme.Soft;
-            Font = Theme.Font(size * s, bold);
+            Font = Theme.Font(size * uiScale, bold);
             DoubleBuffered = true;
             SetStyle(ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.OptimizedDoubleBuffer |
                 ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
@@ -102,79 +102,79 @@ namespace RelativeProxy
         /// <summary>
         /// Подсветить элемент при наведении.
         /// </summary>
-        /// <param name="e">Координаты указателя и состояние кнопок.</param>
-        protected override void OnMouseEnter(EventArgs e)
+        /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
+        protected override void OnMouseEnter(EventArgs eventArgs)
         {
             hover = true;
             Invalidate();
-            base.OnMouseEnter(e);
+            base.OnMouseEnter(eventArgs);
         }
 
         /// <summary>
         /// Снять подсветку при уходе указателя.
         /// </summary>
-        /// <param name="e">Координаты указателя и состояние кнопок.</param>
-        protected override void OnMouseLeave(EventArgs e)
+        /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
+        protected override void OnMouseLeave(EventArgs eventArgs)
         {
             hover = pressed = false;
             Invalidate();
-            base.OnMouseLeave(e);
+            base.OnMouseLeave(eventArgs);
         }
 
         /// <summary>
         /// Показать нажатие кнопки.
         /// </summary>
-        /// <param name="e">Координаты указателя и состояние кнопок.</param>
-        protected override void OnMouseDown(MouseEventArgs e)
+        /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
+        protected override void OnMouseDown(MouseEventArgs eventArgs)
         {
             pressed = true;
             Invalidate();
-            base.OnMouseDown(e);
+            base.OnMouseDown(eventArgs);
         }
 
         /// <summary>
         /// Снять состояние нажатия кнопки.
         /// </summary>
-        /// <param name="e">Координаты указателя и состояние кнопок.</param>
-        protected override void OnMouseUp(MouseEventArgs e)
+        /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
+        protected override void OnMouseUp(MouseEventArgs eventArgs)
         {
             pressed = false;
             Invalidate();
-            base.OnMouseUp(e);
+            base.OnMouseUp(eventArgs);
         }
 
         /// <summary>
         /// Показать получение фокуса.
         /// </summary>
-        /// <param name="e">Данные события.</param>
-        protected override void OnGotFocus(EventArgs e)
+        /// <param name="eventArgs">Данные события.</param>
+        protected override void OnGotFocus(EventArgs eventArgs)
         {
-            base.OnGotFocus(e);
+            base.OnGotFocus(eventArgs);
             Invalidate();
         }
 
         /// <summary>
         /// Обновить элемент после потери фокуса.
         /// </summary>
-        /// <param name="e">Данные события.</param>
-        protected override void OnLostFocus(EventArgs e)
+        /// <param name="eventArgs">Данные события.</param>
+        protected override void OnLostFocus(EventArgs eventArgs)
         {
-            base.OnLostFocus(e);
+            base.OnLostFocus(eventArgs);
             Invalidate();
         }
 
         /// <summary>
         /// Нарисовать фон, рамку, значок и подпись кнопки.
         /// </summary>
-        /// <param name="e">Контекст и область перерисовки.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Контекст и область перерисовки.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            var g = e.Graphics;
-            g.Clear(BackColor);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var graphics = eventArgs.Graphics;
+            graphics.Clear(BackColor);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
             ResolveColors(out var fill, out var stroke, out var foreground);
-            PaintFrame(g, fill, stroke, foreground);
-            PaintContent(g, foreground);
+            PaintFrame(graphics, fill, stroke, foreground);
+            PaintContent(graphics, foreground);
         }
 
         /// <summary>
@@ -236,48 +236,48 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать фон, границу и индикатор фокуса.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
+        /// <param name="graphics">Контекст рисования.</param>
         /// <param name="fill">Цвет заливки.</param>
         /// <param name="stroke">Цвет контура.</param>
         /// <param name="fg">Цвет текста и значка.</param>
-        void PaintFrame(Graphics g, Color fill, Color stroke, Color fg)
+        void PaintFrame(Graphics graphics, Color fill, Color stroke, Color fg)
         {
             var frame = Theme.Frame(Width, Height, scale);
-            Theme.Rect(g, frame, (Height > 40 * scale ? 11 : 8) * scale, fill, stroke, scale);
+            Theme.Rect(graphics, frame, (Height > 40 * scale ? 11 : 8) * scale, fill, stroke, scale);
             if (Focused && ShowFocusCues)
             {
                 frame.Inflate(-3 * scale, -3 * scale);
-                Theme.Rect(g, frame, 6 * scale, Color.Transparent, fg, Math.Max(1f, scale));
+                Theme.Rect(graphics, frame, 6 * scale, Color.Transparent, fg, Math.Max(1f, scale));
             }
         }
 
         /// <summary>
         /// Разместить значок и подогнать подпись по ширине.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
+        /// <param name="graphics">Контекст рисования.</param>
         /// <param name="fg">Цвет текста и значка.</param>
-        void PaintContent(Graphics g, Color fg)
+        void PaintContent(Graphics graphics, Color fg)
         {
             int labelWidth = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(
-                g, Text, Font, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
+                graphics, Text, Font, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
             int iconSize = icon == Glyph.None ? 0 : (int)Math.Round((style == Surface.ChoiceOn || style == Surface.Choice ? 15 : Font.Size / scale < 14 ? 17 : 19) * scale);
             int gap = labelWidth > 0 && iconSize > 0 ? (int)(7 * scale) : 0;
             bool aligned = TextAlign == ContentAlignment.MiddleLeft;
             int pad = (int)Math.Round((aligned ? 12 : 6) * scale);
             int room = Width - iconSize - gap - 2 * pad;
-            float size = labelWidth > room && room > 0 ? Theme.FittedSize(g, Text, room, Font.Size, 11 * scale, Font.Bold) : Font.Size;
+            float size = labelWidth > room && room > 0 ? Theme.FittedSize(graphics, Text, room, Font.Size, 11 * scale, Font.Bold) : Font.Size;
             if (size != Font.Size)
                 labelWidth = room;
             int left = aligned ? pad : Math.Max(pad, (Width - labelWidth - iconSize - gap) / 2);
-            Theme.Symbol(g, icon, left + iconSize * .5f, Height * .5f, iconSize, fg);
+            Theme.Symbol(graphics, icon, left + iconSize * .5f, Height * .5f, iconSize, fg);
             if (labelWidth > 0)
             {
                 int start = left + iconSize + gap;
                 var area = new Rectangle(start, 0, Math.Max(1, Width - start - pad), Height);
                 if (size == Font.Size)
-                    TextRenderer.DrawText(g, Text, Font, area, fg, Theme.Row);
+                    TextRenderer.DrawText(graphics, Text, Font, area, fg, Theme.Row);
                 else
-                    Theme.Write(g, Text, area, fg, size, Font.Bold, Theme.Row | TextFormatFlags.HorizontalCenter);
+                    Theme.Write(graphics, Text, area, fg, size, Font.Bold, Theme.Row | TextFormatFlags.HorizontalCenter);
             }
         }
     }

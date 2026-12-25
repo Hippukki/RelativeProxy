@@ -76,25 +76,25 @@ namespace RelativeProxy
         /// <summary>
         /// Создать непрозрачный цвет.
         /// </summary>
-        /// <param name="r">Красная составляющая.</param>
-        /// <param name="g">Зелёная составляющая.</param>
-        /// <param name="b">Синяя составляющая.</param>
+        /// <param name="red">Красная составляющая.</param>
+        /// <param name="green">Зелёная составляющая.</param>
+        /// <param name="blue">Синяя составляющая.</param>
         /// <returns>Цвет RGB.</returns>
-        public static Color Rgb(int r, int g, int b)
+        public static Color Rgb(int red, int green, int blue)
         {
-            return Color.FromArgb(r, g, b);
+            return Color.FromArgb(red, green, blue);
         }
 
         /// <summary>
         /// Смешать два цвета.
         /// </summary>
-        /// <param name="a">Начальный цвет.</param>
-        /// <param name="b">Конечный цвет.</param>
-        /// <param name="t">Доля конечного цвета от нуля до единицы.</param>
+        /// <param name="firstColor">Начальный цвет.</param>
+        /// <param name="secondColor">Конечный цвет.</param>
+        /// <param name="fraction">Доля конечного цвета от нуля до единицы.</param>
         /// <returns>Промежуточный цвет.</returns>
-        public static Color Mix(Color a, Color b, float t)
+        public static Color Mix(Color firstColor, Color secondColor, float fraction)
         {
-            return Rgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+            return Rgb((int)(firstColor.R + (secondColor.R - firstColor.R) * fraction), (int)(firstColor.G + (secondColor.G - firstColor.G) * fraction), (int)(firstColor.B + (secondColor.B - firstColor.B) * fraction));
         }
 
         /// <summary>
@@ -117,91 +117,91 @@ namespace RelativeProxy
         public static float Scale(int width, int height)
         {
             var area = Screen.PrimaryScreen.WorkingArea;
-            using (var g = Graphics.FromHwnd(IntPtr.Zero))
-                return Math.Min(g.DpiX / 96f, Math.Min((area.Width - 16) / (float)width, (area.Height - 16) / (float)height));
+            using (var graphics = Graphics.FromHwnd(IntPtr.Zero))
+                return Math.Min(graphics.DpiX / 96f, Math.Min((area.Width - 16) / (float)width, (area.Height - 16) / (float)height));
         }
 
         /// <summary>
         /// Построить контур со скруглёнными углами.
         /// </summary>
-        /// <param name="r">Границы фигуры.</param>
+        /// <param name="bounds">Границы фигуры.</param>
         /// <param name="radius">Радиус скругления.</param>
         /// <returns>Замкнутый графический контур.</returns>
-        public static GraphicsPath Round(RectangleF r, float radius)
+        public static GraphicsPath Round(RectangleF bounds, float radius)
         {
-            var p = new GraphicsPath();
-            float d = Math.Min(Math.Min(r.Width, r.Height), radius * 2);
-            p.AddArc(r.X, r.Y, d, d, 180, 90);
-            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            p.CloseFigure();
-            return p;
+            var path = new GraphicsPath();
+            float diameter = Math.Min(Math.Min(bounds.Width, bounds.Height), radius * 2);
+            path.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+            path.AddArc(bounds.Right - diameter, bounds.Y, diameter, diameter, 270, 90);
+            path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - diameter, diameter, diameter, 90, 90);
+            path.CloseFigure();
+            return path;
         }
 
         /// <summary>
         /// Вычислить границы рамки с учётом толщины линии.
         /// </summary>
-        /// <param name="w">Ширина области.</param>
-        /// <param name="h">Высота области.</param>
+        /// <param name="width">Ширина области.</param>
+        /// <param name="height">Высота области.</param>
         /// <param name="stroke">Толщина обводки.</param>
         /// <returns>Контурный прямоугольник внутри элемента.</returns>
-        public static RectangleF Frame(int w, int h, float stroke)
+        public static RectangleF Frame(int width, int height, float stroke)
         {
-            float m = (1 + Math.Max(1f, stroke)) / 2;
-            return new RectangleF(m, m, Math.Max(1, w - 1 - 2 * m), Math.Max(1, h - 1 - 2 * m));
+            float margin = (1 + Math.Max(1f, stroke)) / 2;
+            return new RectangleF(margin, margin, Math.Max(1, width - 1 - 2 * margin), Math.Max(1, height - 1 - 2 * margin));
         }
 
         /// <summary>
         /// Нарисовать прямоугольник со скруглением.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
-        /// <param name="r">Границы фигуры.</param>
+        /// <param name="graphics">Контекст рисования.</param>
+        /// <param name="bounds">Границы фигуры.</param>
         /// <param name="radius">Радиус углов.</param>
         /// <param name="fill">Цвет заливки.</param>
         /// <param name="border">Цвет рамки.</param>
         /// <param name="stroke">Толщина обводки.</param>
-        public static void Rect(Graphics g, RectangleF r, float radius, Color fill, Color border, float stroke = 1f)
+        public static void Rect(Graphics graphics, RectangleF bounds, float radius, Color fill, Color border, float stroke = 1f)
         {
-            using (var path = Round(r, radius))
+            using (var path = Round(bounds, radius))
             {
                 if (fill.A > 0)
-                    using (var b = new SolidBrush(fill))
-                        g.FillPath(b, path);
+                    using (var brush = new SolidBrush(fill))
+                        graphics.FillPath(brush, path);
                 if (border.A > 0)
-                    using (var p = new Pen(border, stroke))
-                        g.DrawPath(p, path);
+                    using (var pen = new Pen(border, stroke))
+                        graphics.DrawPath(pen, path);
             }
         }
 
         /// <summary>
         /// Нарисовать заполненный круг.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
-        /// <param name="x">Координата по горизонтали.</param>
-        /// <param name="y">Координата по вертикали.</param>
+        /// <param name="graphics">Контекст рисования.</param>
+        /// <param name="centerX">Координата по горизонтали.</param>
+        /// <param name="centerY">Координата по вертикали.</param>
         /// <param name="radius">Радиус в пикселях.</param>
         /// <param name="color">Цвет рисования.</param>
-        public static void Circle(Graphics g, float x, float y, float radius, Color color)
+        public static void Circle(Graphics graphics, float centerX, float centerY, float radius, Color color)
         {
-            using (var b = new SolidBrush(color))
-                g.FillEllipse(b, x - radius, y - radius, 2 * radius, 2 * radius);
+            using (var brush = new SolidBrush(color))
+                graphics.FillEllipse(brush, centerX - radius, centerY - radius, 2 * radius, 2 * radius);
         }
 
         /// <summary>
         /// Провести отрезок.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
-        /// <param name="c">Цвет линии.</param>
-        /// <param name="x">Начальная абсцисса.</param>
-        /// <param name="y">Начальная ордината.</param>
+        /// <param name="graphics">Контекст рисования.</param>
+        /// <param name="color">Цвет линии.</param>
+        /// <param name="startX">Начальная абсцисса.</param>
+        /// <param name="startY">Начальная ордината.</param>
         /// <param name="x2">Конечная абсцисса.</param>
         /// <param name="y2">Конечная ордината.</param>
         /// <param name="weight">Толщина линии.</param>
-        public static void Line(Graphics g, Color c, float x, float y, float x2, float y2, float weight = 1f)
+        public static void Line(Graphics graphics, Color color, float startX, float startY, float x2, float y2, float weight = 1f)
         {
-            using (var p = new Pen(c, weight))
-                g.DrawLine(p, x, y, x2, y2);
+            using (var pen = new Pen(color, weight))
+                graphics.DrawLine(pen, startX, startY, x2, y2);
         }
 
         /// <summary>
@@ -222,37 +222,37 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать текст в заданных границах.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
+        /// <param name="graphics">Контекст рисования.</param>
         /// <param name="value">Текст для вывода.</param>
         /// <param name="bounds">Область текста.</param>
-        /// <param name="c">Цвет символов.</param>
+        /// <param name="color">Цвет символов.</param>
         /// <param name="size">Размер шрифта в пикселях.</param>
         /// <param name="bold">Полужирное начертание.</param>
         /// <param name="flags">Параметры расположения и переноса.</param>
-        public static void Write(Graphics g, string value, Rectangle bounds, Color c, float size,
+        public static void Write(Graphics graphics, string value, Rectangle bounds, Color color, float size,
             bool bold = false, TextFormatFlags flags = Row)
         {
-            using (var f = Font(size, bold))
-                TextRenderer.DrawText(g, value, f, bounds, c, flags);
+            using (var font = Font(size, bold))
+                TextRenderer.DrawText(graphics, value, font, bounds, color, flags);
         }
 
         /// <summary>
         /// Подобрать размер шрифта по ширине строки.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
+        /// <param name="graphics">Контекст рисования.</param>
         /// <param name="value">Измеряемый текст.</param>
         /// <param name="width">Доступная ширина.</param>
         /// <param name="size">Исходный размер шрифта.</param>
         /// <param name="min">Минимальный размер шрифта.</param>
         /// <param name="bold">Полужирное начертание.</param>
         /// <returns>Размер шрифта в пикселях.</returns>
-        public static float FittedSize(Graphics g, string value, int width, float size, float min, bool bold = true)
+        public static float FittedSize(Graphics graphics, string value, int width, float size, float min, bool bold = true)
         {
             while (size > min)
             {
-                using (var f = Font(size, bold))
+                using (var font = Font(size, bold))
                 {
-                    int measured = TextRenderer.MeasureText(g, value, f, Size.Empty, Base | TextFormatFlags.SingleLine).Width;
+                    int measured = TextRenderer.MeasureText(graphics, value, font, Size.Empty, Base | TextFormatFlags.SingleLine).Width;
                     if (measured <= width)
                         break;
                     size = Math.Max(min, Math.Min(size - .5f, size * (width - 2f) / measured));
@@ -264,28 +264,28 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать значок относительно его центра.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
+        /// <param name="graphics">Контекст рисования.</param>
         /// <param name="glyph">Вид значка.</param>
         /// <param name="cx">Абсцисса центра.</param>
         /// <param name="cy">Ордината центра.</param>
         /// <param name="size">Сторона значка в пикселях.</param>
         /// <param name="color">Цвет линий.</param>
-        public static void Symbol(Graphics g, Glyph glyph, float cx, float cy, float size, Color color)
+        public static void Symbol(Graphics graphics, Glyph glyph, float cx, float cy, float size, Color color)
         {
             if (glyph == Glyph.None)
                 return;
-            var saved = g.Save();
+            var saved = graphics.Save();
             try
             {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.TranslateTransform(cx - size / 2f, cy - size / 2f);
-                g.ScaleTransform(size / 24f, size / 24f);
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.TranslateTransform(cx - size / 2f, cy - size / 2f);
+                graphics.ScaleTransform(size / 24f, size / 24f);
                 using (var pen = new Pen(color, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
-                    new GlyphPainter(g, pen).Draw(glyph);
+                    new GlyphPainter(graphics, pen).Draw(glyph);
             }
             finally
             {
-                g.Restore(saved);
+                graphics.Restore(saved);
             }
         }
     }

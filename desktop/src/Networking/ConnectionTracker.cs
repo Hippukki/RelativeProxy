@@ -37,23 +37,23 @@ namespace RelativeProxy
         {
             if (batch.Reset)
             {
-                var present = new HashSet<string>(batch.Events.Select(e => e.Id));
+                var present = new HashSet<string>(batch.Events.Select(connectionEvent => connectionEvent.Id));
                 foreach (var missing in active.Keys.Where(id => !present.Contains(id)).ToArray())
                     active.Remove(missing);
             }
-            foreach (var e in batch.Events)
+            foreach (var connectionEvent in batch.Events)
             {
-                if (e.Id.Length == 0 || closed.Contains(e.Id))
+                if (connectionEvent.Id.Length == 0 || closed.Contains(connectionEvent.Id))
                     continue;
-                if (!active.TryGetValue(e.Id, out var flow))
+                if (!active.TryGetValue(connectionEvent.Id, out var flow))
                 {
-                    if (e.Connection == null)
+                    if (connectionEvent.Connection == null)
                         continue;
-                    active[e.Id] = flow = new TrafficFlow(e.Connection);
+                    active[connectionEvent.Id] = flow = new TrafficFlow(connectionEvent.Connection);
                 }
-                bool closing = e.Type == ConnectionEventType.Closed || e.Connection?.ClosedAt > 0;
-                long up = e.Connection == null ? e.UplinkDelta : e.Connection.UplinkTotal - flow.Up;
-                long down = e.Connection == null ? e.DownlinkDelta : e.Connection.DownlinkTotal - flow.Down;
+                bool closing = connectionEvent.Type == ConnectionEventType.Closed || connectionEvent.Connection?.ClosedAt > 0;
+                long up = connectionEvent.Connection == null ? connectionEvent.UplinkDelta : connectionEvent.Connection.UplinkTotal - flow.Up;
+                long down = connectionEvent.Connection == null ? connectionEvent.DownlinkDelta : connectionEvent.Connection.DownlinkTotal - flow.Down;
                 up = Math.Max(0, up);
                 down = Math.Max(0, down);
                 bool observed = flow.Down == 0 && down > 0;
@@ -63,9 +63,9 @@ namespace RelativeProxy
                     receive(flow, up, down, observed);
                 if (closing)
                 {
-                    active.Remove(e.Id);
-                    closed.Add(e.Id);
-                    order.Enqueue(e.Id);
+                    active.Remove(connectionEvent.Id);
+                    closed.Add(connectionEvent.Id);
+                    order.Enqueue(connectionEvent.Id);
                     if (order.Count > 2048)
                         closed.Remove(order.Dequeue());
                 }

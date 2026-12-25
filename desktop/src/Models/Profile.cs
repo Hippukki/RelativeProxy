@@ -87,7 +87,7 @@ namespace RelativeProxy
             if (host.StartsWith("[") && host.EndsWith("]") && host.Contains(":"))
                 host = host.Substring(1, host.Length - 2);
             if (host.Length == 0 || host.Length > 253 || host.IndexOfAny(new[] { '/', '@', '#', '?', '%', '\\' }) >= 0 ||
-                host.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
+                host.Any(character => char.IsControl(character) || char.IsWhiteSpace(character)))
                 throw BadHost();
             if (IPAddress.TryParse(host, out var ip))
             {
@@ -101,7 +101,7 @@ namespace RelativeProxy
             }
 
             var name = DnsName.Normalize(host);
-            if (name == null || name == "localhost" || name.All(c => char.IsDigit(c) || c == '.'))
+            if (name == null || name == "localhost" || name.All(character => char.IsDigit(character) || character == '.'))
                 throw BadHost();
             return name;
         }
@@ -138,10 +138,10 @@ namespace RelativeProxy
             if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any) ||
                 ip.IsIPv6LinkLocal || ip.IsIPv6Multicast || ip.IsIPv4MappedToIPv6)
                 return false;
-            byte[] b = ip.GetAddressBytes();
-            if (b.Length == 4)
-                return b[0] != 0 && b[0] < 224 && !(b[0] == 169 && b[1] == 254) &&
-                !(b[0] == 172 && b[1] == 30 && b[2] == 217 && b[3] < 4);
+            byte[] bytes = ip.GetAddressBytes();
+            if (bytes.Length == 4)
+                return bytes[0] != 0 && bytes[0] < 224 && !(bytes[0] == 169 && bytes[1] == 254) &&
+                !(bytes[0] == 172 && bytes[1] == 30 && bytes[2] == 217 && bytes[3] < 4);
             return ip.ScopeId == 0 && !ip.ToString().StartsWith("fd8a:f279:64be:", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -160,7 +160,7 @@ namespace RelativeProxy
                 var job = Dns.GetHostAddressesAsync(Host);
                 if (job.Wait(9000))
                 {
-                    ip = job.Result.Where(Allowed).OrderBy(a => a.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).FirstOrDefault();
+                    ip = job.Result.Where(Allowed).OrderBy(address => address.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).FirstOrDefault();
                     if (ip != null)
                         return ip;
                 }
@@ -200,11 +200,11 @@ namespace RelativeProxy
             using (var stream = new MemoryStream(data))
             using (var reader = new BinaryReader(stream, new UTF8Encoding(false, true)))
             {
-                var p = new Profile(reader.ReadString(), reader.ReadString(), reader.ReadString(),
+                var profile = new Profile(reader.ReadString(), reader.ReadString(), reader.ReadString(),
                     reader.ReadString(), reader.ReadString());
                 if (stream.Position != stream.Length)
                     throw new InvalidDataException();
-                return p;
+                return profile;
             }
         }
     }

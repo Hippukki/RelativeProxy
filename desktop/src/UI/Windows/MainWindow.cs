@@ -131,12 +131,12 @@ namespace RelativeProxy
         /// <summary>
         /// Назначить доступное имя и всплывающую подсказку.
         /// </summary>
-        /// <param name="c">Элемент управления.</param>
+        /// <param name="control">Элемент управления.</param>
         /// <param name="text">Текст подсказки.</param>
-        protected override void Hint(Control c, string text)
+        protected override void Hint(Control control, string text)
         {
-            c.AccessibleName = text;
-            hints.SetToolTip(c, text);
+            control.AccessibleName = text;
+            hints.SetToolTip(control, text);
         }
 
         /// <summary>
@@ -190,11 +190,11 @@ namespace RelativeProxy
             startup = Place(new Toggle(scale, "Автозапуск"), 0, 0, 180, 34);
             startup.TabIndex = 14;
             Hint(startup, "Запускать приложение в трее при входе в Windows без подключения");
-            trayAction = new ToolStripMenuItem("Подключить", null, (s, e) => ConnectClicked());
+            trayAction = new ToolStripMenuItem("Подключить", null, (sender, args) => ConnectClicked());
             trayProfiles = new ToolStripMenuItem("Профили");
             tray = CreateTrayIcon();
             wakeTimer = new System.Windows.Forms.Timer { Interval = 400 };
-            wakeTimer.Tick += (s, e) =>
+            wakeTimer.Tick += (sender, args) =>
             {
                 if (wake.WaitOne(0))
                     ShowWindow();
@@ -218,7 +218,7 @@ namespace RelativeProxy
             Navigate(DesktopPage.Home);
             ActiveControl = connect;
             if (minimized)
-                Shown += (s, e) => BeginInvoke(new Action(Hide));
+                Shown += (sender, args) => BeginInvoke(new Action(Hide));
             built = true;
             ResumeLayout(true);
             PerformLayout();
@@ -238,7 +238,7 @@ namespace RelativeProxy
                 startup.Enabled = false;
                 journal.Add(EventId.SettingsUnavailable);
             }
-            startup.Click += (s, e) =>
+            startup.Click += (sender, args) =>
             {
                 try
                 {
@@ -274,14 +274,14 @@ namespace RelativeProxy
                 Font = Theme.Font(14 * scale),
                 Padding = new Padding(Px(4))
             };
-            menu.Items.Add("Открыть Relative Proxy", null, (s, e) => ShowWindow());
+            menu.Items.Add("Открыть Relative Proxy", null, (sender, args) => ShowWindow());
             trayProfiles.DropDown.BackColor = Theme.Box;
             trayProfiles.DropDown.Renderer = new ToolStripProfessionalRenderer(new TrayPalette());
-            menu.Opening += (s, e) => FillProfiles();
+            menu.Opening += (sender, args) => FillProfiles();
             menu.Items.Add(trayProfiles);
             menu.Items.Add(trayAction);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Выйти", null, (s, e) => ExitClicked());
+            menu.Items.Add("Выйти", null, (sender, args) => ExitClicked());
             foreach (ToolStripItem item in menu.Items)
             {
                 item.ForeColor = Theme.Text;
@@ -289,7 +289,7 @@ namespace RelativeProxy
                     item.Padding = new Padding(Px(8), Px(6), Px(8), Px(6));
             }
             var icon = new NotifyIcon { Icon = Icon, Text = Program.Title, ContextMenuStrip = menu };
-            icon.DoubleClick += (s, e) => ShowWindow();
+            icon.DoubleClick += (sender, args) => ShowWindow();
             return icon;
         }
 
@@ -298,15 +298,15 @@ namespace RelativeProxy
         /// </summary>
         void BindWindowEvents()
         {
-            FormClosing += (s, e) =>
+            FormClosing += (sender, args) =>
             {
-                if (e.CloseReason == CloseReason.UserClosing && !exitRequested)
+                if (args.CloseReason == CloseReason.UserClosing && !exitRequested)
                 {
-                    e.Cancel = true;
+                    args.Cancel = true;
                     Hide();
                 }
             };
-            VisibleChanged += (s, e) =>
+            VisibleChanged += (sender, args) =>
             {
                 if (Visible)
                     return;

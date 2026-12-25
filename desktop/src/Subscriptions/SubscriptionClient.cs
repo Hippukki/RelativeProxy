@@ -37,11 +37,11 @@ namespace RelativeProxy
         public static Uri Address(string value)
         {
             if (string.IsNullOrWhiteSpace(value) || value.Length > 8192 || value.Any(char.IsControl) ||
-                !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var u) || u.Scheme != "https" ||
-                u.IsLoopback || u.UserInfo.Length != 0 || u.Host.Length == 0 || u.Port < 1 ||
-                IPAddress.TryParse(u.Host.Trim('[', ']'), out var ip) && !Profile.Allowed(ip))
+                !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var address) || address.Scheme != "https" ||
+                address.IsLoopback || address.UserInfo.Length != 0 || address.Host.Length == 0 || address.Port < 1 ||
+                IPAddress.TryParse(address.Host.Trim('[', ']'), out var ip) && !Profile.Allowed(ip))
                 throw new DisplayError("Вставьте выданную провайдером ссылку HTTPS без логина в адресе.");
-            return new UriBuilder(u) { Fragment = "" }.Uri;
+            return new UriBuilder(address) { Fragment = "" }.Uri;
         }
 
         /// <summary>

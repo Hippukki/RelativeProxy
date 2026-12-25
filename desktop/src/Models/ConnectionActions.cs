@@ -20,10 +20,10 @@ namespace RelativeProxy
         public static IEnumerable<RouteGroup> Affected(ClientSettings data, IEnumerable<string> ids)
         {
             var keys = new HashSet<string>(ids);
-            var pools = new HashSet<string>(data.Pools.Where(p => p.Members.Any(keys.Contains)).Select(p => p.Id));
-            return data.AllGroups.Where(g => g.Target == "active" && keys.Contains(data.ActiveId) ||
-                g.Target == "profile" && keys.Contains(g.Reference) ||
-                g.Target == "pool" && pools.Contains(g.Reference) || keys.Contains(g.Backup));
+            var pools = new HashSet<string>(data.Pools.Where(pool => pool.Members.Any(keys.Contains)).Select(pool => pool.Id));
+            return data.AllGroups.Where(group => group.Target == "active" && keys.Contains(data.ActiveId) ||
+                group.Target == "profile" && keys.Contains(group.Reference) ||
+                group.Target == "pool" && pools.Contains(group.Reference) || keys.Contains(group.Backup));
         }
 
         /// <summary>

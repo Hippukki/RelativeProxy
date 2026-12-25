@@ -73,7 +73,7 @@ namespace RelativeProxy
                 Surface.Secondary, Glyph.Globe, 14);
             ActiveControl = toggle;
             RefreshState();
-            timer.Tick += (s, e) =>
+            timer.Tick += (sender, args) =>
             {
                 if (feedback > 0 && --feedback == 0)
                 {
@@ -163,41 +163,41 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать шаг инструкции.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
-        /// <param name="y">Верхняя граница шага.</param>
+        /// <param name="graphics">Контекст рисования.</param>
+        /// <param name="top">Верхняя граница шага.</param>
         /// <param name="index">Номер шага.</param>
         /// <param name="title">Заголовок.</param>
         /// <param name="body">Пояснение.</param>
-        void Step(Graphics g, int y, int index, string title, string body)
+        void Step(Graphics graphics, int top, int index, string title, string body)
         {
-            Theme.Circle(g, Px(40), Px(y + 12), Px(13), Theme.Raised);
-            Theme.Write(g, index.ToString(), Area(27, y - 1, 26, 26), Theme.Mint, 13 * scale,
+            Theme.Circle(graphics, Px(40), Px(top + 12), Px(13), Theme.Raised);
+            Theme.Write(graphics, index.ToString(), Area(27, top - 1, 26, 26), Theme.Mint, 13 * scale,
                 true, Theme.Row | TextFormatFlags.HorizontalCenter);
-            Theme.Write(g, title, Area(66, y - 2, 320, 24), Theme.Text, 14 * scale, true);
-            Theme.Write(g, body, Area(66, y + 21, 322, 22), Theme.Soft, 13 * scale);
+            Theme.Write(graphics, title, Area(66, top - 2, 320, 24), Theme.Text, 14 * scale, true);
+            Theme.Write(graphics, body, Area(66, top + 21, 322, 22), Theme.Soft, 13 * scale);
         }
 
         /// <summary>
         /// Нарисовать состояние и инструкцию по настройке.
         /// </summary>
-        /// <param name="e">Контекст и область перерисовки.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Контекст и область перерисовки.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
-            var g = e.Graphics;
-            Theme.Symbol(g, Glyph.Globe, Px(39), Px(35), Px(24), Theme.Mint);
-            Theme.Write(g, "Регион в Chrome", Area(64, 14, 380, 42), Theme.Text, 22 * scale, true);
-            Theme.Write(g, "Язык, часовой пояс и геолокация по IP выхода.", Area(26, 59, 484, 26), Theme.Soft, 15 * scale);
-            Theme.Rect(g, Area(26, 100, 484, 74), 13 * scale, Theme.Box, Theme.Stroke, scale);
-            Theme.Circle(g, Px(47), Px(123), Px(5), region.Ready ? Theme.Mint : region.Connected ? Theme.Sky : Theme.Hint);
-            Theme.Write(g, lastTitle, Area(62, 110, 433, 26), Theme.Text, Theme.FittedSize(g, lastTitle, Px(433), 16 * scale, 12 * scale), true);
-            Theme.Write(g, lastDetail, Area(43, 137, 454, 24), Theme.Soft, Theme.FittedSize(g, lastDetail, Px(454), 13 * scale, 11 * scale, false));
-            Theme.Write(g, "Первая настройка", Area(26, 188, 482, 32), Theme.Text, 17 * scale, true);
-            Step(g, 234, 1, "Откройте chrome://extensions", "Включите «Режим разработчика».");
-            Step(g, 296, 2, "Загрузите расширение из папки", "Выберите папку extension рядом с клиентом.");
-            Theme.Write(g, "Выберите «С Desktop» в расширении. Подключитесь на ПК и обновите вкладки.",
+            base.OnPaint(eventArgs);
+            var graphics = eventArgs.Graphics;
+            Theme.Symbol(graphics, Glyph.Globe, Px(39), Px(35), Px(24), Theme.Mint);
+            Theme.Write(graphics, "Регион в Chrome", Area(64, 14, 380, 42), Theme.Text, 22 * scale, true);
+            Theme.Write(graphics, "Язык, часовой пояс и геолокация по IP выхода.", Area(26, 59, 484, 26), Theme.Soft, 15 * scale);
+            Theme.Rect(graphics, Area(26, 100, 484, 74), 13 * scale, Theme.Box, Theme.Stroke, scale);
+            Theme.Circle(graphics, Px(47), Px(123), Px(5), region.Ready ? Theme.Mint : region.Connected ? Theme.Sky : Theme.Hint);
+            Theme.Write(graphics, lastTitle, Area(62, 110, 433, 26), Theme.Text, Theme.FittedSize(graphics, lastTitle, Px(433), 16 * scale, 12 * scale), true);
+            Theme.Write(graphics, lastDetail, Area(43, 137, 454, 24), Theme.Soft, Theme.FittedSize(graphics, lastDetail, Px(454), 13 * scale, 11 * scale, false));
+            Theme.Write(graphics, "Первая настройка", Area(26, 188, 482, 32), Theme.Text, 17 * scale, true);
+            Step(graphics, 234, 1, "Откройте chrome://extensions", "Включите «Режим разработчика».");
+            Step(graphics, 296, 2, "Загрузите расширение из папки", "Выберите папку extension рядом с клиентом.");
+            Theme.Write(graphics, "Выберите «С Desktop» в расширении. Подключитесь на ПК и обновите вкладки.",
                 Area(26, 360, 484, 52), Theme.Soft, 14 * scale, false, Theme.Wrap);
-            Theme.Write(g, "При ошибках HTTP/3 полностью закройте Chrome. Кнопка ниже отключает QUIC для всех сайтов до выхода из браузера.",
+            Theme.Write(graphics, "При ошибках HTTP/3 полностью закройте Chrome. Кнопка ниже отключает QUIC для всех сайтов до выхода из браузера.",
                 Area(26, 486, 484, 58), Theme.Soft, 14 * scale, false, Theme.Wrap);
         }
 

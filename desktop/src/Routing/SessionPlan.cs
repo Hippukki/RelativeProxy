@@ -66,17 +66,17 @@ namespace RelativeProxy
             settings.Validate();
             Settings = settings;
             pools = settings.Pools.ToDictionary(pool => pool.Id);
-            sources = settings.Subscriptions.ToDictionary(s => s.Id);
-            records = settings.Connections.ToDictionary(c => c.Id);
+            sources = settings.Subscriptions.ToDictionary(source => source.Id);
+            records = settings.Connections.ToDictionary(connection => connection.Id);
             var active = settings.Single
-                ? settings.Groups.Where(g => g.AlwaysDirect).Concat(new[] { RouteGroup.Default(true) })
+                ? settings.Groups.Where(group => group.AlwaysDirect).Concat(new[] { RouteGroup.Default(true) })
                 : settings.AllGroups;
             var groups = active.ToArray();
-            Groups = groups.ToDictionary(g => g.Id);
+            Groups = groups.ToDictionary(group => group.Id);
             Index = new RuleIndex(groups, ServiceCatalog.Read(settings.Catalog));
             conditions = Index.Entries.ToLookup(rule => rule.Group.Id);
             Routes = groups.Select(Build).ToArray();
-            Servers = Routes.SelectMany(r => r.Servers).Distinct().ToDictionary(id => id, id => records[id].Server);
+            Servers = Routes.SelectMany(route => route.Servers).Distinct().ToDictionary(id => id, id => records[id].Server);
         }
 
         /// <summary>
@@ -88,7 +88,7 @@ namespace RelativeProxy
         {
             var data = settings.Copy();
             var plan = new SessionPlan(data);
-            data.Connections.RemoveAll(c => !plan.Servers.ContainsKey(c.Id));
+            data.Connections.RemoveAll(connection => !plan.Servers.ContainsKey(connection.Id));
             foreach (var source in data.Subscriptions)
             {
                 source.Url = null;

@@ -214,8 +214,8 @@ namespace RelativeProxy
                         budgets.Add(limit.Profile, Append(new OverviewCard(ScaleFactor, traffic), 76, 7));
                 }
                 Note(data.Single ? "Одно подключение и исключения" : "Маршруты", Theme.Text, 16, true);
-                foreach (var g in plan.Groups.Values.OrderBy(g => g.Id == ExitRoute.Default))
-                    routes.Add(g.Id, Append(new OverviewCard(ScaleFactor, () => Details(g)), 66, 7));
+                foreach (var group in plan.Groups.Values.OrderBy(item => item.Id == ExitRoute.Default))
+                    routes.Add(group.Id, Append(new OverviewCard(ScaleFactor, () => Details(group)), 66, 7));
             }
             finally { ResumeLayout(true); }
         }

@@ -40,7 +40,7 @@ internal partial class Runner
         var firstId = original.Connections[0].Id;
         var data = store.Load();
         Check(fixture.Migrations == 2 && firstId == data.Connections[0].Id, "No repeat migration");
-        Check(data.Groups.All(g => !g.AlwaysDirect && (g.Target == "active" || g.Target == "direct")),
+        Check(data.Groups.All(group => !group.AlwaysDirect && (group.Target == "active" || group.Target == "direct")),
             "Legacy assignments keep original precedence");
         var legacy = data.LegacyPlan();
         Check(!legacy.DefaultProxy && legacy.Match("chrome.exe", "files.example.test").Proxy == false &&
@@ -74,7 +74,7 @@ internal partial class Runner
             Target = "profile", Reference = firstId, Items = { new RouteMember("domain", "site.test") }
         });
         Check(Rejected(() => data.LegacyPlan()), "No silent loss in previous format");
-        data.Connections.RemoveAll(c => c.Id == firstId);
+        data.Connections.RemoveAll(connection => connection.Id == firstId);
         store.Commit(data);
         var replacement = data.Put(slot, Sample());
         store.Commit(data);

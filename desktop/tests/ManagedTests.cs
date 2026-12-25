@@ -56,21 +56,21 @@ internal partial class Runner
         Check(api.GetProperty("listen").GetString() == "127.0.0.1" &&
             ports.Api != ports.Probe && ports.ApiSecret.Length >= 32 && ports.ApiSecret != ports.ProbeSecret,
             "Private controller and separate probe credential");
-        var outs = root.GetProperty("outbounds").EnumerateArray().ToDictionary(x => x.GetProperty("tag").GetString());
-        Check(outs["via-video"].GetProperty("outbounds").EnumerateArray().Select(v => v.GetString())
+        var outs = root.GetProperty("outbounds").EnumerateArray().ToDictionary(element => element.GetProperty("tag").GetString());
+        Check(outs["via-video"].GetProperty("outbounds").EnumerateArray().Select(member => member.GetString())
             .SequenceEqual(new[] { "stopped", "cap-a", "cap-b", "cap-c" }), "Video cannot select paid or direct");
         Check(outs["cap-paid"].GetProperty("default").GetString() == "stopped", "Budget closed on startup");
         Check(outs["via-default"].GetProperty("default").GetString() == "direct", "Default direct independent");
         Check(outs["out-c"].GetProperty("transport").GetProperty("type").GetString() == "grpc", "gRPC retained");
         Check(outs["out-b"].GetProperty("type").GetString() == "hysteria2", "Hysteria2 retained");
         var resolvers = root.GetProperty("dns").GetProperty("servers").EnumerateArray()
-            .ToDictionary(x => x.GetProperty("tag").GetString());
+            .ToDictionary(element => element.GetProperty("tag").GetString());
         Check(!resolvers["bootstrap"].TryGetProperty("detour", out _), "Independent endpoint DNS");
         Check(resolvers["dns-video"].GetProperty("detour").GetString() == "via-video", "Scoped video DNS");
         Check(resolvers["remote"].GetProperty("detour").GetString() == "via-default", "Default DNS follows rest");
         var rules = root.GetProperty("route").GetProperty("rules").EnumerateArray().ToList();
-        Check(rules.FindIndex(r => r.TryGetProperty("process_path_regex", out _)) <
-            rules.FindIndex(r => r.TryGetProperty("domain_suffix", out _)), "Bank has priority over domain rules");
+        Check(rules.FindIndex(rule => rule.TryGetProperty("process_path_regex", out _)) <
+            rules.FindIndex(rule => rule.TryGetProperty("domain_suffix", out _)), "Bank has priority over domain rules");
         Check(Rejected(() => new ServerSpec("xhttp", "test.example", 443, "demo")), "No conversion of unknown transport");
         Check(Rejected(() => TunnelConfig.Managed(new Dictionary<string, ServerSpec>(), DemoRoutes(true), ports)),
             "No unresolved server references at execution");
@@ -83,8 +83,8 @@ internal partial class Runner
                 "Reserved names cannot create extra selectors");
         }
         var policy = Guard.ConnectPolicy(Guard.BasePolicy(), 1234);
-        Check(policy.Count(r => !r.Allow) == 2 && policy.All(r => r.Number >= 1 && r.Number <= 12) &&
-            policy.All(r => r.Layer == Guard.Connect4 || r.Layer == Guard.Connect6), "WFP protection and recovery range");
-        Check(!policy.Any(r => r.Conditions.Any(c => c.Field == Guard.Peer)), "No endpoint exceptions for other processes");
+        Check(policy.Count(rule => !rule.Allow) == 2 && policy.All(rule => rule.Number >= 1 && rule.Number <= 12) &&
+            policy.All(rule => rule.Layer == Guard.Connect4 || rule.Layer == Guard.Connect6), "WFP protection and recovery range");
+        Check(!policy.Any(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer)), "No endpoint exceptions for other processes");
     }
 }

@@ -78,11 +78,11 @@ namespace RelativeProxy
             FlatStyle = FlatStyle.Flat;
             UseMnemonic = false;
             BackColor = Theme.Ink;
-            Click += (s, e) => click();
-            MouseEnter += (s, e) => { hover = true; Invalidate(); };
-            MouseLeave += (s, e) => { hover = false; Invalidate(); };
-            GotFocus += (s, e) => Invalidate();
-            LostFocus += (s, e) => Invalidate();
+            Click += (sender, args) => click();
+            MouseEnter += (sender, args) => { hover = true; Invalidate(); };
+            MouseLeave += (sender, args) => { hover = false; Invalidate(); };
+            GotFocus += (sender, args) => Invalidate();
+            LostFocus += (sender, args) => Invalidate();
         }
 
         /// <summary>
@@ -150,21 +150,21 @@ namespace RelativeProxy
         /// <summary>
         /// Показать направление текстом и значком, разделяя подписи и результаты измерений.
         /// </summary>
-        /// <param name="e">Параметры события.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            var g = e.Graphics;
-            g.Clear(BackColor);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var graphics = eventArgs.Graphics;
+            graphics.Clear(BackColor);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = Theme.Frame(Width, Height, scale);
-            Theme.Rect(g, rect, Px(12), hover ? Theme.Raised : Theme.Box,
+            Theme.Rect(graphics, rect, Px(12), hover ? Theme.Raised : Theme.Box,
                 Focused ? Theme.Mint : Theme.Stroke, Focused ? 2 * scale : scale);
             if (heading == null || Width < Px(210))
                 return;
             int center = Height / 2;
-            Theme.Circle(g, Px(32), center, Px(19), Theme.Mix(Theme.Box, accent, .13f));
-            Theme.Symbol(g, icon, Px(32), center, Px(20), accent);
-            Theme.Symbol(g, Glyph.Right, Width - Px(20), center, Px(17), Theme.Hint);
+            Theme.Circle(graphics, Px(32), center, Px(19), Theme.Mix(Theme.Box, accent, .13f));
+            Theme.Symbol(graphics, icon, Px(32), center, Px(20), accent);
+            Theme.Symbol(graphics, Glyph.Right, Width - Px(20), center, Px(17), Theme.Hint);
             int left = Px(64), right = Width - Px(40), available = right - left;
             bool stacked = Width < Px(420);
             int first = stacked ? available : Math.Min(Px(362), available * 42 / 100);
@@ -173,26 +173,26 @@ namespace RelativeProxy
             int top = stacked ? Px(7) : center - Px(25);
             if (progress.HasValue)
                 top -= Px(3);
-            Theme.Write(g, heading, new Rectangle(left, top, first, Px(24)), Theme.Text, Px(16), true);
-            Theme.Write(g, hint, new Rectangle(left, top + Px(26), first, Px(22)), Theme.Soft, Px(13));
+            Theme.Write(graphics, heading, new Rectangle(left, top, first, Px(24)), Theme.Text, Px(16), true);
+            Theme.Write(graphics, hint, new Rectangle(left, top + Px(26), first, Px(22)), Theme.Soft, Px(13));
             if (stacked)
                 top += Px(48);
             if (country != null)
             {
-                ConnectionStrip.PaintFlag(g, new Rectangle(second, top + Px(5), Px(21), Px(14)), country);
+                ConnectionStrip.PaintFlag(graphics, new Rectangle(second, top + Px(5), Px(21), Px(14)), country);
                 second += Px(29);
             }
             int width = right - second;
-            Theme.Write(g, status, new Rectangle(second, top, width, Px(24)), accent, Px(15), true);
-            Theme.Write(g, detail, new Rectangle(valueLeft, top + Px(26), right - valueLeft, Px(22)), Theme.Soft, Px(13));
+            Theme.Write(graphics, status, new Rectangle(second, top, width, Px(24)), accent, Px(15), true);
+            Theme.Write(graphics, detail, new Rectangle(valueLeft, top + Px(26), right - valueLeft, Px(22)), Theme.Soft, Px(13));
             if (progress.HasValue)
             {
                 float start = left;
                 float length = Math.Max(0, Math.Min(1, (float)progress.Value)) * available;
-                float y = Height - Px(9);
-                Theme.Line(g, Theme.Stroke, start, y, right, y, Px(4));
+                float barTop = Height - Px(9);
+                Theme.Line(graphics, Theme.Stroke, start, barTop, right, barTop, Px(4));
                 if (length > 0)
-                    Theme.Line(g, accent, start, y, start + length, y, Px(4));
+                    Theme.Line(graphics, accent, start, barTop, start + length, barTop, Px(4));
             }
         }
     }

@@ -72,13 +72,13 @@ internal partial class Runner
         Check(edited.ActiveId == remembered.ActiveId && edited.Limits.Single().Profile == edited.ActiveId &&
             remembered.Active.Server.Host != edited.Active.Server.Host && edited.Revision == remembered.Revision,
             "An unsaved replacement keeps the limit and original credential");
-        Check(once.Routes.Single(r => r.LegacyFallback).Id == "v1-proxy", "Unknown process keeps v1 protection");
+        Check(once.Routes.Single(route => route.LegacyFallback).Id == "v1-proxy", "Unknown process keeps v1 protection");
         var legacyConfig = Encoding.UTF8.GetString(TunnelConfig.Managed(once.Servers, once.Routes, new EnginePorts()));
         Check(legacyConfig.Contains("\"invert\":true,\"action\":\"route\",\"outbound\":\"via-v1-proxy\""),
             "Unknown process uses the metered group");
         edited.Groups[0].Target = "profile";
         edited.Groups[0].Reference = edited.ActiveId;
-        Check(new SessionPlan(edited).Routes.All(r => !r.LegacyFallback), "No implicit paid fallback in edited groups");
+        Check(new SessionPlan(edited).Routes.All(route => !route.LegacyFallback), "No implicit paid fallback in edited groups");
     }
 
     /// <summary>
@@ -185,10 +185,10 @@ internal partial class Runner
         Check(!meter.Add(paid, 0, 100, date), "One warning only");
         var first = meter.Drain().Single();
         Check(first.Alerts.Single() == "paid/20280229", "Alert key");
-        Check(first.Rows.Where(r => r.Group == "video").Sum(r => r.Total) == 10000000300L, "Sum of switched servers");
-        Check(first.Rows.Where(r => r.Service == "YouTube").Sum(r => r.Total) == 10000000300L, "Unambiguous service");
-        Check(first.Rows.Single(r => r.Group == "work").Service == null, "Shared service cannot be counted twice");
-        Check(first.Rows.Single(r => r.Group == "internal").Total == 1, "Service traffic separated");
+        Check(first.Rows.Where(row => row.Group == "video").Sum(row => row.Total) == 10000000300L, "Sum of switched servers");
+        Check(first.Rows.Where(row => row.Service == "YouTube").Sum(row => row.Total) == 10000000300L, "Unambiguous service");
+        Check(first.Rows.Single(row => row.Group == "work").Service == null, "Shared service cannot be counted twice");
+        Check(first.Rows.Single(row => row.Group == "internal").Total == 1, "Service traffic separated");
         return first;
     }
 
@@ -233,8 +233,8 @@ internal partial class Runner
         data.Groups[0].Target = "direct";
         data.Groups[0].Reference = null;
         var history = persisted.Read(date.AddDays(-6), date);
-        Check(history.Length == 7 && history.SelectMany(d => d.Rows).Where(r => r.Direction == "vpn")
-            .Sum(r => r.Total) == 10000000300L, "History independent of rule edits");
+        Check(history.Length == 7 && history.SelectMany(day => day.Rows).Where(row => row.Direction == "vpn")
+            .Sum(row => row.Total) == 10000000300L, "History independent of rule edits");
         limit.Stop = false;
         Check(new TrafficMeter(plan, persisted.Seed(data.Limits, date), date).Blocked(date).Count == 0, "Warning only");
         limit.Stop = true;

@@ -537,8 +537,8 @@ namespace RelativeProxy
         {
             if (ex is DisplayError)
                 return ex.Message;
-            if (ex is Win32Exception w)
-                return "Ошибка Windows " + w.NativeErrorCode + ".";
+            if (ex is Win32Exception windowsError)
+                return "Ошибка Windows " + windowsError.NativeErrorCode + ".";
             if (ex is UnauthorizedAccessException)
                 return "Windows отказала в доступе. Проверьте права.";
             return "Не удалось выполнить операцию (" + ex.GetType().Name + ").";

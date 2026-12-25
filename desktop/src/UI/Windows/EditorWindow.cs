@@ -65,11 +65,11 @@ namespace RelativeProxy
         /// <summary>
         /// Нарисовать заголовок редактора.
         /// </summary>
-        /// <param name="e">Параметры события.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
-            Theme.Write(e.Graphics, Text, new Rectangle(Px(24), Px(10), Width - Px(92), Px(45)),
+            base.OnPaint(eventArgs);
+            Theme.Write(eventArgs.Graphics, Text, new Rectangle(Px(24), Px(10), Width - Px(92), Px(45)),
                 Theme.Text, Px(21), true);
         }
     }

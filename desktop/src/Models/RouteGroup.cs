@@ -89,7 +89,7 @@ namespace RelativeProxy
                 (isDefault ? Items.Count == 0 : Items.Count > 0));
             foreach (var item in Items)
                 item.Validate();
-            ClientSettings.Require(Items.Select(m => m.Key).Distinct().Count() == Items.Count);
+            ClientSettings.Require(Items.Select(member => member.Key).Distinct().Count() == Items.Count);
             if (Target == "profile" || Target == "pool")
                 ClientSettings.CheckId(Reference);
             else
@@ -102,7 +102,7 @@ namespace RelativeProxy
                 ClientSettings.Require(Failure == "stop");
             if (AlwaysDirect)
                 ClientSettings.Require(!isDefault && Target == "direct" && !Paused &&
-                    Items.All(m => m.Kind == "windows" || m.Kind == "android"));
+                    Items.All(member => member.Kind == "windows" || member.Kind == "android"));
         }
 
         /// <summary>

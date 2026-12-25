@@ -83,7 +83,7 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="id">Постоянный идентификатор.</param>
         /// <returns>Запрошенный набор сервисов.</returns>
-        public ServiceDefinition Get(string id) => Services.FirstOrDefault(s => s.Id == id) ??
+        public ServiceDefinition Get(string id) => Services.FirstOrDefault(service => service.Id == id) ??
             throw new DisplayError("В этой версии каталога отсутствует используемый сервис «" + id +
                 "». Сначала измените его назначение.");
 
@@ -99,14 +99,14 @@ namespace RelativeProxy
                 throw new DisplayError("Уже используется эта или более новая версия каталога.");
             var lines = new List<string>();
             foreach (var group in data.Groups)
-                foreach (var item in group.Items.Where(m => m.Kind == "service"))
+                foreach (var item in group.Items.Where(member => member.Kind == "service"))
                 {
                     var before = Get(item.Name);
                     var after = newer.Get(item.Name);
-                    var oldKeys = before.Members.ToDictionary(m => m.Key);
-                    var newKeys = after.Members.ToDictionary(m => m.Key);
-                    var added = newKeys.Keys.Except(oldKeys.Keys).Select(k => newKeys[k].Name).ToList();
-                    var removed = oldKeys.Keys.Except(newKeys.Keys).Select(k => oldKeys[k].Name).ToList();
+                    var oldKeys = before.Members.ToDictionary(member => member.Key);
+                    var newKeys = after.Members.ToDictionary(member => member.Key);
+                    var added = newKeys.Keys.Except(oldKeys.Keys).Select(key => newKeys[key].Name).ToList();
+                    var removed = oldKeys.Keys.Except(newKeys.Keys).Select(key => oldKeys[key].Name).ToList();
                     if (added.Count == 0 && removed.Count == 0 && before.Coverage == after.Coverage)
                         continue;
                     lines.Add("«" + group.Name + "» · " + after.Name);

@@ -62,7 +62,7 @@ namespace RelativeProxy
         /// <summary>
         /// Отмеченные ключи в исходном порядке.
         /// </summary>
-        public string[] Values => options.Select(i => i.Key).Where(selected.Contains).ToArray();
+        public string[] Values => options.Select(option => option.Key).Where(selected.Contains).ToArray();
 
         /// <summary>
         /// Построить поиск и список в прокручиваемом редакторе.
@@ -84,19 +84,19 @@ namespace RelativeProxy
                 CheckOnClick = true, HorizontalScrollbar = true, AccessibleName = title, Font = Theme.Font(page.Px(15))
             }, height);
             summary = page.Note("", Theme.Hint, 13);
-            list.SelectedIndexChanged += (s, e) => Describe();
-            list.ItemCheck += (s, e) =>
+            list.SelectedIndexChanged += (sender, args) => Describe();
+            list.ItemCheck += (sender, args) =>
             {
                 if (filtering)
                     return;
-                if (e.NewValue == CheckState.Checked)
-                    selected.Add(visible[e.Index]);
+                if (args.NewValue == CheckState.Checked)
+                    selected.Add(visible[args.Index]);
                 else
-                    selected.Remove(visible[e.Index]);
+                    selected.Remove(visible[args.Index]);
                 Describe();
                 Changed?.Invoke();
             };
-            search.TextChanged += (s, e) => Filter();
+            search.TextChanged += (sender, args) => Filter();
             Filter();
         }
 
@@ -119,8 +119,8 @@ namespace RelativeProxy
             try
             {
                 var query = search.Text.Trim();
-                var shown = options.Where(p => p.Value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
-                visible = shown.Select(p => p.Key).ToArray();
+                var shown = options.Where(option => option.Value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
+                visible = shown.Select(option => option.Key).ToArray();
                 list.Items.Clear();
                 foreach (var item in shown)
                     list.Items.Add(item.Value, selected.Contains(item.Key));

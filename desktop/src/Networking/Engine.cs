@@ -157,8 +157,8 @@ namespace RelativeProxy
             try
             {
                 string hash;
-                using (var h = SHA256.Create())
-                    hash = BitConverter.ToString(h.ComputeHash(file)).Replace("-", "").ToLowerInvariant();
+                using (var hasher = SHA256.Create())
+                    hash = BitConverter.ToString(hasher.ComputeHash(file)).Replace("-", "").ToLowerInvariant();
                 if (hash != ExpectedSha)
                     throw new DisplayError("Контрольная сумма ядра не совпадает. Запуск отменён.", EventId.EngineHashMismatch);
                 return file;
@@ -267,16 +267,16 @@ namespace RelativeProxy
         /// Распознать ошибку ядра без сохранения исходной строки.
         /// </summary>
         /// <param name="sender">Процесс ядра.</param>
-        /// <param name="e">Полученная строка вывода.</param>
-        void OnLine(object sender, DataReceivedEventArgs e)
+        /// <param name="eventArgs">Полученная строка вывода.</param>
+        void OnLine(object sender, DataReceivedEventArgs eventArgs)
         {
-            if (string.IsNullOrEmpty(e.Data))
+            if (string.IsNullOrEmpty(eventArgs.Data))
                 return;
             // В канал передаём только разобранные поля без исходных строк ядра.
-            trace?.Observe(e.Data);
-            if (e.Data.StartsWith("DEBUG[", StringComparison.Ordinal) || e.Data.StartsWith("INFO[", StringComparison.Ordinal))
+            trace?.Observe(eventArgs.Data);
+            if (eventArgs.Data.StartsWith("DEBUG[", StringComparison.Ordinal) || eventArgs.Data.StartsWith("INFO[", StringComparison.Ordinal))
                 return;
-            var text = e.Data.ToLowerInvariant();
+            var text = eventArgs.Data.ToLowerInvariant();
             if (text.Contains("x509:"))
                 failure = "Проверьте сертификат и доменное имя HTTPS-прокси.";
             else if (text.Contains("407 proxy"))
@@ -293,7 +293,7 @@ namespace RelativeProxy
         /// <returns>Истина, если такой интерфейс уже существует.</returns>
         public static bool AdapterExists()
         {
-            return NetworkInterface.GetAllNetworkInterfaces().Any(n => n.Name.Equals(TunnelConfig.Adapter, StringComparison.OrdinalIgnoreCase));
+            return NetworkInterface.GetAllNetworkInterfaces().Any(adapter => adapter.Name.Equals(TunnelConfig.Adapter, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -302,10 +302,10 @@ namespace RelativeProxy
         /// <returns>Идентификатор интерфейса с обоими адресами или ноль.</returns>
         public static ulong AdapterLuid()
         {
-            var n = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(x => x.Name == TunnelConfig.Adapter && x.OperationalStatus == OperationalStatus.Up);
-            if (n == null)
+            var adapter = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(candidate => candidate.Name == TunnelConfig.Adapter && candidate.OperationalStatus == OperationalStatus.Up);
+            if (adapter == null)
                 return 0;
-            var ips = n.GetIPProperties().UnicastAddresses.Select(ip => ip.Address).ToArray();
+            var ips = adapter.GetIPProperties().UnicastAddresses.Select(ip => ip.Address).ToArray();
             if (!ips.Contains(IPAddress.Parse(TunnelConfig.V4)) || !ips.Contains(IPAddress.Parse(TunnelConfig.V6)))
                 return 0;
             ulong luid;

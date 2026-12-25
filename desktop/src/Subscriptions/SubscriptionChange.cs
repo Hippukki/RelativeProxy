@@ -51,8 +51,8 @@ namespace RelativeProxy
         public static SubscriptionRecord Find(ClientSettings data, string url)
         {
             string key = SubscriptionClient.Address(url).AbsoluteUri;
-            return data.Subscriptions.FirstOrDefault(s => s.Url != null &&
-                SubscriptionClient.Address(s.Url).AbsoluteUri == key);
+            return data.Subscriptions.FirstOrDefault(subscription => subscription.Url != null &&
+                SubscriptionClient.Address(subscription.Url).AbsoluteUri == key);
         }
 
         /// <summary>
@@ -66,7 +66,7 @@ namespace RelativeProxy
         public static ClientSettings Failure(ClientSettings current, string id, string message, long now)
         {
             var next = current.Copy();
-            var existing = next.Subscriptions.Single(s => s.Id == id);
+            var existing = next.Subscriptions.Single(subscription => subscription.Id == id);
             existing.LastAttempt = now;
             existing.Result = message;
             return next;
@@ -222,9 +222,9 @@ namespace RelativeProxy
         static void Match(ConnectionRecord[] old, List<ConnectionRecord> incoming, HashSet<string> linked,
             HashSet<ConnectionRecord> matched, Func<ConnectionRecord, string> key)
         {
-            var before = old.Where(c => !linked.Contains(c.Id)).GroupBy(key).Where(g => g.Key != null && g.Count() == 1)
-                .ToDictionary(g => g.Key, g => g.Single());
-            foreach (var group in incoming.Where(c => !matched.Contains(c)).GroupBy(key))
+            var before = old.Where(connection => !linked.Contains(connection.Id)).GroupBy(key).Where(group => group.Key != null && group.Count() == 1)
+                .ToDictionary(group => group.Key, group => group.Single());
+            foreach (var group in incoming.Where(connection => !matched.Contains(connection)).GroupBy(key))
             {
                 if (group.Key == null || group.Count() != 1 || !before.TryGetValue(group.Key, out var previous))
                     continue;
@@ -241,18 +241,18 @@ namespace RelativeProxy
         /// <summary>
         /// Сравнить адрес, транспорт и параметры аутентификации сервера без имени из интерфейса.
         /// </summary>
-        /// <param name="c">Запись сервера в пределах одного источника.</param>
+        /// <param name="connection">Запись сервера в пределах одного источника.</param>
         /// <returns>Ключ для однозначного сравнения адреса и транспорта.</returns>
-        static string Endpoint(ConnectionRecord c) => string.Join("\0", c.Server.Scheme, c.Server.Host,
-            c.Server.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), c.Server.Sni,
-            c.Server.PublicKey, c.Server.ServiceName);
+        static string Endpoint(ConnectionRecord connection) => string.Join("\0", connection.Server.Scheme, connection.Server.Host,
+            connection.Server.Port.ToString(System.Globalization.CultureInfo.InvariantCulture), connection.Server.Sni,
+            connection.Server.PublicKey, connection.Server.ServiceName);
 
         /// <summary>
         /// Отличить несколько учётных записей одного сервера. Полученная строка используется только в памяти.
         /// </summary>
-        /// <param name="c">Запись сервера в пределах одного источника.</param>
+        /// <param name="connection">Запись сервера в пределах одного источника.</param>
         /// <returns>Временный ключ конкретной учётной записи.</returns>
-        static string Exact(ConnectionRecord c) => string.Join("\0", Endpoint(c), c.Server.User,
-            c.Server.Password, c.Server.ShortId, c.Server.ObfsPassword, c.ExternalId);
+        static string Exact(ConnectionRecord connection) => string.Join("\0", Endpoint(connection), connection.Server.User,
+            connection.Server.Password, connection.Server.ShortId, connection.Server.ObfsPassword, connection.ExternalId);
     }
 }

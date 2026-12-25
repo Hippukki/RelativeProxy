@@ -150,7 +150,7 @@ namespace RelativeProxy
         /// <param name="signals">Сигналы от процесса текущего пользователя.</param>
         public async Task Run(CancellationToken cancel, BrowserRegions regions = null, WorkerSignals signals = null)
         {
-            var rest = plan.Routes.Single(r => r.Id == ExitRoute.Default);
+            var rest = plan.Routes.Single(route => route.Id == ExitRoute.Default);
             await control.Ready(rest.DirectOnly ? ExitRoute.Direct : ExitRoute.Block, cancel).ConfigureAwait(false);
             var tracker = new ConnectionTracker();
             using (var events = new CancellationTokenSource())

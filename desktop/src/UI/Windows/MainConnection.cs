@@ -49,8 +49,8 @@ namespace RelativeProxy
         void WarnTraffic(string id)
         {
             var current = runningSettings ?? settings;
-            var profile = current?.Connections.Find(c => c.Id == id);
-            var limit = current?.Limits.Find(l => l.Profile == id);
+            var profile = current?.Connections.Find(connection => connection.Id == id);
+            var limit = current?.Limits.Find(policy => policy.Profile == id);
             if (profile == null || limit == null)
                 return;
             journal.Add(EventId.TrafficWarning);
@@ -317,7 +317,7 @@ namespace RelativeProxy
                 RetrySettings();
                 return;
             }
-            if (settings.Connections.Count == 0 && settings.AllGroups.Any(g => g.Target == "active") ||
+            if (settings.Connections.Count == 0 && settings.AllGroups.Any(group => group.Target == "active") ||
                 settings.Single && settings.Active == null)
             {
                 ShowWindow();
@@ -340,13 +340,13 @@ namespace RelativeProxy
             try
             {
                 var active = new SessionPlan(snapshot);
-                if (snapshot.Active == null && active.Routes.All(r => r.Servers.Length == 0 && !r.AllowDirect))
+                if (snapshot.Active == null && active.Routes.All(route => route.Servers.Length == 0 && !route.AllowDirect))
                 {
                     ShowProfiles();
                     Warn("Выберите доступный сервер или исправьте назначения в разделе «Маршруты».");
                     return;
                 }
-                if (active.Servers.Values.Any(s => s.Scheme == "http") && !Prompt.Ask(this, "HTTP без шифрования",
+                if (active.Servers.Values.Any(server => server.Scheme == "http") && !Prompt.Ask(this, "HTTP без шифрования",
                     "До выбранного HTTP-прокси логин и пароль передаются без шифрования.", "Подключить"))
                     return;
                 Navigate(DesktopPage.Home);
@@ -522,7 +522,7 @@ namespace RelativeProxy
                 else if (code != 2)
                     SetStatus("RECOVER", "Не удалось восстановить сеть", "Завершите активный туннель или перезагрузите Windows.");
             }
-            catch (Win32Exception w) when (w.NativeErrorCode == 1223) { journal.Add(EventId.ElevationCancelled); }
+            catch (Win32Exception windowsError) when (windowsError.NativeErrorCode == 1223) { journal.Add(EventId.ElevationCancelled); }
             catch (Exception ex)
             {
                 journal.Error(ex);

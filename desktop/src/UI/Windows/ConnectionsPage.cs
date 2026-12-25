@@ -121,13 +121,13 @@ namespace RelativeProxy
                 BorderStyle = BorderStyle.None
             }, 250);
             list.DrawItem += Draw;
-            list.DoubleClick += (s, e) => Edit();
-            list.KeyDown += (s, e) =>
+            list.DoubleClick += (sender, args) => Edit();
+            list.KeyDown += (sender, args) =>
             {
-                if (e.KeyCode == Keys.Enter)
+                if (args.KeyCode == Keys.Enter)
                 {
                     Edit();
-                    e.SuppressKeyPress = true;
+                    args.SuppressKeyPress = true;
                 }
             };
             detail = Note("Нет подключений.");
@@ -136,9 +136,9 @@ namespace RelativeProxy
                 Button("Избранное", Favorite, Surface.Secondary, Glyph.Pin));
             managementActions = Row(Button("Сведения", Edit), Button("Сравнить задержку", () => Measure(true)),
                 Button("Удалить", Remove, Surface.Bare, Glyph.Remove));
-            search.TextChanged += (s, e) => Filter();
-            favorites.CheckedChanged += (s, e) => Filter();
-            list.SelectedIndexChanged += (s, e) => Describe();
+            search.TextChanged += (sender, args) => Filter();
+            favorites.CheckedChanged += (sender, args) => Filter();
+            list.SelectedIndexChanged += (sender, args) => Describe();
             Reload();
             ResumeLayout(true);
         }
@@ -166,15 +166,15 @@ namespace RelativeProxy
             try
             {
                 list.Items.Clear();
-                foreach (var c in data.Connections.Where(c => !favorites.Checked || c.Favorite)
-                    .OrderByDescending(c => c.Favorite).ThenBy(c => c.Source != null).ThenBy(c => c.Source)
-                    .ThenBy(c => checks.TryGetValue(c.Id, out var r) && r.Available ? r.Milliseconds : int.MaxValue))
+                foreach (var connection in data.Connections.Where(record => !favorites.Checked || record.Favorite)
+                    .OrderByDescending(connection => connection.Favorite).ThenBy(connection => connection.Source != null).ThenBy(connection => connection.Source)
+                    .ThenBy(connection => checks.TryGetValue(connection.Id, out var reading) && reading.Available ? reading.Milliseconds : int.MaxValue))
                 {
-                    string text = c.Name + " " + Source(c) + " " + c.Country + " " + Countries.Name(c.Country);
+                    string text = connection.Name + " " + Source(connection) + " " + connection.Country + " " + Countries.Name(connection.Country);
                     if (text.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
                         continue;
-                    int index = list.Items.Add(c);
-                    if (c.Id == previous)
+                    int index = list.Items.Add(connection);
+                    if (connection.Id == previous)
                         list.SelectedIndex = index;
                 }
                 if (list.SelectedIndex < 0 && list.Items.Count != 0)
@@ -187,29 +187,29 @@ namespace RelativeProxy
         /// <summary>
         /// Найти источник подключения для строки и панели сведений.
         /// </summary>
-        /// <param name="c">Запись сервера в пределах одного источника.</param>
+        /// <param name="connection">Запись сервера в пределах одного источника.</param>
         /// <returns>Пользовательское имя поставщика или пояснение для ручного профиля.</returns>
-        string Source(ConnectionRecord c) => data.Subscriptions.Find(s => s.Id == c.Source)?.Name ?? "Свой профиль";
+        string Source(ConnectionRecord connection) => data.Subscriptions.Find(source => source.Id == connection.Source)?.Name ?? "Свой профиль";
 
         /// <summary>
         /// Не выдавать истёкший доступ за работающий даже при старом положительном измерении.
         /// </summary>
-        /// <param name="c">Запись сервера в пределах одного источника.</param>
+        /// <param name="connection">Запись сервера в пределах одного источника.</param>
         /// <returns>Истина, если известный срок действия уже прошёл.</returns>
-        bool Expired(ConnectionRecord c) => data.Subscriptions.Find(s => s.Id == c.Source)?
+        bool Expired(ConnectionRecord connection) => data.Subscriptions.Find(source => source.Id == connection.Source)?
             .Expired(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) == true;
 
         /// <summary>
         /// Показать последнюю проверку с временной отметкой.
         /// </summary>
-        /// <param name="c">Запись сервера в пределах одного источника.</param>
+        /// <param name="connection">Запись сервера в пределах одного источника.</param>
         /// <param name="full">Дополнить краткое состояние датой и параметрами выхода.</param>
         /// <returns>Понятное состояние проверки.</returns>
-        string Status(ConnectionRecord c, bool full)
+        string Status(ConnectionRecord connection, bool full)
         {
-            if (Expired(c))
+            if (Expired(connection))
                 return "Истёк доступ";
-            if (!(live ?? checks).TryGetValue(c.Id, out var reading))
+            if (!(live ?? checks).TryGetValue(connection.Id, out var reading))
                 return "Не проверено";
             string result = reading.Available ? reading.Milliseconds + " мс" : "Нет ответа";
             if (!full)
@@ -222,27 +222,27 @@ namespace RelativeProxy
         /// Нарисовать двухстрочную карточку в пределах выделенной части списка.
         /// </summary>
         /// <param name="sender">Источник события.</param>
-        /// <param name="e">Параметры события.</param>
-        void Draw(object sender, DrawItemEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        void Draw(object sender, DrawItemEventArgs eventArgs)
         {
-            if (e.Index < 0 || e.Index >= list.Items.Count)
+            if (eventArgs.Index < 0 || eventArgs.Index >= list.Items.Count)
                 return;
-            var c = (ConnectionRecord)list.Items[e.Index];
-            var r = e.Bounds;
-            bool focus = (e.State & DrawItemState.Selected) != 0;
+            var connection = (ConnectionRecord)list.Items[eventArgs.Index];
+            var bounds = eventArgs.Bounds;
+            bool focus = (eventArgs.State & DrawItemState.Selected) != 0;
             using (var fill = new SolidBrush(focus ? Theme.Rgb(20, 58, 60) : Theme.Box))
-                e.Graphics.FillRectangle(fill, r);
-            int left = r.Left + Px(14), w = r.Width - Px(28), state = Px(140);
-            string title = (c.Favorite ? "★  " : "") + c.Name + (data.ActiveId == c.Id ? "   ·   Выбран" : "");
-            Theme.Write(e.Graphics, title, new Rectangle(left, r.Top + Px(6), w - state, Px(25)),
-                data.ActiveId == c.Id ? Theme.Mint : Theme.Text, Px(15), true);
-            Theme.Write(e.Graphics, Status(c, false), new Rectangle(left + w - state, r.Top + Px(6), state, Px(25)),
-                Expired(c) ? Theme.Amber : Theme.Soft, Px(13), false, Theme.Row | TextFormatFlags.Right);
-            Theme.Write(e.Graphics, Source(c) + "    ·    " + c.Server.Description +
-                (c.Country == null ? "" : "    ·    " + Countries.Name(c.Country)),
-                new Rectangle(left, r.Top + Px(31), w, Px(24)), Theme.Soft, Px(13));
-            Theme.Line(e.Graphics, Theme.Stroke, left, r.Bottom - 1, r.Right - Px(12), r.Bottom - 1, 1);
-            e.DrawFocusRectangle();
+                eventArgs.Graphics.FillRectangle(fill, bounds);
+            int left = bounds.Left + Px(14), rowWidth = bounds.Width - Px(28), state = Px(140);
+            string title = (connection.Favorite ? "★  " : "") + connection.Name + (data.ActiveId == connection.Id ? "   ·   Выбран" : "");
+            Theme.Write(eventArgs.Graphics, title, new Rectangle(left, bounds.Top + Px(6), rowWidth - state, Px(25)),
+                data.ActiveId == connection.Id ? Theme.Mint : Theme.Text, Px(15), true);
+            Theme.Write(eventArgs.Graphics, Status(connection, false), new Rectangle(left + rowWidth - state, bounds.Top + Px(6), state, Px(25)),
+                Expired(connection) ? Theme.Amber : Theme.Soft, Px(13), false, Theme.Row | TextFormatFlags.Right);
+            Theme.Write(eventArgs.Graphics, Source(connection) + "    ·    " + connection.Server.Description +
+                (connection.Country == null ? "" : "    ·    " + Countries.Name(connection.Country)),
+                new Rectangle(left, bounds.Top + Px(31), rowWidth, Px(24)), Theme.Soft, Px(13));
+            Theme.Line(eventArgs.Graphics, Theme.Stroke, left, bounds.Bottom - 1, bounds.Right - Px(12), bounds.Bottom - 1, 1);
+            eventArgs.DrawFocusRectangle();
         }
 
         /// <summary>
@@ -319,10 +319,10 @@ namespace RelativeProxy
         /// <summary>
         /// Открыть редактор ручного профиля.
         /// </summary>
-        /// <param name="c">Запись сервера в пределах одного источника.</param>
-        void Manual(ConnectionRecord c)
+        /// <param name="connection">Запись сервера в пределах одного источника.</param>
+        void Manual(ConnectionRecord connection)
         {
-            using (var dialog = new NewProfileWindow(data, c, live != null))
+            using (var dialog = new NewProfileWindow(data, connection, live != null))
             {
                 if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
                 {
@@ -331,8 +331,8 @@ namespace RelativeProxy
                         login(dialog.Login, dialog.Remember);
                         return;
                     }
-                    if (c != null)
-                        checks.Remove(c.Id);
+                    if (connection != null)
+                        checks.Remove(connection.Id);
                     Reload();
                 }
             }
@@ -348,10 +348,10 @@ namespace RelativeProxy
         /// </summary>
         void Favorite()
         {
-            if (!(list.SelectedItem is ConnectionRecord c))
+            if (!(list.SelectedItem is ConnectionRecord connection))
                 return;
             var next = data.Copy();
-            next.Connections.Single(i => i.Id == c.Id).Favorite = !c.Favorite;
+            next.Connections.Single(record => record.Id == connection.Id).Favorite = !connection.Favorite;
             UserSettings.Save(next);
             data = next;
             saved(data);
@@ -363,27 +363,27 @@ namespace RelativeProxy
         /// </summary>
         void SelectCurrent()
         {
-            if (!(list.SelectedItem is ConnectionRecord c))
+            if (!(list.SelectedItem is ConnectionRecord connection))
                 return;
-            if (Expired(c))
+            if (Expired(connection))
                 throw new DisplayError("Срок действия подписки истёк. Обновите её перед выбором.");
             using (var dialog = new EditorWindow("Выбрать подключение", "Выбрать", 422))
             {
                 var page = dialog.Body;
-                page.Note(c.Name + " · " + Source(c) + " · " + c.Server.Description, Theme.Mint, 16, true);
+                page.Note(connection.Name + " · " + Source(connection) + " · " + connection.Server.Description, Theme.Mint, 16, true);
                 var mode = page.Choice("Как применить", new[] { "По правилам", "Одно подключение" }, data.Single ? 1 : 0);
                 page.Note("По правилам изменятся назначения «Активный профиль». В режиме одного подключения сохраняются безусловные прямые исключения. Все группы останутся в настройках.");
-                var paused = data.AllGroups.Where(g => g.Target == "active" && g.Paused).ToList();
+                var paused = data.AllGroups.Where(group => group.Target == "active" && group.Paused).ToList();
                 var resume = paused.Count == 0 ? null : page.Check("Возобновить приостановленные правила активного профиля", false);
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK)
                     return;
                 var next = data.Copy();
-                next.ActiveId = c.Id;
+                next.ActiveId = connection.Id;
                 next.Single = mode.SelectedIndex == 1;
                 if (resume?.Checked == true)
-                    foreach (var group in next.AllGroups.Where(g => g.Target == "active"))
+                    foreach (var group in next.AllGroups.Where(group => group.Target == "active"))
                         group.Paused = false;
-                if ((data.ActiveId != c.Id || data.Single != next.Single || resume?.Checked == true) &&
+                if ((data.ActiveId != connection.Id || data.Single != next.Single || resume?.Checked == true) &&
                     !RouteReview.Confirm(FindForm(), data, next, null, live != null))
                     return;
                 UserSettings.Save(next);
@@ -400,12 +400,12 @@ namespace RelativeProxy
         {
             try
             {
-                if (!(list.SelectedItem is ConnectionRecord c))
+                if (!(list.SelectedItem is ConnectionRecord connection))
                     return;
-                if (c.Manual)
-                    Manual(c);
-                else if (c.Source != null)
-                    Subscription(data.Subscriptions.Single(s => s.Id == c.Source));
+                if (connection.Manual)
+                    Manual(connection);
+                else if (connection.Source != null)
+                    Subscription(data.Subscriptions.Single(source => source.Id == connection.Source));
             }
             catch (Exception ex) { Prompt.Tell(FindForm(), "Подключения", Session.SafeMessage(ex), Notice.Caution); }
         }
@@ -416,15 +416,15 @@ namespace RelativeProxy
         /// <param name="source">Сведения о подписке.</param>
         void RemoveSource(SubscriptionRecord source)
         {
-            var ids = data.Connections.Where(c => c.Source == source.Id).Select(c => c.Id).ToArray();
-            var affected = ConnectionActions.Affected(data, ids).Select(g => g.Name).ToArray();
+            var ids = data.Connections.Where(connection => connection.Source == source.Id).Select(connection => connection.Id).ToArray();
+            var affected = ConnectionActions.Affected(data, ids).Select(group => group.Name).ToArray();
             string message = "Будут удалены серверы «" + source.Name + "» (" + ids.Length + ")." +
                 (affected.Length == 0 ? "" : " Будут приостановлены группы «" + string.Join("», «", affected) + "».");
             if (!Prompt.Ask(FindForm(), "Удалить подписку?", message, "Удалить", Notice.Error))
                 return;
             var next = data.Copy();
             ConnectionActions.Apply(next, ids.ToDictionary(id => id, id => (string)null));
-            next.Subscriptions.RemoveAll(s => s.Id == source.Id);
+            next.Subscriptions.RemoveAll(subscription => subscription.Id == source.Id);
             UserSettings.Save(next);
             Reload();
         }
@@ -434,28 +434,28 @@ namespace RelativeProxy
         /// </summary>
         void Remove()
         {
-            if (!(list.SelectedItem is ConnectionRecord c))
+            if (!(list.SelectedItem is ConnectionRecord connection))
                 return;
-            if (!c.Manual)
+            if (!connection.Manual)
             {
                 Sources();
                 return;
             }
-            var affected = ConnectionActions.Affected(data, new[] { c.Id }).Select(g => g.Name).ToArray();
-            var available = data.Connections.Where(item => item.Id != c.Id && !Expired(item)).ToArray();
+            var affected = ConnectionActions.Affected(data, new[] { connection.Id }).Select(group => group.Name).ToArray();
+            var available = data.Connections.Where(item => item.Id != connection.Id && !Expired(item)).ToArray();
             using (var dialog = new EditorWindow("Удалить подключение?", "Удалить", 446))
             {
                 var page = dialog.Body;
-                page.Note("Профиль «" + c.Name + "» будет удалён.", Theme.Amber);
+                page.Note("Профиль «" + connection.Name + "» будет удалён.", Theme.Amber);
                 page.Note(affected.Length == 0 ? "Зависимых маршрутов нет." :
                     "Затронуты группы «" + string.Join("», «", affected) + "».");
                 var replace = page.Choice("Что делать с назначениями", new[] { "Приостановить до ручного выбора" }
-                    .Concat(available.Select(a => a.Name + " · " + Source(a))).ToArray());
+                    .Concat(available.Select(alternative => alternative.Name + " · " + Source(alternative))).ToArray());
                 page.Note("Замена платным профилем может изменить расход и видимый IP.");
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK)
                     return;
                 var next = data.Copy();
-                ConnectionActions.Remove(next, c.Id, replace.SelectedIndex > 0 ? available[replace.SelectedIndex - 1].Id : null);
+                ConnectionActions.Remove(next, connection.Id, replace.SelectedIndex > 0 ? available[replace.SelectedIndex - 1].Id : null);
                 UserSettings.Save(next);
                 Reload();
             }
@@ -476,26 +476,26 @@ namespace RelativeProxy
             }
             var items = all ? list.Items.Cast<ConnectionRecord>().ToArray() : new[] { list.SelectedItem as ConnectionRecord };
             var blocked = TrafficStorage.Closed(data);
-            if (items.Any(c => c != null && blocked.Contains(c.Id)))
+            if (items.Any(connection => connection != null && blocked.Contains(connection.Id)))
                 detail.Text = "Профили, остановленные по лимиту, пропущены.";
-            items = items.Where(c => c != null && !Expired(c) && !blocked.Contains(c.Id)).ToArray();
+            items = items.Where(connection => connection != null && !Expired(connection) && !blocked.Contains(connection.Id)).ToArray();
             if (items.Length == 0)
                 return;
-            if (items.Any(c => c.Server.Scheme == "http") && !Prompt.Ask(FindForm(), "Проверка HTTP",
+            if (items.Any(connection => connection.Server.Scheme == "http") && !Prompt.Ask(FindForm(), "Проверка HTTP",
                 "Данные входа HTTP передаются до прокси без шифрования.", "Проверить"))
                 return;
             var token = stop.Token;
             Enabled = false;
             try
             {
-                int i = 0;
-                foreach (var c in items)
+                int completed = 0;
+                foreach (var connection in items)
                 {
-                    detail.Text = "Проверяем " + (++i) + " из " + items.Length + " · " + c.Name;
-                    var reading = await Task.Run(() => ExitReading.Check(c.Server, token), token);
+                    detail.Text = "Проверяем " + (++completed) + " из " + items.Length + " · " + connection.Name;
+                    var reading = await Task.Run(() => ExitReading.Check(connection.Server, token), token);
                     if (token.IsCancellationRequested)
                         return;
-                    checks[c.Id] = reading;
+                    checks[connection.Id] = reading;
                     list.Invalidate();
                 }
                 Filter();

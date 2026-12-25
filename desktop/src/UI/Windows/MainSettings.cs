@@ -253,7 +253,7 @@ namespace RelativeProxy
             refreshing = true;
             try
             {
-                foreach (var source in settings.Subscriptions.Where(s => SubscriptionClient.Due(s, now)).ToArray())
+                foreach (var source in settings.Subscriptions.Where(source => SubscriptionClient.Due(source, now)).ToArray())
                 {
                     var previous = settings;
                     ClientSettings next;
@@ -272,7 +272,7 @@ namespace RelativeProxy
                         return;
                     UserSettings.Save(next);
                     settings = next;
-                    var updated = next.Subscriptions.Single(s => s.Id == source.Id);
+                    var updated = next.Subscriptions.Single(subscription => subscription.Id == source.Id);
                     journal.Add(updated.LastSuccess == now ? EventId.SubscriptionUpdated : EventId.SubscriptionFailed);
                     RefreshButtons();
                     Invalidate();
@@ -303,13 +303,13 @@ namespace RelativeProxy
                         BackColor = Theme.Box,
                         ForeColor = Theme.Text
                     };
-                    option.Click += (s, e) => SelectProfile(entry);
+                    option.Click += (sender, args) => SelectProfile(entry);
                     trayProfiles.DropDownItems.Add(option);
                 }
             }
             catch { journal.Add(EventId.CredentialReadFailed); }
             var manage = new ToolStripMenuItem("Управление профилями…") { BackColor = Theme.Box, ForeColor = Theme.Mint };
-            manage.Click += (s, e) =>
+            manage.Click += (sender, args) =>
             {
                 ShowWindow();
                 if (Enabled)

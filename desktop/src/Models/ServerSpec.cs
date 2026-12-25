@@ -104,8 +104,8 @@ namespace RelativeProxy
         /// <summary>
         /// Сохранить параметры прежнего HTTP-профиля без преобразования реквизитов.
         /// </summary>
-        /// <param name="p">Ручной профиль, прошедший проверку.</param>
-        public ServerSpec(Profile p) : this(p.Scheme, p.Host, p.Port, p.Password, p.User) { }
+        /// <param name="profile">Ручной профиль, прошедший проверку.</param>
+        public ServerSpec(Profile profile) : this(profile.Scheme, profile.Host, profile.Port, profile.Password, profile.User) { }
 
         /// <summary>
         /// Проверить протокол, адрес и только поддерживаемые параметры транспорта.

@@ -302,7 +302,7 @@ namespace RelativeProxy
                 if (change.Affected.Length != 0)
                     page.Note("Проверьте замену в группах «" + string.Join("», «", change.Affected) +
                         "». Отсутствующие серверы не заменяются автоматически.", Theme.Amber);
-                if (preview.Items.Any(i => i.Damaged))
+                if (preview.Items.Any(item => item.Damaged))
                     page.Note("В ответе есть повреждённые записи. Прежние серверы будут сохранены.", Theme.Amber);
                 var list = new ListBox
                 {
@@ -314,7 +314,7 @@ namespace RelativeProxy
                         (Countries.Name(item.Country) ?? "Страна неизвестна") + "   ·   " + (item.Reason ?? item.Server.Description));
                 page.Append(list, 250);
                 var details = page.Note("Выберите строку, чтобы прочитать её полностью.");
-                list.SelectedIndexChanged += (s, e) => details.Text = list.SelectedItem?.ToString() ?? "";
+                list.SelectedIndexChanged += (sender, args) => details.Text = list.SelectedItem?.ToString() ?? "";
                 if (preview.Expires.HasValue)
                     page.Note("Срок действия · " + DateTimeOffset.FromUnixTimeSeconds(preview.Expires.Value).LocalDateTime.ToString("g"),
                         preview.Expires <= now ? Theme.Amber : Theme.Soft);

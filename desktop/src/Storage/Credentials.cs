@@ -147,17 +147,17 @@ namespace RelativeProxy
             try
             {
                 var items = new List<ProfileSlot>();
-                for (int i = 0; i < count; i++)
+                for (int index = 0; index < count; index++)
                 {
-                    var p = Marshal.ReadIntPtr(array, i * IntPtr.Size);
-                    var entry = (Native)Marshal.PtrToStructure(p, typeof(Native));
+                    var credentialPointer = Marshal.ReadIntPtr(array, index * IntPtr.Size);
+                    var entry = (Native)Marshal.PtrToStructure(credentialPointer, typeof(Native));
                     if (entry.Type != 1)
                         continue;
                     var slot = ProfileSlot.FromTarget(entry.TargetName, entry.Comment);
                     if (slot != null)
                         items.Add(slot);
                 }
-                return items.OrderBy(x => x.Id).ToArray();
+                return items.OrderBy(slot => slot.Id).ToArray();
             }
             finally { CredFree(array); }
         }
@@ -196,12 +196,12 @@ namespace RelativeProxy
         /// <summary>
         /// Сохранить параметры подключения.
         /// </summary>
-        /// <param name="p">Профиль с данными входа.</param>
+        /// <param name="profile">Профиль с данными входа.</param>
         /// <param name="key">Ключ новой версии реквизитов.</param>
         /// <param name="name">Пользовательское имя профиля.</param>
-        public static void Save(Profile p, string key, string name)
+        public static void Save(Profile profile, string key, string name)
         {
-            byte[] data = p.Encode();
+            byte[] data = profile.Encode();
             GCHandle pin = GCHandle.Alloc(data, GCHandleType.Pinned);
             try
             {

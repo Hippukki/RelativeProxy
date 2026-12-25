@@ -126,8 +126,8 @@ internal partial class Runner
     /// <param name="plan">Активный план демонстрационного сеанса.</param>
     static void CheckExitRecovery(SessionPlan plan)
     {
-        var video = plan.Routes.Single(r => r.Id == "video");
-        var work = plan.Routes.Single(r => r.Id == "work");
+        var video = plan.Routes.Single(route => route.Id == "video");
+        var work = plan.Routes.Single(route => route.Id == "work");
         Check(video.Servers.SequenceEqual(new[] { "a", "b" }) && !video.AllowDirect, "VPN-only selection");
         Check(plan.Estimate("a").Contains("0 ГБ") && plan.Estimate("paid").Contains("около 1 ГБ"), "Cost estimate");
         var latency = new Dictionary<string, int> { ["a"] = 42, ["b"] = 50, ["paid"] = 16 };
@@ -154,7 +154,7 @@ internal partial class Runner
         var pinned = data.Copy();
         pinned.Pools[0].Country = "FI";
         var fi = new SessionPlan(pinned);
-        Check(fi.Routes.Single(r => r.Id == "video").Servers.SequenceEqual(new[] { "b" }), "Country pin");
+        Check(fi.Routes.Single(route => route.Id == "video").Servers.SequenceEqual(new[] { "b" }), "Country pin");
         Check(fi.Choose(fi.Routes[0], new Dictionary<string, int> { ["b"] = 20 }, null,
             null, 0, new Dictionary<string, string> { ["b"] = "SE" }).Selected == "stopped",
             "Measured country differs from subscription label");
@@ -194,14 +194,14 @@ internal partial class Runner
         var moved = data.Copy();
         moved.Groups[3].Items.Add(new RouteMember("service", "twitch"));
         Check(!RuleIndex.Resolve(moved, _ => null), "Cancel duplicate");
-        Check(RuleIndex.Resolve(moved, c => "exception"), "Resolve duplicate explicitly");
+        Check(RuleIndex.Resolve(moved, conflict => "exception"), "Resolve duplicate explicitly");
         var movedPlan = new SessionPlan(moved);
         Check(movedPlan.Index.Match(null, "irc-ws.chat.twitch.tv").Group.Id == "exception" &&
             movedPlan.Index.Match(null, "chatgpt.com").Group.Id == "work", "Move service and chat together");
         var split = data.Copy();
-        split.Groups[1].Items.RemoveAll(i => i.Name == "codex");
+        split.Groups[1].Items.RemoveAll(member => member.Name == "codex");
         split.Groups[0].Items.Add(new RouteMember("service", "codex"));
-        Check(RuleIndex.Resolve(split, c => "work") &&
+        Check(RuleIndex.Resolve(split, conflict => "work") &&
             new SessionPlan(split).Index.Match(null, "chatgpt.com").Group.Id == "work", "Explicit shared host decision");
         var other = data.Copy();
         other.Catalog = other.Catalog.Replace("\"version\": 1", "\"version\": 2")
@@ -263,9 +263,9 @@ internal partial class Runner
         var tracker = new ConnectionTracker();
         long bytes = 0;
         int seen = 0;
-        void Event(ConnectionEvent e, bool reset = false)
+        void Event(ConnectionEvent connectionEvent, bool reset = false)
         {
-            tracker.Receive(new ConnectionEvents { Events = { e }, Reset = reset }, (flow, up, down, first) =>
+            tracker.Receive(new ConnectionEvents { Events = { connectionEvent }, Reset = reset }, (flow, up, down, first) =>
             {
                 Check(flow.Group == "video" && flow.Exit == "b" && flow.Domain == "r1.googlevideo.com" &&
                     flow.Application == "player.exe", "Actual outbound chain, no filesystem paths");
@@ -274,19 +274,19 @@ internal partial class Runner
                     seen++;
             });
         }
-        var c = new Connection
+        var connection = new Connection
         {
             Inbound = "tun-in", Outbound = "out-b", Domain = "r1.googlevideo.com",
             ChainList = { "out-b", "cap-b", "via-video" },
             ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\Player.exe" }
         };
-        Event(new ConnectionEvent { Id = "one", Connection = c });
+        Event(new ConnectionEvent { Id = "one", Connection = connection });
         Event(new ConnectionEvent { Id = "one", Type = ConnectionEventType.Update, UplinkDelta = 2, DownlinkDelta = 5 });
-        c.UplinkTotal = 4;
-        c.DownlinkTotal = 100;
-        Event(new ConnectionEvent { Id = "one", Type = ConnectionEventType.Closed, Connection = c });
-        Event(new ConnectionEvent { Id = "one", Connection = c }, true);
-        Event(new ConnectionEvent { Id = "two", Type = ConnectionEventType.Closed, Connection = c });
+        connection.UplinkTotal = 4;
+        connection.DownlinkTotal = 100;
+        Event(new ConnectionEvent { Id = "one", Type = ConnectionEventType.Closed, Connection = connection });
+        Event(new ConnectionEvent { Id = "one", Connection = connection }, true);
+        Event(new ConnectionEvent { Id = "two", Type = ConnectionEventType.Closed, Connection = connection });
         Check(bytes == 208 && seen == 2, "Final bytes once even after reset and short close");
     }
 }

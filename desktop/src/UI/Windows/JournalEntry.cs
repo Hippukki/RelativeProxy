@@ -135,14 +135,14 @@ namespace RelativeProxy
         static Dictionary<string, string> ParseFields(string[] parts)
         {
             var fields = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (int i = 3; i < parts.Length; i++)
+            for (int fieldIndex = 3; fieldIndex < parts.Length; fieldIndex++)
             {
-                int separator = parts[i].IndexOf('=');
+                int separator = parts[fieldIndex].IndexOf('=');
                 if (separator <= 0)
                     continue;
-                string key = parts[i].Substring(0, separator);
+                string key = parts[fieldIndex].Substring(0, separator);
                 if (!fields.ContainsKey(key))
-                    fields.Add(key, parts[i].Substring(separator + 1));
+                    fields.Add(key, parts[fieldIndex].Substring(separator + 1));
             }
             return fields;
         }

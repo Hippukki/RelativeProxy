@@ -79,7 +79,7 @@ internal partial class Runner
         {
             var result = SubscriptionParser.Parse(content);
             Check(result.Available == 3 && result.Items.Count == 4, "Three compatible profiles and one skip");
-            Check(result.Items.Select(i => i.Country).SequenceEqual(new[] { "DE", "FI", "SE", "FR" }), "Countries");
+            Check(result.Items.Select(item => item.Country).SequenceEqual(new[] { "DE", "FI", "SE", "FR" }), "Countries");
             Check(result.Items[0].Server.Flow == "xtls-rprx-vision" && result.Items[1].Server.Password == "demo+auth:test" &&
                 result.Items[2].Server.ServiceName == "test/grpc", "Credentials, transport and encoding");
             Check(result.Items[3].Reason.Contains("XHTTP") && result.Items[3].Server == null, "XHTTP stays incompatible");

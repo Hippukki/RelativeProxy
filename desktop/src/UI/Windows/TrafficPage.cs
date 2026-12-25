@@ -238,26 +238,26 @@ namespace RelativeProxy
         void Details(string name, TrafficRow[] selected, Func<TrafficRow, string> key)
         {
             Note(name, Theme.Text, 15, true);
-            var known = selected.Where(r => key(r) != null).ToArray();
+            var known = selected.Where(row => key(row) != null).ToArray();
             if (known.Length == 0)
             {
                 Note("Нет данных для разбивки.", Theme.Hint);
                 return;
             }
-            var totals = selected.GroupBy(r => key(r) ?? "Без разбивки").OrderByDescending(g => g.Sum(r => r.Total));
+            var totals = selected.GroupBy(row => key(row) ?? "Без разбивки").OrderByDescending(group => group.Sum(row => row.Total));
             foreach (var group in totals)
-                Note(group.Key + "   ·   " + TrafficDates.Format(group.Sum(r => r.Total)) +
-                    "    ↓ " + TrafficDates.Format(group.Sum(r => r.Down)) + "    ↑ " + TrafficDates.Format(group.Sum(r => r.Up)));
+                Note(group.Key + "   ·   " + TrafficDates.Format(group.Sum(row => row.Total)) +
+                    "    ↓ " + TrafficDates.Format(group.Sum(row => row.Down)) + "    ↑ " + TrafficDates.Format(group.Sum(row => row.Up)));
         }
 
         /// <summary>
         /// Определить параметры локального пакета и объяснить последствия всем зависимым группам.
         /// </summary>
-        /// <param name="c">Профиль для настройки пакета.</param>
+        /// <param name="connection">Профиль для настройки пакета.</param>
         /// <param name="current">Прежнее ограничение профиля при наличии.</param>
-        void EditLimit(ConnectionRecord c, TrafficLimit current)
+        void EditLimit(ConnectionRecord connection, TrafficLimit current)
         {
-            using (var form = new EditorWindow("Лимит · " + c.Name, "Проверить и сохранить", 658))
+            using (var form = new EditorWindow("Лимит · " + connection.Name, "Проверить и сохранить", 658))
             {
                 var body = form.Body;
                 var number = body.Input("Объём пакета в ГБ · 1 ГБ = 1 000 000 000 байт",
@@ -266,18 +266,18 @@ namespace RelativeProxy
                 var percent = body.Input("Предупредить при расходе, %", (current?.Warn ?? 80).ToString(), 3);
                 var stop = body.Check("Остановить все передачи профиля при 100%", current?.Stop ?? true);
                 var remove = current == null ? null : body.Check("Удалить ограничение, оставить статистику", false);
-                var groups = ConnectionActions.Affected(data, new[] { c.Id }).Select(g => g.Name).ToArray();
+                var groups = ConnectionActions.Affected(data, new[] { connection.Id }).Select(group => group.Name).ToArray();
                 if (groups.Length > 0)
                     body.Note("Затронуты группы · " + string.Join(", ", groups));
                 body.Note("Остановка происходит при обнаружении порога. Байты в передаче и задержка измерения могут привести к небольшому превышению.", Theme.Amber);
                 form.Submit = () =>
                 {
                     var next = data.Copy();
-                    next.Limits.RemoveAll(l => l.Profile == c.Id);
+                    next.Limits.RemoveAll(limit => limit.Profile == connection.Id);
                     string effect = "Лимит будет снят. История сохранится.";
                     if (remove?.Checked != true)
                     {
-                        var limit = TrafficLimit.FromInput(c.Id, number.Text, start.Text, percent.Text, stop.Checked);
+                        var limit = TrafficLimit.FromInput(connection.Id, number.Text, start.Text, percent.Text, stop.Checked);
                         var seed = TrafficStorage.Archive.Seed(new[] { limit }, DateTime.Today).Single();
                         effect = Summary(limit, seed) + ". " + (limit.Stop ?
                             "При исчерпании остановятся все передачи этого профиля." : "Только предупреждение. Прокси продолжит работу.");

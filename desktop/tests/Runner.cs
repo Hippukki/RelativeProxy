@@ -126,17 +126,17 @@ internal partial class Runner
     /// </summary>
     static void CheckRecoveryTiming()
     {
-        var c = new ConnectionHealth();
-        Check(c.NextMs == 0 && c.Code == null, "No online state on creation");
-        Check(c.Record(RouteResult.WaitingForRoutes, 200) && c.Code == "STARTING" && c.NextMs == 700, "Wait for Windows");
-        Check(!c.Record(RouteResult.WaitingForRoutes, 700), "No repeated message");
-        Check(c.Record(RouteResult.Dns, 1400) && c.Code == "STARTING" && c.NextMs == 2400, "First DNS delay");
-        Check(c.Record(RouteResult.Tcp, 3000) && c.Code == "STARTING" && c.NextMs == 5000, "Second delay");
-        Check(c.Record(RouteResult.Ready, 10000) && c.Code == "ONLINE" && c.NextMs == 70000, "Recovery on startup");
-        Check(c.Message.Contains("RelativeProxy") && c.Message.Contains("1.1.1.1"), "Show confirmed probe route");
-        Check(!c.Record(RouteResult.Ready, 70000) && c.NextMs == 130000, "No duplicate online banner");
-        Check(c.Record(RouteResult.Dns, 130000) && c.Code == "DEGRADED" && c.NextMs == 145000, "Post-connect alert");
-        Check(c.Record(RouteResult.Ready, 145000) && c.Code == "ONLINE", "Post-connect recovery");
+        var health = new ConnectionHealth();
+        Check(health.NextMs == 0 && health.Code == null, "No online state on creation");
+        Check(health.Record(RouteResult.WaitingForRoutes, 200) && health.Code == "STARTING" && health.NextMs == 700, "Wait for Windows");
+        Check(!health.Record(RouteResult.WaitingForRoutes, 700), "No repeated message");
+        Check(health.Record(RouteResult.Dns, 1400) && health.Code == "STARTING" && health.NextMs == 2400, "First DNS delay");
+        Check(health.Record(RouteResult.Tcp, 3000) && health.Code == "STARTING" && health.NextMs == 5000, "Second delay");
+        Check(health.Record(RouteResult.Ready, 10000) && health.Code == "ONLINE" && health.NextMs == 70000, "Recovery on startup");
+        Check(health.Message.Contains("RelativeProxy") && health.Message.Contains("1.1.1.1"), "Show confirmed probe route");
+        Check(!health.Record(RouteResult.Ready, 70000) && health.NextMs == 130000, "No duplicate online banner");
+        Check(health.Record(RouteResult.Dns, 130000) && health.Code == "DEGRADED" && health.NextMs == 145000, "Post-connect alert");
+        Check(health.Record(RouteResult.Ready, 145000) && health.Code == "ONLINE", "Post-connect recovery");
         foreach (var error in new[] { RouteResult.WaitingForRoutes, RouteResult.Dns, RouteResult.Tcp, RouteResult.Tls })
         {
             var pending = new ConnectionHealth();
@@ -265,8 +265,8 @@ internal partial class Runner
             long cursor = 0;
             log.Add(EventId.AppStart);
             log.Entries(ref cursor);
-            for (int i = 0; i < 318; i++)
-                log.Add(new Diagnostic(EventId.TcpFailed, 0, i, 15000));
+            for (int elapsed = 0; elapsed < 318; elapsed++)
+                log.Add(new Diagnostic(EventId.TcpFailed, 0, elapsed, 15000));
             var entries = log.Entries();
             Check(entries.Length == 300 && entries.First().Contains("ms=18 "), "Last 300 only");
             Check(log.Entries(ref cursor).SequenceEqual(entries), "Paused reader catches up after history rolls over");
@@ -277,7 +277,7 @@ internal partial class Runner
             Check(File.ReadLines(export).Last() == entries.Last(), "Export includes the latest event after rotation");
         }
         var files = Directory.GetFiles(dir, "relative-proxy.*");
-        Check(files.Length == 2 && files.All(f => new FileInfo(f).Length <= 600), "Rolling files bounded");
+        Check(files.Length == 2 && files.All(file => new FileInfo(file).Length <= 600), "Rolling files bounded");
         Check(File.ReadAllText(target).Contains("ms=317 "), "Latest event in current file");
     }
 
@@ -335,11 +335,11 @@ internal partial class Runner
     {
         using (var doc = JsonDocument.Parse(result.Packet))
         {
-            var j = doc.RootElement;
-            Check(j.GetProperty("accuracy").GetInt32() == 20000, "GeoJS km converted to metres");
-            Check(j.GetProperty("longitude").GetDouble() == 4.895 && j.GetProperty("latitude").GetDouble() == 52.37,
+            var root = doc.RootElement;
+            Check(root.GetProperty("accuracy").GetInt32() == 20000, "GeoJS km converted to metres");
+            Check(root.GetProperty("longitude").GetDouble() == 4.895 && root.GetProperty("latitude").GetDouble() == 52.37,
                 "Decimal coordinates");
-            Check(j.GetProperty("state").GetString() == "ready" && j.EnumerateObject().Count() == 6 &&
+            Check(root.GetProperty("state").GetString() == "ready" && root.EnumerateObject().Count() == 6 &&
                 !result.Packet.Contains("ignored") && !result.Packet.Contains("203.0."), "Only six region fields, no address");
         }
         Check(SampleRegion(SampleJson.Replace("113.42", "113.43")) == RegionData.Mismatch, "IP mismatch");
@@ -400,7 +400,7 @@ internal partial class Runner
             {
                 RegionWire.Read(new MemoryStream(bytes));
             }
-            catch (Exception e) when (e is IOException || e is InvalidDataException || e is DecoderFallbackException)
+            catch (Exception error) when (error is IOException || error is InvalidDataException || error is DecoderFallbackException)
             {
                 refused = true;
             }
@@ -475,7 +475,7 @@ internal partial class Runner
         Check(ExitLookup.ThroughTunnel(0, _ => 0, fetch, cancel) == null, "Zero LUID");
         Check(ExitLookup.ThroughTunnel(4, _ => 3, fetch, cancel) == null && calls == 0, "No trace before routes");
         Check(ExitLookup.ThroughTunnel(4, _ => calls == 0 ? 4UL : 5UL, fetch, cancel) == null && calls == 1, "Route changed");
-        Check(ExitLookup.ThroughTunnel(4, a => a == "1.1.1.1" ? 4UL : 3UL, fetch, cancel) == sample, "Route matched");
+        Check(ExitLookup.ThroughTunnel(4, address => address == "1.1.1.1" ? 4UL : 3UL, fetch, cancel) == sample, "Route matched");
         bool cancelled = false;
         try
         {
@@ -655,11 +655,11 @@ internal partial class Runner
         {
             Check(Rejected(() => Sample(host: bad)), "Host " + bad);
         }
-        foreach (var f in new Action[]{()=>Sample("socks"),()=>Sample(port:"0"),()=>Sample(port:"65536"),
+        foreach (var attempt in new Action[]{()=>Sample("socks"),()=>Sample(port:"0"),()=>Sample(port:"65536"),
             ()=>Sample(port:"1.2"),()=>Sample(user:"a:b"),()=>Sample(password:""),()=>Sample(user:""),
             ()=>Sample(password:"a\rb"),()=>Sample(password:"a\0b")})
         {
-            Check(Rejected(f), "invalid profile");
+            Check(Rejected(attempt), "invalid profile");
         }
         Check(Sample(host: "[2001:db8::1]").Host == "2001:db8::1", "IPv6");
         Check(Sample(host: "PROxy.TeST").Host == "proxy.test", "DNS canonical");
@@ -679,28 +679,28 @@ internal partial class Runner
         var pw = "пример @ \" \\ 🚀 :  ";
         foreach (string scheme in new[] { "http", "https" })
         {
-            var p = Sample(scheme, password: pw);
-            var copy = Profile.Decode(p.Encode());
-            Check(p.User == copy.User && pw == copy.Password && p.Address == copy.Address, "Credential serialization");
-            using (var doc = JsonDocument.Parse(TunnelConfig.Build(p, IPAddress.Parse("192.0.2.35"))))
+            var profile = Sample(scheme, password: pw);
+            var copy = Profile.Decode(profile.Encode());
+            Check(profile.User == copy.User && pw == copy.Password && profile.Address == copy.Address, "Credential serialization");
+            using (var doc = JsonDocument.Parse(TunnelConfig.Build(profile, IPAddress.Parse("192.0.2.35"))))
             {
-                var j = doc.RootElement;
-                var inbound = j.GetProperty("inbounds")[0];
-                var outbound = j.GetProperty("outbounds")[0];
-                var rules = j.GetProperty("route").GetProperty("rules");
-                var dns = j.GetProperty("dns").GetProperty("servers")[0];
-                Check(j.GetProperty("outbounds").GetArrayLength() == 1 && outbound.GetProperty("type").GetString() == "http",
+                var root = doc.RootElement;
+                var inbound = root.GetProperty("inbounds")[0];
+                var outbound = root.GetProperty("outbounds")[0];
+                var rules = root.GetProperty("route").GetProperty("rules");
+                var dns = root.GetProperty("dns").GetProperty("servers")[0];
+                Check(root.GetProperty("outbounds").GetArrayLength() == 1 && outbound.GetProperty("type").GetString() == "http",
                     "No direct outbound");
                 Check(outbound.GetProperty("server").GetString() == "192.0.2.35", "Pinned IP");
                 Check(outbound.GetProperty("password").GetString() == pw && outbound.GetProperty("username").GetString() == "demo", "Escaping");
                 Check(outbound.TryGetProperty("tls", out var tls) == (scheme == "https"), "TLS policy");
                 if (scheme == "https")
-                    Check(tls.GetProperty("server_name").GetString() == p.Host && !tls.TryGetProperty("insecure", out _),
+                    Check(tls.GetProperty("server_name").GetString() == profile.Host && !tls.TryGetProperty("insecure", out _),
                         "Verify server");
                 Check(inbound.GetProperty("strict_route").GetBoolean() && inbound.GetProperty("auto_route").GetBoolean(),
                     "Strict route");
                 Check(inbound.GetProperty("address").GetArrayLength() == 2, "Dual stack");
-                Check(j.GetProperty("log").GetProperty("level").GetString() == "info", "No debug logging");
+                Check(root.GetProperty("log").GetProperty("level").GetString() == "info", "No debug logging");
                 Check(dns.GetProperty("type").GetString() == "https" && dns.GetProperty("detour").GetString() == "upstream",
                     "DoH via proxy");
                 Check(rules[0].GetProperty("action").GetString() == "hijack-dns" && rules[0].GetProperty("port").GetInt32() == 53,
@@ -708,13 +708,13 @@ internal partial class Runner
                 Check(rules[1].GetProperty("action").GetString() == "reject" && rules[1].GetProperty("network")[0].GetString() == "udp",
                     "UDP rejected");
                 Check(rules[1].GetProperty("no_drop").GetBoolean(), "Reject UDP even in a burst");
-                Check(j.GetProperty("dns").GetProperty("rules").EnumerateArray().All(rule =>
+                Check(root.GetProperty("dns").GetProperty("rules").EnumerateArray().All(rule =>
                     rule.GetProperty("inbound").GetString() == "tun-in" &&
                     rule.GetProperty("query_type").EnumerateArray().Select(value => value.GetString())
                         .SequenceEqual(new[] { "A", "AAAA" }) &&
                     !rule.TryGetProperty("domain_suffix", out _) && !rule.TryGetProperty("domain", out _)),
                     "Unscoped DNS rules are address-only and contain no built-in sites");
-                Check(j.GetProperty("route").GetProperty("final").GetString() == "upstream", "No fallback");
+                Check(root.GetProperty("route").GetProperty("final").GetString() == "upstream", "No fallback");
             }
         }
     }
@@ -728,20 +728,20 @@ internal partial class Runner
         {
             var ip = IPAddress.Parse(addr);
             var rules = Guard.Policy(ip, 3128);
-            Check(rules.Count(r => !r.Allow) == 2, "Two block rules");
-            Check(new[] { Guard.Layer4, Guard.Layer6 }.All(layer => rules.Any(r => !r.Allow && r.Layer == layer && r.Conditions.Length == 0)),
+            Check(rules.Count(rule => !rule.Allow) == 2, "Two block rules");
+            Check(new[] { Guard.Layer4, Guard.Layer6 }.All(layer => rules.Any(rule => !rule.Allow && rule.Layer == layer && rule.Conditions.Length == 0)),
                 "dual stack default deny");
-            Check(rules.Where(r => r.Allow).All(r => r.Conditions.Length > 0), "No broad permit");
-            var remote = rules.Single(r => r.Conditions.Any(c => c.Field == Guard.Peer));
-            Check(remote.Conditions.Single(c => c.Field == Guard.Protocol).Val.Bits == 6, "Proxy TCP only");
-            Check(remote.Conditions.Single(c => c.Field == Guard.RemotePort).Val.Bits == 3128, "Proxy port");
+            Check(rules.Where(rule => rule.Allow).All(rule => rule.Conditions.Length > 0), "No broad permit");
+            var remote = rules.Single(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer));
+            Check(remote.Conditions.Single(condition => condition.Field == Guard.Protocol).Val.Bits == 6, "Proxy TCP only");
+            Check(remote.Conditions.Single(condition => condition.Field == Guard.RemotePort).Val.Bits == 3128, "Proxy port");
             Check(ip.GetAddressBytes().Length == 4 ? remote.Conditions[0].Val.Bits == 0xc0000223 :
                 remote.Indirect.SequenceEqual(ip.GetAddressBytes()), "Proxy address encoding");
-            Check(rules.All(r => !r.Conditions.Any(c => c.Field == Guard.RemotePort && c.Val.Bits == 53)), "No direct DNS rule");
+            Check(rules.All(rule => !rule.Conditions.Any(condition => condition.Field == Guard.RemotePort && condition.Val.Bits == 53)), "No direct DNS rule");
             var tunnel = Guard.TunnelRules(0x100000123UL);
-            Check(tunnel.Length == 2 && tunnel.All(t => t.Conditions.Single().Field == Guard.LocalInterface &&
-                BitConverter.ToUInt64(t.Indirect, 0) == 0x100000123UL), "Permit tunnel LUID only");
-            Check(rules.Concat(tunnel).Select(r => r.Number).OrderBy(n => n).SequenceEqual(Enumerable.Range(1, 12)),
+            Check(tunnel.Length == 2 && tunnel.All(tunnelRule => tunnelRule.Conditions.Single().Field == Guard.LocalInterface &&
+                BitConverter.ToUInt64(tunnelRule.Indirect, 0) == 0x100000123UL), "Permit tunnel LUID only");
+            Check(rules.Concat(tunnel).Select(rule => rule.Number).OrderBy(number => number).SequenceEqual(Enumerable.Range(1, 12)),
                 "Recovery covers all filter IDs");
         }
     }

@@ -212,11 +212,11 @@ namespace RelativeProxy
         {
             int outer = glyph == Glyph.Expand ? 3 : 9;
             int inner = 12 - outer;
-            foreach (int x in new[] { outer, 24 - outer })
-                foreach (int y in new[] { outer, 24 - outer })
+            foreach (int cornerX in new[] { outer, 24 - outer })
+                foreach (int cornerY in new[] { outer, 24 - outer })
                 {
-                    Line(x, y, x < 12 ? inner : 24 - inner, y);
-                    Line(x, y, x, y < 12 ? inner : 24 - inner);
+                    Line(cornerX, cornerY, cornerX < 12 ? inner : 24 - inner, cornerY);
+                    Line(cornerX, cornerY, cornerX, cornerY < 12 ? inner : 24 - inner);
                 }
         }
 
