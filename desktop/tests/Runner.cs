@@ -485,6 +485,11 @@ internal partial class Runner
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--probe-config")
+        {
+            Console.OpenStandardOutput().Write(TunnelConfig.Test(DemoServers()["b"], new EnginePorts()));
+            return 0;
+        }
         if (args.Length == 1 && args[0] == "--settings-v2")
         {
             var demo = ClientSettings.Migrate(new[] { new ProfileSlot(3, "Рабочий") },
@@ -562,6 +567,7 @@ internal partial class Runner
         CheckRouting();
         CheckManaged();
         CheckSettings();
+        CheckSubscriptions();
         CheckRouteEditor();
         CheckRegion();
         CheckReadings();

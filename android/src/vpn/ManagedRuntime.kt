@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+package app.relativeproxy
+
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+
+/**
+ * Последовательное применение результатов независимых сетевых проверок одного VPN.
+ *
+ * @property plan Состав активных назначений.
+ * @property probe Параметры локального входа текущего запуска.
+ * @property control Канал переключения серверов.
+ */
+internal class ManagedRuntime(
+    private val plan: SessionPlan,
+    private val probe: ProbePort,
+    private val control: EngineControl,
+) : AutoCloseable {
+    /** Фоновые измерения с ограниченной параллельностью. */
+    private val executor = Executors.newFixedThreadPool(4)
+
+    /** Результаты текущей сети, независимые от порядка ответов. */
+    private val readings = mutableMapOf<String, ExitReading>()
+
+    /** Только подтверждённые смены направлений. */
+    private val selected = mutableMapOf<String, String>()
+
+    /** Момент следующей проверки каждого выхода в секундах Unix. */
+    private val due = mutableMapOf<String, Long>()
+
+    /** Незавершённые проверки, отменяемые при смене сети. */
+    private val jobs = mutableMapOf<String, Future<ExitReading>>()
+
+    /** Выходы, доступные с учётом срока подписки и лимита. */
+    private val allowed = mutableSetOf<String>()
+
+    /** Серверы и при необходимости обычная сеть. */
+    private val outputs =
+        plan.servers.keys.toList() +
+            if (plan.routes.any { it.allowDirect }) listOf(ExitRoute.DIRECT) else emptyList()
+
+    /** Сбросить результаты прежнего интерфейса при сохранении выбора пользователя. */
+    fun resetNetwork() {
+        jobs.values.forEach { it.cancel(true) }
+        jobs.clear()
+        due.clear()
+        readings.clear()
+    }
+
+    /** Проверить состояние выходов и опубликовать только фактический выбор ядра. */
+    fun tick(): Status {
+        val now = System.currentTimeMillis() / 1000
+        for (id in outputs) {
+            val open = id == ExitRoute.DIRECT || !plan.expired(id, now)
+            if (open != (id in allowed)) {
+                if (id != ExitRoute.DIRECT)
+                    control.select("cap-$id", if (open) "out-$id" else ExitRoute.BLOCK)
+                if (open) allowed.add(id) else allowed.remove(id)
+                readings.remove(id)
+            }
+            val job = jobs[id]
+            if (job != null && job.isDone) {
+                jobs.remove(id)
+                val result = job.get()
+                if (open) {
+                    readings[id] = result
+                    due[id] = now + if (result.available) 45 else 10
+                }
+            }
+        }
+        for (r in plan.routes) {
+            val chosen =
+                if (r.directOnly) ExitRoute.DIRECT
+                else r.servers.firstOrNull { readings[it]?.available == true } ?: ExitRoute.BLOCK
+            if (selected[r.id] != chosen) {
+                val target =
+                    if (chosen == ExitRoute.DIRECT || chosen == ExitRoute.BLOCK) chosen
+                    else "cap-$chosen"
+                control.select(r.tag, target)
+                selected[r.id] = chosen
+            }
+        }
+        outputs
+            .filter { it in allowed && it !in jobs && (due[it] ?: 0) <= now }
+            .sortedBy { due[it] ?: 0 }
+            .take(4 - jobs.size)
+            .forEach { id ->
+                jobs[id] =
+                    executor.submit<ExitReading> {
+                        ExitReading.measure(probe, if (id == ExitRoute.DIRECT) id else "cap-$id")
+                    }
+            }
+        val waiting = allowed.any { it !in readings }
+        val failed = selected.values.any { readings[it]?.available != true }
+        val current = readings[plan.settings.activeId]
+        val title =
+            when {
+                !failed -> "Подключено"
+                waiting -> "Проверка выходов…"
+                else -> "Часть маршрутов недоступна"
+            }
+        return Status(
+            true,
+            title,
+            current?.ip ?: "—",
+            current?.country,
+            if (current?.available == true) "${current.milliseconds} мс" else "—",
+            if (failed && !waiting)
+                "Недоступные подключения остановлены. Повторим проверку автоматически."
+            else "",
+            selected.toMap(),
+            readings.toMap(),
+        )
+    }
+
+    /** Прервать оставшиеся измерения перед закрытием службы. */
+    override fun close() {
+        resetNetwork()
+        executor.shutdownNow()
+    }
+}

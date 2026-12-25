@@ -166,7 +166,7 @@ namespace RelativeProxy
                 !Regex.IsMatch(PublicKey ?? "", @"\A[A-Za-z0-9_-]{43}\z") ||
                 !Regex.IsMatch(ShortId ?? "", @"\A(?:[0-9a-fA-F]{2}){0,8}\z") ||
                 !ValidText(Fingerprint, 40) ||
-                !Regex.IsMatch(Fingerprint, @"\A[a-z0-9_]+\z") ||
+                !Regex.IsMatch(Fingerprint, @"\A(?:chrome|firefox|edge|safari|360|qq|ios|android|random|randomized)\z") ||
                 (!string.IsNullOrEmpty(Flow) && (Scheme != "vless-tcp" || Flow != "xtls-rprx-vision")) ||
                 (Scheme == "vless-grpc" && !ValidText(ServiceName, 512)))
                 throw new InvalidDataException("REALITY");

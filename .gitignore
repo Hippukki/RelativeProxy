@@ -10,6 +10,7 @@ desktop/RelativeProxy.exe.config
 desktop/Google.Protobuf.dll
 desktop/Grpc.*.dll
 desktop/Microsoft.*.dll
+desktop/Newtonsoft.Json.dll
 desktop/System.*.dll
 desktop/bridge/RelativeProxy.RegionHost.exe
 desktop/bridge/RelativeProxy.RegionHost.exe.config

@@ -46,6 +46,24 @@ class Main : Activity() {
     internal val plan
         get() = data.effectiveRules
 
+    /** Последние ручные измерения на экране подключений. */
+    internal val connectionChecks = mutableMapOf<String, ExitReading>()
+
+    /** Текст поиска, сохраняемый при изменении избранного. */
+    internal var connectionSearch = ""
+
+    /** Показать только избранные серверы. */
+    internal var onlyFavorites = false
+
+    /** Страница списка подключений с нумерацией от нуля. */
+    internal var connectionPage = 0
+
+    /** Признак выполняющегося запроса поставщику. */
+    internal var refreshing = false
+
+    /** Следующая проверка расписания в секундах Unix. */
+    private var nextRefresh = 0L
+
     /** Текущий раздел. */
     private var page = HOME_PAGE
 
@@ -81,6 +99,21 @@ class Main : Activity() {
             /** Обновить изменившиеся показатели и назначить следующий опрос. */
             override fun run() {
                 val status = Tunnel.state
+                val now = System.currentTimeMillis() / 1000
+                if (
+                    !refreshing &&
+                        !status.running &&
+                        !vaultUnavailable &&
+                        hasWindowFocus() &&
+                        now >= nextRefresh
+                ) {
+                    val due = data.subscriptions.find { SubscriptionClient.due(it, now) }
+                    nextRefresh = now + if (due == null) 60 else 5
+                    if (due != null) {
+                        refreshing = true
+                        checkSubscription(due, true)
+                    }
+                }
                 if (last != status) {
                     last = status
                     render()
@@ -271,7 +304,7 @@ class Main : Activity() {
                 dp(48),
             )
             header.add(
-                label(if (page == PROFILES_PAGE) "Профили" else "Маршруты", 23, Text, true),
+                label(if (page == PROFILES_PAGE) "Подключения" else "Маршруты", 23, Text, true),
                 0,
                 left = 14,
                 weight = 1f,
@@ -409,11 +442,21 @@ class Main : Activity() {
 
     /** Показать параметры подключения и запросить разрешения. */
     internal fun beginConnection() {
-        val profile = data.activeProfile ?: return
-        val unresolved = plan.unresolvedCount
+        val profile = data.current ?: return
+        val unresolved = data.groups.sumOf { g -> g.items.count { it.kind == "windows" } }
+        if (
+            data.subscriptions
+                .find { it.id == profile.source }
+                ?.expired(System.currentTimeMillis() / 1000) == true
+        ) {
+            say("Подписка истекла. Обновите её или выберите другое подключение.")
+            return
+        }
         val text =
-            "Android создаст локальный VPN. TCP-соединения пойдут по заданным маршрутам. На маршруте через прокси UDP заблокирован. Для проверки IP и системного DNS приложение обращается к Cloudflare через прокси." +
-                (if (profile.scheme == "http")
+            "Android создаст локальный VPN. Используется " +
+                profile.server.description +
+                ". Для проверки выходов и DNS применяется Cloudflare. HTTP-прокси передают только TCP." +
+                (if (profile.server.scheme == "http")
                     "\n\nHTTP передаёт логин и пароль прокси без шифрования."
                 else "") +
                 (if (unresolved > 0)

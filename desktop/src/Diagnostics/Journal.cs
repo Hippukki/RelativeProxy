@@ -150,7 +150,8 @@ namespace RelativeProxy
                 return;
             lock (recent)
             {
-                bool connecting = item.Id == EventId.StartHttp || item.Id == EventId.StartHttps;
+                bool connecting = item.Id == EventId.StartHttp || item.Id == EventId.StartHttps ||
+                    item.Id == EventId.StartManaged;
                 if (connecting)
                 {
                     session = NewSession();

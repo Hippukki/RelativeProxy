@@ -17,6 +17,11 @@ namespace RelativeProxy
         readonly ProfileSlot[] slots;
 
         /// <summary>
+        /// Исходная запись при редактировании без замены её идентификатора.
+        /// </summary>
+        readonly ProfileSlot original;
+
+        /// <summary>
         /// Поле названия.
         /// </summary>
         readonly TextBox name;
@@ -66,19 +71,23 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="entries">Существующие записи.</param>
         /// <param name="draft">Начальные параметры из главного окна.</param>
-        public NewProfileWindow(ProfileSlot[] entries, Profile draft) : base(574, 488)
+        /// <param name="edit">Редактируемая ячейка либо отсутствие для нового профиля.</param>
+        public NewProfileWindow(ProfileSlot[] entries, Profile draft, ProfileSlot edit = null) : base(574, 488)
         {
             slots = entries;
-            Text = "Новый профиль";
+            original = edit;
+            Text = edit == null ? "Новый профиль" : "Изменить профиль";
             StartPosition = FormStartPosition.CenterParent;
             CancelButton = ButtonAt("", 518, 13, 38, 38, Close, Surface.Close, Glyph.Close);
             name = Field("Название", "Например, Работа", 28, 100, 518, 28, Glyph.Edit);
+            name.Text = edit?.Name ?? "";
             http = ButtonAt("HTTP", 286, 156, 111, 38, () => Scheme(false), Surface.Choice);
             https = ButtonAt("HTTPS", 400, 156, 146, 38, () => Scheme(true), Surface.ChoiceOn, Glyph.Lock);
             Scheme(draft?.Scheme != "http");
             host = Field("Адрес сервера", "proxy.example.com", 28, 231, 369, 253, Glyph.Server);
             port = Field("Порт", "8080", 410, 231, 136, 5, Glyph.Port);
             user = Field("Логин", "Имя пользователя", 28, 311, 252, 256, Glyph.User);
+            user.UseSystemPasswordChar = true;
             pass = Field("Пароль", "Пароль прокси", 294, 311, 252, 768, Glyph.Key, true);
             if (draft != null)
             {
@@ -88,7 +97,7 @@ namespace RelativeProxy
                 pass.Text = draft.Password;
             }
             ButtonAt("Отмена", 28, 408, 180, 51, Close, Surface.Secondary);
-            ButtonAt("Сохранить и выбрать", 220, 408, 326, 51, Save, Surface.Main, Glyph.Done, 15);
+            AcceptButton = ButtonAt(edit == null ? "Сохранить и выбрать" : "Сохранить", 220, 408, 326, 51, Save, Surface.Main, Glyph.Done, 15);
             ActiveControl = name;
             Deactivate += (sender, e) => ((ServerField)pass.Parent).Reveal(false);
         }
@@ -128,9 +137,9 @@ namespace RelativeProxy
         {
             try
             {
-                var entry = ProfileSlot.Create(slots, name.Text);
+                var entry = ProfileSlot.Create(slots, name.Text, original?.Id ?? 0);
                 var profile = new Profile(tls ? "https" : "http", host.Text, port.Text.Trim(), user.Text, pass.Text);
-                UserSettings.Save(profile, entry);
+                UserSettings.Save(profile, entry, select: original == null);
                 CreatedSlot = entry;
                 pass.Clear();
                 DialogResult = DialogResult.OK;

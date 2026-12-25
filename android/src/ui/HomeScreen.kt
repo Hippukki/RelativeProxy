@@ -20,7 +20,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
     with(body) {
         var counter: TextView? = null
         val status = Tunnel.state
-        val profile = data.activeProfile
+        val profile = data.current
         val hero = add(FrameLayout(this@renderHome), top = 17)
         hero.addView(Orbit(this@renderHome), FrameLayout.LayoutParams(Full, Full))
         val box = column()
@@ -30,7 +30,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
         box.add(label(status.title, 25, Text, true), top = 7)
         box.add(
             label(
-                if (status.running) "Выход через прокси"
+                if (status.running) if (data.single) "Одно подключение" else "По правилам"
                 else if (profile == null) "Добавьте профиль\nили сканируйте QR-код."
                 else "Обычное подключение\nк интернету",
                 14,
@@ -68,30 +68,53 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
         if (profile != null) {
             item(
                 profile.name,
-                profile.scheme.uppercase() + "   ·   " + profile.host + ":" + profile.port,
+                profile.server.description +
+                    "   ·   " +
+                    if (data.single) "Одно подключение" else "По правилам",
                 true,
             ) {
                 navigate(PROFILES_PAGE)
             }
             add(
                 button(if (status.running) "Отключить" else "Подключить", true) {
-                    if (status.running) Tunnel.toggle(this@renderHome) else beginConnection()
+                    if (status.running)
+                        confirm(
+                            "Отключить VPN?",
+                            "Все маршруты остановятся. Без системной блокировки приложения вернутся к обычной сети.",
+                            "Отключить",
+                        ) {
+                            Tunnel.toggle(this@renderHome)
+                        }
+                    else beginConnection()
                 },
                 top = 14,
             )
             section("Управление")
-            item("Профили", "Сохранено  ·  " + data.profiles.size) { navigate(PROFILES_PAGE) }
+            item("Подключения", "Сохранено  ·  " + data.connections.size) {
+                navigate(PROFILES_PAGE)
+            }
         } else {
             section("Первое подключение")
-            add(button("Сканировать QR", true) { scan() }, top = 12)
-            add(button("Добавить вручную") { editProfile(-1) }, top = 10)
+            add(
+                button(
+                    if (data.connections.isEmpty()) "Добавить подключение"
+                    else "Выбрать подключение",
+                    true,
+                ) {
+                    if (data.connections.isEmpty()) addConnection() else navigate(PROFILES_PAGE)
+                },
+                top = 12,
+            )
+            add(button("Сканировать QR") { scan() }, top = 10)
+            if (data.subscriptions.isNotEmpty())
+                item("Подписки", "Открыть список") { navigate(PROFILES_PAGE) }
         }
-        val unresolved = plan.unresolvedCount
+        val unresolved = data.groups.sumOf { g -> g.items.count { it.kind == "windows" } }
         item(
             "Маршруты",
-            (if (plan.defaultProxy) "Через прокси" else "Напрямую") +
+            (if (data.rest.target == "active") "Через активный профиль" else "Напрямую") +
                 " по умолчанию  ·  " +
-                plan.items.size +
+                data.groups.sumOf { it.items.size } +
                 if (unresolved > 0) "\nБез приложения  ·  " + unresolved else "",
         ) {
             navigate(ROUTES_PAGE)

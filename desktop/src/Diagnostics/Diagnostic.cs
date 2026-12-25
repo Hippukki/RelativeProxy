@@ -173,6 +173,8 @@ namespace RelativeProxy
                     case EventId.TestOk:
                     case EventId.StartHttp:
                     case EventId.StartHttps:
+                    case EventId.StartManaged:
+                    case EventId.SubscriptionUpdated:
                     case EventId.UserDisconnect:
                     case EventId.ElevationCancelled:
                     case EventId.WorkerConnected:
@@ -197,6 +199,7 @@ namespace RelativeProxy
                     case EventId.InvalidProfile:
                     case EventId.AlreadyRunning:
                     case EventId.SettingsUnavailable:
+                    case EventId.SubscriptionFailed:
                         return "WARNING";
                     default:
                         return "ERROR";

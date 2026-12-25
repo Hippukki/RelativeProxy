@@ -3,6 +3,7 @@
 
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace RelativeProxy
@@ -28,6 +29,11 @@ namespace RelativeProxy
         {
             if (isBusy)
                 return;
+            if (Managed)
+            {
+                ShowProfiles();
+                return;
+            }
             try
             {
                 var profile = ReadInput();
@@ -157,6 +163,11 @@ namespace RelativeProxy
                 return;
             if (session != null)
             {
+                if (!exitRequested && !Prompt.Ask(this, "Отключить все маршруты?",
+                    "Туннель и блокировка будут сняты. Приложения смогут использовать обычную сеть Windows.", "Отключить"))
+                    return;
+                if (session == null)
+                    return;
                 RequestDisconnect();
                 return;
             }
@@ -174,6 +185,21 @@ namespace RelativeProxy
                 return;
             }
             ShowWindow();
+            if (Managed)
+            {
+                var snapshot = settings.Copy();
+                if (snapshot.Single && snapshot.Active == null)
+                {
+                    Warn("Выберите доступный сервер в «Подключениях».");
+                    return;
+                }
+                var active = new SessionPlan(snapshot);
+                if (active.Servers.Values.Any(s => s.Scheme == "http") && !Prompt.Ask(this, "HTTP без шифрования",
+                    "До выбранного HTTP-прокси логин и пароль передаются без шифрования.", "Подключить"))
+                    return;
+                await StartSession(null, snapshot);
+                return;
+            }
             Profile profile;
             try
             {
@@ -208,14 +234,18 @@ namespace RelativeProxy
         /// Запустить сетевой процесс и обработать завершение подключения.
         /// </summary>
         /// <param name="profile">Профиль прокси.</param>
+        /// <param name="snapshot">Снимок группы подключений или отсутствие для ручного HTTP-профиля.</param>
         /// <returns>Задача на весь срок работы сеанса.</returns>
-        async Task StartSession(Profile profile)
+        async Task StartSession(Profile profile, ClientSettings snapshot = null)
         {
             isBusy = true;
             isDisconnecting = false;
             connection.BeginSession();
-            saveLoginOnSuccess = !usingSavedLogin && remember.Checked;
-            journal.Begin(profile, plan);
+            saveLoginOnSuccess = snapshot == null && !usingSavedLogin && remember.Checked;
+            if (snapshot == null)
+                journal.Begin(profile, plan);
+            else
+                journal.Add(EventId.StartManaged);
             var current = new Session();
             session = current;
             RefreshButtons();
@@ -232,7 +262,10 @@ namespace RelativeProxy
                     Invoke(new Action(() => UpdateSession(code, message, profile)));
                 }
 
-                await Task.Run(() => current.Run(profile, plan, Report));
+                if (snapshot == null)
+                    await Task.Run(() => current.Run(profile, plan, Report));
+                else
+                    await Task.Run(() => current.Run(snapshot, Report));
             }
             catch (Win32Exception w) when (w.NativeErrorCode == 1223)
             {

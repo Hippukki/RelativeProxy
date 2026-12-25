@@ -22,7 +22,7 @@ namespace RelativeProxy
     /// Координатор сеанса между главным окном и сетевым процессом.
     /// </summary>
     /// <remarks>Перед передачей профиля обе стороны сверяют идентификаторы процессов.</remarks>
-    internal sealed class Session
+    internal sealed partial class Session
     {
         /// <summary>
         /// Путь к исполняемому файлу клиента.
@@ -119,6 +119,26 @@ namespace RelativeProxy
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         public void Run(Profile profile, TrafficPlan plan, Action<string, string> report)
         {
+            Run(pipe => SessionProtocol.WriteSettings(pipe, profile, plan), report);
+        }
+
+        /// <summary>
+        /// Запустить одну защищённую сессию для всех групп.
+        /// </summary>
+        /// <param name="settings">Применяемая конфигурация.</param>
+        /// <param name="report">Получатель состояний и диагностики.</param>
+        public void Run(ClientSettings settings, Action<string, string> report)
+        {
+            Run(pipe => SessionProtocol.WriteSettings(pipe, settings), report);
+        }
+
+        /// <summary>
+        /// Установить единственный проверенный канал, общий для обоих форматов настроек.
+        /// </summary>
+        /// <param name="send">Запись выбранного формата после проверки PID.</param>
+        /// <param name="report">Получатель состояний и диагностики.</param>
+        void Run(Action<Stream> send, Action<string, string> report)
+        {
             string token = Guid.NewGuid().ToString("N");
             var acl = new PipeSecurity();
             acl.SetAccessRuleProtection(true, false);
@@ -142,7 +162,7 @@ namespace RelativeProxy
                     uint peer;
                     if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out peer) || peer != worker.Id || worker.HasExited)
                         throw new DisplayError("Не удалось подтвердить процесс. Пароль не передан.", EventId.WorkerUnverified);
-                    SessionProtocol.WriteSettings(pipe, profile, plan);
+                    send(pipe);
                     lock (sync)
                     {
                         channel = pipe;
@@ -180,14 +200,18 @@ namespace RelativeProxy
                 using (var parent = Process.GetProcessById(pid))
                     if (!string.Equals(parent.MainModule.FileName, Exe, StringComparison.OrdinalIgnoreCase))
                         return 4;
-                if (!SessionProtocol.TryReadSettings(pipe, out var profile, out var plan))
+                if (!SessionProtocol.TryReadSettings(pipe, out var profile, out var plan, out var settings))
                     return 5;
 
                 using (var output = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
                 {
-                    Action<string, string> say = (code, msg) => output.WriteLine(code + "|" + msg);
+                    Action<string, string> say = (code, msg) =>
+                    {
+                        lock (output)
+                            output.WriteLine(code + "|" + msg);
+                    };
                     var stop = Task.Run(() => SessionProtocol.ReadStop(pipe));
-                    return RunWorker(profile, plan, stop, say);
+                    return RunWorker(profile, plan, settings, stop, say);
                 }
             }
         }
@@ -197,10 +221,11 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="settings">Снимок для управляемого сеанса или отсутствие для старого профиля.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         /// <returns>Ноль при штатной остановке, иначе код сбоя.</returns>
-        static int RunWorker(Profile profile, TrafficPlan plan, Task<int> stop, Action<string, string> report)
+        static int RunWorker(Profile profile, TrafficPlan plan, ClientSettings settings, Task<int> stop, Action<string, string> report)
         {
             bool armed = false;
             try
@@ -212,15 +237,31 @@ namespace RelativeProxy
                         report("RECOVER", "Действует блокировка. Нажмите «Восстановить сеть».");
                         return 6;
                     }
-                    var ip = CheckConfiguration(profile, plan, report);
+                    var managed = settings == null ? null : new SessionPlan(settings);
+                    var ports = managed == null ? null : new EnginePorts();
+                    var ip = managed == null ? CheckConfiguration(profile, plan, report) : null;
+                    if (managed != null)
+                    {
+                        if (Engine.AdapterExists())
+                            throw new DisplayError("Адаптер RelativeProxy уже используется.", EventId.AdapterBusy);
+                        report("STAGE", "Проверяем настройки подключений…");
+                        using (var check = new Engine())
+                            check.Start(TunnelConfig.Managed(managed.Servers, managed.Routes, ports), true);
+                    }
                     if (stop.IsCompleted)
                     {
                         report("STOPPED", "Подключение отменено.");
                         return 0;
                     }
-                    Guard.Arm(ip, profile.Port);
+                    if (managed != null)
+                        Guard.ArmManaged();
+                    else
+                        Guard.Arm(ip, profile.Port);
                     armed = true;
-                    RunProtected(profile, ip, plan, stop, report);
+                    if (managed != null)
+                        RunManaged(managed, ports, stop, report);
+                    else
+                        RunProtected(profile, ip, plan, stop, report);
                     if (stop.Result != SessionProtocol.Stop)
                         return 7;
                     Guard.Remove();

@@ -14,14 +14,18 @@ import java.util.Locale
  * @property countryCode Двухбуквенный код страны выхода или null до получения данных.
  * @property delay Отображаемая задержка.
  * @property detail Пояснение к ошибке.
+ * @property selections Подтверждённое назначение каждого маршрута или метка остановки.
+ * @property checks Последнее измерение по каждому выходу.
  */
-data class Status(
+internal data class Status(
     val running: Boolean = false,
     val title: String = "Отключено",
     val ip: String = "—",
     val countryCode: String? = null,
     val delay: String = "—",
     val detail: String = "",
+    val selections: Map<String, String> = emptyMap(),
+    val checks: Map<String, ExitReading> = emptyMap(),
 ) {
     /** Название для экранного диктора. Справочник Desktop также включает Косово (XK). */
     val country =

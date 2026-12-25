@@ -333,6 +333,7 @@ namespace RelativeProxy
                     ShowWindow();
                 region.Tick();
                 ChromeColor();
+                CheckSubscriptions();
             };
             ChromeColor();
             wakeTimer.Start();
@@ -342,7 +343,7 @@ namespace RelativeProxy
             LoadSettings();
             CheckPreviousSession();
             RefreshButtons();
-            ActiveControl = usingSavedLogin || needsRecovery ? (Control)connect : host;
+            ActiveControl = usingSavedLogin || Managed || needsRecovery ? (Control)connect : host;
             if (minimized)
                 Shown += (s, e) => BeginInvoke(new Action(Hide));
             built = true;
@@ -594,6 +595,8 @@ namespace RelativeProxy
         /// </summary>
         void RefreshLoginControls()
         {
+            foreach (var field in new Control[] { host.Parent, port.Parent, user.Parent, secret, http, https, help })
+                field.Visible = !Managed;
             bool locked = isBusy || usingSavedLogin;
             foreach (var input in new[] { host, port, user, pass })
                 input.ReadOnly = locked;
@@ -604,9 +607,9 @@ namespace RelativeProxy
             hints.SetToolTip(http, tip.Length > 0 ? tip : "До HTTP-прокси пароль передаётся без шифрования");
             hints.SetToolTip(https, tip.Length > 0 ? tip : "Для прокси с поддержкой TLS");
             Hint(help, (protocolTip.Length == 0 ? "" : protocolTip + " ") + "Как выбрать протокол прокси");
-            remember.Visible = !usingSavedLogin;
+            remember.Visible = !Managed && !usingSavedLogin;
             remember.Text = saved != null ? "Заменить вход" : "Запомнить вход";
-            edit.Visible = forget.Visible = saved != null;
+            edit.Visible = forget.Visible = !Managed && saved != null;
             edit.IconGlyph = usingSavedLogin ? Glyph.Edit : Glyph.Undo;
             edit.Text = usingSavedLogin ? "Изменить" : "";
             edit.ForeColor = usingSavedLogin ? Theme.Mint : Theme.Soft;
@@ -636,6 +639,7 @@ namespace RelativeProxy
         {
             restore.Enabled = !isBusy;
             test.Enabled = !isBusy && !needsRecovery;
+            test.Text = Managed ? "Подключения" : "Проверить";
             bool active = session != null;
             connect.Enabled = !isDisconnecting && (!isBusy || active);
             if (isDisconnecting)

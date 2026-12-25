@@ -1,0 +1,5 @@
+#subscription-userinfo: upload=200; download=300; total=10000000000; expire=2200000000
+vless://00000000-0000-4000-8000-000000000001@de.example.test:443?security=reality&type=tcp&flow=xtls-rprx-vision&sni=demo.example.test&fp=chrome&pbk=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA&sid=0123456789abcdef#%F0%9F%87%A9%F0%9F%87%AA%20Berlin
+hy2://demo%2Bauth%3Atest@fi.example.test:443/?sni=fi.example.test&obfs=salamander&obfs-password=demo-test#FI%20Helsinki
+vless://00000000-0000-4000-8000-000000000002@se.example.test:8443?type=grpc&security=reality&sni=test.example&fp=firefox&pbk=AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA&sid=01&serviceName=test%2Fgrpc#SE%20Stockholm
+{"remarks":"FR Paris","outbounds":[{"protocol":"vless","streamSettings":{"network":"xhttp","security":"reality"}},{"protocol":"freedom"}]}

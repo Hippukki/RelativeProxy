@@ -3,6 +3,7 @@
 
 package app.relativeproxy
 
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -16,13 +17,13 @@ import java.net.NetworkInterface as Nic
 /**
  * Адаптер сетевых функций Android для libbox.
  *
- * @property vpn Служба текущего туннеля.
+ * @property vpn Служба текущего туннеля или контекст приложения для проверки до запуска VPN.
  * @property open Создание интерфейса с возвратом дескриптора TUN.
  * @property changedNetwork Уведомление о смене или потере физической сети.
  * @property stop Обработчик запроса ядра на остановку VPN.
  */
 internal class Platform(
-    private val vpn: VpnService,
+    private val vpn: Context,
     private val open: () -> Int,
     private val changedNetwork: (Network?) -> Unit,
     private val stop: () -> Unit,
@@ -52,7 +53,7 @@ internal class Platform(
      *
      * @return Истина для системного механизма исключения сокетов.
      */
-    override fun usePlatformAutoDetectInterfaceControl() = true
+    override fun usePlatformAutoDetectInterfaceControl() = vpn is VpnService
 
     /**
      * Исключить исходящий сокет ядра из VPN.
@@ -60,7 +61,7 @@ internal class Platform(
      * @param fd Дескриптор сокета.
      */
     override fun autoDetectInterfaceControl(fd: Int) {
-        check(vpn.protect(fd))
+        if (vpn is VpnService) check(vpn.protect(fd))
     }
 
     /**

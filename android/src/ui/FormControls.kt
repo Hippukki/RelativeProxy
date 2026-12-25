@@ -4,12 +4,44 @@
 package app.relativeproxy
 
 import android.app.AlertDialog
+import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+
+/** Наблюдать за поиском без пересоздания экрана и потери фокуса клавиатуры. */
+internal fun EditText.watchText(changed: (String) -> Unit) {
+    addTextChangedListener(
+        object : TextWatcher {
+            override fun afterTextChanged(value: Editable?) = changed(value?.toString().orEmpty())
+
+            override fun beforeTextChanged(
+                text: CharSequence?,
+                start: Int,
+                count: Int,
+                after: Int,
+            ) = Unit
+
+            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) =
+                Unit
+        }
+    )
+}
+
+/** Открыть список команд с заранее заданными действиями. */
+internal fun Main.menu(title: String, items: List<Pair<String, () -> Unit>>) {
+    secureDialog(
+        AlertDialog.Builder(this).setTitle(title).setItems(items.map { it.first }.toTypedArray()) {
+            _,
+            index ->
+            items[index].second()
+        }
+    )
+}
 
 /**
  * Добавить строку с заголовком и действием.

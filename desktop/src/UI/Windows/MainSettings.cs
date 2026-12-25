@@ -3,6 +3,8 @@
 
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace RelativeProxy
@@ -14,6 +16,28 @@ namespace RelativeProxy
         /// Выбранный план маршрутов.
         /// </summary>
         TrafficPlan plan = TrafficPlan.All;
+
+        /// <summary>
+        /// Сохранённые подключения и назначения текущей версии данных.
+        /// </summary>
+        ClientSettings settings;
+
+        /// <summary>
+        /// Следующее время проверки расписания в секундах Unix.
+        /// </summary>
+        long nextRefresh;
+
+        /// <summary>
+        /// Защита от параллельного запуска автоматических обновлений.
+        /// </summary>
+        bool refreshing;
+
+        /// <summary>
+        /// Признак подключения с управляемыми выходами вместо ручного ввода в старой форме.
+        /// </summary>
+        bool Managed => settings != null && (settings.Single ||
+            settings.ActiveId != null && settings.Active?.Manual != true ||
+            settings.AllGroups.Any(g => g.Paused || g.AlwaysDirect || g.Target == "profile" || g.Target == "pool"));
 
         /// <summary>
         /// Запись текущего профиля.
@@ -47,14 +71,26 @@ namespace RelativeProxy
         {
             try
             {
-                var data = UserSettings.Load();
-                plan = data.LegacyPlan();
-                var active = data.Active;
+                settings = UserSettings.Load();
+                routesUnavailable = false;
+                try { plan = settings.LegacyPlan(); }
+                catch (DisplayError) when (Managed) { plan = TrafficPlan.All; }
+                var active = settings.Active;
+                selected = null;
+                saved = null;
+                usingSavedLogin = false;
                 if (active != null && active.Manual)
                 {
                     selected = new ProfileSlot(active.Slot, active.Name);
                     saved = active.Server.Proxy();
                     UseSaved();
+                }
+                else
+                {
+                    host.Clear();
+                    port.Clear();
+                    user.Clear();
+                    pass.Clear();
                 }
             }
             catch
@@ -76,9 +112,9 @@ namespace RelativeProxy
             var old = selected;
             try
             {
-                saved = UserSettings.Select(slot);
-                selected = slot;
-                UseSaved();
+                UserSettings.Select(slot);
+                LoadSettings();
+                RefreshButtons();
                 if (!needsRecovery)
                     SetStatus("OFF", "Профиль выбран", slot.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
             }
@@ -106,15 +142,13 @@ namespace RelativeProxy
                         draft = ReadInput();
                     }
                     catch (DisplayError) { }
-                var entries = UserSettings.List();
-                using (var dialog = new ProfilesWindow(entries, selected, draft, routesUnavailable ? null : plan))
-                {
-                    var choice = dialog.ShowDialog(this);
-                    if (selected != null)
-                        selected = entries.FirstOrDefault(x => x.Id == selected.Id) ?? selected;
-                    if (choice == DialogResult.OK)
-                        SelectProfile(dialog.Selected);
-                }
+                using (var dialog = new ProfilesWindow(draft))
+                    dialog.ShowDialog(this);
+                if (settings?.Revision != UserSettings.Load().Revision)
+                    LoadSettings();
+                if (!needsRecovery && !routesUnavailable)
+                    SetStatus("OFF", "Отключено", settings?.Active == null ? "Выберите подключение." :
+                        settings.Active.Name + " · Нажмите «Подключить».");
                 RefreshButtons();
             }
             catch (Exception ex)
@@ -122,6 +156,50 @@ namespace RelativeProxy
                 journal.Add(EventId.CredentialReadFailed);
                 Warn(Session.SafeMessage(ex));
             }
+        }
+
+        /// <summary>
+        /// Обновлять подтверждённые источники в фоне при свободном интерфейсе.
+        /// Не применять устаревшие ответы после редактирования или запуска сессии.
+        /// </summary>
+        async void CheckSubscriptions()
+        {
+            if (refreshing || settings == null || isBusy || !Enabled || routesUnavailable)
+                return;
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (now < nextRefresh)
+                return;
+            nextRefresh = now + 60;
+            refreshing = true;
+            try
+            {
+                foreach (var source in settings.Subscriptions.Where(s => SubscriptionClient.Due(s, now)).ToArray())
+                {
+                    var previous = settings;
+                    ClientSettings next;
+                    try
+                    {
+                        var preview = await Task.Run(() => SubscriptionClient.Check(source.Url, CancellationToken.None));
+                        var change = new SubscriptionChange(previous, source, preview, now);
+                        next = change.Next;
+                    }
+                    catch (Exception ex)
+                    {
+                        next = SubscriptionChange.Failure(previous, source.Id, ex is DisplayError ?
+                            ex.Message : "Обновление не удалось. Повторите проверку позже.", now);
+                    }
+                    if (IsDisposed || !Enabled || isBusy || settings != previous)
+                        return;
+                    UserSettings.Save(next);
+                    settings = next;
+                    var updated = next.Subscriptions.Single(s => s.Id == source.Id);
+                    journal.Add(updated.LastSuccess == now ? EventId.SubscriptionUpdated : EventId.SubscriptionFailed);
+                    RefreshButtons();
+                    Invalidate();
+                }
+            }
+            catch (Exception) { if (!IsDisposed) journal.Add(EventId.SubscriptionFailed); }
+            finally { refreshing = false; }
         }
 
         /// <summary>
@@ -177,6 +255,7 @@ namespace RelativeProxy
                 slot = ProfileSlot.Create(profiles, label);
             }
             UserSettings.Save(p, slot, select: true);
+            settings = UserSettings.Load();
             selected = slot;
             saved = p;
             UseSaved();
@@ -225,6 +304,7 @@ namespace RelativeProxy
             try
             {
                 UserSettings.Forget(selected);
+                settings = UserSettings.Load();
                 if (UserSettings.CleanupFailed)
                     Warn("Windows не удалила старую запись из диспетчера учётных данных. Проверьте раздел RelativeProxy/Desktop.");
                 selected = null;
@@ -261,6 +341,7 @@ namespace RelativeProxy
                 if (dialog.ShowDialog(this) == DialogResult.OK && !isBusy)
                 {
                     plan = dialog.Result;
+                    settings = UserSettings.Load();
                     routesUnavailable = false;
                     if (!needsRecovery)
                         SetStatus("OFF", "Маршруты сохранены", plan.Label + ". Правила применятся при подключении.");
@@ -274,12 +355,12 @@ namespace RelativeProxy
         void RefreshNavigation()
         {
             profiles.Enabled = trayProfiles.Enabled = !isBusy;
-            string label = selected == null ? "Профили прокси" : "Профили  ·  " + selected.Name;
+            string label = settings?.Active == null ? "Подключения" : "Подключения  ·  " + settings.Active.Name;
             profiles.Text = label.Length > 30 ? label.Substring(0, 29) + "…" : label;
             Hint(profiles, isBusy ? "Для смены профиля отключите туннель" : label + "  ·  Добавить или выбрать сервер");
             routes.Text = routesUnavailable ? "Маршруты  ·  Проверьте настройки" : "Маршруты  ·  " + plan.Label;
             Hint(routes, isBusy ? "Посмотреть активные правила" : "Списки приложений и сайтов для прокси и прямого доступа");
-            region.Plan = plan;
+            region.Plan = settings?.Single == true ? TrafficPlan.All : plan;
         }
     }
 }

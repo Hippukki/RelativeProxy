@@ -46,3 +46,7 @@ Grpc.Net.Client, Grpc.Net.Client.Web, Grpc.Net.Common, Grpc.Core.Api — Copyrig
 Apache-2.0, licenses/gRPC.txt, https://github.com/grpc/grpc-dotnet
 Microsoft.Bcl.AsyncInterfaces, Microsoft.Extensions.*, System.* — .NET Foundation and Contributors
 MIT, licenses/Dotnet.txt, https://github.com/dotnet/runtime
+
+Разбор подключений в JSON
+Newtonsoft.Json 13.0.4 — Copyright (c) 2007 James Newton-King
+MIT, licenses/Newtonsoft.Json.txt, https://github.com/JamesNK/Newtonsoft.Json

@@ -10,13 +10,17 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <Compile Include="../src/Subscriptions/*.cs" />
     <Compile Include="../src/Networking/EngineControl.cs" />
     <Compile Include="../src/Networking/EnginePorts.cs" />
     <Compile Include="../src/Routing/ManagedConfig.cs" />
     <Compile Include="../src/Routing/ExitRoute.cs" />
+    <Compile Include="../src/Routing/SessionPlan.cs" />
     <Compile Include="../src/Models/ServerSpec.cs" />
     <Compile Include="../src/Models/ClientSettings.cs" />
     <Compile Include="../src/Models/ConnectionRecord.cs" />
+    <Compile Include="../src/Models/ConnectionActions.cs" />
     <Compile Include="../src/Models/SubscriptionRecord.cs" />
     <Compile Include="../src/Models/ServerPool.cs" />
     <Compile Include="../src/Models/RouteGroup.cs" />
@@ -25,6 +29,9 @@
     <Compile Include="../src/Storage/SettingsCodec.cs" />
     <Compile Include="../src/Storage/SettingsStore.cs" />
     <Compile Include="SettingsTests.cs" />
+    <Compile Include="SubscriptionTests.cs" />
+    <EmbeddedResource Include="../../shared/tests/subscription.txt" LogicalName="subscription.txt" />
+    <EmbeddedResource Include="../../shared/tests/subscription.json" LogicalName="subscription.json" />
     <Compile Include="../src/Routing/TrafficPlan.cs" />
     <Compile Include="../src/Routing/RouteEntry.cs" />
     <Compile Include="../src/Storage/TrafficPlanCodec.cs" />

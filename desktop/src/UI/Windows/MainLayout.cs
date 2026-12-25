@@ -190,6 +190,20 @@ namespace RelativeProxy
                 if (versionX + Px(60) < logs.Left)
                     Theme.Write(g, "v" + typeof(MainWindow).Assembly.GetName().Version.ToString(3), new Rectangle(versionX, middle - Px(18), Px(60), Px(39)), Theme.Hint, 13 * scale);
             }
+            if (Managed)
+            {
+                var heading = Rectangle.FromLTRB(section.Left, section.Top, schemeArea.Right, section.Bottom + Px(14));
+                Theme.Write(g, settings.Single ? "Одно подключение" : "Работа по правилам",
+                    heading, Theme.Text, Px(19), true);
+                var info = Rectangle.FromLTRB(heading.Left, heading.Bottom + Px(14), heading.Right, startup.Top - Px(10));
+                var active = settings.Active;
+                string text = active == null ? "Выберите доступный профиль в разделе «Подключения»." :
+                    active.Name + "   ·   " + active.Server.Description + Environment.NewLine +
+                    (settings.Single ? "Группы сохранены. Вернуться к ним можно при выборе подключения." :
+                    "Прежние правила «Через прокси» используют этот сервер.");
+                Theme.Write(g, text, info, Theme.Soft, Px(15), false, Theme.Wrap);
+                return;
+            }
             Theme.Write(g, "Параметры прокси", section, Theme.Text,
                 Theme.FittedSize(g, "Параметры прокси", section.Width, 18 * scale, 16 * scale), true);
             if (protocolTip.Length > 0)

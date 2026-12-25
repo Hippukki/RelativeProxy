@@ -58,6 +58,15 @@ internal data class ClientSettings(
     val allGroups
         get() = groups + rest
 
+    /** Нужна ли сессия с селекторами вместо прежнего одиночного HTTP-профиля. */
+    val managed
+        get() =
+            single ||
+                activeId != null && current?.manual != true ||
+                allGroups.any {
+                    it.paused || it.alwaysDirect || it.target == "profile" || it.target == "pool"
+                }
+
     init {
         checkId(revision)
         activeId?.let(::checkId)

@@ -3,6 +3,9 @@
 // Названия стран взяты из Unicode CLDR. См. desktop/licenses/Unicode.txt.
 
 using System.Collections.Generic;
+using System;
+using System.Globalization;
+using System.Linq;
 
 namespace RelativeProxy
 {
@@ -90,6 +93,33 @@ namespace RelativeProxy
         {
             string name;
             return code != null && Names.TryGetValue(code, out name) ? name : null;
+        }
+
+        /// <summary>
+        /// Названия стран в начале строки подписки от длинных к коротким.
+        /// </summary>
+        static readonly Lazy<KeyValuePair<string, string>[]> Labels =
+            new Lazy<KeyValuePair<string, string>[]>(() =>
+            {
+                var labels = new List<KeyValuePair<string, string>>(Names);
+                foreach (string code in Names.Keys)
+                    try { labels.Add(new KeyValuePair<string, string>(code, new RegionInfo(code).EnglishName)); }
+                    catch (ArgumentException) { }
+                return labels.OrderByDescending(item => item.Value.Length).ToArray();
+            });
+
+        /// <summary>
+        /// Найти страну по русскому или английскому названию в начале подписи сервера.
+        /// </summary>
+        /// <param name="text">Проверенная подпись узла.</param>
+        /// <returns>Двухбуквенный код или отсутствие совпадения.</returns>
+        public static string Find(string text)
+        {
+            foreach (var item in Labels.Value)
+                if (text.StartsWith(item.Value, StringComparison.OrdinalIgnoreCase) &&
+                    (text.Length == item.Value.Length || !char.IsLetter(text[item.Value.Length])))
+                    return item.Key;
+            return null;
         }
     }
 }

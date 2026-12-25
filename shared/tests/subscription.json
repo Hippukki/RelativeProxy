@@ -1,0 +1,56 @@
+[
+  {
+    "remarks": "DE Berlin",
+    "outbounds": [
+      {
+        "protocol": "vless",
+        "settings": {
+          "vnext": [
+            {
+              "address": "de.example.test",
+              "port": 443,
+              "users": [{"id":"00000000-0000-4000-8000-000000000001","flow":"xtls-rprx-vision","encryption":"none"}]
+            }
+          ]
+        },
+        "streamSettings": {
+          "network": "tcp",
+          "security": "reality",
+          "realitySettings": {
+            "serverName":"demo.example.test",
+            "fingerprint":"chrome",
+            "publicKey":"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+            "shortId":"0123456789abcdef"
+          }
+        }
+      },
+      {"protocol":"blackhole"}
+    ],
+    "routing":{"domainStrategy":"UseIP","rules":[{"outboundTag":"direct"}]},
+    "dns":{"servers":["192.0.2.1"]}
+  },
+  {
+    "type": "hysteria2",
+    "tag": "FI Helsinki",
+    "server": "fi.example.test",
+    "server_port": 443,
+    "password": "demo+auth:test",
+    "obfs":{"type":"salamander","password":"demo-test"},
+    "tls":{"enabled":true,"server_name":"fi.example.test"}
+  },
+  {
+    "type":"vless",
+    "tag":"SE Stockholm",
+    "server":"se.example.test",
+    "server_port":8443,
+    "uuid":"00000000-0000-4000-8000-000000000002",
+    "tls":{
+      "enabled":true,
+      "server_name":"test.example",
+      "utls":{"enabled":true,"fingerprint":"firefox"},
+      "reality":{"enabled":true,"public_key":"AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA","short_id":"01"}
+    },
+    "transport":{"type":"grpc","service_name":"test/grpc"}
+  },
+  {"remarks":"FR Paris","outbounds":[{"protocol":"vless","streamSettings":{"network":"xhttp","security":"reality"}}]}
+]

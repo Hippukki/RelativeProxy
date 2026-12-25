@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using System;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace RelativeProxy
+{
+    /// <remarks>Жизненный цикл управляемых выходов сохраняет ту же защиту при отказе TUN или процесса ядра.</remarks>
+    internal sealed partial class Session
+    {
+        /// <summary>
+        /// Запустить один адаптер, открыть временный доступ ядру и удерживать защиту до штатной остановки.
+        /// </summary>
+        /// <param name="plan">Проверенные назначения сеанса.</param>
+        /// <param name="ports">Порты и временные ключи текущего запуска.</param>
+        /// <param name="stop">Задача чтения команды отключения.</param>
+        /// <param name="report">Получатель безопасных сообщений о состоянии.</param>
+        static void RunManaged(SessionPlan plan, EnginePorts ports, Task<int> stop, Action<string, string> report)
+        {
+            try
+            {
+                report("GUARD", "Прямой выход приложений закрыт. Запускаем сетевое ядро…");
+                using (Engine.OpenVerified())
+                using (var engine = new Engine(report))
+                {
+                    engine.Start(TunnelConfig.Managed(plan.Servers, plan.Routes, ports));
+                    var luid = engine.WaitAdapter(() => stop.IsCompleted);
+                    if (stop.IsCompleted)
+                        return;
+                    using (Guard.AllowManaged(luid, Engine.PathToExe))
+                    using (var api = new EngineControl(ports.Api, ports.ApiSecret))
+                    using (var cancel = new CancellationTokenSource())
+                    {
+                        report("STARTING", "Проверяем каждый выход отдельно…");
+                        var runtime = new ManagedRuntime(plan, ports, api, report);
+                        var monitor = Task.Run(() => runtime.Run(cancel.Token));
+                        try
+                        {
+                            var guard = Stopwatch.StartNew();
+                            while (!stop.Wait(200))
+                            {
+                                if (!engine.Running)
+                                    throw new DisplayError(engine.Error, EventId.EngineExited);
+                                if (monitor.IsCompleted)
+                                {
+                                    monitor.GetAwaiter().GetResult();
+                                    throw new DisplayError("Связь с сетевым ядром потеряна.", EventId.EngineExited);
+                                }
+                                engine.FlushDiagnostics();
+                                if (guard.ElapsedMilliseconds < 2000)
+                                    continue;
+                                VerifyProtection(luid);
+                                guard.Restart();
+                            }
+                        }
+                        finally
+                        {
+                            cancel.Cancel();
+                            try { monitor.Wait(3000); }
+                            catch (AggregateException) { }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!stop.IsCompleted)
+                    HoldProtectionUntilStop(ex, stop, report);
+            }
+        }
+    }
+}

@@ -13,6 +13,23 @@ namespace RelativeProxy
     internal static partial class TunnelConfig
     {
         /// <summary>
+        /// Подготовить изолированный вход проверки ровно одного сервера без TUN и изменения системных маршрутов.
+        /// </summary>
+        /// <param name="server">Проверенный транспорт.</param>
+        /// <param name="ports">Одноразовые реквизиты локального входа.</param>
+        /// <returns>Конфигурация проверки в UTF-8.</returns>
+        public static byte[] Test(ServerSpec server, EnginePorts ports)
+        {
+            var rules = new List<JsonObject>();
+            var probe = ProbeInput(ports, new[] { "test" }, rules);
+            return Encode(Obj("log", Obj("level", "error"),
+                "inbounds", new[] { probe },
+                "outbounds", new[] { server.Outbound("test"), Obj("type", "block", "tag", ExitRoute.Block) },
+                "dns", Obj("servers", new[] { ResolverFor("bootstrap") }, "final", "bootstrap"),
+                "route", Obj("rules", rules.ToArray(), "final", ExitRoute.Block)));
+        }
+
+        /// <summary>
         /// Создать управляемый выход, прерывающий активные соединения при смене назначения.
         /// </summary>
         /// <param name="tag">Метка в конфигурации ядра.</param>
