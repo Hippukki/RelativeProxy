@@ -70,6 +70,7 @@ internal fun Main.renderRoutes(body: LinearLayout) =
         item("Каталог сервисов", "Состав, ограничения и обновление · версия " + catalog.version) {
             showCatalog(catalog, true)
         }
+        exclusions(body, snapshot)
         undoRoutes?.let { old ->
             add(
                 button("Отменить последнее изменение") {
@@ -80,6 +81,7 @@ internal fun Main.renderRoutes(body: LinearLayout) =
                             rest = old.rest,
                             pools = old.pools,
                             catalog = old.catalog,
+                            excludedApps = old.excludedApps,
                         )
                     )
                 },
@@ -204,6 +206,7 @@ internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
     val plan = SessionPlan(draft)
     val catalog = ServiceCatalog.read(draft.catalog)
     val message = buildString {
+        append(exclusionChanges(before, draft))
         if (before.single && !draft.single) append("Возврат к работе по правилам.\n\n")
         for (g in draft.allGroups) {
             if (
@@ -214,6 +217,13 @@ internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
                     before.single == draft.single
             )
                 continue
+            val excluded = g.items.filter { it.kind == "android" && it.name in draft.excludedApps }
+            if (excluded.isNotEmpty())
+                append(
+                    "Вне VPN, правило не действует · " +
+                        excluded.joinToString { installed[it.name] ?: it.name } +
+                        "\n"
+                )
             append(g.name + " → " + draft.target(g) + "\n" + draft.failure(g) + "\n")
             if (g.items.isNotEmpty()) append("Состав · " + members(g, catalog) + "\n")
             val r = plan.routes.find { it.id == g.id }

@@ -17,6 +17,8 @@ import java.util.Locale
  * @property selections Подтверждённое назначение каждого маршрута или метка остановки.
  * @property checks Последнее измерение по каждому выходу.
  * @property capped Профили, фактически закрытые ограничителем.
+ * @property lockdown Состояние блокировки соединений вне VPN или отсутствие подтверждения.
+ * @property inactiveExclusions Имена пакетов, не найденных при создании VPN.
  */
 internal data class Status(
     val running: Boolean = false,
@@ -28,7 +30,27 @@ internal data class Status(
     val selections: Map<String, String> = emptyMap(),
     val checks: Map<String, ExitReading> = emptyMap(),
     val capped: Set<String> = emptySet(),
+    val lockdown: Boolean? = null,
+    val inactiveExclusions: Set<String> = emptySet(),
 ) {
+    /** Только выходы с успешной пробой. Общий выход нескольких групп считается один раз. */
+    val confirmedExits: Int
+        get() =
+            selections.values.distinct().count {
+                it != ExitRoute.BLOCK && checks[it]?.available == true
+            }
+
+    /** Объяснить последствия системного исключения отдельно от выбора прямого выхода. */
+    fun exclusionNotice(): String =
+        when {
+            lockdown == true ->
+                "Блокировка соединений без VPN включена. Исключённые приложения могут потерять доступ к сети."
+            lockdown == false ->
+                "Системная блокировка выключена. Исключённые приложения используют обычную сеть вне VPN."
+            else ->
+                "Если Android блокирует соединения без VPN, исключённые приложения могут потерять доступ к сети."
+        }
+
     /** Название для экранного диктора. Справочник Desktop также включает Косово (XK). */
     val country =
         countryCode

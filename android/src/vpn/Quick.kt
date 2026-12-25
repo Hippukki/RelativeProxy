@@ -32,15 +32,12 @@ class Quick : TileService() {
 
     /** Переключить VPN или открыть настройку подключения. */
     private fun tap() {
-        if (
-            Tunnel.state.running ||
-                VpnService.prepare(this) == null &&
-                    runCatching { Vault.load(this).let { it.current != null || it.managed } }
-                        .getOrDefault(false)
-        ) {
-            Tunnel.toggle(this)
+        val running = Tunnel.state.running
+        if (!running && VpnService.prepare(this) == null && canConnect()) {
+            Tunnel.start(this)
         } else {
             val intent = Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (running) intent.action = Tunnel.REVIEW_STOP
             if (Build.VERSION.SDK_INT >= 34)
                 startActivityAndCollapse(
                     PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
@@ -48,4 +45,17 @@ class Quick : TileService() {
             else startActivityAndCollapse(intent)
         }
     }
+
+    /** Для незащищённого входа и системных исключений показывать предупреждение приложения. */
+    private fun canConnect() =
+        runCatching {
+                val settings = Vault.load(this)
+                val plan = SessionPlan(settings)
+                settings.excludedApps.isEmpty() &&
+                    plan.servers.values.none { it.scheme == "http" } &&
+                    plan.routes.none { it.servers.isEmpty() && !it.allowDirect } &&
+                    (settings.current != null || settings.managed) &&
+                    (!settings.single || settings.current != null)
+            }
+            .getOrDefault(false)
 }

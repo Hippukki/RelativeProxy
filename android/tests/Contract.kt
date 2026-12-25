@@ -41,6 +41,18 @@ private fun checkCountry() {
         check(unknown.country == null && unknown.countryWithFlag == "—" && unknown.ip == status.ip)
     }
     check(Status().countryWithFlag == "—")
+    val partial =
+        Status(
+            running = true,
+            selections =
+                mapOf("video" to "a", "work" to "paid", "bank" to "direct", "default" to "direct"),
+            checks = mapOf("direct" to ExitReading(23), "paid" to ExitReading()),
+        )
+    check(partial.confirmedExits == 1)
+    check(partial.copy(checks = emptyMap()).confirmedExits == 0)
+    check("включена" in partial.copy(lockdown = true).exclusionNotice())
+    check("выключена" in partial.copy(lockdown = false).exclusionNotice())
+    check("Если" in partial.exclusionNotice())
 }
 
 /**
