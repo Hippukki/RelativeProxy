@@ -34,7 +34,7 @@ class Tunnel : VpnService() {
 
         /** Последнее опубликованное состояние VPN. */
         @Volatile
-        var state = Status()
+        internal var state = Status()
             private set
 
         /** Источник показателей трафика текущего подключения. */
@@ -45,8 +45,20 @@ class Tunnel : VpnService() {
         /** Последовательный исполнитель операций VPN. */
         private val serial = Executors.newSingleThreadScheduledExecutor()
 
-        /** Признак завершённой настройки libbox. */
-        private var initialized = false
+        /** Проверить сервер в очереди службы, не допуская двух одновременных экземпляров libbox. */
+        internal fun test(context: Context, spec: ServerSpec, result: (ExitReading) -> Unit) =
+            serial.submit {
+                val reading =
+                    try {
+                        if (state.running) ExitReading()
+                        else BoxEnvironment.checkProfile(context.applicationContext, spec)
+                    } catch (_: Exception) {
+                        ExitReading()
+                    } catch (_: LinkageError) {
+                        ExitReading()
+                    }
+                result(reading)
+            }
 
         /**
          * Запустить службу или отправить ей команду остановки.
@@ -68,6 +80,9 @@ class Tunnel : VpnService() {
 
     /** Клиент подписки на статистику. */
     private var stats: EngineControl? = null
+
+    /** Управление выходами текущей сессии. */
+    private var runtime: ManagedRuntime? = null
 
     /** Дескриптор открытого VPN-интерфейса. */
     private var tunnel: ParcelFileDescriptor? = null
@@ -168,23 +183,38 @@ class Tunnel : VpnService() {
         var failureMessage = "Проверьте сохранённый профиль."
         try {
             val data = Vault.load(this)
-            val profile = requireNotNull(data.activeProfile)
             phase = "permission"
             require(prepare(this) == null)
-            failureMessage = "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
-            phase = "resolve"
-            val ip =
-                InetAddress.getAllByName(profile.host).filter(::legalIp).minByOrNull {
-                    it.address.size
-                } ?: error("DNS")
-            target = InetSocketAddress(ip, profile.port)
-            val rules = data.effectiveRules
-            journal.routing(profile.scheme, rules, if (ip.address.size == 4) 4 else 6, profile.port)
-            phase = "engine"
             failureMessage = "Не удалось запустить сетевой модуль."
-            initializeEngine()
+            phase = "engine"
+            BoxEnvironment.initialize(this)
             if (closing) return
-            val configuration = config(profile, ip, rules)
+            val plan = if (data.managed) SessionPlan(data) else null
+            val port = plan?.let { ProbePort() }
+            val configuration =
+                if (plan != null && port != null) {
+                    managedConfig(plan.servers, plan.routes, port)
+                } else {
+                    val profile = requireNotNull(data.activeProfile)
+                    failureMessage =
+                        "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
+                    phase = "resolve"
+                    val ip =
+                        InetAddress.getAllByName(profile.host).filter(::legalIp).minByOrNull {
+                            it.address.size
+                        } ?: error("DNS")
+                    target = InetSocketAddress(ip, profile.port)
+                    val rules = data.effectiveRules
+                    journal.routing(
+                        profile.scheme,
+                        rules,
+                        if (ip.address.size == 4) 4 else 6,
+                        profile.port,
+                    )
+                    config(profile, ip, rules)
+                }
+            failureMessage = "Ядро отклонило конфигурацию. Проверьте параметры подключений."
+            phase = "engine"
             Libbox.checkConfig(configuration)
             journal.info("ConfigChecked")
             val handler = Platform(this, ::openInterface, ::networkChanged, ::disconnect)
@@ -201,6 +231,8 @@ class Tunnel : VpnService() {
             if (closing) return
             journal.info("TunnelReady", "ms=${android.os.SystemClock.elapsedRealtime() - started}")
             startTrafficMeter()
+            if (plan != null && port != null)
+                runtime = ManagedRuntime(plan, port, requireNotNull(stats))
             publish(Status(true, "Проверка выхода…"))
             schedule(1)
         } catch (e: Exception) {
@@ -210,27 +242,6 @@ class Tunnel : VpnService() {
             journal.error("VpnStartFailed", e, "phase=$phase")
             finishVpn("Сетевой модуль несовместим с этим устройством.")
         }
-    }
-
-    /** Подготовить каталоги и однократно настроить libbox. */
-    private fun initializeEngine() {
-        if (initialized) return
-        // Каталог на месте файла отчёта не даёт libbox сохранить конфигурацию с паролем.
-        val reserved = java.io.File(filesDir, "configuration.json")
-        if (reserved.isFile) check(reserved.delete())
-        check(reserved.isDirectory || reserved.mkdir())
-        go.Seq.setContext(applicationContext)
-        Libbox.setup(
-            SetupOptions().apply {
-                basePath = filesDir.absolutePath
-                workingPath = cacheDir.absolutePath
-                tempPath = cacheDir.absolutePath
-                fixAndroidStack = true
-                logMaxLines = 256
-                crashReportSource = "engine"
-            }
-        )
-        initialized = true
     }
 
     /** Подписаться на счётчики трафика и журнал ядра. */
@@ -298,6 +309,7 @@ class Tunnel : VpnService() {
                         "ethernet"
                     else -> "other"
                 }
+            runtime?.resetNetwork()
             if (network == null) journal.warning("NetworkLost")
             else journal.info("NetworkChanged", "type=$type")
             runCatching { setUnderlyingNetworks(network?.let { arrayOf(it) }) }
@@ -320,6 +332,24 @@ class Tunnel : VpnService() {
     /** Измерить задержку и обновить сведения о выходе. */
     private fun probe() {
         if (closing || tunnel == null) return
+        runtime?.let { active ->
+            try {
+                val next = active.tick()
+                if (state != next) publish(next)
+                schedule(1)
+            } catch (e: Exception) {
+                journal.error("ControlFailed", e)
+                publish(
+                    Status(
+                        true,
+                        "Не удалось проверить выходы",
+                        detail = "Повторная проверка через 5 секунд.",
+                    )
+                )
+                schedule(5)
+            }
+            return
+        }
         val started = android.os.SystemClock.elapsedRealtime()
         val latency = measureProxyLatency(target)
         if (latency == "—") journal.warning("LatencyUnavailable")
@@ -372,6 +402,8 @@ class Tunnel : VpnService() {
     private fun finishVpn(message: String) {
         closing = true
         monitor?.cancel(false)
+        runtime?.close()
+        runtime = null
         stats?.close()
         runCatching { server?.closeService() }
         runCatching { server?.close() }

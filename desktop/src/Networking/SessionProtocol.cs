@@ -18,6 +18,32 @@ namespace RelativeProxy
         public const byte Stop = 0x44;
 
         /// <summary>
+        /// Отрицательное значение отделяет версионированный снимок от длины старого профиля.
+        /// </summary>
+        const int Managed = -2;
+
+        /// <summary>
+        /// Отправить только назначения и реквизиты участвующих выходов, без ссылок подписок.
+        /// </summary>
+        /// <param name="pipe">Проверенный именованный канал.</param>
+        /// <param name="settings">Применяемый снимок устройства.</param>
+        public static void WriteSettings(Stream pipe, ClientSettings settings)
+        {
+            var packet = SettingsCodec.Write(SessionPlan.ForWorker(settings));
+            try
+            {
+                using (var writer = new BinaryWriter(pipe, Encoding.UTF8, true))
+                {
+                    writer.Write(Managed);
+                    writer.Write(packet.Length);
+                    writer.Write(packet);
+                    writer.Flush();
+                }
+            }
+            finally { Array.Clear(packet, 0, packet.Length); }
+        }
+
+        /// <summary>
         /// Отправить профиль и маршруты в сетевой процесс.
         /// </summary>
         /// <param name="pipe">Канал связи с сетевым процессом.</param>
@@ -48,13 +74,41 @@ namespace RelativeProxy
         /// <param name="profile">Восстановленный профиль.</param>
         /// <param name="plan">Восстановленный план.</param>
         /// <returns>Истина после чтения обоих блоков целиком.</returns>
-        public static bool TryReadSettings(Stream pipe, out Profile profile, out TrafficPlan plan)
+        public static bool TryReadSettings(Stream pipe, out Profile profile, out TrafficPlan plan) =>
+            TryReadSettings(pipe, out profile, out plan, out var settings) && settings == null;
+
+        /// <summary>
+        /// Выбрать формат канала по первому слову и проверить все данные в сетевом процессе.
+        /// </summary>
+        /// <param name="pipe">Канал главного окна.</param>
+        /// <param name="profile">Прежний профиль или отсутствие значения в новом формате.</param>
+        /// <param name="plan">Прежний план маршрутов.</param>
+        /// <param name="settings">Версионированные настройки нескольких выходов.</param>
+        /// <returns>Истина после чтения пакета целиком.</returns>
+        public static bool TryReadSettings(Stream pipe, out Profile profile, out TrafficPlan plan, out ClientSettings settings)
         {
             profile = null;
             plan = null;
+            settings = null;
             using (var input = new BinaryReader(pipe, Encoding.UTF8, true))
             {
                 int length = input.ReadInt32();
+                if (length == Managed)
+                {
+                    int size = input.ReadInt32();
+                    if (size <= 0 || size > SettingsCodec.MaxBytes)
+                        return false;
+                    byte[] packet = input.ReadBytes(size);
+                    try
+                    {
+                        if (packet.Length != size)
+                            return false;
+                        settings = SettingsCodec.Read<ClientSettings>(packet);
+                        settings.Validate();
+                        return true;
+                    }
+                    finally { Array.Clear(packet, 0, packet.Length); }
+                }
                 if (length < 1 || length > 6000)
                     return false;
                 byte[] data = input.ReadBytes(length);

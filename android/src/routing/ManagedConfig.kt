@@ -163,3 +163,21 @@ internal fun managedConfig(
         )
         .toString()
 }
+
+/** Собрать вход для проверки одного выхода без открытия VPN и без системных маршрутов. */
+internal fun testServerConfig(server: ServerSpec, port: ProbePort): String {
+    val rules = mutableListOf<JSONObject>()
+    val input = requireNotNull(probeInput(port, listOf("test"), rules))
+    return obj(
+            "log" to obj("level" to "error"),
+            "inbounds" to JSONArray().put(input),
+            "outbounds" to
+                JSONArray()
+                    .put(server.outbound("test"))
+                    .put(obj("type" to "block", "tag" to ExitRoute.BLOCK)),
+            "dns" to
+                obj("servers" to JSONArray().put(resolverFor("bootstrap")), "final" to "bootstrap"),
+            "route" to obj("rules" to JSONArray(rules), "final" to ExitRoute.BLOCK),
+        )
+        .toString()
+}

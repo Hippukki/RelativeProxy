@@ -67,6 +67,29 @@ namespace RelativeProxy
         Metadata Headers() => new Metadata { { "authorization", authorization } };
 
         /// <summary>
+        /// Дождаться готовности API, который может начать приём запросов позднее появления TUN.
+        /// </summary>
+        /// <param name="initial">Разрешённое начальное назначение общего маршрута.</param>
+        /// <param name="cancel">Сигнал отмены сеанса.</param>
+        /// <returns>Подтверждение исходного безопасного выбора.</returns>
+        public async Task Ready(string initial, CancellationToken cancel)
+        {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (true)
+            {
+                try
+                {
+                    await Select("via-default", initial, cancel).ConfigureAwait(false);
+                    return;
+                }
+                catch (RpcException ex) when (ex.StatusCode == StatusCode.Unavailable && elapsed.ElapsedMilliseconds < 8000)
+                {
+                    await Task.Delay(250, cancel).ConfigureAwait(false);
+                }
+            }
+        }
+
+        /// <summary>
         /// Переключить группу на один из перечисленных в её конфигурации выходов.
         /// </summary>
         /// <param name="group">Внутренняя метка управляемой группы.</param>

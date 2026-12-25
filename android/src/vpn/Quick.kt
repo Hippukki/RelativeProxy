@@ -35,7 +35,7 @@ class Quick : TileService() {
         if (
             Tunnel.state.running ||
                 VpnService.prepare(this) == null &&
-                    runCatching { Vault.load(this).profiles.isNotEmpty() }.getOrDefault(false)
+                    runCatching { Vault.load(this).current != null }.getOrDefault(false)
         ) {
             Tunnel.toggle(this)
         } else {
