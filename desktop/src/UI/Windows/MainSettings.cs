@@ -23,6 +23,11 @@ namespace RelativeProxy
         ClientSettings settings;
 
         /// <summary>
+        /// Подтверждённые правки для следующего подключения не меняют текущий выход.
+        /// </summary>
+        bool pendingSettings;
+
+        /// <summary>
         /// Следующее время проверки расписания в секундах Unix.
         /// </summary>
         long nextRefresh;
@@ -36,8 +41,12 @@ namespace RelativeProxy
         /// Признак подключения с управляемыми выходами вместо ручного ввода в старой форме.
         /// </summary>
         bool Managed => settings != null && (settings.Single ||
+            settings.Rest.Target == "direct" && settings.Groups.All(g => g.Target == "direct") ||
+            settings.Groups.Sum(g => g.Items.Count) > TrafficPlan.Limit ||
             settings.ActiveId != null && settings.Active?.Manual != true ||
-            settings.AllGroups.Any(g => g.Paused || g.AlwaysDirect || g.Target == "profile" || g.Target == "pool"));
+            settings.Groups.Any(g => g.Id != "v1-proxy" && g.Id != "v1-direct") ||
+            settings.AllGroups.Any(g => g.Paused || g.AlwaysDirect || g.Failure != "stop" ||
+                g.Target == "profile" || g.Target == "pool" || g.Items.Any(m => m.Kind == "service")));
 
         /// <summary>
         /// Запись текущего профиля.
@@ -337,16 +346,34 @@ namespace RelativeProxy
         /// </summary>
         void ShowRoutes()
         {
-            using (var dialog = new RoutesWindow(plan, isBusy))
-                if (dialog.ShowDialog(this) == DialogResult.OK && !isBusy)
+            try
+            {
+                if (settings == null || routesUnavailable)
                 {
-                    plan = dialog.Result;
-                    settings = UserSettings.Load();
-                    routesUnavailable = false;
-                    if (!needsRecovery)
-                        SetStatus("OFF", "Маршруты сохранены", plan.Label + ". Правила применятся при подключении.");
-                    RefreshButtons();
+                    Warn("Не удалось загрузить сохранённые настройки. Проверьте хранилище Windows.");
+                    return;
                 }
+                using (var dialog = new GroupListWindow(UserSettings.Load(), session != null, checks, exits, observed,
+                    OnRoutesSaved))
+                    dialog.ShowDialog(this);
+            }
+            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+        }
+
+        /// <summary>
+        /// Отделить сохранённую конфигурацию от работающей до явного переподключения.
+        /// </summary>
+        /// <param name="data">Снимок после проверки и записи.</param>
+        void OnRoutesSaved(ClientSettings data)
+        {
+            pendingSettings = session != null;
+            if (!pendingSettings)
+            {
+                LoadSettings();
+                if (!needsRecovery)
+                    SetStatus("OFF", "Маршруты сохранены", "Групп · " + data.Groups.Count + ". Применятся при подключении.");
+            }
+            RefreshButtons();
         }
 
         /// <summary>
@@ -358,7 +385,9 @@ namespace RelativeProxy
             string label = settings?.Active == null ? "Подключения" : "Подключения  ·  " + settings.Active.Name;
             profiles.Text = label.Length > 30 ? label.Substring(0, 29) + "…" : label;
             Hint(profiles, isBusy ? "Для смены профиля отключите туннель" : label + "  ·  Добавить или выбрать сервер");
-            routes.Text = routesUnavailable ? "Маршруты  ·  Проверьте настройки" : "Маршруты  ·  " + plan.Label;
+            routes.Text = routesUnavailable ? "Маршруты  ·  Проверьте настройки" : pendingSettings ?
+                "Маршруты · Есть изменения" : Managed ? "Маршруты · " + settings.Groups.Count + " групп" :
+                "Маршруты  ·  " + plan.Label;
             Hint(routes, isBusy ? "Посмотреть активные правила" : "Списки приложений и сайтов для прокси и прямого доступа");
             region.Plan = settings?.Single == true ? TrafficPlan.All : plan;
         }

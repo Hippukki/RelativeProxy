@@ -36,15 +36,25 @@ private const val REQUEST_SCAN = 3
 /** Код запроса уведомлений. */
 private const val REQUEST_NOTIFICATIONS = 4
 
+/** Код выбора документа с обновлением каталога. */
+internal const val REQUEST_CATALOG = 5
+
 /** Главное окно подключения, профилей и маршрутов Android. */
 class Main : Activity() {
     /** Последний успешно сохранённый набор настроек. */
     internal var data = ClientSettings()
         private set
 
-    /** Действующий план с учётом настроек по умолчанию. */
-    internal val plan
-        get() = data.effectiveRules
+    /** Последние подтверждённые правила для следующего запуска. */
+    internal val editing
+        get() = data
+
+    /** Действующий снимок сессии, если уже сохранены изменения для следующего подключения. */
+    internal val applied
+        get() = Tunnel.snapshot ?: data
+
+    /** Последний согласованный набор до сохранения изменений. */
+    internal var undoRoutes: ClientSettings? = null
 
     /** Последние ручные измерения на экране подключений. */
     internal val connectionChecks = mutableMapOf<String, ExitReading>()
@@ -238,8 +248,8 @@ class Main : Activity() {
      * @param value Предлагаемые данные.
      * @return Истина после успешной записи.
      */
-    internal fun save(value: ClientSettings): Boolean {
-        if (Tunnel.state.running || vaultUnavailable) {
+    internal fun save(value: ClientSettings, deferred: Boolean = false): Boolean {
+        if (Tunnel.state.running && !deferred || vaultUnavailable) {
             say("Для изменения настроек отключите VPN.")
             return false
         }
@@ -442,21 +452,24 @@ class Main : Activity() {
 
     /** Показать параметры подключения и запросить разрешения. */
     internal fun beginConnection() {
-        val profile = data.current ?: return
+        val profile = data.current
+        if (profile == null && !data.managed) return
         val unresolved = data.groups.sumOf { g -> g.items.count { it.kind == "windows" } }
         if (
-            data.subscriptions
-                .find { it.id == profile.source }
-                ?.expired(System.currentTimeMillis() / 1000) == true
+            data.single &&
+                data.subscriptions
+                    .find { it.id == profile?.source }
+                    ?.expired(System.currentTimeMillis() / 1000) == true
         ) {
             say("Подписка истекла. Обновите её или выберите другое подключение.")
             return
         }
         val text =
             "Android создаст локальный VPN. Используется " +
-                profile.server.description +
+                (if (data.single) profile?.server?.description ?: "выбранный профиль"
+                else "маршрутизация по правилам") +
                 ". Для проверки выходов и DNS применяется Cloudflare. HTTP-прокси передают только TCP." +
-                (if (profile.server.scheme == "http")
+                (if (SessionPlan(data).servers.values.any { it.scheme == "http" })
                     "\n\nHTTP передаёт логин и пароль прокси без шифрования."
                 else "") +
                 (if (unresolved > 0)
@@ -464,7 +477,11 @@ class Main : Activity() {
                         unresolved +
                         ". Назначьте приложения в «Маршрутах»."
                 else "")
-        confirm("Подключить «" + profile.name + "»?", text, "Подключить") {
+        confirm(
+            if (data.single) "Подключить «" + profile?.name + "»?" else "Подключить по правилам?",
+            text,
+            "Подключить",
+        ) {
             if (
                 Build.VERSION.SDK_INT >= 33 &&
                     checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -530,5 +547,6 @@ class Main : Activity() {
         }
         if (request == REQUEST_VPN && !Tunnel.state.running) Tunnel.toggle(this)
         if (request == REQUEST_SCAN) intent?.getStringExtra("qr")?.let(importer::receive)
+        if (request == REQUEST_CATALOG) intent?.data?.let(::importCatalog)
     }
 }
