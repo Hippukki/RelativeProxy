@@ -90,6 +90,23 @@ internal partial class Runner
             copy.Connections.Last().Favorite && copy.Pools.Single().Members.Single() == copy.Connections.Last().Id,
             "Subscriptions, favorites, pools and 64-bit limits persist");
         var saved = file.ToArray();
+        int credentialCount = credentials.Count;
+        var badCatalog = copy.Copy();
+        badCatalog.Catalog = "{}";
+        Check(Rejected(() => store.Commit(badCatalog)) && credentials.Count == credentialCount && file.SequenceEqual(saved),
+            "An unusable catalog never becomes the current revision");
+        var hiddenConflict = copy.Copy();
+        hiddenConflict.Single = true;
+        hiddenConflict.Groups.Add(new RouteGroup
+        {
+            Name = "Конфликт", Target = "direct", Items = { new RouteMember("domain", "site.test") }
+        });
+        Check(Rejected(() => store.Commit(hiddenConflict)) && store.Load().Revision == copy.Revision,
+            "Dormant rules validated before writing single mode");
+        var corruptRules = SettingsCodec.Read<ClientSettings>(saved);
+        corruptRules.Catalog = "{}";
+        file = SettingsCodec.Write(corruptRules);
+        Check(Rejected(() => store.Load()) && reads == 2, "Bad catalog is rejected before the UI and never triggers a reset");
         file = Encoding.UTF8.GetBytes("{}");
         try { store.Load(); throw new Exception("Corrupt settings accepted"); }
         catch (System.Runtime.Serialization.SerializationException) { }

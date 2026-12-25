@@ -63,6 +63,20 @@ internal fun checkVaultMigration(context: Context) {
         check(Vault.load(testContext) == next && next.activeProfile == old.profiles.first())
         check(runCatching { Vault.save(testContext, migrated) }.isFailure)
         check(Vault.load(testContext) == next)
+        val savedSettings = file.readBytes()
+        check(runCatching { Vault.save(testContext, next.copy(catalog = "{}")) }.isFailure)
+        val duplicate =
+            RouteGroup("Ещё", listOf(RouteMember("domain", "video.example")), target = "direct")
+        check(
+            runCatching {
+                    Vault.save(
+                        testContext,
+                        next.copy(single = true, groups = next.groups + duplicate),
+                    )
+                }
+                .isFailure
+        )
+        check(file.readBytes().contentEquals(savedSettings) && Vault.load(testContext) == next)
         file.writeBytes(byteArrayOf(1, 2, 3))
         check(runCatching { Vault.load(testContext) }.isFailure && file.length() == 3L)
         val today = java.time.LocalDate.now()
