@@ -60,17 +60,17 @@ namespace RelativeProxy
         {
             get
             {
-                using (var k = Registry.CurrentUser.OpenSubKey(AutoRun))
-                    return string.Equals(k?.GetValue(AutoKey) as string, AutoCommand, StringComparison.OrdinalIgnoreCase);
+                using (var registration = Registry.CurrentUser.OpenSubKey(AutoRun))
+                    return string.Equals(registration?.GetValue(AutoKey) as string, AutoCommand, StringComparison.OrdinalIgnoreCase);
             }
             set
             {
-                using (var k = Registry.CurrentUser.CreateSubKey(AutoRun))
+                using (var registration = Registry.CurrentUser.CreateSubKey(AutoRun))
                 {
                     if (value)
-                        k.SetValue(AutoKey, AutoCommand, RegistryValueKind.String);
+                        registration.SetValue(AutoKey, AutoCommand, RegistryValueKind.String);
                     else
-                        k.DeleteValue(AutoKey, false);
+                        registration.DeleteValue(AutoKey, false);
                 }
             }
         }
@@ -93,7 +93,8 @@ namespace RelativeProxy
         {
             if (!Admin())
                 return RunElevated("--recover");
-            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. Windows снова сможет подключаться к интернету напрямую.",
+            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. " +
+                "Windows снова сможет подключаться к интернету напрямую.",
                 "Восстановить сеть"))
                 return 2;
             using (new Exclusive())
@@ -152,7 +153,7 @@ namespace RelativeProxy
             }
             catch (Exception ex)
             {
-                if (!worker && !verifyPackage && !(ex is Win32Exception w && w.NativeErrorCode == 1223))
+                if (!worker && !verifyPackage && !(ex is Win32Exception windowsError && windowsError.NativeErrorCode == 1223))
                     Prompt.Tell(null, "Не удалось выполнить операцию", Session.SafeMessage(ex), Notice.Error);
                 return 1;
             }
@@ -195,7 +196,8 @@ namespace RelativeProxy
                 using (Engine.OpenVerified())
                     Guard.CheckSplit(sample, Engine.PathToExe);
             }
-            Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. Тестовые изменения отменены. Передача данных через TUN не проверялась.",
+            Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. " +
+                "Тестовые изменения отменены. Передача данных через TUN не проверялась.",
                 Notice.Success);
             return 0;
         }

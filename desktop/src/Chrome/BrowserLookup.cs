@@ -50,7 +50,7 @@ namespace RelativeProxy
         {
             try
             {
-                var response = await fetch("cap-" + id, cancel).ConfigureAwait(false);
+                var response = await fetch(ExitRoute.SelectionTag(id), cancel).ConfigureAwait(false);
                 return RegionData.Parse(response, Expected);
             }
             catch (Exception) { return RegionData.Failed; }

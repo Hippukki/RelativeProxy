@@ -149,32 +149,33 @@ internal class Platform(
                 /**
                  * Обновить выбор при появлении сети.
                  *
-                 * @param n Появившаяся сеть.
+                 * @param network Появившаяся сеть.
                  */
-                override fun onAvailable(n: Network) = update()
+                override fun onAvailable(network: Network) = update()
 
                 /**
                  * Обновить выбор при потере сети.
                  *
-                 * @param n Потерянная сеть.
+                 * @param network Потерянная сеть.
                  */
-                override fun onLost(n: Network) = update()
+                override fun onLost(network: Network) = update()
 
                 /**
                  * Пересмотреть выбор после изменения возможностей сети.
                  *
-                 * @param n Изменённая сеть.
-                 * @param c Новые возможности.
+                 * @param network Изменённая сеть.
+                 * @param capabilities Новые возможности.
                  */
-                override fun onCapabilitiesChanged(n: Network, c: Cap) = update()
+                override fun onCapabilitiesChanged(network: Network, capabilities: Cap) = update()
 
                 /**
                  * Обновить выбор после изменения параметров канала.
                  *
-                 * @param n Изменённая сеть.
-                 * @param p Новые параметры.
+                 * @param network Изменённая сеть.
+                 * @param properties Новые параметры.
                  */
-                override fun onLinkPropertiesChanged(n: Network, p: LinkProperties) = update()
+                override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+                    update()
             }
         callback = cb
         cm.registerNetworkCallback(
@@ -249,9 +250,9 @@ internal class Platform(
     /**
      * Отбросить отладочное сообщение ядра.
      *
-     * @param s Исходный текст сообщения.
+     * @param message Исходный текст сообщения.
      */
-    override fun writeDebugMessage(s: String?) = Unit
+    override fun writeDebugMessage(message: String?) = Unit
 
     /** Игнорировать запрос тестового сбоя. */
     override fun triggerNativeCrash() = Unit
@@ -339,17 +340,17 @@ internal class Platform(
     /**
      * Пропустить уведомление ядра.
      *
-     * @param n Предложенное уведомление.
+     * @param notification Предложенное уведомление.
      */
-    override fun sendNotification(n: Notification?) = Unit
+    override fun sendNotification(notification: Notification?) = Unit
 
     /**
      * Пропустить отмену уведомления ядра.
      *
-     * @param s Метка уведомления.
+     * @param tag Метка уведомления.
      * @param id Номер уведомления.
      */
-    override fun cancelNotification(s: String?, id: Int) = Unit
+    override fun cancelNotification(tag: String?, id: Int) = Unit
 
     /**
      * Отклонить проверку командной оболочки.
@@ -396,8 +397,8 @@ internal class Platform(
      * @param cmd Команда.
      * @param args Аргументы.
      * @param dir Рабочий каталог.
-     * @param a Первый параметр терминала.
-     * @param b Второй параметр терминала.
+     * @param firstOption Первый параметр терминала.
+     * @param secondOption Второй параметр терминала.
      * @throws UnsupportedOperationException Клиент не открывает сеансы командной оболочки.
      */
     override fun openShellSession(
@@ -405,8 +406,8 @@ internal class Platform(
         cmd: String?,
         args: StringIterator?,
         dir: String?,
-        a: Int,
-        b: Int,
+        firstOption: Int,
+        secondOption: Int,
     ): ShellSession = throw UnsupportedOperationException()
 
     /**

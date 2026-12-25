@@ -4,11 +4,16 @@
 package app.relativeproxy
 
 /** Показать подключение с поставщиком, типом и доступной страной. */
-internal fun ClientSettings.display(c: ConnectionRecord?): String {
-    if (c == null) return "Профиль недоступен"
-    val country = c.country?.let { Status(countryCode = it).country }
-    val source = subscriptions.find { it.id == c.source }?.name ?: "Свой профиль"
-    return listOfNotNull(c.name, if (c.server.isProxy) "Прокси" else "VPN", source, country)
+internal fun ClientSettings.display(connection: ConnectionRecord?): String {
+    if (connection == null) return "Профиль недоступен"
+    val country = connection.country?.let { Status(countryCode = it).country }
+    val source = subscriptions.find { it.id == connection.source }?.name ?: "Свой профиль"
+    return listOfNotNull(
+            connection.name,
+            if (connection.server.isProxy) "Прокси" else "VPN",
+            source,
+            country,
+        )
         .joinToString(" · ")
 }
 

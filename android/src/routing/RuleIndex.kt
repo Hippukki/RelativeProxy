@@ -3,7 +3,12 @@
 
 package app.relativeproxy
 
-/** Один набор эффективных условий для прогноза и сборки конфигурации. */
+/**
+ * Один набор эффективных условий для прогноза и сборки конфигурации.
+ *
+ * @param groups Действующие назначения с обязательным общим маршрутом.
+ * @param catalog Версия сервиса для раскрытия условий групп.
+ */
 internal class RuleIndex(groups: List<RouteGroup>, catalog: ServiceCatalog) {
     /** Условие на нормализованное имя сайта или приложения. */
     private val index = linkedMapOf<String, RuleMatch>()

@@ -49,8 +49,8 @@ namespace RelativeProxy
         void WarnTraffic(string id)
         {
             var current = runningSettings ?? settings;
-            var profile = current?.Connections.Find(c => c.Id == id);
-            var limit = current?.Limits.Find(l => l.Profile == id);
+            var profile = current?.Connections.Find(connection => connection.Id == id);
+            var limit = current?.Limits.Find(policy => policy.Profile == id);
             if (profile == null || limit == null)
                 return;
             journal.Add(EventId.TrafficWarning);
@@ -104,54 +104,125 @@ namespace RelativeProxy
             switch (kind)
             {
                 case "CAPS":
-                    capped.Clear();
-                    capped.UnionWith(message.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
-                    foreach (var id in capped)
-                        checks.Remove(id);
-                    if (capped.Count > 0)
-                        journal.Add(EventId.TrafficStopped);
+                    UpdateBlockedProfiles(message);
                     break;
                 case "READING":
-                    var fields = message.Split('|');
-                    if (fields.Length == 3 && int.TryParse(fields[1], out var ms))
-                    {
-                        checks[fields[0]] = new ExitReading(ms, ExitInfo.Decode(fields[2]));
-                        (page as ConnectionsPage)?.UpdateChecks();
-                        if (saveLoginOnSuccess && ms > 0 && fields[0] == runningSettings.ActiveId)
-                            SaveLogin();
-                    }
+                    UpdateReading(message);
                     break;
                 case "OBSERVED":
-                    observed.AddRange(SettingsCodec.Read<RouteObservation[]>(Convert.FromBase64String(message)));
-                    if (observed.Count > 256)
-                        observed.RemoveRange(0, observed.Count - 256);
+                    AddObservations(message);
                     break;
                 case "PROBING":
                     exits.Remove(message);
                     break;
                 case "ROUTE":
-                    var change = message.Split('|');
-                    if (change.Length != 3)
-                        break;
-                    string Display(string key) => key == null ? "Первичная проверка" : key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
-                        "Остановлено" : runningSettings.Connections.Find(c => c.Id == key)?.Name ?? "Нет выбора";
-                    var group = runningSettings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
-                    exits.TryGetValue(change[0], out var previous);
-                    exits[change[0]] = change[1];
-                    if (change[1] == ExitRoute.Block && previous != null && capped.Contains(previous))
-                        checks.Remove(previous);
-                    if (group != null && (previous != null || change[1] == ExitRoute.Block))
-                        journal.RouteChanged(group.Name + " · " + Display(previous) + " → " + Display(change[1]) +
-                            ". " + change[2], change[1] == ExitRoute.Block);
-                    break;
-                case "PARTIAL":
-                    var failed = message.Split(',');
-                    var names = runningSettings.AllGroups.Where(g => failed.Contains(g.Id)).Select(g => g.Name);
-                    SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
-                        " · Откройте «Маршруты», чтобы проверить выход.");
+                    UpdateRoute(message);
                     break;
                 case "BROWSER":
                     region.Accept(message);
+                    break;
+                default:
+                    UpdateSessionStatus(kind, message);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Удалить устаревшие показания по остановленным подключениям.
+        /// </summary>
+        /// <param name="message">Ключи профилей с достигнутым лимитом через запятую.</param>
+        void UpdateBlockedProfiles(string message)
+        {
+            capped.Clear();
+            capped.UnionWith(message.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+            foreach (var id in capped)
+                checks.Remove(id);
+            if (capped.Count > 0)
+                journal.Add(EventId.TrafficStopped);
+        }
+
+        /// <summary>
+        /// Обновить задержку и сохранить данные входа только после успешной проверки активного профиля.
+        /// </summary>
+        /// <param name="message">Ключ выхода, задержка в миллисекундах и сведения об IP.</param>
+        void UpdateReading(string message)
+        {
+            var fields = message.Split('|');
+            if (fields.Length != 3 || !int.TryParse(fields[1], out var milliseconds))
+                return;
+            var id = fields[0];
+            checks[id] = new ExitReading(milliseconds, ExitInfo.Decode(fields[2]));
+            (page as ConnectionsPage)?.UpdateChecks();
+            if (saveLoginOnSuccess && milliseconds > 0 && id == runningSettings.ActiveId)
+                SaveLogin();
+        }
+
+        /// <summary>
+        /// Хранить в памяти только последние подтверждённые ответы для проверки маршрута.
+        /// </summary>
+        /// <param name="message">Кодированный набор наблюдений сетевого процесса.</param>
+        void AddObservations(string message)
+        {
+            const int capacity = 256;
+            observed.AddRange(SettingsCodec.Read<RouteObservation[]>(Convert.FromBase64String(message)));
+            if (observed.Count > capacity)
+                observed.RemoveRange(0, observed.Count - capacity);
+        }
+
+        /// <summary>
+        /// Применить подтверждённый выбор и объяснить смену выхода в журнале.
+        /// </summary>
+        /// <param name="message">Ключ группы, новый выход и причина решения.</param>
+        void UpdateRoute(string message)
+        {
+            var fields = message.Split('|');
+            if (fields.Length != 3)
+                return;
+            var groupId = fields[0];
+            var chosen = fields[1];
+            bool stopped = chosen == ExitRoute.Block;
+            exits.TryGetValue(groupId, out var previous);
+            exits[groupId] = chosen;
+            if (stopped && previous != null && capped.Contains(previous))
+                checks.Remove(previous);
+
+            var group = runningSettings.AllGroups.FirstOrDefault(item => item.Id == groupId);
+            if (group == null || previous == null && !stopped)
+                return;
+            var transition = ExitName(previous) + " → " + ExitName(chosen);
+            journal.RouteChanged(group.Name + " · " + transition + ". " + fields[2], stopped);
+        }
+
+        /// <summary>
+        /// Найти безопасную подпись для записи о переключении.
+        /// </summary>
+        /// <param name="id">Ключ профиля или служебного выхода. При первой проверке отсутствует.</param>
+        /// <returns>Имя или описание состояния без данных доступа.</returns>
+        string ExitName(string id)
+        {
+            if (id == null)
+                return "Первичная проверка";
+            if (id == ExitRoute.Direct)
+                return "Напрямую";
+            if (id == ExitRoute.Block)
+                return "Остановлено";
+            return runningSettings.Connections.Find(profile => profile.Id == id)?.Name ?? "Нет выбора";
+        }
+
+        /// <summary>
+        /// Сопоставить этапы подключения, сбои и восстановление с заголовком окна и журналом.
+        /// </summary>
+        /// <param name="kind">Код сообщения.</param>
+        /// <param name="message">Данные сообщения.</param>
+        void UpdateSessionStatus(string kind, string message)
+        {
+            switch (kind)
+            {
+                case "PARTIAL":
+                    var failed = new HashSet<string>(message.Split(','));
+                    var names = runningSettings.AllGroups.Where(group => failed.Contains(group.Id)).Select(group => group.Name);
+                    SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
+                        " · Откройте «Маршруты», чтобы проверить выход.");
                     break;
                 case "STAGE":
                     journal.Add(EventId.WorkerConnected);
@@ -246,7 +317,7 @@ namespace RelativeProxy
                 RetrySettings();
                 return;
             }
-            if (settings.Connections.Count == 0 && settings.AllGroups.Any(g => g.Target == "active") ||
+            if (settings.Connections.Count == 0 && settings.AllGroups.Any(group => group.Target == "active") ||
                 settings.Single && settings.Active == null)
             {
                 ShowWindow();
@@ -269,13 +340,13 @@ namespace RelativeProxy
             try
             {
                 var active = new SessionPlan(snapshot);
-                if (snapshot.Active == null && active.Routes.All(r => r.Servers.Length == 0 && !r.AllowDirect))
+                if (snapshot.Active == null && active.Routes.All(route => route.Servers.Length == 0 && !route.AllowDirect))
                 {
                     ShowProfiles();
                     Warn("Выберите доступный сервер или исправьте назначения в разделе «Маршруты».");
                     return;
                 }
-                if (active.Servers.Values.Any(s => s.Scheme == "http") && !Prompt.Ask(this, "HTTP без шифрования",
+                if (active.Servers.Values.Any(server => server.Scheme == "http") && !Prompt.Ask(this, "HTTP без шифрования",
                     "До выбранного HTTP-прокси логин и пароль передаются без шифрования.", "Подключить"))
                     return;
                 Navigate(DesktopPage.Home);
@@ -310,12 +381,43 @@ namespace RelativeProxy
         /// <returns>Задача на весь срок работы сеанса.</returns>
         async Task StartSession(ClientSettings snapshot, bool saveLogin)
         {
+            var current = BeginConnection(snapshot, saveLogin);
+            try
+            {
+                await Task.Run(() => RunConnection(current, snapshot));
+            }
+            catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+            {
+                journal.Add(EventId.ElevationCancelled);
+                SetStatus("OFF", "Подключение отменено", "Права не предоставлены. Сеть не менялась.");
+            }
+            catch (Exception error)
+            {
+                journal.Error(error);
+                needsRecovery = connection.RequiresRecovery(error);
+                if (needsRecovery)
+                    SetStatus("RECOVER", "Проверьте блокировку",
+                        "Связь с сетевым процессом потеряна. Для прямого доступа нажмите «Восстановить сеть».");
+                else
+                    SetStatus("ERROR", "Не удалось подключиться", Session.SafeMessage(error));
+            }
+            finally
+            {
+                EndConnection();
+            }
+        }
+
+        /// <summary>
+        /// Создать новый сеанс и показать ожидание прав для запуска туннеля.
+        /// </summary>
+        /// <param name="snapshot">Фиксированные назначения на момент запуска.</param>
+        /// <param name="saveLogin">Сохранить новый вход после подтверждения работоспособности.</param>
+        /// <returns>Инициализированный сеанс для запуска в фоне.</returns>
+        Session BeginConnection(ClientSettings snapshot, bool saveLogin)
+        {
             isBusy = true;
             isDisconnecting = false;
-            checks.Clear();
-            exits.Clear();
-            observed.Clear();
-            capped.Clear();
+            ClearSessionReadings();
             connection.BeginSession();
             runningSettings = snapshot;
             saveLoginOnSuccess = saveLogin;
@@ -325,71 +427,77 @@ namespace RelativeProxy
             current.RequestBrowser(region.Connected);
             RefreshButtons();
             SetStatus("STAGE", "Ожидаем разрешения", "Windows запросит права для TUN и блокировки прямого выхода.");
-            try
-            {
-                void Report(string code, string message)
-                {
-                    if (code == "USAGE")
-                    {
-                        ReceiveTraffic(message);
-                        return;
-                    }
-                    if (code == "NET")
-                    {
-                        journal.AddNetwork(message);
-                        return;
-                    }
-                    Invoke(new Action(() => UpdateSession(code, message)));
-                }
+            return current;
+        }
 
-                await Task.Run(() =>
-                {
-                    var initial = TrafficStorage.Archive.Prepare(snapshot.Limits, DateTime.Today);
-                    trafficUnavailable = initial.Any(seed => seed.Unavailable);
-                    if (trafficUnavailable)
-                        journal.Add(EventId.TrafficUnavailable);
-                    current.Run(snapshot, initial, Report);
-                });
-            }
-            catch (Win32Exception w) when (w.NativeErrorCode == 1223)
+        /// <summary>
+        /// Восстановить расход перед запуском сети в рабочем потоке.
+        /// </summary>
+        /// <param name="current">Сеанс, которому принадлежат счётчики и команды остановки.</param>
+        /// <param name="snapshot">Фиксированные назначения на момент запуска.</param>
+        void RunConnection(Session current, ClientSettings snapshot)
+        {
+            var initial = TrafficStorage.Archive.Prepare(snapshot.Limits, DateTime.Today);
+            trafficUnavailable = initial.Any(seed => seed.Unavailable);
+            if (trafficUnavailable)
+                journal.Add(EventId.TrafficUnavailable);
+            current.Run(snapshot, initial, ReceiveSessionEvent);
+        }
+
+        /// <summary>
+        /// Записать расход и диагностику в фоне, остальные события передать в поток интерфейса.
+        /// </summary>
+        /// <param name="code">Код события сетевого процесса.</param>
+        /// <param name="message">Содержимое проверенного сообщения.</param>
+        void ReceiveSessionEvent(string code, string message)
+        {
+            if (code == "USAGE")
+                ReceiveTraffic(message);
+            else if (code == "NET")
+                journal.AddNetwork(message);
+            else
+                Invoke(new Action(() => UpdateSession(code, message)));
+        }
+
+        /// <summary>
+        /// Сбросить временные результаты проверок, наблюдений и блокировок между подключениями.
+        /// </summary>
+        void ClearSessionReadings()
+        {
+            checks.Clear();
+            exits.Clear();
+            observed.Clear();
+            capped.Clear();
+        }
+
+        /// <summary>
+        /// Завершить публикацию региона, сохранить расход и показать отложенные изменения после отключения.
+        /// </summary>
+        void EndConnection()
+        {
+            session = null;
+            region.SetTunnel(false);
+            runningSettings = null;
+            saveLoginOnSuccess = false;
+            ClearSessionReadings();
+            try { TrafficStorage.Archive.Flush(); }
+            catch { trafficUnavailable = true; }
+
+            isDisconnecting = isBusy = false;
+            if (pendingSettings)
             {
-                journal.Add(EventId.ElevationCancelled);
-                SetStatus("OFF", "Подключение отменено", "Права не предоставлены. Сеть не менялась.");
+                pendingSettings = false;
+                LoadSettings();
             }
-            catch (Exception ex)
-            {
-                journal.Error(ex);
-                needsRecovery = connection.RequiresRecovery(ex);
-                SetStatus(needsRecovery ? "RECOVER" : "ERROR", needsRecovery ? "Проверьте блокировку" : "Не удалось подключиться",
-                    needsRecovery ? "Связь с сетевым процессом потеряна. Для прямого доступа нажмите «Восстановить сеть»." : Session.SafeMessage(ex));
-            }
-            finally
-            {
-                session = null;
-                region.SetTunnel(false);
-                runningSettings = null;
-                saveLoginOnSuccess = false;
-                checks.Clear();
-                exits.Clear();
-                observed.Clear();
-                capped.Clear();
-                try { TrafficStorage.Archive.Flush(); }
-                catch { trafficUnavailable = true; }
-                isDisconnecting = isBusy = false;
-                if (pendingSettings)
-                {
-                    pendingSettings = false;
-                    LoadSettings();
-                }
-                if (page != overview)
-                    Navigate(section, true);
-                else
-                    RefreshButtons();
-                if (exitRequested && !needsRecovery)
-                    Close();
-                else
-                    exitRequested = false;
-            }
+            if (page != overview)
+                Navigate(section, true);
+            else
+                RefreshButtons();
+
+            if (exitRequested && !needsRecovery)
+                Close();
+            else
+                exitRequested = false;
         }
 
         /// <summary>
@@ -414,7 +522,7 @@ namespace RelativeProxy
                 else if (code != 2)
                     SetStatus("RECOVER", "Не удалось восстановить сеть", "Завершите активный туннель или перезагрузите Windows.");
             }
-            catch (Win32Exception w) when (w.NativeErrorCode == 1223) { journal.Add(EventId.ElevationCancelled); }
+            catch (Win32Exception windowsError) when (windowsError.NativeErrorCode == 1223) { journal.Add(EventId.ElevationCancelled); }
             catch (Exception ex)
             {
                 journal.Error(ex);
@@ -443,7 +551,8 @@ namespace RelativeProxy
             {
                 ShowWindow();
                 var closing = session;
-                if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. Windows снова сможет подключаться к интернету напрямую.",
+                if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. " +
+                    "Windows снова сможет подключаться к интернету напрямую.",
                     "Отключить и выйти"))
                     return;
                 if (session != closing || isDisconnecting)

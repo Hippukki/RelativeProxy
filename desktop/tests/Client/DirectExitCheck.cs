@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Net;
@@ -30,16 +31,38 @@ namespace RelativeProxy
             json["inbounds"] = new JArray(probe);
             json.Remove("services");
             json["route"]["auto_detect_interface"] = false;
-            using (var engine = new Engine())
+            var events = new HashSet<string>();
+            using (var engine = new Engine((kind, message) => Collect(events, kind, message)))
             {
                 engine.Start(Encoding.UTF8.GetBytes(json.ToString(Formatting.None)));
                 WaitForProbe(engine, ports.Probe);
                 var result = ExitReading.Measure(ports, ExitRoute.Direct, CancellationToken.None).GetAwaiter().GetResult();
-                if (!result.Available || result.Exit == null)
-                    throw new InvalidOperationException("The production HTTPS measurement could not confirm the exit.");
+                if (!result.Available)
+                {
+                    engine.FlushDiagnostics();
+                    string reason = events.Count == 0 ? "no engine event" : string.Join(", ", events);
+                    throw new InvalidOperationException("HTTPS exit check failed (" + reason + ").");
+                }
+                if (result.Exit == null)
+                    throw new InvalidOperationException("HTTPS succeeded but the trace did not include a valid exit address.");
                 Console.WriteLine("Desktop .NET Framework direct HTTPS probe passed. IP received. Country known: " +
                     (result.Exit.Country != null));
             }
+        }
+
+        /// <summary>
+        /// Сохранить только категории событий ядра без узлов, адресов, имён процессов и содержимого ответа.
+        /// </summary>
+        /// <param name="events">Отдельный набор категорий текущей пробы.</param>
+        /// <param name="kind">Тип отчёта сетевого процесса.</param>
+        /// <param name="message">Очищенная запись диагностики.</param>
+        static void Collect(ISet<string> events, string kind, string message)
+        {
+            if (kind != "NET" || !NetworkTrace.IsRecord(message))
+                return;
+            foreach (var field in message.Split(' '))
+                if (field.StartsWith("event=", StringComparison.Ordinal))
+                    events.Add(field.Substring("event=".Length));
         }
 
         /// <summary>

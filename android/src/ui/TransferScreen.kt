@@ -148,8 +148,10 @@ internal fun Main.chooseMapping(
     mapping: MutableMap<String, String>,
 ) {
     val names = choices.toMap()
+    /** Связать прежнюю запись с выбранным назначением на телефоне. */
     fun label(key: String) = entries.getValue(key) + " → " + names[mapping[key].orEmpty()]
     val overview = body.note(entries.keys.joinToString("\n", transform = ::label))
+    /** Предложить доступные назначения для конкретной записи. */
     fun choose(key: String) {
         pick(entries.getValue(key), choices, listOf(mapping[key].orEmpty()), single = true) { ids ->
             val selected = ids.single()

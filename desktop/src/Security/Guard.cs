@@ -121,11 +121,11 @@ namespace RelativeProxy
         /// <summary>
         /// Получить стабильный ключ фильтра.
         /// </summary>
-        /// <param name="i">Номер правила.</param>
+        /// <param name="ruleNumber">Номер правила.</param>
         /// <returns>Идентификатор фильтра Relative Proxy.</returns>
-        static Guid Key(int i)
+        static Guid Key(int ruleNumber)
         {
-            return new Guid("0817c7ed-1739-4146-8529-807e067e" + i.ToString("x4"));
+            return new Guid("0817c7ed-1739-4146-8529-807e067e" + ruleNumber.ToString("x4"));
         }
 
         /// <summary>
@@ -446,9 +446,9 @@ namespace RelativeProxy
         /// <summary>
         /// Освободить память, выделенную WFP.
         /// </summary>
-        /// <param name="p">Указатель на буфер службы.</param>
+        /// <param name="memory">Указатель на буфер службы.</param>
         [DllImport("fwpuclnt.dll", ExactSpelling = true)]
-        static extern void FwpmFreeMemory0(ref IntPtr p);
+        static extern void FwpmFreeMemory0(ref IntPtr memory);
 
         /// <summary>
         /// Получить идентификатор интерфейса по имени.
@@ -488,9 +488,9 @@ namespace RelativeProxy
         static IntPtr Open()
         {
             ValidateLayout();
-            IntPtr h;
-            Check(FwpmEngineOpen0(IntPtr.Zero, 10, IntPtr.Zero, IntPtr.Zero, out h));
-            return h;
+            IntPtr engineHandle;
+            Check(FwpmEngineOpen0(IntPtr.Zero, 10, IntPtr.Zero, IntPtr.Zero, out engineHandle));
+            return engineHandle;
         }
 
         /// <summary>
@@ -499,12 +499,12 @@ namespace RelativeProxy
         /// <param name="operation">Действие с дескриптором сеанса.</param>
         static void Transaction(Action<IntPtr> operation)
         {
-            var h = Open();
+            var engineHandle = Open();
             try
             {
-                Transaction(h, operation);
+                Transaction(engineHandle, operation);
             }
-            finally { FwpmEngineClose0(h); }
+            finally { FwpmEngineClose0(engineHandle); }
         }
 
         /// <summary>
@@ -530,13 +530,13 @@ namespace RelativeProxy
         /// <summary>
         /// Проверить наличие подслоя клиента.
         /// </summary>
-        /// <param name="h">Дескриптор сеанса WFP.</param>
+        /// <param name="engineHandle">Дескриптор сеанса WFP.</param>
         /// <returns>Истина при наличии подслоя.</returns>
-        static bool HasLayer(IntPtr h)
+        static bool HasLayer(IntPtr engineHandle)
         {
             Guid key = Sub;
             IntPtr tmp;
-            var code = FwpmSubLayerGetByKey0(h, ref key, out tmp);
+            var code = FwpmSubLayerGetByKey0(engineHandle, ref key, out tmp);
             if (code == NoSub)
                 return false;
             Check(code);
@@ -547,24 +547,24 @@ namespace RelativeProxy
         /// <summary>
         /// Проверить принадлежность и действие фильтра.
         /// </summary>
-        /// <param name="h">Дескриптор сеанса WFP.</param>
+        /// <param name="engineHandle">Дескриптор сеанса WFP.</param>
         /// <param name="index">Номер правила.</param>
         /// <param name="expected">Требуемое действие или ноль для проверки наличия.</param>
         /// <returns>Истина при выполнении условий.</returns>
-        static bool HasFilter(IntPtr h, int index, uint expected = 0)
+        static bool HasFilter(IntPtr engineHandle, int index, uint expected = 0)
         {
             Guid key = Key(index);
             IntPtr tmp;
-            var code = FwpmFilterGetByKey0(h, ref key, out tmp);
+            var code = FwpmFilterGetByKey0(engineHandle, ref key, out tmp);
             if (code == NoFilter)
                 return false;
             Check(code);
             try
             {
-                var f = (Filter)Marshal.PtrToStructure(tmp, typeof(Filter));
-                if (f.Sublayer != Sub)
+                var filter = (Filter)Marshal.PtrToStructure(tmp, typeof(Filter));
+                if (filter.Sublayer != Sub)
                     throw new DisplayError("Конфликт идентификаторов WFP. Чужие правила не изменены.", EventId.WfpConflict);
-                return expected == 0 || (f.Action.Type == expected && (f.Flags & 0x20) == 0);
+                return expected == 0 || (filter.Action.Type == expected && (filter.Flags & 0x20) == 0);
             }
             finally { FwpmFreeMemory0(ref tmp); }
         }
@@ -575,12 +575,12 @@ namespace RelativeProxy
         /// <returns>Истина при наличии подслоя клиента.</returns>
         public static bool Installed()
         {
-            var h = Open();
+            var engineHandle = Open();
             try
             {
-                return HasLayer(h);
+                return HasLayer(engineHandle);
             }
-            finally { FwpmEngineClose0(h); }
+            finally { FwpmEngineClose0(engineHandle); }
         }
 
         /// <summary>
@@ -589,53 +589,53 @@ namespace RelativeProxy
         /// <returns>Истина при действующих блокировках IPv4 и IPv6.</returns>
         public static bool Protected()
         {
-            var h = Open();
+            var engineHandle = Open();
             try
             {
-                return HasFilter(h, 1, Block) && HasFilter(h, 2, Block);
+                return HasFilter(engineHandle, 1, Block) && HasFilter(engineHandle, 2, Block);
             }
-            finally { FwpmEngineClose0(h); }
+            finally { FwpmEngineClose0(engineHandle); }
         }
 
         /// <summary>
         /// Преобразовать правило в структуру WFP и установить фильтр.
         /// </summary>
-        /// <param name="h">Дескриптор сеанса WFP.</param>
-        /// <param name="r">Правило клиента.</param>
-        static void Add(IntPtr h, GuardRule r)
+        /// <param name="engineHandle">Дескриптор сеанса WFP.</param>
+        /// <param name="rule">Правило клиента.</param>
+        static void Add(IntPtr engineHandle, GuardRule rule)
         {
             IntPtr desc = IntPtr.Zero, list = IntPtr.Zero, indirect = IntPtr.Zero;
             try
             {
-                desc = Marshal.StringToHGlobalUni("Relative Proxy | " + r.Name);
+                desc = Marshal.StringToHGlobalUni("Relative Proxy | " + rule.Name);
                 int stride = Marshal.SizeOf(typeof(Condition));
-                if (r.Conditions.Length > 0)
-                    list = Marshal.AllocHGlobal(stride * r.Conditions.Length);
-                if (r.Indirect != null)
+                if (rule.Conditions.Length > 0)
+                    list = Marshal.AllocHGlobal(stride * rule.Conditions.Length);
+                if (rule.Indirect != null)
                 {
-                    indirect = Marshal.AllocHGlobal(r.Indirect.Length);
-                    Marshal.Copy(r.Indirect, 0, indirect, r.Indirect.Length);
+                    indirect = Marshal.AllocHGlobal(rule.Indirect.Length);
+                    Marshal.Copy(rule.Indirect, 0, indirect, rule.Indirect.Length);
                 }
-                for (int i = 0; i < r.Conditions.Length; i++)
+                for (int conditionIndex = 0; conditionIndex < rule.Conditions.Length; conditionIndex++)
                 {
-                    var c = r.Conditions[i];
-                    if (c.Val.Type == U64 || c.Val.Type == Array16)
-                        c.Val.Bits = (ulong)indirect.ToInt64();
-                    Marshal.StructureToPtr(c, IntPtr.Add(list, i * stride), false);
+                    var condition = rule.Conditions[conditionIndex];
+                    if (condition.Val.Type == U64 || condition.Val.Type == Array16)
+                        condition.Val.Bits = (ulong)indirect.ToInt64();
+                    Marshal.StructureToPtr(condition, IntPtr.Add(list, conditionIndex * stride), false);
                 }
-                var f = new Filter
+                var filter = new Filter
                 {
-                    Key = Key(r.Number),
-                    Layer = r.Layer,
+                    Key = Key(rule.Number),
+                    Layer = rule.Layer,
                     Sublayer = Sub,
                     Display = new Display { Name = desc },
-                    Weight = new Value { Type = U8, Bits = r.Allow ? 12u : 1u },
-                    Action = new ActionValue { Type = r.Allow ? Permit : Block },
-                    Count = (uint)r.Conditions.Length,
+                    Weight = new Value { Type = U8, Bits = rule.Allow ? 12u : 1u },
+                    Action = new ActionValue { Type = rule.Allow ? Permit : Block },
+                    Count = (uint)rule.Conditions.Length,
                     Conditions = list
                 };
                 ulong id;
-                Check(FwpmFilterAdd0(h, ref f, IntPtr.Zero, out id));
+                Check(FwpmFilterAdd0(engineHandle, ref filter, IntPtr.Zero, out id));
             }
             finally
             {
@@ -648,21 +648,21 @@ namespace RelativeProxy
         /// <summary>
         /// Создать подслой клиента и установить правила.
         /// </summary>
-        /// <param name="h">Дескриптор сеанса WFP.</param>
+        /// <param name="engineHandle">Дескриптор сеанса WFP.</param>
         /// <param name="rules">Начальный набор правил.</param>
-        static void Install(IntPtr h, GuardRule[] rules)
+        static void Install(IntPtr engineHandle, GuardRule[] rules)
         {
-            if (HasLayer(h))
+            if (HasLayer(engineHandle))
                 throw new DisplayError("Уже есть блокировка. Сначала восстановите сеть.", EventId.ExistingBlock);
             IntPtr name = Marshal.StringToHGlobalUni("Relative Proxy Desktop");
             try
             {
                 var sl = new Sublayer { Key = Sub, Display = new Display { Name = name }, Weight = 0x8000 };
-                Check(FwpmSubLayerAdd0(h, ref sl, IntPtr.Zero));
+                Check(FwpmSubLayerAdd0(engineHandle, ref sl, IntPtr.Zero));
             }
             finally { Marshal.FreeHGlobal(name); }
-            foreach (var r in rules)
-                Add(h, r);
+            foreach (var rule in rules)
+                Add(engineHandle, rule);
         }
 
         /// <summary>
@@ -673,13 +673,13 @@ namespace RelativeProxy
         public static void Arm(IPAddress ip, int port)
         {
             var rules = Policy(ip, port);
-            Transaction(h => Install(h, rules));
+            Transaction(engineHandle => Install(engineHandle, rules));
         }
 
         /// <summary>
         /// Установить защиту до запуска туннеля с несколькими выходами.
         /// </summary>
-        public static void ArmManaged() => Transaction(h => Install(h, BasePolicy()));
+        public static void ArmManaged() => Transaction(engineHandle => Install(engineHandle, BasePolicy()));
 
         /// <summary>
         /// Проверить установку фильтров без фиксации транзакции.
@@ -689,19 +689,19 @@ namespace RelativeProxy
         {
             foreach (var ip in new[] { IPAddress.Parse("192.0.2.17"), IPAddress.Parse("2001:db8::17") })
             {
-                var h = Open();
+                var engineHandle = Open();
                 try
                 {
-                    Check(FwpmTransactionBegin0(h, 0));
+                    Check(FwpmTransactionBegin0(engineHandle, 0));
                     try
                     {
-                        Install(h, Policy(ip, 8443));
-                        foreach (var r in TunnelRules(testLuid))
-                            Add(h, r);
+                        Install(engineHandle, Policy(ip, 8443));
+                        foreach (var rule in TunnelRules(testLuid))
+                            Add(engineHandle, rule);
                     }
-                    finally { Check(FwpmTransactionAbort0(h)); }
+                    finally { Check(FwpmTransactionAbort0(engineHandle)); }
                 }
-                finally { FwpmEngineClose0(h); }
+                finally { FwpmEngineClose0(engineHandle); }
             }
         }
 
@@ -711,12 +711,12 @@ namespace RelativeProxy
         /// <param name="luid">Идентификатор интерфейса TUN.</param>
         public static void AllowTunnel(ulong luid)
         {
-            Transaction(h =>
+            Transaction(engineHandle =>
             {
-                if (!HasFilter(h, 1, Block) || !HasFilter(h, 2, Block))
+                if (!HasFilter(engineHandle, 1, Block) || !HasFilter(engineHandle, 2, Block))
                     throw new DisplayError("Блокировка WFP недоступна.", EventId.WfpUnavailable);
-                foreach (var r in TunnelRules(luid))
-                    Add(h, r);
+                foreach (var rule in TunnelRules(luid))
+                    Add(engineHandle, rule);
             });
         }
 
@@ -725,19 +725,19 @@ namespace RelativeProxy
         /// </summary>
         public static void Remove()
         {
-            Transaction(h =>
+            Transaction(engineHandle =>
             {
-                if (!HasLayer(h))
+                if (!HasLayer(engineHandle))
                     return;
-                for (int i = MaxId; i > 0; i--)
+                for (int ruleNumber = MaxId; ruleNumber > 0; ruleNumber--)
                 {
-                    if (!HasFilter(h, i))
+                    if (!HasFilter(engineHandle, ruleNumber))
                         continue;
-                    Guid key = Key(i);
-                    Check(FwpmFilterDeleteByKey0(h, ref key));
+                    Guid key = Key(ruleNumber);
+                    Check(FwpmFilterDeleteByKey0(engineHandle, ref key));
                 }
                 Guid sub = Sub;
-                Check(FwpmSubLayerDeleteByKey0(h, ref sub));
+                Check(FwpmSubLayerDeleteByKey0(engineHandle, ref sub));
             });
         }
     }

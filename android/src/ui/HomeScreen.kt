@@ -201,7 +201,7 @@ private fun Main.budgetSummary(body: LinearLayout, settings: ClientSettings) {
                     isIndeterminate = false
                     progressTintList = ColorStateList.valueOf(0xffffc178.toInt())
                 }
-            panel.add(bar, h = dp(8), top = 8)
+            panel.add(bar, height = dp(8), top = 8)
             caption to bar
         }
     val archive = Vault.traffic(this)

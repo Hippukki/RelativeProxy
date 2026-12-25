@@ -16,6 +16,19 @@ internal partial class Runner
     /// </summary>
     static void CheckSessionProtocol()
     {
+        CheckWorkerSignals();
+        var originalProfile = Sample();
+        var originalPlan = TrafficPlan.Sample();
+        CheckLegacyWorker(originalProfile, originalPlan);
+        CheckManagedWorker(originalProfile, originalPlan);
+        CheckWorkerReports();
+    }
+
+    /// <summary>
+    /// Не снимать защиту при отказе хранения и не передавать браузеру неподтверждённый регион.
+    /// </summary>
+    static void CheckWorkerSignals()
+    {
         using var signalsPipe = new MemoryStream(new[] { SessionProtocol.BrowserOn, SessionProtocol.StorageFailure,
             SessionProtocol.BrowserOff, SessionProtocol.Stop });
         var signals = new WorkerSignals();
@@ -26,8 +39,15 @@ internal partial class Runner
         Check(signals.BrowserConnection() == 0, "No regional overrides while the OS path is unconfirmed");
         signals.RoutesReady = true;
         Check(signals.BrowserConnection() > 0, "Browser interest resumes when routes recover");
-        var originalProfile = Sample();
-        var originalPlan = TrafficPlan.Sample();
+    }
+
+    /// <summary>
+    /// Передать прежние настройки и исключить чтение повреждённых пакетов.
+    /// </summary>
+    /// <param name="originalProfile">Тестовый профиль.</param>
+    /// <param name="originalPlan">Маршруты прежней версии.</param>
+    static void CheckLegacyWorker(Profile originalProfile, TrafficPlan originalPlan)
+    {
         using var pipe = new MemoryStream();
         SessionProtocol.WriteSettings(pipe, originalProfile, originalPlan);
         var settings = pipe.ToArray();
@@ -39,6 +59,24 @@ internal partial class Runner
         Check(SessionProtocol.ReadStop(pipe) == SessionProtocol.Stop, "Stop byte follows both frames");
         Check(SessionProtocol.ReadStop(pipe) != SessionProtocol.Stop, "EOF is not an explicit stop");
 
+        using var truncated = new MemoryStream(settings, 0, settings.Length - 1);
+        Check(!SessionProtocol.TryReadSettings(truncated, out _, out _), "Truncated plan");
+        using var oversized = new MemoryStream(BitConverter.GetBytes(6001));
+        Check(!SessionProtocol.TryReadSettings(oversized, out _, out _), "Oversized profile");
+        using var badPlan = new MemoryStream(settings);
+        badPlan.Position = 4 + originalProfile.Encode().Length;
+        badPlan.Write(BitConverter.GetBytes(TrafficPlan.MaxBytes + 1));
+        badPlan.Position = 0;
+        Check(!SessionProtocol.TryReadSettings(badPlan, out _, out _), "Oversized plan");
+    }
+
+    /// <summary>
+    /// Передать только востребованные серверы и счётчики, не раскрывая ссылку подписки.
+    /// </summary>
+    /// <param name="originalProfile">Ручной профиль вне нового маршрута.</param>
+    /// <param name="originalPlan">Правила до выбора сервера подписки.</param>
+    static void CheckManagedWorker(Profile originalProfile, TrafficPlan originalPlan)
+    {
         var source = new SubscriptionRecord { Name = "Источник", Url = "https://provider.test/hidden-token", Auto = true };
         var snapshot = ClientSettings.Migrate(new[] { new ProfileSlot(2, "Офис") }, _ => originalProfile, 2, originalPlan);
         var vpn = new ConnectionRecord { Name = "Финляндия", Source = source.Id, Server = DemoServers()["b"] };
@@ -60,7 +98,7 @@ internal partial class Runner
         using var shortPacket = new MemoryStream(packet, 0, packet.Length - 2);
         Check(!SessionProtocol.TryReadSettings(shortPacket, out _, out _, out _, out _), "Truncated managed frame");
         var live = new SessionPlan(applied);
-        Check(live.Routes.Any(r => r.DirectOnly) && live.Routes.Any(r => r.Servers.Contains(vpn.Id)),
+        Check(live.Routes.Any(route => route.DirectOnly) && live.Routes.Any(route => route.Servers.Contains(vpn.Id)),
             "Previous rules follow selected subscription server");
         snapshot.Single = true;
         var simple = new SessionPlan(snapshot);
@@ -71,17 +109,13 @@ internal partial class Runner
         snapshot.ActiveId = "removed";
         Check(new SessionPlan(snapshot).Routes.Single().Servers.Length == 0 &&
             !new SessionPlan(snapshot).Routes.Single().AllowDirect, "Missing server never authorizes direct");
+    }
 
-        using var truncated = new MemoryStream(settings, 0, settings.Length - 1);
-        Check(!SessionProtocol.TryReadSettings(truncated, out _, out _), "Truncated plan");
-        using var oversized = new MemoryStream(BitConverter.GetBytes(6001));
-        Check(!SessionProtocol.TryReadSettings(oversized, out _, out _), "Oversized profile");
-        using var badPlan = new MemoryStream(settings);
-        badPlan.Position = 4 + originalProfile.Encode().Length;
-        badPlan.Write(BitConverter.GetBytes(TrafficPlan.MaxBytes + 1));
-        badPlan.Position = 0;
-        Check(!SessionProtocol.TryReadSettings(badPlan, out _, out _), "Oversized plan");
-
+    /// <summary>
+    /// Проверить получение событий и обнаружение обрыва до завершающей записи.
+    /// </summary>
+    static void CheckWorkerReports()
+    {
         using var reports = new MemoryStream(Encoding.UTF8.GetBytes("noise\nTRACE|a|b\nSTOPPED|готово\n"));
         var received = new List<string>();
         SessionProtocol.ReadReports(reports, (kind, message) => received.Add(kind + "/" + message));

@@ -85,11 +85,12 @@ fun Rules.mapped(installed: Set<String>): Rules {
     val used = applications.mapTo(mutableSetOf()) { it.name }
     return copy(
         items =
-            items.map { r ->
-                if (r.kind != "windows") return@map r
-                val pkg = suggestedPackage(r.name)
-                if (pkg != null && pkg in installed && used.add(pkg)) Rule("android", pkg, r.proxy)
-                else r
+            items.map { rule ->
+                if (rule.kind != "windows") return@map rule
+                val pkg = suggestedPackage(rule.name)
+                if (pkg != null && pkg in installed && used.add(pkg))
+                    Rule("android", pkg, rule.proxy)
+                else rule
             }
     )
 }

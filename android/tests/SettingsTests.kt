@@ -19,6 +19,14 @@ internal fun checkSettings(old: BundleV1, desktop: String?) {
     val decoded = ClientSettings.read(JSONObject(data.json().toString()))
     check(decoded == data)
     check(decoded.merge(old) == data)
+    checkStableIdentity(data)
+    checkInvalidSettings(data)
+    if (desktop != null) checkDesktopSettings(desktop)
+    println("Settings v2 migration, stable profile references and contract passed")
+}
+
+/** Не перенести привязку удалённого профиля на нового владельца той же ячейки. */
+private fun checkStableIdentity(data: ClientSettings) {
     val profile = requireNotNull(data.activeProfile)
     val renamed = data.withProfile(data.active, profile.copy(name = "Новый"))
     check(renamed.activeId == data.activeId && renamed.activeProfile?.name == "Новый")
@@ -27,12 +35,6 @@ internal fun checkSettings(old: BundleV1, desktop: String?) {
     check(removed.activeId == null)
     val second = removed.withProfile(-1, profile)
     check(second.current?.slot == renamed.current?.slot && second.activeId != renamed.activeId)
-    check(runCatching { ClientSettings.read(data.json().put("version", 3)) }.isFailure)
-    check(runCatching { ClientSettings.read(data.json().put("connections", false)) }.isFailure)
-    check(
-        runCatching { data.copy(connections = data.connections + data.connections.first()) }
-            .isFailure
-    )
     val pinned =
         RouteGroup(
             "Ещё",
@@ -44,24 +46,33 @@ internal fun checkSettings(old: BundleV1, desktop: String?) {
     check(withPin.connections.none { it.id == pinned.ref })
     check(runCatching { withPin.effectiveRules }.isFailure)
     check(ClientSettings.read(JSONObject(withPin.json().toString())) == withPin)
-    if (desktop != null) {
-        val proc =
-            ProcessBuilder("dotnet", desktop, "--settings-v2")
-                .redirectError(ProcessBuilder.Redirect.INHERIT)
-                .start()
-        val snapshot =
-            ClientSettings.read(
-                JSONObject(proc.inputStream.bufferedReader(Charsets.UTF_8).readText())
-            )
-        check(proc.waitFor() == 0)
-        check(snapshot.current?.slot == 3 && snapshot.activeProfile?.name == "Рабочий")
-        check(snapshot.limits.single().bytes == 10_000_000_000L)
-        check(
-            snapshot.connections.map { it.server.scheme }.toSet() ==
-                setOf("https", "vless-tcp", "vless-grpc", "hysteria2")
-        )
-        check(snapshot.effectiveRules.unresolvedCount == 2)
-        check(ClientSettings.read(JSONObject(snapshot.json().toString())) == snapshot)
-    }
-    println("Settings v2 migration, stable profile references and contract passed")
+}
+
+/** Проверить отказ при неизвестной версии, неверном типе или дублировании ключей. */
+private fun checkInvalidSettings(data: ClientSettings) {
+    check(runCatching { ClientSettings.read(data.json().put("version", 3)) }.isFailure)
+    check(runCatching { ClientSettings.read(data.json().put("connections", false)) }.isFailure)
+    check(
+        runCatching { data.copy(connections = data.connections + data.connections.first()) }
+            .isFailure
+    )
+}
+
+/** Прочитать тестовый снимок Windows и проверить повторную сериализацию на Android. */
+private fun checkDesktopSettings(desktop: String) {
+    val proc =
+        ProcessBuilder("dotnet", desktop, "--settings-v2")
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+    val snapshot =
+        ClientSettings.read(JSONObject(proc.inputStream.bufferedReader(Charsets.UTF_8).readText()))
+    check(proc.waitFor() == 0)
+    check(snapshot.current?.slot == 3 && snapshot.activeProfile?.name == "Рабочий")
+    check(snapshot.limits.single().bytes == 10_000_000_000L)
+    check(
+        snapshot.connections.map { it.server.scheme }.toSet() ==
+            setOf("https", "vless-tcp", "vless-grpc", "hysteria2")
+    )
+    check(snapshot.effectiveRules.unresolvedCount == 2)
+    check(ClientSettings.read(JSONObject(snapshot.json().toString())) == snapshot)
 }

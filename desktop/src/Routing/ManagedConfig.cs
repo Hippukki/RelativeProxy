@@ -13,6 +13,16 @@ namespace RelativeProxy
     internal static partial class TunnelConfig
     {
         /// <summary>
+        /// Метка повторной проверки только прямой сети по адресу того же HTTPS-сервиса.
+        /// </summary>
+        internal const string DirectProbeRetry = "direct-ipv4";
+
+        /// <summary>
+        /// Имя узла определения выхода. При повторе меняется только адрес соединения внутри ядра.
+        /// </summary>
+        internal const string TraceHost = "one.one.one.one";
+
+        /// <summary>
         /// Подготовить изолированный вход проверки ровно одного сервера без TUN и изменения системных маршрутов.
         /// </summary>
         /// <param name="server">Проверенный транспорт.</param>
@@ -53,10 +63,44 @@ namespace RelativeProxy
         public static byte[] Managed(IReadOnlyDictionary<string, ServerSpec> servers, IReadOnlyList<ExitRoute> routes,
             EnginePorts ports)
         {
-            var rest = routes.Single(r => r.Id == ExitRoute.Default);
-            if (routes.Select(r => r.Id).Distinct().Count() != routes.Count ||
-                routes.SelectMany(r => r.Servers).Any(id => !servers.ContainsKey(id)))
+            var rest = routes.Single(route => route.Id == ExitRoute.Default);
+            if (routes.Select(route => route.Id).Distinct().Count() != routes.Count ||
+                routes.SelectMany(route => route.Servers).Any(id => !servers.ContainsKey(id)))
                 throw new InvalidDataException("Exit references");
+
+            var outbounds = ManagedOutbounds(servers, routes);
+            var rules = new List<JsonObject>();
+            var targets = servers.Keys.Select(ExitRoute.SelectionTag).ToList();
+            if (routes.Any(route => route.AllowDirect))
+                targets.Add(ExitRoute.Direct);
+            var probe = ProbeInput(ports, targets, rules);
+            rules.Add(DnsRule());
+            rules.Add(Obj("network", "icmp", "action", "reject"));
+
+            foreach (var route in routes.Where(route => route.AlwaysDirect))
+                AddManagedApps(rules, route, servers);
+            var dns = AddDomainRules(rules, servers, routes, rest);
+            foreach (var route in routes.Where(route => !route.AlwaysDirect))
+                AddManagedApps(rules, route, servers);
+            AddUnknownProcessRules(rules, routes, servers);
+            if (TcpOnly(rest, servers))
+                rules.Add(Obj("network", "udp", "action", "reject", "no_drop", true));
+
+            return Encode(Obj("log", Obj("level", "info", "timestamp", false),
+                "inbounds", probe == null ? new[] { TunInbound() } : new[] { TunInbound(), probe },
+                "outbounds", outbounds, "services", new[] { ports.Service() },
+                "dns", dns,
+                "route", Obj("auto_detect_interface", true, "rules", rules.ToArray(), "final", rest.Tag)));
+        }
+
+        /// <summary>
+        /// Связать селекторы групп с общим ограничителем каждого используемого профиля.
+        /// </summary>
+        /// <param name="servers">Доступные подключения с учётом разрешённого резерва.</param>
+        /// <param name="routes">Маршруты с разрешёнными серверами и условиями.</param>
+        /// <returns>Выходы ядра, включая прямое соединение и остановку.</returns>
+        static JsonObject[] ManagedOutbounds(IReadOnlyDictionary<string, ServerSpec> servers, IReadOnlyList<ExitRoute> routes)
+        {
             var outbounds = new List<JsonObject>
             {
                 Obj("type", "block", "tag", ExitRoute.Block),
@@ -64,47 +108,55 @@ namespace RelativeProxy
             };
             foreach (var item in servers)
             {
-                string key = ExitRoute.Token(item.Key);
-                outbounds.Add(item.Value.Outbound("out-" + key));
-                outbounds.Add(Selector("cap-" + key, new[] { "out-" + key }));
+                string key = ExitRoute.ProfileToken(item.Key);
+                string outbound = ExitRoute.OutboundPrefix + key;
+                outbounds.Add(item.Value.Outbound(outbound));
+                outbounds.Add(Selector(ExitRoute.SelectionTag(key), new[] { outbound }));
             }
             foreach (var route in routes)
             {
-                var allowed = route.Servers.Select(id => "cap-" + id).ToList();
+                var allowed = route.Servers.Select(ExitRoute.SelectionTag).ToList();
                 if (route.AllowDirect)
                     allowed.Add(ExitRoute.Direct);
                 outbounds.Add(Selector(route.Tag, allowed, route.DirectOnly));
             }
+            return outbounds.ToArray();
+        }
 
-            var rules = new List<JsonObject>();
-            var probe = ProbeInput(ports, servers.Keys.Select(id => "cap-" + id)
-                .Concat(routes.Any(r => r.AllowDirect) ? new[] { ExitRoute.Direct } : new string[0]), rules);
-            rules.Add(DnsRule());
-            rules.Add(Obj("network", "icmp", "action", "reject"));
-            foreach (var r in routes.Where(r => r.AlwaysDirect))
-                AddManagedApps(rules, r, servers);
-
-            var groups = routes.SelectMany(r => r.Domains.Select(name => new { Name = name, Route = r }))
-                .GroupBy(d => d.Name.Count(c => c == '.')).OrderByDescending(level => level.Key)
-                .SelectMany(level => level.GroupBy(d => d.Route)
-                    .Select(g => new { Route = g.Key, Names = g.Select(d => d.Name).ToArray() })).ToArray();
-            var dnsServers = new List<JsonObject> { ResolverFor("bootstrap"), ResolverFor("remote", rest.Tag), FakeIp() };
-            var dnsRules = new List<JsonObject>();
-            var names = groups.SelectMany(g => g.Names).ToArray();
-            if (names.Length > 0)
-                dnsRules.Add(ListedNames(names));
-            if (routes.Any(r => r.Applications.Length > 0))
+        /// <summary>
+        /// Объединить домены одного маршрута только на общей глубине, сохранив приоритет поддоменов.
+        /// </summary>
+        /// <param name="routes">Маршруты с разрешёнными серверами и условиями.</param>
+        /// <returns>Группы от самых точных условий к общим.</returns>
+        static IEnumerable<(ExitRoute Route, string[] Names)> DomainGroups(IEnumerable<ExitRoute> routes)
+        {
+            var entries = routes.SelectMany(route => route.Domains.Select(name => (Route: route, Name: name)));
+            var levels = entries.GroupBy(entry => entry.Name.Count(symbol => symbol == '.'));
+            foreach (var level in levels.OrderByDescending(level => level.Key))
             {
-                // Системный DNS не знает будущего владельца сокета. Выбираем выход при подключении приложения.
-                dnsRules.Add(Obj("inbound", "tun-in", "query_type", new[] { "A", "AAAA" },
-                    "action", "route", "server", "listed", "rewrite_ttl", 1));
+                foreach (var group in level.GroupBy(entry => entry.Route))
+                    yield return (group.Key, group.Select(entry => entry.Name).ToArray());
             }
-            else if (!rest.AllowDirect)
-                AddPublicAddressRules(dnsRules);
+        }
 
-            foreach (var route in routes.Where(r => r.Domains.Length > 0))
+        /// <summary>
+        /// Применить одинаковый приоритет доменов к DNS, известным адресам и соединениям после распознавания.
+        /// </summary>
+        /// <param name="rules">Список правил в порядке применения ядром.</param>
+        /// <param name="servers">Доступные подключения с учётом разрешённого резерва.</param>
+        /// <param name="routes">Маршруты с разрешёнными серверами и условиями.</param>
+        /// <param name="rest">Общий маршрут для остальных соединений.</param>
+        /// <returns>Настройки DNS для маршрутов и общего выхода.</returns>
+        static JsonObject AddDomainRules(List<JsonObject> rules, IReadOnlyDictionary<string, ServerSpec> servers,
+            IReadOnlyList<ExitRoute> routes, ExitRoute rest)
+        {
+            var groups = DomainGroups(routes).ToArray();
+            var names = groups.SelectMany(group => group.Names).ToArray();
+            var dnsServers = new List<JsonObject> { ResolverFor("bootstrap"), ResolverFor("remote", rest.Tag), FakeIp() };
+            foreach (var route in routes.Where(route => route.Domains.Length > 0))
                 dnsServers.Add(ResolverFor("dns-" + route.Id, route.Tag));
 
+            var dnsRules = InitialDnsRules(names, routes.Any(route => route.Applications.Length > 0), rest);
             if (names.Length > 0)
             {
                 var domains = new List<JsonObject>();
@@ -115,17 +167,48 @@ namespace RelativeProxy
                 }
                 rules.AddRange(domains);
                 AddSniffRules(rules);
-                foreach (var group in groups.Where(g => !g.Route.AllowDirect))
-                    foreach (var name in group.Names)
-                        rules.Add(RestoreName(name));
+                var protectedNames = groups.Where(group => !group.Route.AllowDirect).SelectMany(group => group.Names);
+                foreach (var name in protectedNames)
+                    rules.Add(RestoreName(name));
                 rules.AddRange(domains);
             }
 
-            foreach (var r in routes.Where(r => !r.AlwaysDirect))
-                AddManagedApps(rules, r, servers);
+            return Obj("servers", dnsServers.ToArray(), "rules", dnsRules.ToArray(), "final", "remote");
+        }
 
-            // В старых списках неизвестный процесс шёл через тот же прокси, что и защищённые программы.
-            var legacy = routes.SingleOrDefault(r => r.LegacyFallback);
+        /// <summary>
+        /// Определить, где нужен временный адрес до появления сведений о приложении.
+        /// </summary>
+        /// <param name="names">Все явно заданные домены в порядке приоритета.</param>
+        /// <param name="hasApplications">Есть условия, зависящие от процесса.</param>
+        /// <param name="rest">Общий маршрут для остальных соединений.</param>
+        /// <returns>Начальные правила DNS перед добавлением индивидуальных выходов.</returns>
+        static List<JsonObject> InitialDnsRules(string[] names, bool hasApplications, ExitRoute rest)
+        {
+            var dnsRules = new List<JsonObject>();
+            if (names.Length > 0)
+                dnsRules.Add(ListedNames(names));
+            if (hasApplications)
+            {
+                // Системный DNS не знает будущего владельца сокета. Выбираем выход при подключении приложения.
+                dnsRules.Add(Obj("inbound", "tun-in", "query_type", new[] { "A", "AAAA" },
+                    "action", "route", "server", "listed", "rewrite_ttl", 1));
+            }
+            else if (!rest.AllowDirect)
+                AddPublicAddressRules(dnsRules);
+            return dnsRules;
+        }
+
+        /// <summary>
+        /// Сохранить прежнее назначение неизвестного процесса или остановить его при неоднозначном выборе.
+        /// </summary>
+        /// <param name="rules">Список правил в порядке применения ядром.</param>
+        /// <param name="routes">Маршруты с разрешёнными серверами и условиями.</param>
+        /// <param name="servers">Доступные подключения с учётом разрешённого резерва.</param>
+        static void AddUnknownProcessRules(List<JsonObject> rules, IReadOnlyList<ExitRoute> routes,
+            IReadOnlyDictionary<string, ServerSpec> servers)
+        {
+            var legacy = routes.SingleOrDefault(route => route.LegacyFallback);
             if (legacy != null)
             {
                 if (TcpOnly(legacy, servers))
@@ -135,16 +218,8 @@ namespace RelativeProxy
                     }, "action", "reject", "no_drop", true));
                 rules.Add(Obj("process_path_regex", ".+", "invert", true, "action", "route", "outbound", legacy.Tag));
             }
-            else if (routes.Any(r => r.Applications.Length != 0 && !r.DirectOnly))
+            else if (routes.Any(route => route.Applications.Length != 0 && !route.DirectOnly))
                 rules.Add(Obj("process_path_regex", ".+", "invert", true, "action", "reject", "no_drop", true));
-            if (TcpOnly(rest, servers))
-                rules.Add(Obj("network", "udp", "action", "reject", "no_drop", true));
-
-            return Encode(Obj("log", Obj("level", "info", "timestamp", false),
-                "inbounds", probe == null ? new[] { TunInbound() } : new[] { TunInbound(), probe },
-                "outbounds", outbounds.ToArray(), "services", new[] { ports.Service() },
-                "dns", Obj("servers", dnsServers.ToArray(), "rules", dnsRules.ToArray(), "final", "remote"),
-                "route", Obj("auto_detect_interface", true, "rules", rules.ToArray(), "final", rest.Tag)));
         }
 
         /// <summary>
@@ -199,7 +274,14 @@ namespace RelativeProxy
             {
                 users.Add(Obj("username", target, "password", ports.ProbeSecret));
                 rules.Add(Obj("inbound", "probe", "auth_user", target, "port", 443,
-                    "domain", new[] { "one.one.one.one", "get.geojs.io" }, "action", "route", "outbound", target));
+                    "domain", new[] { TraceHost, "get.geojs.io" }, "action", "route", "outbound", target));
+                if (target == ExitRoute.Direct)
+                {
+                    users.Add(Obj("username", DirectProbeRetry, "password", ports.ProbeSecret));
+                    rules.Add(Obj("inbound", "probe", "auth_user", DirectProbeRetry, "port", 443,
+                        "domain", TraceHost, "action", "route", "outbound", ExitRoute.Direct,
+                        "override_address", Resolver));
+                }
             }
             if (users.Count == 0)
                 return null;

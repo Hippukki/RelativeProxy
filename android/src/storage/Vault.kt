@@ -24,10 +24,10 @@ object Vault {
     /**
      * Найти файл настроек вне резервного копирования.
      *
-     * @param c Контекст приложения.
+     * @param context Контекст приложения.
      * @return Файл с атомарной заменой содержимого.
      */
-    private fun file(c: Context) = AtomicFile(File(c.noBackupFilesDir, "profiles.v1"))
+    private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "profiles.v1"))
 
     /**
      * Получить ключ хранилища.
@@ -59,19 +59,19 @@ object Vault {
     /**
      * Расшифровать и проверить сохранённые настройки.
      *
-     * @param c Контекст приложения.
+     * @param context Контекст приложения.
      * @return Сохранённые данные или пустой набор при первом запуске.
      */
     @Synchronized
-    internal fun load(c: Context): ClientSettings {
-        val f = file(c)
-        val plain = decrypt(f, ALIAS, null) ?: return ClientSettings()
+    internal fun load(context: Context): ClientSettings {
+        val storageFile = file(context)
+        val plain = decrypt(storageFile, ALIAS, null) ?: return ClientSettings()
         try {
             val text = plain.toString(Charsets.UTF_8)
             val root = JSONObject(text)
             if (root.get("version") == 1) {
                 val migrated = ClientSettings.migrate(BundleV1.read(text))
-                write(c, migrated)
+                write(context, migrated)
                 return migrated
             }
             return ClientSettings.read(root).also(::validateRoutes)
@@ -83,14 +83,14 @@ object Vault {
     /**
      * Зашифровать и атомарно заменить настройки.
      *
-     * @param c Контекст приложения.
+     * @param context Контекст приложения.
      * @param data Новые профили и маршруты.
      */
     @Synchronized
-    internal fun save(c: Context, data: ClientSettings): ClientSettings {
-        if (file(c).baseFile.exists()) check(load(c).revision == data.revision)
+    internal fun save(context: Context, data: ClientSettings): ClientSettings {
+        if (file(context).baseFile.exists()) check(load(context).revision == data.revision)
         val next = data.copy(revision = newId())
-        write(c, next)
+        write(context, next)
         return next
     }
 
@@ -100,27 +100,27 @@ object Vault {
     }
 
     /** Перед заменой файла проверить обратное чтение и сохранить существующий ключ устройства. */
-    private fun write(c: Context, data: ClientSettings) {
+    private fun write(context: Context, data: ClientSettings) {
         validateRoutes(data)
         val plain = data.json().toString().toByteArray()
         try {
             check(ClientSettings.read(JSONObject(plain.toString(Charsets.UTF_8))) == data)
-            encrypt(file(c), ALIAS, null, plain)
+            encrypt(file(context), ALIAS, null, plain)
         } finally {
             plain.fill(0)
         }
     }
 
     /** Расшифровать файл и проверить, что запись принадлежит выбранному дню. */
-    private fun decrypt(f: AtomicFile, alias: String, purpose: String?): ByteArray? {
+    private fun decrypt(storageFile: AtomicFile, alias: String, purpose: String?): ByteArray? {
         val data =
             try {
-                f.openRead().use {
+                storageFile.openRead().use {
                     require(it.channel.size() in 28L..(ClientSettings.MAX_BYTES + 28L))
                     it.readBytes()
                 }
-            } catch (e: java.io.FileNotFoundException) {
-                if (f.baseFile.exists()) throw e
+            } catch (error: java.io.FileNotFoundException) {
+                if (storageFile.baseFile.exists()) throw error
                 return null
             }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -130,21 +130,26 @@ object Vault {
     }
 
     /** Записать зашифрованные данные с атомарной заменой файла. */
-    private fun encrypt(f: AtomicFile, alias: String, purpose: String?, plain: ByteArray) {
+    private fun encrypt(
+        storageFile: AtomicFile,
+        alias: String,
+        purpose: String?,
+        plain: ByteArray,
+    ) {
         require(plain.size <= ClientSettings.MAX_BYTES)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(true, alias))
         if (purpose != null) cipher.updateAAD(purpose.toByteArray())
         val encrypted = cipher.doFinal(plain)
         check(cipher.iv.size == 12)
-        val stream = f.startWrite()
+        val stream = storageFile.startWrite()
         try {
             stream.write(cipher.iv)
             stream.write(encrypted)
-            f.finishWrite(stream)
-        } catch (e: Exception) {
-            f.failWrite(stream)
-            throw e
+            storageFile.finishWrite(stream)
+        } catch (error: Exception) {
+            storageFile.failWrite(stream)
+            throw error
         }
     }
 
@@ -153,14 +158,15 @@ object Vault {
 
     /** Открыть зашифрованный архив независимо от импорта профилей и правил. */
     @Synchronized
-    internal fun traffic(c: Context): TrafficArchive {
-        return archive ?: openArchive(c.applicationContext).also { archive = it }
+    internal fun traffic(context: Context): TrafficArchive {
+        return archive ?: openArchive(context.applicationContext).also { archive = it }
     }
 
     /** Открыть новый экземпляр для чтения ранее сохранённых дней без общего кеша. */
-    internal fun openArchive(c: Context): TrafficArchive {
-        val root = File(c.noBackupFilesDir, "traffic")
+    internal fun openArchive(context: Context): TrafficArchive {
+        val root = File(context.noBackupFilesDir, "traffic")
         val keyName = "relative.traffic.v1"
+        /** Связать дату с отдельным атомарно заменяемым файлом архива. */
         fun dayFile(day: LocalDate) = AtomicFile(File(root, "$day.bin"))
         return TrafficArchive(
             { day -> decrypt(dayFile(day), keyName, day.toString()) },
@@ -171,11 +177,11 @@ object Vault {
     /**
      * Удалить локальные настройки и ключ приложения.
      *
-     * @param c Контекст приложения.
+     * @param context Контекст приложения.
      */
     @Synchronized
-    fun reset(c: Context) {
-        file(c).delete()
+    fun reset(context: Context) {
+        file(context).delete()
         KeyStore.getInstance("AndroidKeyStore").apply {
             load(null)
             deleteEntry(ALIAS)

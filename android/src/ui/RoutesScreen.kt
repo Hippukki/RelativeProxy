@@ -28,36 +28,18 @@ internal fun Main.renderRoutes(body: LinearLayout) =
                 top = 6,
             )
         }
-        fun rowFor(g: RouteGroup) {
-            val current = Tunnel.state.selections[g.id]
-            val active =
-                if (current == null) ""
-                else
-                    "\nСейчас · " +
-                        when (current) {
-                            ExitRoute.BLOCK -> "Остановлено"
-                            ExitRoute.DIRECT -> "Напрямую"
-                            else ->
-                                applied.connections.find { it.id == current }?.name
-                                    ?: "Сервер изменился"
-                        }
+        val names = applied.connections.associate { it.id to it.name }
+        /** Показать сохранённое назначение и фактический выход текущего сеанса. */
+        fun rowFor(group: RouteGroup) {
+            val current = Tunnel.state.selections[group.id]
+            val active = current?.let { "\nСейчас · " + activeExit(it, names) }.orEmpty()
+            val target = snapshot.target(group)
             val text =
-                if (g.id == ExitRoute.DEFAULT) snapshot.target(g)
-                else members(g, catalog) + "\n→ " + snapshot.target(g)
-            item(g.name, text + active, current != null && current != ExitRoute.BLOCK) {
-                if (g.id == ExitRoute.DEFAULT) editGroup(g)
-                else
-                    menu(
-                        g.name,
-                        listOf(
-                            "Изменить" to { editGroup(g) },
-                            "Проверить маршрут" to { verifyRoute(g) },
-                            "Удалить" to
-                                {
-                                    reviewRoutes(snapshot.copy(groups = snapshot.groups - g))
-                                },
-                        ),
-                    )
+                if (group.id == ExitRoute.DEFAULT) target
+                else members(group, catalog) + "\n→ " + target
+            item(group.name, text + active, current != null && current != ExitRoute.BLOCK) {
+                if (group.id == ExitRoute.DEFAULT) editGroup(group)
+                else showRouteActions(snapshot, group)
             }
         }
         rowFor(snapshot.rest)
@@ -92,6 +74,26 @@ internal fun Main.renderRoutes(body: LinearLayout) =
             "Всегда напрямую → самый точный домен → приложение → остальной трафик. При невозможности определить программу защищённое соединение может быть остановлено."
         )
     }
+
+/** Определить подпись выхода по снимку действующего сеанса. */
+private fun activeExit(id: String, names: Map<String, String>): String =
+    when (id) {
+        ExitRoute.BLOCK -> "Остановлено"
+        ExitRoute.DIRECT -> "Напрямую"
+        else -> names[id] ?: "Сервер изменился"
+    }
+
+/** Применять изменения только к версии, из которой пользователь открыл меню группы. */
+private fun Main.showRouteActions(snapshot: ClientSettings, group: RouteGroup) {
+    menu(
+        group.name,
+        listOf(
+            "Изменить" to { editGroup(group) },
+            "Проверить маршрут" to { verifyRoute(group) },
+            "Удалить" to { reviewRoutes(snapshot.copy(groups = snapshot.groups - group)) },
+        ),
+    )
+}
 
 /** Показать состав наборов и разрешить выбор файла с обновлением. */
 internal fun Main.showCatalog(catalog: ServiceCatalog, update: Boolean) {
@@ -134,10 +136,10 @@ internal fun Main.importCatalog(uri: Uri) {
                         val out = java.io.ByteArrayOutputStream()
                         val block = ByteArray(8192)
                         while (true) {
-                            val n = input.read(block)
-                            if (n < 0) break
-                            require(out.size() + n <= ServiceCatalog.MAX_BYTES)
-                            out.write(block, 0, n)
+                            val bytesRead = input.read(block)
+                            if (bytesRead < 0) break
+                            require(out.size() + bytesRead <= ServiceCatalog.MAX_BYTES)
+                            out.write(block, 0, bytesRead)
                         }
                         SubscriptionParser.decode(out.toByteArray())
                     }
@@ -164,116 +166,151 @@ private fun Main.compareCatalog(text: String) {
         ) {
             reviewRoutes(before.copy(catalog = text))
         }
-    } catch (e: DisplayIssue) {
-        say(e.message.orEmpty())
+    } catch (error: DisplayIssue) {
+        say(error.message.orEmpty())
     }
 }
 
 /** Предложить выбор между равноценными назначениями и явно подтвердить последствия применения. */
 internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
     val before = editing
+    val needsCatalog = change.groups.any { group -> group.items.any { it.kind == "service" } }
     val draft =
-        if (
-            change.catalog == null &&
-                change.groups.any { g -> g.items.any { it.kind == "service" } }
-        )
-            change.copy(catalog = ServiceCatalog.builtIn)
+        if (change.catalog == null && needsCatalog) change.copy(catalog = ServiceCatalog.builtIn)
         else change
+    val catalog: ServiceCatalog
+    val plan: SessionPlan
     try {
-        RuleIndex(draft.allGroups, ServiceCatalog.read(draft.catalog))
-    } catch (e: RuleConflict) {
-        val note =
-            if (e.first.services.isNotEmpty())
-                "Для общего адреса будет добавлено ручное исключение."
-            else "Запись перейдёт в выбранную группу. Пустая группа удалится."
-        menu(
-            e.message.orEmpty() + "\n" + note,
-            listOf(e.first, e.second).map { option ->
-                ("Оставить в «" + option.group.name + "»") to
-                    {
-                        runCatching { reviewRoutes(e.resolve(draft, option.group.id), focus) }
-                            .onFailure { say("Проверьте состав групп.") }
-                        Unit
-                    }
-            } + ("Отмена" to {}),
-        )
+        catalog = ServiceCatalog.read(draft.catalog)
+        // В режиме одного подключения проверить и сохранённые правила для будущего включения.
+        if (draft.single) RuleIndex(draft.allGroups, catalog)
+        plan = SessionPlan(draft)
+    } catch (conflict: RuleConflict) {
+        resolveRouteConflict(conflict, draft, focus)
         return
-    } catch (e: Exception) {
-        say((e as? DisplayIssue)?.message ?: "Проверьте правила и каталог.")
+    } catch (error: Exception) {
+        say((error as? DisplayIssue)?.message ?: "Проверьте правила и каталог.")
         return
     }
     val conflict = draft.allGroups.find { !it.paused && draft.overlapsBackup(it) }
     if (conflict != null) {
         say(
-            "В группе «" +
-                conflict.name +
-                "» резерв совпадает с основным выходом. Выберите другой сервер."
+            "В группе «${conflict.name}» резерв совпадает с основным выходом. Выберите другой сервер."
         )
         return
     }
-    val changedPools = draft.pools.filterNot { it in before.pools }.map { it.id }.toSet()
-    val plan = SessionPlan(draft)
-    val catalog = ServiceCatalog.read(draft.catalog)
-    val message = buildString {
-        append(exclusionChanges(before, draft))
-        if (before.single && !draft.single) append("Возврат к работе по правилам.\n\n")
-        for (g in draft.allGroups) {
-            if (
-                g in before.allGroups &&
-                    g.ref !in changedPools &&
-                    (before.catalog ?: ServiceCatalog.builtIn) ==
-                        (draft.catalog ?: ServiceCatalog.builtIn) &&
-                    g.id != focus &&
-                    before.single == draft.single
-            )
-                continue
-            val excluded = g.items.filter { it.kind == "android" && it.name in draft.excludedApps }
-            if (excluded.isNotEmpty())
-                append(
-                    "Вне VPN, правило не действует · " +
-                        excluded.joinToString { installed[it.name] ?: it.name } +
-                        "\n"
-                )
-            append(g.name + " → " + draft.target(g) + "\n" + draft.failure(g) + "\n")
-            if (g.items.isNotEmpty()) append("Состав · " + members(g, catalog) + "\n")
-            val r = plan.routes.find { it.id == g.id }
-            if (g.target == "pool" && r != null && r.servers.isNotEmpty())
-                append("Разрешены · " + r.servers.joinToString { plan.describe(it) } + "\n")
-            if (r != null && r.servers.any { plan.servers.getValue(it).isProxy })
-                append("Может расходоваться платный пакет прокси.\n")
-            if (r != null && r.servers.isEmpty() && !r.allowDirect)
-                append("Нет разрешённого выхода. Передача остановится.\n")
-            append("\n")
-        }
-        for (g in before.groups) if (draft.groups.none { it.id == g.id })
-            append(
-                "Удаляется «" + g.name + "». Для записей будут действовать оставшиеся правила.\n"
-            )
-        if (Tunnel.state.running)
-            append(
-                "Текущая сессия останется без изменений. Новые правила вступят в силу при следующем подключении."
-            )
-        else
-            append(
-                "Применится при подключении. Смена сервера может прервать уже открытую передачу."
-            )
-    }
     confirm(
         "Перед применением",
-        message,
+        routeChanges(before, plan, catalog, focus),
         if (Tunnel.state.running) "Сохранить на следующий запуск" else "Применить",
     ) {
-        Tunnel.validatePlan(applicationContext, plan) { success ->
-            runOnUiThread {
-                if (isDestroyed || isFinishing) return@runOnUiThread
-                if (!success) {
-                    say("Сетевой модуль отклонил изменения. Старые правила сохранены.")
-                    return@runOnUiThread
+        validateAndSaveRoutes(before, plan)
+    }
+}
+
+/** Предложить только конфликтующие группы и повторить проверку после явного выбора. */
+private fun Main.resolveRouteConflict(
+    conflict: RuleConflict,
+    draft: ClientSettings,
+    focus: String?,
+) {
+    val note =
+        if (conflict.first.services.isNotEmpty())
+            "Для общего адреса будет добавлено ручное исключение."
+        else "Запись перейдёт в выбранную группу. Пустая группа удалится."
+    val options =
+        listOf(conflict.first, conflict.second).map { option ->
+            "Оставить в «${option.group.name}»" to
+                {
+                    runCatching { reviewRoutes(conflict.resolve(draft, option.group.id), focus) }
+                        .onFailure { say("Проверьте состав групп.") }
+                    Unit
                 }
-                if (save(draft, true)) {
-                    undoRoutes = before
-                    navigate(ROUTES_PAGE)
-                }
+        }
+    menu(conflict.message.orEmpty() + "\n" + note, options + ("Отмена" to {}))
+}
+
+/** Найти изменения состава, назначения, общего набора серверов и каталога. */
+private fun ClientSettings.changedGroups(before: ClientSettings, focus: String?): List<RouteGroup> {
+    val previous = before.allGroups.associateBy { it.id }
+    val previousPools = before.pools.associateBy { it.id }
+    val changedPools = pools.filter { previousPools[it.id] != it }.map { it.id }.toSet()
+    val catalogChanged =
+        (before.catalog ?: ServiceCatalog.builtIn) != (catalog ?: ServiceCatalog.builtIn)
+    if (catalogChanged || before.single != single) return allGroups
+    return allGroups.filter { group ->
+        group.id == focus ||
+            previous[group.id] != group ||
+            group.target == "pool" && group.ref in changedPools ||
+            group.target == "active" && before.activeId != activeId
+    }
+}
+
+/** Составить краткий список последствий с отдельным предупреждением о переподключении. */
+private fun Main.routeChanges(
+    before: ClientSettings,
+    plan: SessionPlan,
+    catalog: ServiceCatalog,
+    focus: String?,
+): String = buildString {
+    val draft = plan.settings
+    append(exclusionChanges(before, draft))
+    if (before.single && !draft.single) append("Возврат к работе по правилам.\n\n")
+    val routes = plan.routes.associateBy { it.id }
+    for (group in draft.changedGroups(before, focus)) {
+        append(groupChanges(group, routes[group.id], plan, catalog))
+        appendLine()
+    }
+    val remaining = draft.groups.map { it.id }.toSet()
+    for (old in before.groups) {
+        if (old.id !in remaining)
+            appendLine("Удаляется «${old.name}». Для записей будут действовать оставшиеся правила.")
+    }
+    if (Tunnel.state.running)
+        append(
+            "Текущая сессия останется без изменений. Новые правила вступят в силу при следующем подключении."
+        )
+    else append("Применится при подключении. Смена сервера может прервать уже открытую передачу.")
+}
+
+/** Пояснить исключения, платные выходы и невозможность подключения для одной группы. */
+private fun Main.groupChanges(
+    group: RouteGroup,
+    route: ExitRoute?,
+    plan: SessionPlan,
+    catalog: ServiceCatalog,
+): String = buildString {
+    val draft = plan.settings
+    val excluded = group.items.filter { it.kind == "android" && it.name in draft.excludedApps }
+    if (excluded.isNotEmpty())
+        appendLine(
+            "Вне VPN, правило не действует · " +
+                excluded.joinToString { installed[it.name] ?: it.name }
+        )
+    appendLine(group.name + " → " + draft.target(group))
+    appendLine(draft.failure(group))
+    if (group.items.isNotEmpty()) appendLine("Состав · " + members(group, catalog))
+    if (route == null) return@buildString
+    if (group.target == "pool" && route.servers.isNotEmpty())
+        appendLine("Разрешены · " + route.servers.joinToString { plan.describe(it) })
+    if (route.servers.any { plan.servers.getValue(it).isProxy })
+        appendLine("Может расходоваться платный пакет прокси.")
+    if (route.servers.isEmpty() && !route.allowDirect)
+        appendLine("Нет разрешённого выхода. Передача остановится.")
+}
+
+/** Принять новую ревизию после проверки конфигурации ядром, сохранив возможность отмены. */
+private fun Main.validateAndSaveRoutes(before: ClientSettings, plan: SessionPlan) {
+    Tunnel.validatePlan(applicationContext, plan) { success ->
+        runOnUiThread {
+            if (isDestroyed || isFinishing) return@runOnUiThread
+            if (!success) {
+                say("Сетевой модуль отклонил изменения. Старые правила сохранены.")
+                return@runOnUiThread
+            }
+            if (save(plan.settings, true)) {
+                undoRoutes = before
+                navigate(ROUTES_PAGE)
             }
         }
     }

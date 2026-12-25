@@ -21,15 +21,15 @@ internal class RuleConflict(val first: RuleMatch, val second: RuleMatch) :
         val member = requireNotNull(winner.member)
         return draft.copy(
             groups =
-                draft.groups.mapNotNull { g ->
+                draft.groups.mapNotNull { group ->
                     when {
-                        winner.services.isNotEmpty() && g.id == chosen ->
-                            g.copy(items = g.items + member)
-                        winner.services.isEmpty() && g.id == other.group.id -> {
-                            val left = g.items.filterNot { it.key == member.key }
-                            if (left.isEmpty()) null else g.copy(items = left)
+                        winner.services.isNotEmpty() && group.id == chosen ->
+                            group.copy(items = group.items + member)
+                        winner.services.isEmpty() && group.id == other.group.id -> {
+                            val left = group.items.filterNot { it.key == member.key }
+                            if (left.isEmpty()) null else group.copy(items = left)
                         }
-                        else -> g
+                        else -> group
                     }
                 }
         )

@@ -12,6 +12,9 @@ internal class SessionPlan(val settings: ClientSettings) {
     /** Профили устройства по постоянным ключам. */
     private val records = settings.connections.associateBy { it.id }
 
+    /** Наборы серверов по ключам для построения маршрутов и проверки страны выхода. */
+    private val pools = settings.pools.associateBy { it.id }
+
     /** Источники для проверки истечения доступа. */
     private val sources = settings.subscriptions.associateBy { it.id }
 
@@ -19,6 +22,9 @@ internal class SessionPlan(val settings: ClientSettings) {
     val groups =
         if (settings.single) settings.groups.filter { it.alwaysDirect } + RouteGroup.rest(true)
         else settings.allGroups
+
+    /** Поиск условий и названия по постоянному ключу без повторных обходов при каждом измерении. */
+    val groupsById = groups.associateBy { it.id }
 
     /** Индекс приоритетов активного режима. */
     val index = RuleIndex(groups, ServiceCatalog.read(settings.catalog))
@@ -37,65 +43,71 @@ internal class SessionPlan(val settings: ClientSettings) {
     fun expired(id: String, now: Long) =
         records[id]?.source?.let { sources[it]?.expired(now) } == true
 
-    /** Не включать в выбор неизвестные узлы и серверы за пределами закреплённой страны. */
-    private fun build(g: RouteGroup): ExitRoute {
-        val ids = mutableListOf<String>()
-        var direct = false
-        if (!g.paused) {
-            when (g.target) {
-                "direct" -> direct = true
-                "active",
-                "profile" -> {
-                    val key = if (g.target == "active") settings.activeId else g.ref
-                    if (key != null && key in records) ids += key
-                }
-                "pool" ->
-                    settings.pools
-                        .find { it.id == g.ref }
-                        ?.let { pool ->
-                            ids +=
-                                pool.members.filter { id ->
-                                    id in records &&
-                                        (pool.pin == null || pool.pin == id) &&
-                                        (pool.country == null ||
-                                            pool.country == records.getValue(id).country)
-                                }
-                        }
-            }
-            if (ids.isNotEmpty() && g.failure == "direct") direct = true
-            if (
-                ids.isNotEmpty() &&
-                    g.failure == "backup" &&
-                    g.backup != null &&
-                    g.backup in records &&
-                    g.backup !in ids
-            ) {
-                val country =
-                    if (g.target == "pool") settings.pools.find { it.id == g.ref }?.country
-                    else null
-                if (country == null || records.getValue(g.backup).country == country)
-                    ids += g.backup
-            }
+    /** Получить набор только для назначения через группу серверов. */
+    fun poolFor(group: RouteGroup): ServerPool? =
+        if (group.target == "pool") pools[group.ref] else null
+
+    /** Включить резерв при наличии основного назначения и соблюдении закреплённой страны. */
+    private fun build(group: RouteGroup): ExitRoute {
+        val pool = poolFor(group)
+        val servers = primaryServers(group, pool).toMutableList()
+        val direct =
+            !group.paused &&
+                (group.target == "direct" || servers.isNotEmpty() && group.failure == "direct")
+        val backup = records[group.backup]
+        if (
+            servers.isNotEmpty() &&
+                group.failure == "backup" &&
+                backup != null &&
+                backup.id !in servers
+        ) {
+            if (pool?.country == null || backup.country == pool.country) servers += backup.id
         }
-        val items = conditions[g.id].orEmpty().mapNotNull { it.member }
+
+        val items = conditions[group.id].orEmpty().mapNotNull { it.member }
+        val domains = items.filter { it.kind == "domain" }.map { it.name }
+        val applications = items.filter { it.kind == "android" }.map { it.name }
+        val legacy = group.id == "v1-proxy" && settings.legacyRoutes && applications.isNotEmpty()
         return ExitRoute(
-            g.id,
-            ids,
+            group.id,
+            servers,
             direct,
-            items.filter { it.kind == "domain" }.map { it.name },
-            items.filter { it.kind == "android" }.map { it.name },
-            g.alwaysDirect,
-            g.id == "v1-proxy" && settings.legacyRoutes && items.any { it.kind == "android" },
+            domains,
+            applications,
+            group.alwaysDirect,
+            legacy,
         )
+    }
+
+    /**
+     * Учесть закрепление при выборе основных серверов. Пропущенный профиль не заменяется
+     * автоматически.
+     */
+    private fun primaryServers(group: RouteGroup, pool: ServerPool?): List<String> {
+        if (group.paused) return emptyList()
+        if (group.target == "active" || group.target == "profile") {
+            val id = if (group.target == "active") settings.activeId else group.ref
+            return listOfNotNull(records[id]?.id)
+        }
+        if (pool == null) return emptyList()
+        return pool.members.filter { id ->
+            val profile = records[id] ?: return@filter false
+            (pool.pin == null || pool.pin == id) &&
+                (pool.country == null || pool.country == profile.country)
+        }
     }
 
     /** Показать назначение с именем сервера и источником. */
     fun describe(id: String?): String {
         if (id == ExitRoute.DIRECT) return "Напрямую"
         if (id == null || id == ExitRoute.BLOCK) return "Остановлено"
-        val c = records[id] ?: return "Профиль недоступен"
-        val source = sources[c.source]?.name ?: "Свой профиль"
-        return (if (c.server.isProxy) "Прокси" else "VPN") + " · " + c.name + " · " + source
+        val profile = records[id] ?: return "Профиль недоступен"
+        val source = sources[profile.source]?.name ?: "Свой профиль"
+        return (if (profile.server.isProxy) "Прокси" else "VPN") +
+            " · " +
+            profile.name +
+            " · " +
+            source
     }
 
     /** Оценить расход на файл, исключив служебный трафик. */

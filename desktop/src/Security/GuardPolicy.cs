@@ -56,9 +56,12 @@ namespace RelativeProxy
                 throw new InvalidDataException();
             byte[] addressBytes = address.GetAddressBytes();
             bool isIPv4 = address.AddressFamily == AddressFamily.InterNetwork;
-            uint ipv4Address = isIPv4 ? ((uint)addressBytes[0] << 24) | ((uint)addressBytes[1] << 16) | ((uint)addressBytes[2] << 8) | addressBytes[3] : 0;
+            uint ipv4Address = isIPv4
+                ? ((uint)addressBytes[0] << 24) | ((uint)addressBytes[1] << 16) | ((uint)addressBytes[2] << 8) | addressBytes[3]
+                : 0;
             var upstream = CreateRule(5, isIPv4 ? Layer4 : Layer6, "Proxy endpoint",
-                MatchField(Peer, isIPv4 ? U32 : Array16, ipv4Address), MatchField(Protocol, U8, 6), MatchField(RemotePort, U16, (ushort)port));
+                MatchField(Peer, isIPv4 ? U32 : Array16, ipv4Address),
+                    MatchField(Protocol, U8, 6), MatchField(RemotePort, U16, (ushort)port));
             if (!isIPv4)
                 upstream.Indirect = addressBytes;
             var rules = new System.Collections.Generic.List<GuardRule>(BasePolicy());

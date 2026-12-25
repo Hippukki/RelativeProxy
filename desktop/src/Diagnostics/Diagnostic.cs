@@ -97,8 +97,8 @@ namespace RelativeProxy
                 return known.Diagnostic;
             if (ex is AggregateException)
                 ex = ex.GetBaseException();
-            if (ex is Win32Exception w)
-                return new Diagnostic(EventId.WindowsError, w.NativeErrorCode);
+            if (ex is Win32Exception windowsError)
+                return new Diagnostic(EventId.WindowsError, windowsError.NativeErrorCode);
             if (ex is UnauthorizedAccessException)
                 return new Diagnostic(EventId.AccessDenied);
             if (ex is IOException)

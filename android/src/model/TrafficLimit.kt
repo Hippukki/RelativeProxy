@@ -31,9 +31,42 @@ internal data class TrafficLimit(
         obj("profile" to profile, "bytes" to bytes, "day" to day, "warn" to warn, "stop" to stop)
 
     companion object {
+        /**
+         * Перевести введённые гигабайты в целые байты без округления и проверить поля периода.
+         *
+         * @param profile Ключ ограничиваемого профиля.
+         * @param amount Размер в гигабайтах с точкой или запятой.
+         * @param start День начала периода.
+         * @param warning Порог однократного предупреждения в процентах.
+         * @param stop Приостановить передачи при исчерпании пакета.
+         * @return Проверенное ограничение для предпросмотра.
+         */
+        fun fromInput(
+            profile: String,
+            amount: String,
+            start: String,
+            warning: String,
+            stop: Boolean,
+        ): TrafficLimit {
+            try {
+                val value = amount.trim().replace(',', '.')
+                require(value.length <= 18 && value.all { it in '0'..'9' || it == '.' })
+                val bytes = value.toBigDecimal().movePointRight(9).longValueExact()
+                return TrafficLimit(
+                    profile,
+                    bytes,
+                    start.trim().toInt(),
+                    warning.trim().toInt(),
+                    stop,
+                )
+            } catch (_: Exception) {
+                throw DisplayIssue("Проверьте размер пакета, день от 1 до 31 и порог от 1 до 100%.")
+            }
+        }
+
         /** Загрузить и проверить запись из снимка настроек. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 TrafficLimit(
                     str("profile"),
                     integer("bytes"),

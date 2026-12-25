@@ -115,23 +115,7 @@ namespace RelativeProxy
             SuspendLayout();
             try
             {
-                PageColumn next;
-                switch (target)
-                {
-                    case DesktopPage.Connections:
-                        next = new ConnectionsPage(scale, OnSettingsSaved, () => Navigate(DesktopPage.Home),
-                            ConnectLogin, session == null ? null : checks);
-                        break;
-                    case DesktopPage.Routes:
-                        next = new RoutesPage(scale, settings, session != null, checks, exits, observed, OnSettingsSaved);
-                        break;
-                    case DesktopPage.Traffic:
-                        next = new TrafficPage(scale, settings, session != null, OnSettingsSaved);
-                        break;
-                    default:
-                        next = overview;
-                        break;
-                }
+                var next = CreatePage(target);
                 if (page != overview)
                     page?.Dispose();
                 section = target;
@@ -142,8 +126,8 @@ namespace RelativeProxy
                     Controls.Add(page);
                 }
                 banner.Visible = connect.Visible = overview.Visible = page == overview;
-                for (int i = 0; i < navigation.Length; i++)
-                    navigation[i].Style = i == (int)target ? Surface.ChoiceOn : Surface.Bare;
+                for (int index = 0; index < navigation.Length; index++)
+                    navigation[index].Style = index == (int)target ? Surface.ChoiceOn : Surface.Bare;
                 RefreshButtons();
                 if (page == overview)
                     connect.Focus();
@@ -156,6 +140,28 @@ namespace RelativeProxy
                 Warn(Session.SafeMessage(ex));
             }
             finally { ResumeLayout(true); }
+        }
+
+        /// <summary>
+        /// Подготовить новый раздел до освобождения прежнего на случай ошибки загрузки.
+        /// </summary>
+        /// <param name="target">Выбранный пункт меню.</param>
+        /// <returns>Новая страница либо существующий обзор.</returns>
+        PageColumn CreatePage(DesktopPage target)
+        {
+            bool connected = session != null;
+            switch (target)
+            {
+                case DesktopPage.Connections:
+                    return new ConnectionsPage(scale, OnSettingsSaved, () => Navigate(DesktopPage.Home),
+                        ConnectLogin, connected ? checks : null);
+                case DesktopPage.Routes:
+                    return new RoutesPage(scale, settings, connected, checks, exits, observed, OnSettingsSaved);
+                case DesktopPage.Traffic:
+                    return new TrafficPage(scale, settings, connected, OnSettingsSaved);
+                default:
+                    return overview;
+            }
         }
 
         /// <summary>
@@ -247,7 +253,7 @@ namespace RelativeProxy
             refreshing = true;
             try
             {
-                foreach (var source in settings.Subscriptions.Where(s => SubscriptionClient.Due(s, now)).ToArray())
+                foreach (var source in settings.Subscriptions.Where(source => SubscriptionClient.Due(source, now)).ToArray())
                 {
                     var previous = settings;
                     ClientSettings next;
@@ -266,7 +272,7 @@ namespace RelativeProxy
                         return;
                     UserSettings.Save(next);
                     settings = next;
-                    var updated = next.Subscriptions.Single(s => s.Id == source.Id);
+                    var updated = next.Subscriptions.Single(subscription => subscription.Id == source.Id);
                     journal.Add(updated.LastSuccess == now ? EventId.SubscriptionUpdated : EventId.SubscriptionFailed);
                     RefreshButtons();
                     Invalidate();
@@ -297,13 +303,13 @@ namespace RelativeProxy
                         BackColor = Theme.Box,
                         ForeColor = Theme.Text
                     };
-                    option.Click += (s, e) => SelectProfile(entry);
+                    option.Click += (sender, args) => SelectProfile(entry);
                     trayProfiles.DropDownItems.Add(option);
                 }
             }
             catch { journal.Add(EventId.CredentialReadFailed); }
             var manage = new ToolStripMenuItem("Управление профилями…") { BackColor = Theme.Box, ForeColor = Theme.Mint };
-            manage.Click += (s, e) =>
+            manage.Click += (sender, args) =>
             {
                 ShowWindow();
                 if (Enabled)

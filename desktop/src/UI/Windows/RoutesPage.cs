@@ -85,29 +85,30 @@ namespace RelativeProxy
                 Button("Каталог", () => Catalog(catalog), Surface.Secondary, Glyph.Apps));
             if (data.Single)
             {
-                Note("Сейчас выбран режим одного подключения. Группы сохранены. Безусловные исключения продолжают действовать.", Theme.Amber);
+                Note("Сейчас выбран режим одного подключения. Группы сохранены. " +
+                    "Безусловные исключения продолжают действовать.", Theme.Amber);
                 Row(Button("Вернуться к правилам", () => { var next = data.Copy(); next.Single = false; Apply(next, null); }));
             }
             if (running)
                 Note("Просмотр не переключает трафик. Сохранённые изменения применятся при следующем подключении.", Theme.Amber);
-            foreach (var g in new[] { data.Rest }.Concat(data.Groups))
+            foreach (var group in new[] { data.Rest }.Concat(data.Groups))
             {
-                Note(g.Name, Theme.Text, 17, true);
-                if (g != data.Rest)
-                    Note(RouteText.Items(catalog, g), Theme.Soft);
-                string description = RouteText.Target(data, g);
-                if (running && exits.TryGetValue(g.Id, out string actual))
+                Note(group.Name, Theme.Text, 17, true);
+                if (group != data.Rest)
+                    Note(RouteText.Items(catalog, group), Theme.Soft);
+                string description = RouteText.Target(data, group);
+                if (running && exits.TryGetValue(group.Id, out string actual))
                     description += "    ·    " + (actual == ExitRoute.Direct ? "Напрямую" : actual == ExitRoute.Block ?
-                        "Остановлено" : data.Connections.Find(c => c.Id == actual)?.Name ?? "Сервер изменился");
-                Note(description, g.Paused ? Theme.Amber : Theme.Mint);
-                var actions = new List<Control> { Button("Изменить", () => Edit(g), Surface.Secondary, Glyph.Edit) };
-                if (g != data.Rest)
+                        "Остановлено" : data.Connections.Find(connection => connection.Id == actual)?.Name ?? "Сервер изменился");
+                Note(description, group.Paused ? Theme.Amber : Theme.Mint);
+                var actions = new List<Control> { Button("Изменить", () => Edit(group), Surface.Secondary, Glyph.Edit) };
+                if (group != data.Rest)
                 {
-                    actions.Add(Button("Проверить", () => Verify(g), Surface.Secondary, Glyph.Pulse));
+                    actions.Add(Button("Проверить", () => Verify(group), Surface.Secondary, Glyph.Pulse));
                     actions.Add(Button("Удалить", () =>
                     {
                         var next = data.Copy();
-                        next.Groups.RemoveAll(item => item.Id == g.Id);
+                        next.Groups.RemoveAll(item => item.Id == group.Id);
                         Apply(next, null);
                     }, Surface.Bare, Glyph.Remove));
                     actions[actions.Count - 1].ForeColor = Theme.Rose;
@@ -121,7 +122,9 @@ namespace RelativeProxy
                     earlier.Revision = data.Revision;
                     Apply(earlier, null);
                 }, Surface.Secondary, Glyph.Undo));
-            Note("Сначала применяется «Всегда напрямую», затем самый точный домен, обычное правило программы и общий маршрут. При неизвестном приложении защищённый трафик может быть остановлен.");
+            Note("Сначала применяется «Всегда напрямую», затем самый точный домен, " +
+                "обычное правило программы и общий маршрут. " +
+                "При неизвестном приложении защищённый трафик может быть остановлен.");
             ResumeLayout(true);
         }
 
@@ -131,7 +134,7 @@ namespace RelativeProxy
         /// <param name="id">Ключ открываемой группы.</param>
         public void Open(string id)
         {
-            var group = data.AllGroups.FirstOrDefault(g => g.Id == id);
+            var group = data.AllGroups.FirstOrDefault(candidate => candidate.Id == id);
             if (group == null)
                 Prompt.Tell(FindForm(), "Маршрут изменился", "Группа была удалена. Текущий сеанс использует прежние правила до отключения.");
             else

@@ -12,11 +12,13 @@ import kotlin.concurrent.thread
 
 /** Показать период и объёмы поставщика с явными пропусками. */
 internal fun SubscriptionRecord.summary(): String {
-    fun date(t: Long?) =
-        if (t == null || t <= 0) "Нет данных"
+    /** Форматировать время поставщика с явной отметкой об отсутствии данных. */
+    fun date(seconds: Long?) =
+        if (seconds == null || seconds <= 0) "Нет данных"
         else
             DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                .format(Date(t * 1000))
+                .format(Date(seconds * 1000))
+    /** Показать объём в единицах устройства. */
     fun bytes(value: Long?) = TrafficDates.format(value)
     return "Провайдер · сведения на " +
         date(lastSuccess) +
@@ -113,72 +115,98 @@ internal fun Main.checkSubscription(source: SubscriptionRecord, automatic: Boole
             )
     val now = System.currentTimeMillis() / 1000
     thread(name = "subscription") {
-        val result = runCatching { SubscriptionClient.check(url) }
-        val preview = result.getOrNull()
-        val change =
-            preview?.let {
-                runCatching { SubscriptionChange.prepare(previous, source, it, now) }.getOrNull()
-            }
+        val result = runCatching {
+            val preview = SubscriptionClient.check(url)
+            val change = SubscriptionChange.prepare(previous, source, preview, now)
+            preview to change
+        }
         runOnUiThread {
             if (automatic) refreshing = false
             if (isDestroyed || isFinishing || dialog?.isShowing == false) return@runOnUiThread
             dialog?.dismiss()
-            if (
-                previous.revision != data.revision ||
-                    Tunnel.state.running ||
-                    automatic && !hasWindowFocus()
-            ) {
-                if (!automatic) say("Настройки изменились. Повторите проверку.")
-                return@runOnUiThread
-            }
-            if (preview == null || change == null) {
-                val message =
-                    (result.exceptionOrNull() as? DisplayIssue)?.message
-                        ?: "Не удалось прочитать список. Проверьте формат и количество записей."
-                if (data.subscriptions.any { it.id == source.id && it.url == source.url })
-                    save(SubscriptionChange.failure(previous, source.id, message, now))
-                journal.warning("SubscriptionFailed")
-                if (!automatic) info("Подписка не обновлена", message)
-                return@runOnUiThread
-            }
-            if (automatic || change.error != null) {
-                if (data.subscriptions.any { it.id == source.id && it.url == source.url })
-                    save(change.next)
-                if (change.error != null) journal.warning("SubscriptionFailed")
-                else journal.info("SubscriptionUpdated")
-                if (automatic) return@runOnUiThread
-            }
-            val lines =
-                preview.items.mapIndexed { i, item ->
-                    "${i+1}. ${item.name} · ${item.country?.let{Status(countryCode=it).country}?:"Страна неизвестна"}\n" +
-                        (item.reason ?: "✓ " + item.server?.description)
+            if (!canApplySubscription(previous, automatic)) return@runOnUiThread
+
+            val (preview, change) =
+                result.getOrElse { error ->
+                    subscriptionFailed(source, error, now, automatic)
+                    return@runOnUiThread
                 }
-            val message = buildString {
-                append(
-                    "Совместимы ${preview.available} из ${preview.items.size} · Новых ${change.added} · Удалено ${change.removed.size}\n"
-                )
-                append("Проверен формат. Доступность проверяется отдельно.\n")
-                if (change.error != null) append("\n${change.error}\n")
-                if (preview.items.any { it.damaged })
-                    append("\nОтвет неполный. Прежние серверы сохранятся.\n")
-                if (change.affected.isNotEmpty())
-                    append(
-                        "\nПроверьте замену в группах «" +
-                            change.affected.joinToString("», «") +
-                            "».\n"
-                    )
-                if (preview.expires != null)
-                    append(
-                        "\nСрок действия · " +
-                            DateFormat.getDateTimeInstance()
-                                .format(Date(requireNotNull(preview.expires) * 1000)) +
-                            "\n"
-                    )
-                append("\n" + lines.joinToString("\n\n"))
-            }
-            if (change.error != null) info("Состав подписки", message)
-            else reviewSubscription(change, message, now)
+            showSubscriptionResult(source, preview, change, now, automatic)
         }
+    }
+}
+
+/** Отбросить поздний ответ после изменения настроек, запуска VPN или ухода в фон. */
+private fun Main.canApplySubscription(previous: ClientSettings, automatic: Boolean): Boolean {
+    if (automatic && !hasWindowFocus()) return false
+    if (previous.revision == data.revision && !Tunnel.state.running) return true
+    if (!automatic) say("Настройки изменились. Повторите проверку.")
+    return false
+}
+
+/** Не переносить результат пробной ссылки на прежнюю подписку того же поставщика. */
+private fun Main.sameSource(source: SubscriptionRecord) =
+    data.subscriptions.any { it.id == source.id && it.url == source.url }
+
+/** Сохранить только статус запроса к действующей подписке, не заменяя рабочие серверы. */
+private fun Main.subscriptionFailed(
+    source: SubscriptionRecord,
+    error: Throwable,
+    now: Long,
+    automatic: Boolean,
+) {
+    val message =
+        (error as? DisplayIssue)?.message
+            ?: "Не удалось прочитать список. Проверьте формат и количество записей."
+    if (sameSource(source)) save(SubscriptionChange.failure(data, source.id, message, now))
+    journal.warning("SubscriptionFailed")
+    if (!automatic) info("Подписка не обновлена", message)
+}
+
+/** Обновить по расписанию или открыть ручное согласование до изменения списка. */
+private fun Main.showSubscriptionResult(
+    source: SubscriptionRecord,
+    preview: SubscriptionPreview,
+    change: SubscriptionChange,
+    now: Long,
+    automatic: Boolean,
+) {
+    if (change.error != null) {
+        if (sameSource(source)) save(change.next)
+        journal.warning("SubscriptionFailed")
+        if (!automatic) info("Состав подписки", preview.details(change))
+        return
+    }
+    if (!automatic) {
+        reviewSubscription(change, preview.details(change), now)
+        return
+    }
+    if (sameSource(source) && save(change.next)) {
+        connectionChecks.clear()
+        journal.info("SubscriptionUpdated")
+    }
+}
+
+/** Показать изменения, пропуски и срок действия без ссылок и данных авторизации. */
+private fun SubscriptionPreview.details(change: SubscriptionChange): String = buildString {
+    appendLine(
+        "Совместимы $available из ${items.size} · Новых ${change.added} · Удалено ${change.removed.size}"
+    )
+    appendLine("Проверен формат. Доступность проверяется отдельно.")
+    if (change.error != null) appendLine("\n${change.error}")
+    if (items.any { it.damaged }) appendLine("\nОтвет неполный. Прежние серверы сохранятся.")
+    if (change.affected.isNotEmpty())
+        appendLine("\nПроверьте замену в группах «" + change.affected.joinToString("», «") + "».")
+    expires?.let { seconds ->
+        val date = DateFormat.getDateTimeInstance().format(Date(seconds * 1000))
+        appendLine("\nСрок действия · $date")
+    }
+    items.forEachIndexed { index, item ->
+        val country = item.country?.let { Status(countryCode = it).country } ?: "Страна неизвестна"
+        appendLine()
+        appendLine("${index + 1}. ${item.name} · $country")
+        append(item.reason ?: "✓ " + item.server?.description)
+        if (index < items.lastIndex) appendLine()
     }
 }
 

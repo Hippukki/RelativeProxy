@@ -175,10 +175,10 @@ namespace RelativeProxy
             int read = 0;
             while (read < buffer.Length)
             {
-                int n = stream.Read(buffer, read, buffer.Length - read);
-                if (n <= 0)
+                int bytesRead = stream.Read(buffer, read, buffer.Length - read);
+                if (bytesRead <= 0)
                     throw new EndOfStreamException();
-                read += n;
+                read += bytesRead;
             }
         }
 
@@ -250,8 +250,8 @@ namespace RelativeProxy
                 var sent = new byte[ticket.Length];
                 ReadAll(tls, sent);
                 int diff = 0;
-                for (int i = 0; i < ticket.Length; i++)
-                    diff |= sent[i] ^ ticket[i];
+                for (int index = 0; index < ticket.Length; index++)
+                    diff |= sent[index] ^ ticket[index];
                 return diff == 0;
             }
             catch (IOException) { return false; }
@@ -269,7 +269,8 @@ namespace RelativeProxy
         {
             // Закрываем вход для других телефонов до запроса подтверждения.
             listener.Stop();
-            var code = (BitConverter.ToUInt32(RandomBytes(4), 0) % 1000000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+            var code = (BitConverter.ToUInt32(RandomBytes(4), 0) % 1000000)
+                .ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
             Frame(tls, Encoding.ASCII.GetBytes(code));
             showCode(code);
             if (!consent.Task.GetAwaiter().GetResult() || cancelled || Remaining == 0)

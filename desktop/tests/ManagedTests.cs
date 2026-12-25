@@ -5,7 +5,10 @@ using RelativeProxy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 /// <remarks>Управление несколькими выходами и обмен с локальным тестовым ядром.</remarks>
 internal partial class Runner
@@ -56,27 +59,111 @@ internal partial class Runner
         Check(api.GetProperty("listen").GetString() == "127.0.0.1" &&
             ports.Api != ports.Probe && ports.ApiSecret.Length >= 32 && ports.ApiSecret != ports.ProbeSecret,
             "Private controller and separate probe credential");
-        var outs = root.GetProperty("outbounds").EnumerateArray().ToDictionary(x => x.GetProperty("tag").GetString());
-        Check(outs["via-video"].GetProperty("outbounds").EnumerateArray().Select(v => v.GetString())
+        var outs = root.GetProperty("outbounds").EnumerateArray().ToDictionary(element => element.GetProperty("tag").GetString());
+        Check(outs["via-video"].GetProperty("outbounds").EnumerateArray().Select(member => member.GetString())
             .SequenceEqual(new[] { "stopped", "cap-a", "cap-b", "cap-c" }), "Video cannot select paid or direct");
         Check(outs["cap-paid"].GetProperty("default").GetString() == "stopped", "Budget closed on startup");
         Check(outs["via-default"].GetProperty("default").GetString() == "direct", "Default direct independent");
         Check(outs["out-c"].GetProperty("transport").GetProperty("type").GetString() == "grpc", "gRPC retained");
         Check(outs["out-b"].GetProperty("type").GetString() == "hysteria2", "Hysteria2 retained");
         var resolvers = root.GetProperty("dns").GetProperty("servers").EnumerateArray()
-            .ToDictionary(x => x.GetProperty("tag").GetString());
+            .ToDictionary(element => element.GetProperty("tag").GetString());
         Check(!resolvers["bootstrap"].TryGetProperty("detour", out _), "Independent endpoint DNS");
         Check(resolvers["dns-video"].GetProperty("detour").GetString() == "via-video", "Scoped video DNS");
         Check(resolvers["remote"].GetProperty("detour").GetString() == "via-default", "Default DNS follows rest");
         var rules = root.GetProperty("route").GetProperty("rules").EnumerateArray().ToList();
-        Check(rules.FindIndex(r => r.TryGetProperty("process_path_regex", out _)) <
-            rules.FindIndex(r => r.TryGetProperty("domain_suffix", out _)), "Bank has priority over domain rules");
+        Check(rules.FindIndex(rule => rule.TryGetProperty("process_path_regex", out _)) <
+            rules.FindIndex(rule => rule.TryGetProperty("domain_suffix", out _)), "Bank has priority over domain rules");
         Check(Rejected(() => new ServerSpec("xhttp", "test.example", 443, "demo")), "No conversion of unknown transport");
         Check(Rejected(() => TunnelConfig.Managed(new Dictionary<string, ServerSpec>(), DemoRoutes(true), ports)),
             "No unresolved server references at execution");
+        foreach (var reserved in new[] { ExitRoute.Direct, ExitRoute.Block, ExitRoute.Default })
+        {
+            var invalid = DemoServers();
+            invalid.Add(reserved, servers["paid"]);
+            Check(Rejected(() => new ExitRoute("video", new[] { reserved })), "Reserved names cannot be profile references");
+            Check(Rejected(() => TunnelConfig.Managed(invalid, DemoRoutes(false), ports)),
+                "Reserved names cannot create extra selectors");
+        }
+        CheckDirectProbeScope(ports, rules);
+        CheckDirectProbeRetry();
         var policy = Guard.ConnectPolicy(Guard.BasePolicy(), 1234);
-        Check(policy.Count(r => !r.Allow) == 2 && policy.All(r => r.Number >= 1 && r.Number <= 12) &&
-            policy.All(r => r.Layer == Guard.Connect4 || r.Layer == Guard.Connect6), "WFP protection and recovery range");
-        Check(!policy.Any(r => r.Conditions.Any(c => c.Field == Guard.Peer)), "No endpoint exceptions for other processes");
+        Check(policy.Count(rule => !rule.Allow) == 2 && policy.All(rule => rule.Number >= 1 && rule.Number <= 12) &&
+            policy.All(rule => rule.Layer == Guard.Connect4 || rule.Layer == Guard.Connect6), "WFP protection and recovery range");
+        Check(!policy.Any(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer)),
+            "No endpoint exceptions for other processes");
+    }
+
+    /// <summary>
+    /// Ограничить повторную проверку прямого выхода авторизованным входом и одним контрольным узлом.
+    /// </summary>
+    /// <param name="ports">Одноразовые реквизиты локального стенда.</param>
+    /// <param name="rules">Правила сеанса с прямым выходом.</param>
+    static void CheckDirectProbeScope(EnginePorts ports, List<JsonElement> rules)
+    {
+        var retry = rules.Single(rule => rule.TryGetProperty("auth_user", out var user) &&
+            user.GetString() == TunnelConfig.DirectProbeRetry);
+        Check(retry.GetProperty("inbound").GetString() == "probe" && retry.GetProperty("port").GetInt32() == 443 &&
+            retry.GetProperty("domain").GetString() == "one.one.one.one" &&
+            retry.GetProperty("outbound").GetString() == ExitRoute.Direct &&
+            retry.GetProperty("override_address").GetString() == TunnelConfig.Resolver,
+            "Only the authenticated direct check may retry the same HTTPS host through the resolver address");
+
+        var profile = DemoServers()["paid"];
+        var onlyPaid = new[] { new ExitRoute(ExitRoute.Default, new[] { "paid" }) };
+        var settings = TunnelConfig.Managed(new Dictionary<string, ServerSpec> { ["paid"] = profile }, onlyPaid, ports);
+        foreach (var bytes in new[] { settings, TunnelConfig.Test(profile, ports) })
+            Check(!System.Text.Encoding.UTF8.GetString(bytes).Contains(TunnelConfig.DirectProbeRetry),
+                "No direct retry in a protected session or a manual server test");
+    }
+
+    /// <summary>
+    /// Проверить единый срок, отмену и отсутствие прямого запроса после отказа прокси или VPN.
+    /// </summary>
+    static void CheckDirectProbeRetry()
+    {
+        var targets = new List<string>();
+        var tokens = new List<CancellationToken>();
+        var success = ExitReading.ReadTrace(ExitRoute.Direct, CancellationToken.None, (tag, cancel) =>
+        {
+            targets.Add(tag);
+            return Task.FromResult(new byte[] { 1 });
+        });
+        Check(success.GetAwaiter().GetResult().Single() == 1 && targets.SequenceEqual(new[] { ExitRoute.Direct }),
+            "The normal direct check uses only one request");
+        targets.Clear();
+        var trace = ExitReading.ReadTrace(ExitRoute.Direct, CancellationToken.None, (tag, cancel) =>
+        {
+            targets.Add(tag);
+            tokens.Add(cancel);
+            return targets.Count == 1 ? Task.FromException<byte[]>(new HttpRequestException()) :
+                Task.FromResult(new byte[] { 1 });
+        });
+        Check(trace.GetAwaiter().GetResult().Single() == 1 &&
+            targets.SequenceEqual(new[] { ExitRoute.Direct, TunnelConfig.DirectProbeRetry }),
+            "The failed direct request may retry once without changing exit");
+        Check(tokens.Count == 2 && tokens[0].CanBeCanceled && tokens[0] == tokens[1], "Both attempts share one deadline");
+
+        foreach (string target in new[] { "cap-paid", "cap-a", "test", ExitRoute.Direct })
+        {
+            targets.Clear();
+            var failed = ExitReading.ReadTrace(target, CancellationToken.None, (tag, cancel) =>
+            {
+                targets.Add(tag);
+                return Task.FromException<byte[]>(new HttpRequestException());
+            });
+            Check(failed.Exception?.GetBaseException() is HttpRequestException && targets.First() == target &&
+                targets.Count == (target == ExitRoute.Direct ? 2 : 1), "Never probe a different direction");
+        }
+
+        using var stop = new CancellationTokenSource();
+        targets.Clear();
+        var stopped = ExitReading.ReadTrace(ExitRoute.Direct, stop.Token, (tag, cancel) =>
+        {
+            targets.Add(tag);
+            stop.Cancel();
+            return Task.FromCanceled<byte[]>(cancel);
+        });
+        Check(stopped.IsCanceled && targets.Count == 1, "Cancellation prevents the fallback request");
     }
 }

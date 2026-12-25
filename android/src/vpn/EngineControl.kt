@@ -36,9 +36,9 @@ internal class EngineControl(
     fun connect() {
         try {
             client.connect()
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             close()
-            throw e
+            throw error
         }
     }
 

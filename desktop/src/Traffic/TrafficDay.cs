@@ -56,7 +56,7 @@ namespace RelativeProxy
         {
             ClientSettings.Require(added.Day == Day);
             added.Validate();
-            var index = Rows.ToDictionary(r => r.Key);
+            var index = Rows.ToDictionary(row => row.Key);
             foreach (var row in added.Rows)
             {
                 if (index.TryGetValue(row.Key, out var current))

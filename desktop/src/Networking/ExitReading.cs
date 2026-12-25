@@ -18,6 +18,11 @@ namespace RelativeProxy
     internal sealed class ExitReading
     {
         /// <summary>
+        /// Общий предел времени HTTPS-проверки, включая возможный повтор прямого запроса.
+        /// </summary>
+        static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
+
+        /// <summary>
         /// Данные выхода, если ответ сервиса прошёл проверку.
         /// </summary>
         public readonly ExitInfo Exit;
@@ -61,7 +66,8 @@ namespace RelativeProxy
             var watch = Stopwatch.StartNew();
             try
             {
-                var response = await Request(ports, tag, false, cancel).ConfigureAwait(false);
+                var response = await ReadTrace(tag, cancel,
+                    (target, token) => Request(ports, target, false, token)).ConfigureAwait(false);
                 var exit = ExitInfo.Parse(Encoding.ASCII.GetString(response));
                 return new ExitReading((int)Math.Max(1L, watch.ElapsedMilliseconds), exit);
             }
@@ -69,6 +75,35 @@ namespace RelativeProxy
             {
                 cancel.ThrowIfCancellationRequested();
                 return new ExitReading();
+            }
+        }
+
+        /// <summary>
+        /// При транспортном сбое прямой сети повторить запрос через адрес служебного DNS-сервера.
+        /// Прокси и VPN никогда не переходят на прямой выход.
+        /// </summary>
+        /// <param name="tag">Метка измеряемого выхода.</param>
+        /// <param name="cancel">Сигнал завершения сеанса.</param>
+        /// <param name="request">Запрос к одному и тому же имени HTTPS через авторизованный вход.</param>
+        /// <returns>Ответ в пределах общего времени измерения.</returns>
+        internal static async Task<byte[]> ReadTrace(string tag, CancellationToken cancel,
+            Func<string, CancellationToken, Task<byte[]>> request)
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (tag != ExitRoute.Direct)
+                return await request(tag, cancel).ConfigureAwait(false);
+
+            using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel))
+            {
+                deadline.CancelAfter(ProbeTimeout);
+                try
+                {
+                    return await request(tag, deadline.Token).ConfigureAwait(false);
+                }
+                catch (HttpRequestException) when (!deadline.IsCancellationRequested)
+                {
+                    return await request(TunnelConfig.DirectProbeRetry, deadline.Token).ConfigureAwait(false);
+                }
             }
         }
 
@@ -91,9 +126,9 @@ namespace RelativeProxy
                 Proxy = proxy, UseProxy = true, UseCookies = false, AllowAutoRedirect = false,
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
             })
-            using (var client = new HttpClient(handler) { MaxResponseContentBufferSize = 4096, Timeout = TimeSpan.FromSeconds(10) })
+            using (var client = new HttpClient(handler) { MaxResponseContentBufferSize = 4096, Timeout = ProbeTimeout })
             using (var request = new HttpRequestMessage(HttpMethod.Get,
-                region ? "https://get.geojs.io/v1/ip/geo.json" : "https://one.one.one.one/cdn-cgi/trace"))
+                region ? "https://get.geojs.io/v1/ip/geo.json" : "https://" + TunnelConfig.TraceHost + "/cdn-cgi/trace"))
             {
                 request.Headers.ConnectionClose = true;
                 request.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true, NoStore = true };

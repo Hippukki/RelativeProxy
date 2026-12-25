@@ -164,10 +164,10 @@ namespace RelativeProxy
             }).ToArray();
             if (seeds.Length == 0)
                 return seeds;
-            var map = seeds.ToDictionary(s => s.Profile);
-            var markers = seeds.ToDictionary(s => s.Mark);
+            var map = seeds.ToDictionary(seed => seed.Profile);
+            var markers = seeds.ToDictionary(seed => seed.Mark);
             lock (sync)
-                for (var date = TrafficDates.Date(seeds.Min(s => s.Period)); date <= today.Date; date = date.AddDays(1))
+                for (var date = TrafficDates.Date(seeds.Min(seed => seed.Period)); date <= today.Date; date = date.AddDays(1))
                 {
                     int key = TrafficDates.Key(date);
                     try
@@ -182,7 +182,7 @@ namespace RelativeProxy
                     }
                     catch (Exception)
                     {
-                        foreach (var seed in seeds.Where(s => key >= s.Period))
+                        foreach (var seed in seeds.Where(seed => key >= seed.Period))
                             seed.Unavailable = true;
                     }
                 }

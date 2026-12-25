@@ -94,6 +94,7 @@
 Для дополнительного прогона на Windows с Node.js 24 и Chromium из Playwright в PowerShell выполните
 
 ~~~powershell
+$env:REGION_TEST_DLL = (Resolve-Path .\desktop\tests\bin\Release\net10.0\Tests.dll).Path
 $env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\build\feature\browser\engines"
 $env:NODE_PATH = "$PWD\build\feature\browser\node_modules"
 npm.cmd install --prefix ./build/feature/browser --ignore-scripts --no-save playwright@1.66.1
@@ -101,7 +102,7 @@ node ./build/feature/browser/node_modules/playwright/cli.js install chromium --n
 node desktop/tests/extension-browser.js
 ~~~
 
-Проверка использует временный профиль, локальные HTTP-страницы и копию расширения с тестовым именем канала. Входные сообщения Desktop моделируются. Заголовки, язык, часовой пояс, исключения поддоменов, вкладки и сброс настроек проверяются в работающем браузере. Для проверки полной связи Windows с установленным расширением используйте инструкцию «С Desktop».
+Проверка использует временный профиль, локальные HTTP-страницы и копию расширения с тестовым именем канала. Если задана переменная `REGION_TEST_DLL`, фоновый обработчик получает обычный и многокадровый снимки из тестового процесса .NET. Стенд передаёт их напрямую обработчику в браузере. До последнего кадра регион не применяется. Остальные примеры используют вымышленные сообщения. Заголовки, язык, часовой пояс, исключения поддоменов, вкладки и сброс настроек проверяются в работающем браузере. Для проверки полной связи Windows с установленным расширением используйте инструкцию «С Desktop».
 
 ## Лицензия
 

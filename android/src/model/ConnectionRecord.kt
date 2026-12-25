@@ -32,8 +32,7 @@ internal data class ConnectionRecord(
         get() = source == null && slot > 0
 
     init {
-        checkId(id)
-        require(id !in setOf(ExitRoute.DIRECT, ExitRoute.BLOCK, ExitRoute.DEFAULT))
+        require(ExitRoute.validProfile(id))
         checkLabel(name, if (manual) Profile.NAME_LIMIT else 128)
         require(slot in 0..BundleV1.PROFILE_LIMIT && (!manual || server.isProxy))
         if (source != null) {
@@ -62,8 +61,8 @@ internal data class ConnectionRecord(
 
     companion object {
         /** Загрузить и проверить запись из снимка настроек. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 require(nullableText("access") == null)
                 ConnectionRecord(
                     str("name"),

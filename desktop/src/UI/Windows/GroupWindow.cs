@@ -10,254 +10,386 @@ using System.Windows.Forms;
 namespace RelativeProxy
 {
     /// <summary>
-    /// Редактор одного назначения. Сервисы, программы, домены, состав серверов и резерв сохраняются вместе.
+    /// Редактор условий и назначения маршрута. Единственная точка записи передаётся вызывающей страницей.
     /// </summary>
-    internal static class GroupWindow
+    internal sealed class GroupWindow : EditorWindow
     {
         /// <summary>
-        /// Показать редактор и передать подтверждённый черновик общему обработчику.
+        /// Первая позиция ранее сохранённого набора после прямого выхода, активного профиля и нового набора.
+        /// </summary>
+        const int SavedPoolsStart = 3;
+
+        /// <summary>
+        /// Первая позиция резервного профиля после вариантов без резерва.
+        /// </summary>
+        const int BackupsStart = 3;
+
+        /// <summary>
+        /// Исходная ревизия, которую отмена оставляет без изменений.
+        /// </summary>
+        readonly ClientSettings settings;
+
+        /// <summary>
+        /// Исходное правило с постоянным ключом либо новая группа.
+        /// </summary>
+        readonly RouteGroup original;
+
+        /// <summary>
+        /// Просмотр изменений, проверка ядра и сохранение на странице маршрутов.
+        /// </summary>
+        readonly Func<ClientSettings, string, bool> save;
+
+        /// <summary>
+        /// Доступные серверы без истёкших подписок.
+        /// </summary>
+        readonly ConnectionRecord[] eligible;
+
+        /// <summary>
+        /// Каталог текущей версии данных для просмотра состава набора.
+        /// </summary>
+        readonly ServiceCatalog catalog;
+
+        /// <summary>
+        /// Введённое название группы.
+        /// </summary>
+        TextBox groupName;
+
+        /// <summary>
+        /// Ручные домены по одному на строку.
+        /// </summary>
+        TextBox domains;
+
+        /// <summary>
+        /// Имена исполняемых файлов Windows.
+        /// </summary>
+        TextBox applications;
+
+        /// <summary>
+        /// Выбранные сервисы каталога.
+        /// </summary>
+        CheckPicker services;
+
+        /// <summary>
+        /// Безусловный приоритет прямого выхода приложения.
+        /// </summary>
+        CheckBox alwaysDirect;
+
+        /// <summary>
+        /// Прямой выход, профиль или набор серверов.
+        /// </summary>
+        readonly ComboBox target;
+
+        /// <summary>
+        /// Поведение группы при отказе.
+        /// </summary>
+        readonly ComboBox failure;
+
+        /// <summary>
+        /// Краткое предупреждение о цене и смене видимого IP.
+        /// </summary>
+        readonly Label impact;
+
+        /// <summary>
+        /// Блокировка без передачи совпавших соединений общему правилу.
+        /// </summary>
+        readonly CheckBox pause;
+
+        /// <summary>
+        /// Часть формы для редактирования общей группы серверов.
+        /// </summary>
+        readonly ServerPoolEditor poolEditor;
+
+        /// <summary>
+        /// Индекс первого конкретного профиля в списке назначений.
+        /// </summary>
+        int ProfilesStart => SavedPoolsStart + settings.Pools.Count;
+
+        /// <summary>
+        /// Создать форму для заданного правила или нового маршрута.
+        /// </summary>
+        /// <param name="data">Исходные настройки.</param>
+        /// <param name="group">Изменяемая группа или отсутствие для новой.</param>
+        /// <param name="save">Действие после успешной проверки черновика.</param>
+        internal GroupWindow(ClientSettings data, RouteGroup group, Func<ClientSettings, string, bool> save)
+            : base(TitleFor(group), "Проверить изменения", 748, 694)
+        {
+            settings = data;
+            original = group ?? new RouteGroup();
+            this.save = save;
+            catalog = ServiceCatalog.Read(data.Catalog);
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var expired = new HashSet<string>(data.Subscriptions.Where(source => source.Expired(now)).Select(source => source.Id));
+            eligible = data.Connections.Where(server => !expired.Contains(server.Source)).ToArray();
+
+            Body.SuspendLayout();
+            if (original.Id != ExitRoute.Default)
+                AddConditions();
+            target = Body.Choice("Через что подключаться", Targets(), InitialTarget());
+            poolEditor = Body.Append(new ServerPoolEditor(Body.ScaleFactor, settings, eligible), 394);
+            failure = Body.Choice("Если основной выход недоступен", Policies(), InitialPolicy());
+            impact = Body.Note("", Theme.Amber);
+            pause = Body.Check("Приостановить передачу, сохранив совпадение правила", original.Paused);
+
+            target.SelectedIndexChanged += (sender, args) => ChangeTarget();
+            failure.SelectedIndexChanged += (sender, args) => Describe();
+            if (alwaysDirect != null)
+                alwaysDirect.CheckedChanged += (sender, args) => ChangeTarget();
+            ChangeTarget();
+            Body.ResumeLayout(true);
+            Submit = Review;
+        }
+
+        /// <summary>
+        /// Открыть редактор на срок одного изменения.
         /// </summary>
         /// <param name="owner">Родительское окно.</param>
-        /// <param name="data">Снимок настроек устройства.</param>
-        /// <param name="original">Редактируемое назначение или отсутствие при создании.</param>
-        /// <param name="apply">Подтверждение и сохранение проверенного снимка.</param>
-        public static void Show(Form owner, ClientSettings data, RouteGroup original,
-            Func<ClientSettings, string, bool> apply)
+        /// <param name="data">Ревизия настроек.</param>
+        /// <param name="original">Правило или отсутствие для новой группы.</param>
+        /// <param name="apply">Обработчик подтверждения записи.</param>
+        public static void Show(Form owner, ClientSettings data, RouteGroup original, Func<ClientSettings, string, bool> apply)
         {
-            var catalog = ServiceCatalog.Read(data.Catalog);
-            bool rest = original?.Id == ExitRoute.Default;
-            var model = original ?? new RouteGroup();
-            var eligible = data.Connections.Where(c => !data.Subscriptions.Any(s =>
-                s.Id == c.Source && s.Expired(DateTimeOffset.UtcNow.ToUnixTimeSeconds()))).ToArray();
-            using (var dialog = new EditorWindow(rest ? "Остальной трафик" :
-                original == null ? "Новый маршрут" : "Изменить маршрут", "Проверить изменения", 748, 694))
-            {
-                var page = dialog.Body;
-                page.SuspendLayout();
-                TextBox name = null, domains = null, apps = null;
-                CheckPicker services = null;
-                CheckBox always = null;
-                string[] Names(string kind) => model.Items.Where(m => m.Kind == kind).Select(m => m.Name).ToArray();
-                if (!rest)
-                {
-                    name = page.Input("Название группы", model.Name ?? "", 80);
-                    services = new CheckPicker(page, "Какие сервисы · поиск",
-                        catalog.Services.Select(s => new KeyValuePair<string, string>(s.Id, s.Name)), Names("service"), 126);
-                    page.Row(page.Button("Состав и ограничения набора", () =>
-                    {
-                        var id = services.Current ?? services.Values.FirstOrDefault();
-                        if (id == null)
-                            throw new DisplayError("Выделите сервис в списке.");
-                        Prompt.Tell(dialog, "Состав сервиса", catalog.Get(id).Description());
-                    }, Surface.Secondary, Glyph.Info));
-                    domains = Lines(page, "Домены с поддоменами · по одному в строке", Names("domain"));
-                    apps = Lines(page, "Программы Windows · по одному имени .exe в строке", Names("windows"));
-                    page.Row(page.Button("Выбрать программы…", () => Browse(dialog, apps), Surface.Secondary, Glyph.Folder));
-                    always = page.Check("Всегда напрямую · только для приложений, важнее доменов", model.AlwaysDirect);
-                }
-
-                var targets = new List<string> { "Напрямую", "Активный профиль", "VPN · новая группа серверов" };
-                targets.AddRange(data.Pools.Select(p => "Группа серверов · " + p.Name));
-                targets.AddRange(eligible.Select(c => RouteText.Profile(data, c)));
-                int profileOffset = 3 + data.Pools.Count;
-                int initial = model.Target == "direct" ? 0 : model.Target == "active" ? 1 : -1;
-                if (model.Target == "profile")
-                {
-                    int i = Array.FindIndex(eligible, c => c.Id == model.Reference);
-                    if (i >= 0)
-                        initial = profileOffset + i;
-                }
-                if (model.Target == "pool")
-                {
-                    int i = data.Pools.FindIndex(p => p.Id == model.Reference);
-                    if (i >= 0)
-                        initial = i + 3;
-                }
-                var target = page.Choice("Через что подключаться", targets.ToArray(), initial);
-                var content = new PageColumn(page.ScaleFactor);
-                page.Append(content, 394);
-                var action = page.Choice("Если основной выход недоступен", new[]
-                {
-                    "Только выбранные серверы, затем остановка",
-                    "Остановить сразу при обрыве",
-                    "Перейти напрямую · видимый IP изменится"
-                }.Concat(eligible.Select(c => "Резерв · " + RouteText.Profile(data, c))).ToArray(),
-                    model.Failure == "direct" ? 2 : model.Failure == "immediate" ? 1 :
-                    model.Failure == "backup" ? BackupIndex(eligible, model.Backup) : 0);
-                var impact = page.Note("", Theme.Amber);
-                var pause = page.Check("Приостановить передачу, сохранив совпадение правила", model.Paused);
-                CheckPicker picker = null;
-                TextBox poolName = null;
-                ComboBox pin = null;
-                ServerPool currentPool = null;
-                var locks = new List<string>();
-                string pinKey = "";
-
-                void Describe()
-                {
-                    var c = target.SelectedIndex >= profileOffset ? eligible[target.SelectedIndex - profileOffset] :
-                        target.SelectedIndex == 1 ? data.Active : null;
-                    var warning = c?.Server.IsProxy == true ? "Основной выход расходует трафик прокси. " : "";
-                    if (action.SelectedIndex >= 3 && eligible[action.SelectedIndex - 3].Server.IsProxy)
-                        warning += "Резерв расходует трафик платного прокси. ";
-                    impact.Text = warning + (target.SelectedIndex == 0 ? "Будет виден IP обычной сети." :
-                        action.SelectedIndex == 2 ? "При отказе изменится видимый IP." :
-                        "После применения уже открытая передача может прерваться.");
-                }
-
-                void UpdatePins()
-                {
-                    string previous = pin.SelectedIndex >= 0 && pin.SelectedIndex < locks.Count ? locks[pin.SelectedIndex] : pinKey;
-                    var ids = new HashSet<string>(picker.Values);
-                    var candidates = eligible.Where(c => ids.Contains(c.Id)).ToArray();
-                    var labels = new List<string> { "Автовыбор из отмеченных" };
-                    locks.Clear();
-                    locks.Add("");
-                    foreach (var country in candidates.Select(c => c.Country).Where(s => s != null).Distinct())
-                    {
-                        locks.Add("country/" + country);
-                        labels.Add("Только " + (Countries.Name(country) ?? country));
-                    }
-                    foreach (var server in candidates)
-                    {
-                        locks.Add("server/" + server.Id);
-                        labels.Add("Закрепить · " + RouteText.Profile(data, server));
-                    }
-                    if (!locks.Contains(previous))
-                    {
-                        locks.Add(previous);
-                        labels.Add("Закрепление недоступно · выберите замену");
-                    }
-                    pin.Items.Clear();
-                    pin.Items.AddRange(labels.ToArray());
-                    pin.SelectedIndex = locks.IndexOf(previous);
-                }
-
-                void ChangeTarget()
-                {
-                    int selected = target.SelectedIndex;
-                    bool usePool = selected >= 2 && selected < profileOffset;
-                    content.Visible = usePool;
-                    action.Enabled = selected != 0;
-                    if (always?.Checked == true)
-                    {
-                        target.SelectedIndex = 0;
-                        target.Enabled = false;
-                        pause.Checked = false;
-                        pause.Enabled = false;
-                    }
-                    else
-                        target.Enabled = pause.Enabled = true;
-                    if (usePool)
-                    {
-                        content.SuspendLayout();
-                        content.ClearPage();
-                        currentPool = selected == 2 ? new ServerPool() : data.Pools[selected - 3];
-                        poolName = content.Input("Название группы серверов", currentPool.Name ?? name?.Text ?? "", 80);
-                        var affected = data.AllGroups.Where(g => g.Target == "pool" && g.Reference == currentPool.Id)
-                            .Select(g => g.Name).ToArray();
-                        if (affected.Length != 0)
-                            content.Note("Общий набор · " + string.Join(", ", affected), Theme.Amber);
-                        picker = new CheckPicker(content, "Разрешённые серверы · поиск",
-                            eligible.Select(c => new KeyValuePair<string, string>(c.Id, RouteText.Profile(data, c))),
-                            currentPool.Members, 120);
-                        pin = content.Choice("Выбор выхода", Array.Empty<string>(), -1);
-                        pinKey = currentPool.Pin != null ? "server/" + currentPool.Pin :
-                            currentPool.Country != null ? "country/" + currentPool.Country : "";
-                        UpdatePins();
-                        picker.Changed = UpdatePins;
-                        content.ResumeLayout(true);
-                    }
-                    Describe();
-                }
-
-                target.SelectedIndexChanged += (s, e) => ChangeTarget();
-                action.SelectedIndexChanged += (s, e) => Describe();
-                if (always != null)
-                    always.CheckedChanged += (s, e) => ChangeTarget();
-                ChangeTarget();
-                page.ResumeLayout(true);
-                dialog.Submit = () =>
-                {
-                    var next = data.Copy();
-                    var item = SettingsCodec.Clone(model);
-                    if (!rest)
-                    {
-                        item.Name = name.Text.Trim();
-                        if (item.Name.Length == 0 || data.Groups.Any(g => g.Id != item.Id &&
-                            item.Name.Equals(g.Name, StringComparison.OrdinalIgnoreCase)))
-                            throw new DisplayError("Укажите уникальное название маршрута.");
-                        var values = services.Values.Select(s => new RouteMember("service", s))
-                            .Concat(domains.Lines.Where(l => !string.IsNullOrWhiteSpace(l))
-                                .Select(l => new RouteMember("domain", RouteEntry.Domain(l))))
-                            .Concat(apps.Lines.Where(l => !string.IsNullOrWhiteSpace(l))
-                                .Select(l => new RouteMember("windows", RouteEntry.AppName(l))))
-                            .Concat(item.Items.Where(i => i.Kind == "android"));
-                        item.Items = values.GroupBy(m => m.Key).Select(g => g.First()).ToList();
-                        if (item.Items.Count == 0)
-                            throw new DisplayError("Добавьте сервис, домен или программу.");
-                        item.AlwaysDirect = always.Checked;
-                        if (item.AlwaysDirect && item.Items.Any(m => m.Kind == "domain" || m.Kind == "service"))
-                            throw new DisplayError("Исключение «Всегда напрямую» действует только для программ.");
-                    }
-                    int choice = target.SelectedIndex;
-                    if (choice < 0 || choice != 0 && action.SelectedIndex < 0)
-                        throw new DisplayError("Укажите действующее подключение и поведение при отказе.");
-                    item.Target = choice == 0 ? "direct" : choice == 1 ? "active" : choice < profileOffset ? "pool" : "profile";
-                    item.Reference = choice >= profileOffset ? eligible[choice - profileOffset].Id : null;
-                    item.Paused = pause.Checked;
-                    if (item.Target == "pool")
-                    {
-                        var pool = SettingsCodec.Clone(currentPool);
-                        pool.Name = poolName.Text.Trim();
-                        if (pool.Name.Length == 0 || next.Pools.Any(p => p.Id != pool.Id &&
-                            pool.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase)))
-                            throw new DisplayError("Назовите группу серверов. У двух наборов должны быть разные названия.");
-                        pool.Members = picker.Values.ToList();
-                        if (pool.Members.Count == 0)
-                            throw new DisplayError("Отметьте хотя бы один разрешённый сервер.");
-                        var selected = locks[pin.SelectedIndex];
-                        pool.Pin = selected.StartsWith("server/") ? selected.Substring(7) : null;
-                        pool.Country = selected.StartsWith("country/") ? selected.Substring(8) : null;
-                        if (pool.Pin != null && !pool.Members.Contains(pool.Pin) ||
-                            pool.Country != null && !eligible.Any(c => pool.Members.Contains(c.Id) && c.Country == pool.Country))
-                            throw new DisplayError("Выберите доступное закрепление. Страна не изменится автоматически.");
-                        next.Pools.RemoveAll(p => p.Id == pool.Id);
-                        next.Pools.Add(pool);
-                        item.Reference = pool.Id;
-                    }
-                    int fail = choice == 0 ? 0 : action.SelectedIndex;
-                    item.Failure = fail == 0 ? "stop" : fail == 1 ? "immediate" : fail == 2 ? "direct" : "backup";
-                    item.Backup = fail >= 3 ? eligible[fail - 3].Id : null;
-                    if (ConnectionActions.OverlapsBackup(next, item))
-                        throw new DisplayError("Резерв должен отличаться от основного выхода.");
-                    if (rest)
-                        next.Rest = item;
-                    else
-                    {
-                        int position = next.Groups.FindIndex(g => g.Id == item.Id);
-                        if (position < 0)
-                            next.Groups.Add(item);
-                        else
-                            next.Groups[position] = item;
-                    }
-                    next.Single = false;
-                    return apply(next, item.Id);
-                };
+            using (var dialog = new GroupWindow(data, original, apply))
                 dialog.ShowDialog(owner);
+        }
+
+        /// <summary>
+        /// Подобрать заголовок по типу редактируемого правила.
+        /// </summary>
+        /// <param name="group">Правило или отсутствие при создании.</param>
+        /// <returns>Название окна.</returns>
+        static string TitleFor(RouteGroup group)
+        {
+            if (group == null)
+                return "Новый маршрут";
+            return group.Id == ExitRoute.Default ? "Остальной трафик" : "Изменить маршрут";
+        }
+
+        /// <summary>
+        /// Прочитать исходные условия одного типа.
+        /// </summary>
+        /// <param name="kind">Тип условия.</param>
+        /// <returns>Значения в исходном порядке.</returns>
+        string[] Names(string kind) => original.Items.Where(member => member.Kind == kind).Select(member => member.Name).ToArray();
+
+        /// <summary>
+        /// Добавить выбор сервисов, сайтов и программ для явного правила.
+        /// </summary>
+        void AddConditions()
+        {
+            groupName = Body.Input("Название группы", original.Name ?? "", 80);
+            var choices = catalog.Services.Select(service => new KeyValuePair<string, string>(service.Id, service.Name));
+            services = new CheckPicker(Body, "Какие сервисы · поиск", choices, Names("service"), 126);
+            Body.Row(Body.Button("Состав и ограничения набора", ShowService, Surface.Secondary, Glyph.Info));
+            domains = Lines(Body, "Домены с поддоменами · по одному в строке", Names("domain"));
+            applications = Lines(Body, "Программы Windows · по одному имени .exe в строке", Names("windows"));
+            Body.Row(Body.Button("Выбрать программы…", () => Browse(this, applications), Surface.Secondary, Glyph.Folder));
+            alwaysDirect = Body.Check("Всегда напрямую · только для приложений, важнее доменов", original.AlwaysDirect);
+        }
+
+        /// <summary>
+        /// Показать точный состав и ограничения выбранного набора.
+        /// </summary>
+        void ShowService()
+        {
+            var id = services.Current ?? services.Values.FirstOrDefault();
+            if (id == null)
+                throw new DisplayError("Выделите сервис в списке.");
+            Prompt.Tell(this, "Состав сервиса", catalog.Get(id).Description());
+        }
+
+        /// <summary>
+        /// Собрать варианты назначения в том же порядке, что при чтении выбора.
+        /// </summary>
+        /// <returns>Подписи, включая источник конкретного профиля.</returns>
+        string[] Targets()
+        {
+            var choices = new List<string> { "Напрямую", "Активный профиль", "VPN · новая группа серверов" };
+            choices.AddRange(settings.Pools.Select(pool => "Группа серверов · " + pool.Name));
+            choices.AddRange(eligible.Select(server => RouteText.Profile(settings, server)));
+            return choices.ToArray();
+        }
+
+        /// <summary>
+        /// Определить начальную позицию по ключу, не подставляя первый доступный сервер.
+        /// </summary>
+        /// <returns>Позиция в списке или −1, если назначение пропало.</returns>
+        int InitialTarget()
+        {
+            switch (original.Target)
+            {
+                case "direct": return 0;
+                case "active": return 1;
+                case "profile":
+                    int serverIndex = Array.FindIndex(eligible, server => server.Id == original.Reference);
+                    return serverIndex < 0 ? -1 : ProfilesStart + serverIndex;
+                case "pool":
+                    int poolIndex = settings.Pools.FindIndex(pool => pool.Id == original.Reference);
+                    return poolIndex < 0 ? -1 : SavedPoolsStart + poolIndex;
+                default: return -1;
             }
         }
 
         /// <summary>
-        /// Найти ранее выбранный резерв без подстановки первого профиля при удалении.
+        /// Предложить только допустимые варианты отказа и резервные профили.
         /// </summary>
-        /// <param name="candidates">Доступные профили.</param>
-        /// <param name="id">Постоянный идентификатор.</param>
-        /// <returns>Индекс варианта либо −1 для отсутствующей записи.</returns>
-        static int BackupIndex(ConnectionRecord[] candidates, string id)
+        /// <returns>Упорядоченные подписи условий отказа.</returns>
+        string[] Policies() => new[]
         {
-            int index = Array.FindIndex(candidates, c => c.Id == id);
-            return index < 0 ? -1 : index + 3;
+            "Только выбранные серверы, затем остановка",
+            "Остановить сразу при обрыве",
+            "Перейти напрямую · видимый IP изменится"
+        }.Concat(eligible.Select(server => "Резерв · " + RouteText.Profile(settings, server))).ToArray();
+
+        /// <summary>
+        /// Найти исходное действие, сохраняя отсутствие утраченного резерва.
+        /// </summary>
+        /// <returns>Позиция политики или −1 при недоступном резерве.</returns>
+        int InitialPolicy()
+        {
+            switch (original.Failure)
+            {
+                case "direct": return 2;
+                case "immediate": return 1;
+                case "backup":
+                    int index = Array.FindIndex(eligible, server => server.Id == original.Backup);
+                    return index < 0 ? -1 : BackupsStart + index;
+                default: return 0;
+            }
+        }
+
+        /// <summary>
+        /// При безусловном исключении разрешать только прямое назначение без паузы и резерва.
+        /// </summary>
+        void ChangeTarget()
+        {
+            bool direct = alwaysDirect?.Checked == true;
+            target.Enabled = pause.Enabled = !direct;
+            if (direct)
+            {
+                pause.Checked = false;
+                if (target.SelectedIndex != 0)
+                {
+                    target.SelectedIndex = 0;
+                    return;
+                }
+            }
+
+            int selected = target.SelectedIndex;
+            bool usePool = selected >= 2 && selected < ProfilesStart;
+            poolEditor.Visible = usePool;
+            failure.Enabled = selected != 0;
+            if (usePool)
+            {
+                var pool = selected == 2 ? new ServerPool() : settings.Pools[selected - SavedPoolsStart];
+                poolEditor.Edit(pool, groupName?.Text ?? "");
+            }
+            Describe();
+        }
+
+        /// <summary>
+        /// Пояснить последствия текущего выбора до перехода к итоговому просмотру.
+        /// </summary>
+        void Describe()
+        {
+            int choice = target.SelectedIndex;
+            if (choice == 0)
+            {
+                impact.Text = "Будет виден IP обычной сети.";
+                return;
+            }
+            var server = choice == 1 ? settings.Active : null;
+            if (choice >= ProfilesStart)
+                server = eligible[choice - ProfilesStart];
+            var warning = server?.Server.IsProxy == true ? "Основной выход расходует трафик прокси. " : "";
+            int backup = failure.SelectedIndex - BackupsStart;
+            if (backup >= 0 && eligible[backup].Server.IsProxy)
+                warning += "Резерв расходует трафик платного прокси. ";
+            impact.Text = warning + (failure.SelectedIndex == 2 ? "При отказе изменится видимый IP." :
+                "После применения уже открытая передача может прерваться.");
+        }
+
+        /// <summary>
+        /// Проверить и объединить условия, сохраняя записи другой платформы.
+        /// </summary>
+        /// <param name="group">Редактируемая копия правила.</param>
+        void ReadConditions(RouteGroup group)
+        {
+            group.Name = groupName.Text.Trim();
+            if (group.Name.Length == 0 || settings.Groups.Any(other => other.Id != group.Id &&
+                group.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)))
+                throw new DisplayError("Укажите уникальное название маршрута.");
+
+            var selected = services.Values.Select(id => new RouteMember("service", id));
+            var sites = domains.Lines.Where(line => !string.IsNullOrWhiteSpace(line))
+                .Select(line => new RouteMember("domain", RouteEntry.Domain(line)));
+            var programs = applications.Lines.Where(line => !string.IsNullOrWhiteSpace(line))
+                .Select(line => new RouteMember("windows", RouteEntry.AppName(line)));
+            var retained = original.Items.Where(member => member.Kind == "android");
+            group.Items = selected.Concat(sites).Concat(programs).Concat(retained)
+                .GroupBy(member => member.Key).Select(matches => matches.First()).ToList();
+            if (group.Items.Count == 0)
+                throw new DisplayError("Добавьте сервис, домен или программу.");
+            group.AlwaysDirect = alwaysDirect.Checked;
+            if (group.AlwaysDirect && group.Items.Any(member => member.Kind == "domain" || member.Kind == "service"))
+                throw new DisplayError("Исключение «Всегда напрямую» действует только для программ.");
+        }
+
+        /// <summary>
+        /// Перенести выбранное назначение и порядок отказа в черновик.
+        /// </summary>
+        /// <param name="draft">Копия настроек.</param>
+        /// <param name="group">Редактируемая копия правила.</param>
+        void ReadTarget(ClientSettings draft, RouteGroup group)
+        {
+            int choice = target.SelectedIndex;
+            int policy = choice == 0 ? 0 : failure.SelectedIndex;
+            if (choice < 0 || policy < 0)
+                throw new DisplayError("Укажите действующее подключение и поведение при отказе.");
+
+            group.Paused = pause.Checked;
+            group.Reference = null;
+            if (choice >= ProfilesStart)
+            {
+                group.Target = "profile";
+                group.Reference = eligible[choice - ProfilesStart].Id;
+            }
+            else if (choice >= 2)
+            {
+                group.Target = "pool";
+                group.Reference = poolEditor.ApplyTo(draft);
+            }
+            else
+                group.Target = choice == 0 ? "direct" : "active";
+
+            group.Failure = policy >= BackupsStart ? "backup" : new[] { "stop", "immediate", "direct" }[policy];
+            group.Backup = policy >= BackupsStart ? eligible[policy - BackupsStart].Id : null;
+            if (ConnectionActions.OverlapsBackup(draft, group))
+                throw new DisplayError("Резерв должен отличаться от основного выхода.");
+        }
+
+        /// <summary>
+        /// Подготовить полное изменение без перезаписи исходной конфигурации.
+        /// </summary>
+        /// <returns>Истина после подтверждения пользователем и успешной записи.</returns>
+        bool Review()
+        {
+            var next = settings.Copy();
+            var group = SettingsCodec.Clone(original);
+            if (group.Id != ExitRoute.Default)
+                ReadConditions(group);
+            ReadTarget(next, group);
+            if (group.Id == ExitRoute.Default)
+                next.Rest = group;
+            else
+            {
+                int position = next.Groups.FindIndex(previous => previous.Id == group.Id);
+                if (position < 0)
+                    next.Groups.Add(group);
+                else
+                    next.Groups[position] = group;
+            }
+            next.Single = false;
+            return save(next, group.Id);
         }
 
         /// <summary>
@@ -287,7 +419,7 @@ namespace RelativeProxy
         {
             using (var pick = new OpenFileDialog { Filter = "Программы Windows|*.exe", Multiselect = true })
                 if (pick.ShowDialog(owner) == DialogResult.OK)
-                    apps.Lines = apps.Lines.Concat(pick.FileNames.Select(p => Path.GetFileName(p))).Distinct().ToArray();
+                    apps.Lines = apps.Lines.Concat(pick.FileNames.Select(Path.GetFileName)).Distinct().ToArray();
         }
     }
 }

@@ -171,7 +171,7 @@ class Tunnel : VpnService() {
     /**
      * Обновить экран, уведомление и плитку VPN.
      *
-     * @param status Новое состояние сеанса.
+     * @param value Новое состояние сеанса до учёта системной блокировки.
      */
     private fun publish(value: Status) {
         if (closing && value.running) return
@@ -263,11 +263,11 @@ class Tunnel : VpnService() {
             startTrafficMeter(plan, port, budget)
             publish(Status(true, "Проверка выхода…"))
             schedule(1)
-        } catch (e: Exception) {
-            journal.error("VpnStartFailed", e, "phase=$phase")
+        } catch (error: Exception) {
+            journal.error("VpnStartFailed", error, "phase=$phase")
             finishVpn(failureMessage)
-        } catch (e: LinkageError) {
-            journal.error("VpnStartFailed", e, "phase=$phase")
+        } catch (error: LinkageError) {
+            journal.error("VpnStartFailed", error, "phase=$phase")
             finishVpn("Сетевой модуль несовместим с этим устройством.")
         }
     }
@@ -310,8 +310,8 @@ class Tunnel : VpnService() {
         for (day in traffic?.drain().orEmpty()) {
             try {
                 archive.add(day)
-            } catch (e: Exception) {
-                if (!writeFailed) journal.error("TrafficWriteFailed", e)
+            } catch (error: Exception) {
+                if (!writeFailed) journal.error("TrafficWriteFailed", error)
                 writeFailed = true
                 runtime?.stopMetered()
             }
@@ -468,8 +468,8 @@ class Tunnel : VpnService() {
             publish(next)
             if (state != previous) meter?.totals()
             schedule(1)
-        } catch (e: Exception) {
-            journal.error("ControlFailed", e)
+        } catch (error: Exception) {
+            journal.error("ControlFailed", error)
             // Без управления выходами нельзя гарантировать остановку пакета. Дескриптор VPN
             // остаётся у службы.
             runCatching { server?.closeService() }

@@ -54,14 +54,14 @@ namespace RelativeProxy
             if (chosen.Count == 0 && !rules)
                 throw new DisplayError("Выберите хотя бы одно подключение или правила.");
             var allowed = new HashSet<string>(access);
-            var records = data.Connections.ToDictionary(c => c.Id);
+            var records = data.Connections.ToDictionary(connection => connection.Id);
             if (chosen.Any(id => !records.ContainsKey(id)))
                 throw new DisplayError("Состав подключений изменился. Откройте перенос заново.");
             var snapshot = data.Copy();
             snapshot.Revision = ClientSettings.NewId();
-            snapshot.Connections.RemoveAll(c => !chosen.Contains(c.Id));
-            var sources = new HashSet<string>(snapshot.Connections.Select(c => c.Source).Where(id => id != null));
-            snapshot.Subscriptions.RemoveAll(s => !sources.Contains(s.Id));
+            snapshot.Connections.RemoveAll(connection => !chosen.Contains(connection.Id));
+            var sources = new HashSet<string>(snapshot.Connections.Select(connection => connection.Source).Where(id => id != null));
+            snapshot.Subscriptions.RemoveAll(source => !sources.Contains(source.Id));
             foreach (var source in snapshot.Subscriptions)
             {
                 if (!allowed.Contains(source.Id))
@@ -70,7 +70,7 @@ namespace RelativeProxy
                 source.Result = null;
                 source.LastAttempt = source.LastSuccess;
             }
-            snapshot.Limits.RemoveAll(l => !limits || !chosen.Contains(l.Profile));
+            snapshot.Limits.RemoveAll(limit => !limits || !chosen.Contains(limit.Profile));
             snapshot.ExcludedApps.Clear();
             if (!rules)
             {
@@ -82,7 +82,7 @@ namespace RelativeProxy
             }
             else
             {
-                var pools = new HashSet<string>(snapshot.AllGroups.Where(g => g.Target == "pool").Select(g => g.Reference));
+                var pools = new HashSet<string>(snapshot.AllGroups.Where(group => group.Target == "pool").Select(group => group.Reference));
                 snapshot.Pools.RemoveAll(pool => !pools.Contains(pool.Id));
             }
             var references = rules ? ConnectionActions.Referenced(snapshot) : new HashSet<string>();

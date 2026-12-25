@@ -50,6 +50,16 @@ internal partial class Runner
     /// </summary>
     static void CheckBrowser()
     {
+        CheckBrowserProjection();
+        CheckBrowserRegionEvents();
+        CheckBrowserSignals();
+    }
+
+    /// <summary>
+    /// Сравнить опубликованные поля и собрать крупный ответ из кадров Native Messaging.
+    /// </summary>
+    static void CheckBrowserProjection()
+    {
         var message = BrowserSample(false);
         Check(!message.Contains("203.0.") && !message.Contains(".exe") && !message.Contains("proxy.test") &&
             !message.Contains("password") && !message.Contains("demo") && !message.Contains("paid") &&
@@ -73,7 +83,13 @@ internal partial class Runner
             merged.Write(document.RootElement.GetProperty("data").GetBytesFromBase64());
         }
         Check(Encoding.UTF8.GetString(merged.ToArray()) == wide, "Large projection is transferred intact");
+    }
 
+    /// <summary>
+    /// Проверить обновление и очистку региона без возврата запоздалых результатов после смены выхода.
+    /// </summary>
+    static void CheckBrowserRegionEvents()
+    {
         var browserPlan = BusinessPlan();
         var selected = new Dictionary<string, string>
         {
@@ -115,7 +131,13 @@ internal partial class Runner
         Check(direct.Outputs(selected).Count == 0, "An always-direct browser must not contact GeoJS");
         var packet = direct.Packet(selected, readings, new Dictionary<string, RegionData>());
         Check(!packet.Contains("youtube") && packet.Contains("always"), "Direct application priority removes dormant domains");
+    }
 
+    /// <summary>
+    /// Отделить изменение интереса расширения к регионам от явной команды отключения.
+    /// </summary>
+    static void CheckBrowserSignals()
+    {
         var signals = new List<bool>();
         using var commands = new MemoryStream(new[] { SessionProtocol.BrowserOn, SessionProtocol.BrowserOff, SessionProtocol.Stop });
         Check(SessionProtocol.ReadStop(commands, signals.Add) == SessionProtocol.Stop &&

@@ -31,8 +31,8 @@ namespace RelativeProxy
         /// Список тестовых ячеек.
         /// </summary>
         /// <returns>Примеры профилей для меню.</returns>
-        public static ProfileSlot[] List() => Sample.Connections.Where(c => c.Manual)
-            .Select(c => new ProfileSlot(c.Slot, c.Name)).ToArray();
+        public static ProfileSlot[] List() => Sample.Connections.Where(connection => connection.Manual)
+            .Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
 
         /// <summary>
         /// Проверить ревизию и сохранить настройки только в памяти.
@@ -57,6 +57,7 @@ namespace RelativeProxy
         /// Сменить активный выбор без обращения к учётным данным Windows.
         /// </summary>
         /// <param name="slot">Ячейка примера.</param>
-        public static void Select(ProfileSlot slot) => Sample.ActiveId = Sample.Connections.Single(c => c.Slot == slot.Id).Id;
+        public static void Select(ProfileSlot slot) =>
+            Sample.ActiveId = Sample.Connections.Single(connection => connection.Slot == slot.Id).Id;
     }
 }

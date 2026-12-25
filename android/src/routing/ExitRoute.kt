@@ -25,14 +25,16 @@ internal data class ExitRoute(
 ) {
     /** Метка селектора маршрута в сетевом ядре. */
     val tag
-        get() = "via-$id"
+        get() = ROUTE_PREFIX + id
 
     /** Признак маршрута, которому доступен только прямой выход. */
     val directOnly
         get() = allowDirect && servers.isEmpty()
 
     init {
-        require(validTag(id) && servers.all(::validTag) && servers.distinct().size == servers.size)
+        require(
+            validTag(id) && servers.all(::validProfile) && servers.distinct().size == servers.size
+        )
         require(domains.all { domain(it) == it })
         applications.forEach { Rule("android", it, false) }
         require(!alwaysDirect || directOnly && domains.isEmpty())
@@ -46,10 +48,22 @@ internal data class ExitRoute(
         const val DIRECT = "direct"
         /** Метка остановки соединений. */
         const val BLOCK = "stopped"
+        /** Префикс селектора группы в цепочке соединения. */
+        const val ROUTE_PREFIX = "via-"
+
+        /** Префикс конечного выхода, на который списывается трафик. */
+        const val OUTBOUND_PREFIX = "out-"
+
         /** Допустимый алфавит и длина метки выхода. */
         private val token = Regex("[a-z0-9_-]{1,64}")
 
         /** Ограничить метки внутренними идентификаторами. */
         fun validTag(id: String) = token.matches(id)
+
+        /** Исключить совпадение ключа профиля со встроенными метками. */
+        fun validProfile(id: String) = id != DIRECT && id != BLOCK && id != DEFAULT && validTag(id)
+
+        /** Получить метку общего ограничителя профиля либо встроенного выхода. */
+        fun selectionTag(id: String) = if (id == DIRECT || id == BLOCK) id else "cap-$id"
     }
 }

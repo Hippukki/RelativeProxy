@@ -8,9 +8,52 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+/** Проверить целые байты, локальный разделитель, допустимые день периода и порог. */
+private fun checkLimitInput() {
+    for (text in listOf("2,4", "2.4")) {
+        val limit = TrafficLimit.fromInput("paid", text, "31", "100", false)
+        check(limit == TrafficLimit("paid", 2_400_000_000L, 31, 100, false))
+    }
+    check(TrafficLimit.fromInput("paid", "0.000000001", "1", "1", true).bytes == 1L)
+    check(TrafficLimit.fromInput("paid", "1000000", "1", "1", true).bytes == 1_000_000_000_000_000L)
+    for (text in
+        listOf(
+            "0",
+            "1.0000000001",
+            "1000000.000000001",
+            "1e3",
+            "1.2.3",
+            "999999999999999999",
+            "-1",
+            " ",
+        )) check(
+        runCatching { TrafficLimit.fromInput("paid", text, "1", "80", true) }.exceptionOrNull()
+            is DisplayIssue
+    )
+    check(
+        runCatching { TrafficLimit.fromInput("paid", "2", "32", "80", true) }.exceptionOrNull()
+            is DisplayIssue
+    )
+    check(
+        runCatching { TrafficLimit.fromInput("paid", "2", "1", "0", true) }.exceptionOrNull()
+            is DisplayIssue
+    )
+}
+
 /** Проверить даты, сохранение истории и лимита после переключений и перезапуска процесса. */
 internal fun checkTraffic() {
+    checkLimitInput()
     val leap = LocalDate.of(2028, 2, 29)
+    checkTrafficDates(leap)
+    val data = trafficSample()
+    checkLegacyTrafficRules(data)
+    checkTrafficStorage(data, leap)
+    checkConcurrentTraffic(data, leap)
+    println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
+}
+
+/** Проверить даты коротких месяцев и различие между нулевым и неизвестным расходом. */
+private fun checkTrafficDates(leap: LocalDate) {
     check(TrafficDates.period(leap, 31) == leap)
     check(TrafficDates.period(LocalDate.of(2028, 3, 29), 31) == leap)
     check(TrafficDates.period(LocalDate.of(2027, 2, 28), 31) == LocalDate.of(2027, 2, 28))
@@ -19,41 +62,48 @@ internal fun checkTraffic() {
     check(TrafficDates.format(300) == "300 Б")
     check(TrafficDates.format(10_000_000_000) == "10 ГБ")
     check(TrafficDates.format(2_400_000_000) == "2,4 ГБ")
+}
+
+/** Связать два VPN и рабочий прокси с тестовыми группами и лимитом. */
+private fun trafficSample(): ClientSettings {
     val vpn = ServerSpec("hysteria2", "test.example", 443, "demo")
-    val data =
-        ClientSettings(
-            connections =
-                listOf(
-                    ConnectionRecord("A", vpn, "a"),
-                    ConnectionRecord("B", vpn.copy(port = 8443), "b"),
-                    ConnectionRecord(
-                        "Рабочий",
-                        ServerSpec("https", "proxy.example", 443, "demo", "demo"),
-                        "paid",
-                        slot = 1,
-                    ),
+    return ClientSettings(
+        connections =
+            listOf(
+                ConnectionRecord("A", vpn, "a"),
+                ConnectionRecord("B", vpn.copy(port = 8443), "b"),
+                ConnectionRecord(
+                    "Рабочий",
+                    ServerSpec("https", "proxy.example", 443, "demo", "demo"),
+                    "paid",
+                    slot = 1,
                 ),
-            activeId = "paid",
-            pools = listOf(ServerPool("Европа", listOf("a", "b"), "pool")),
-            groups =
-                listOf(
-                    RouteGroup(
-                        "Видео",
-                        listOf(RouteMember("service", "youtube")),
-                        "video",
-                        "pool",
-                        "pool",
-                    ),
-                    RouteGroup(
-                        "Работа",
-                        listOf(RouteMember("service", "chatgpt"), RouteMember("service", "codex")),
-                        "work",
-                        "profile",
-                        "paid",
-                    ),
+            ),
+        activeId = "paid",
+        pools = listOf(ServerPool("Европа", listOf("a", "b"), "pool")),
+        groups =
+            listOf(
+                RouteGroup(
+                    "Видео",
+                    listOf(RouteMember("service", "youtube")),
+                    "video",
+                    "pool",
+                    "pool",
                 ),
-            limits = listOf(TrafficLimit("paid", 10_000_000_000, 31, 80, true)),
-        )
+                RouteGroup(
+                    "Работа",
+                    listOf(RouteMember("service", "chatgpt"), RouteMember("service", "codex")),
+                    "work",
+                    "profile",
+                    "paid",
+                ),
+            ),
+        limits = listOf(TrafficLimit("paid", 10_000_000_000, 31, 80, true)),
+    )
+}
+
+/** Сохранить прежнее назначение неизвестной программы до редактирования правила. */
+private fun checkLegacyTrafficRules(data: ClientSettings) {
     val apps =
         RouteGroup("Список", listOf(RouteMember("android", "demo.player")), "v1-proxy", "active")
     val legacy = SessionPlan(data.copy(groups = listOf(apps), rest = RouteGroup.rest(false)))
@@ -65,9 +115,14 @@ internal fun checkTraffic() {
             legacy.settings.copy(groups = listOf(apps.copy(target = "profile", ref = "paid")))
         )
     check(modern.routes.none { it.legacyFallback })
+}
+
+/** Проверить обработку отказов при запуске, выгрузке и повторном чтении расхода. */
+private fun checkTrafficStorage(data: ClientSettings, leap: LocalDate) {
     val plan = SessionPlan(data)
     val storage = mutableMapOf<LocalDate, ByteArray>()
     var fail = false
+    /** Открыть архив поверх общей памяти для имитации перезапуска. */
     fun open() =
         TrafficArchive(
             { storage[it]?.copyOf() },
@@ -76,6 +131,7 @@ internal fun checkTraffic() {
                 storage[day] = bytes.copyOf()
             },
         )
+
     val readOnly = open()
     fail = true
     val unavailable = readOnly.prepare(data.limits, leap)
@@ -88,6 +144,38 @@ internal fun checkTraffic() {
     val archive = open()
     val meter = TrafficMeter(plan, archive.seed(data.limits, leap), leap)
     val paid = TrafficFlow("work", "paid", "chatgpt.com", "demo.work", false)
+    val first = checkServiceAccounting(meter, paid, leap)
+    archive.add(first)
+    val text = storage.getValue(leap).toString(Charsets.UTF_8)
+    check("googlevideo.com" !in text && "chatgpt.com" !in text && "password" !in text)
+
+    val previous = open().seed(data.limits, leap)
+    check(previous.single().warned && previous.single().used == 8_000_000_100L)
+    val resumed = TrafficMeter(plan, previous, leap)
+    check(resumed.add(paid, 0, 1_999_999_900, leap))
+    check(resumed.blocked(leap) == setOf("paid"))
+    val second = resumed.drain().single()
+    check(second.alerts.isEmpty())
+    fail = true
+    check(runCatching { archive.add(second) }.isFailure)
+    fail = false
+    archive.flush()
+    checkNewPeriod(plan, paid, open(), leap)
+
+    storage[leap] = "{}".toByteArray()
+    val corrupt = open().seed(data.limits, leap)
+    check(
+        corrupt.single().unavailable &&
+            TrafficMeter(plan, corrupt, leap).blocked(leap) == setOf("paid")
+    )
+}
+
+/** Проверить смену сервера, учёт служебных байтов и однократное предупреждение. */
+private fun checkServiceAccounting(
+    meter: TrafficMeter,
+    paid: TrafficFlow,
+    leap: LocalDate,
+): TrafficDay {
     val probe = TrafficFlow(null, "paid", "one.one.one.one", null, true)
     meter.add(
         TrafficFlow("video", "a", "r1.googlevideo.com", "demo.player", false),
@@ -113,28 +201,25 @@ internal fun checkTraffic() {
     check(first.rows.values.single { it.key.group == "internal" }.total == 1L)
     check(first.rows.values.single { it.key.group == "work" }.key.service == null)
     check(meter.drain().isEmpty())
-    archive.add(first)
-    val text = storage.getValue(leap).toString(Charsets.UTF_8)
-    check("googlevideo.com" !in text && "chatgpt.com" !in text && "password" !in text)
-    val previous = open().seed(data.limits, leap)
-    check(previous.single().warned && previous.single().used == 8_000_000_100L)
-    val resumed = TrafficMeter(plan, previous, leap)
-    check(resumed.add(paid, 0, 1_999_999_900, leap))
-    check(resumed.blocked(leap) == setOf("paid"))
-    val second = resumed.drain().single()
-    check(second.alerts.isEmpty())
-    fail = true
-    check(runCatching { archive.add(second) }.isFailure)
-    fail = false
-    archive.flush()
-    val persisted = open().seed(data.limits, leap)
+    return first
+}
+
+/** Сохранить прошлый расход при разблокировке в новом периоде и отключении остановки. */
+private fun checkNewPeriod(
+    plan: SessionPlan,
+    paid: TrafficFlow,
+    archive: TrafficArchive,
+    leap: LocalDate,
+) {
+    val data = plan.settings
+    val persisted = archive.seed(data.limits, leap)
     check(persisted.single().used == 10_000_000_000L)
     val cold = TrafficMeter(plan, persisted, leap)
     check(cold.blocked(leap) == setOf("paid"))
     val next = LocalDate.of(2028, 3, 31)
     check(cold.blocked(next).isEmpty())
     check(cold.add(paid, 0, 8_000_000_000, next))
-    val days = open().range(leap.minusDays(6), leap)
+    val days = archive.range(leap.minusDays(6), leap)
     check(
         days.size == 7 &&
             days
@@ -144,18 +229,10 @@ internal fun checkTraffic() {
     )
     val noticeOnly = data.copy(limits = data.limits.map { it.copy(stop = false) })
     check(
-        TrafficMeter(SessionPlan(noticeOnly), open().seed(data.limits, leap), leap)
+        TrafficMeter(SessionPlan(noticeOnly), archive.seed(data.limits, leap), leap)
             .blocked(leap)
             .isEmpty()
     )
-    storage[leap] = "{}".toByteArray()
-    val corrupt = open().seed(data.limits, leap)
-    check(
-        corrupt.single().unavailable &&
-            TrafficMeter(plan, corrupt, leap).blocked(leap) == setOf("paid")
-    )
-    checkConcurrentTraffic(data, leap)
-    println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
 }
 
 /** При параллельных передачах и выгрузках порог оплачиваемого профиля срабатывает один раз. */

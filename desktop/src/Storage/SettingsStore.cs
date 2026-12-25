@@ -87,10 +87,10 @@ namespace RelativeProxy
                 var data = migrate();
                 ValidateSnapshot(data);
                 var stored = data.Copy();
-                foreach (var c in stored.Connections.Where(c => c.Manual))
+                foreach (var connection in stored.Connections.Where(record => record.Manual))
                 {
-                    c.Access = c.Slot.ToString(CultureInfo.InvariantCulture);
-                    c.Server = null;
+                    connection.Access = connection.Slot.ToString(CultureInfo.InvariantCulture);
+                    connection.Server = null;
                 }
                 Write(stored);
                 return data;
@@ -119,16 +119,16 @@ namespace RelativeProxy
             ClientSettings.Require(data.Version == 2 && data.Connections != null &&
                 data.Connections.Count <= ClientSettings.MaxConnections);
             var keys = new HashSet<string>();
-            foreach (var c in data.Connections.Where(c => c.Manual))
+            foreach (var connection in data.Connections.Where(record => record.Manual))
             {
-                ClientSettings.Require(c.Server == null && c.Access != null && keys.Add(c.Access) &&
-                    (c.Access == c.Slot.ToString(CultureInfo.InvariantCulture) ||
-                    Regex.IsMatch(c.Access, @"\Av2-[a-f0-9]{32}\z")));
-                var profile = load(c.Access);
+                ClientSettings.Require(connection.Server == null && connection.Access != null && keys.Add(connection.Access) &&
+                    (connection.Access == connection.Slot.ToString(CultureInfo.InvariantCulture) ||
+                    Regex.IsMatch(connection.Access, @"\Av2-[a-f0-9]{32}\z")));
+                var profile = load(connection.Access);
                 if (profile == null)
                     throw new DisplayError("Запись входа недоступна. Настройки не изменены.");
-                c.Server = new ServerSpec(profile);
-                c.Access = null;
+                connection.Server = new ServerSpec(profile);
+                connection.Access = null;
             }
             ValidateSnapshot(data);
         }
@@ -175,27 +175,29 @@ namespace RelativeProxy
                 var previous = Read();
                 if (previous == null || previous.Revision != data.Revision)
                     throw new DisplayError("Настройки изменились. Откройте редактор заново.");
-                var oldKeys = previous.Connections.Where(c => c.Manual).ToDictionary(c => c.Id, c => c.Access);
+                var oldKeys = previous.Connections
+                    .Where(connection => connection.Manual)
+                    .ToDictionary(connection => connection.Id, connection => connection.Access);
                 Hydrate(previous);
-                var old = previous.Connections.Where(c => c.Manual).ToDictionary(c => c.Id);
+                var old = previous.Connections.Where(connection => connection.Manual).ToDictionary(connection => connection.Id);
                 var next = data.Copy();
                 var staged = new List<string>();
                 try
                 {
-                    foreach (var c in next.Connections.Where(c => c.Manual))
+                    foreach (var connection in next.Connections.Where(record => record.Manual))
                     {
-                        if (old.TryGetValue(c.Id, out var before) && Same(c, before))
+                        if (old.TryGetValue(connection.Id, out var before) && Same(connection, before))
                         {
-                            c.Access = oldKeys[c.Id];
-                            oldKeys.Remove(c.Id);
+                            connection.Access = oldKeys[connection.Id];
+                            oldKeys.Remove(connection.Id);
                         }
                         else
                         {
-                            c.Access = "v2-" + ClientSettings.NewId();
-                            save(c.Server.Proxy(), c.Access, c.Name);
-                            staged.Add(c.Access);
+                            connection.Access = "v2-" + ClientSettings.NewId();
+                            save(connection.Server.Proxy(), connection.Access, connection.Name);
+                            staged.Add(connection.Access);
                         }
-                        c.Server = null;
+                        connection.Server = null;
                     }
                     next.Revision = ClientSettings.NewId();
                     Write(next);
@@ -213,13 +215,13 @@ namespace RelativeProxy
         /// <summary>
         /// Сравнить параметры ручного прокси без вывода реквизитов.
         /// </summary>
-        /// <param name="a">Кандидат на сохранение.</param>
-        /// <param name="b">Сохранённая ранее версия.</param>
+        /// <param name="previous">Кандидат на сохранение.</param>
+        /// <param name="next">Сохранённая ранее версия.</param>
         /// <returns>Истина при совпадении всех сохраняемых полей.</returns>
-        static bool Same(ConnectionRecord a, ConnectionRecord b) =>
-            a.Name == b.Name && a.Slot == b.Slot && a.Server.Scheme == b.Server.Scheme &&
-            a.Server.Host == b.Server.Host && a.Server.Port == b.Server.Port &&
-            a.Server.User == b.Server.User && a.Server.Password == b.Server.Password;
+        static bool Same(ConnectionRecord previous, ConnectionRecord next) =>
+            previous.Name == next.Name && previous.Slot == next.Slot && previous.Server.Scheme == next.Server.Scheme &&
+            previous.Server.Host == next.Server.Host && previous.Server.Port == next.Server.Port &&
+            previous.Server.User == next.Server.User && previous.Server.Password == next.Server.Password;
 
         /// <summary>
         /// Удалить только записи, на которые больше не ссылается действующий снимок.

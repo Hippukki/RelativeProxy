@@ -181,7 +181,7 @@ namespace RelativeProxy
         /// </summary>
         private static void CheckLimit()
         {
-            var rules = Enumerable.Range(0, TrafficPlan.Limit).Select(i => new RouteEntry(false, true, i + ".example"));
+            var rules = Enumerable.Range(0, TrafficPlan.Limit).Select(index => new RouteEntry(false, true, index + ".example"));
             using (var window = Open(new TrafficPlan(true, rules)))
             {
                 Add(window, "extra.example", "Напрямую");
@@ -205,10 +205,10 @@ namespace RelativeProxy
                 bool HasRed()
                 {
                     strip.DrawToBitmap(image, strip.ClientRectangle);
-                    for (int y = 0; y < image.Height; y += 2)
-                        for (int x = 0; x < image.Width; x += 2)
+                    for (int pixelY = 0; pixelY < image.Height; pixelY += 2)
+                        for (int pixelX = 0; pixelX < image.Width; pixelX += 2)
                         {
-                            var pixel = image.GetPixel(x, y);
+                            var pixel = image.GetPixel(pixelX, pixelY);
                             if (pixel.R > 160 && pixel.G < 80 && pixel.B < 80)
                                 return true;
                         }
@@ -245,7 +245,7 @@ namespace RelativeProxy
                     journal.Add(EventId.AppStart);
                     journal.Add(EventId.Degraded);
                     journal.Add(new Diagnostic(EventId.ProxyRejected, 407));
-                    for (int i = 0; i < 6; i++)
+                    for (int index = 0; index < 6; index++)
                         journal.Add(EventId.ProbeOk);
                     window.Show();
                     var buttons = window.Controls.OfType<Button>().ToArray();
@@ -253,14 +253,14 @@ namespace RelativeProxy
                     Check(next.Enabled, "Multiple pages of events");
                     next.PerformClick();
                     Check(!next.Enabled, "Last page of events");
-                    buttons.Single(b => b.Text.StartsWith("Ошибки")).PerformClick();
-                    Check(buttons.Count(b => b.Visible && (b.AccessibleName ?? "").Contains(" ERROR ")) == 1,
+                    buttons.Single(button => button.Text.StartsWith("Ошибки")).PerformClick();
+                    Check(buttons.Count(button => button.Visible && (button.AccessibleName ?? "").Contains(" ERROR ")) == 1,
                         "Journal filter selects errors");
                     journal.Add(new Diagnostic(EventId.ProxyRejected, 502));
-                    buttons.Single(b => b.Text.StartsWith("Ошибки")).PerformClick();
-                    Check(buttons.Count(b => b.Visible && (b.AccessibleName ?? "").Contains(" ERROR ")) == 2,
+                    buttons.Single(button => button.Text.StartsWith("Ошибки")).PerformClick();
+                    Check(buttons.Count(button => button.Visible && (button.AccessibleName ?? "").Contains(" ERROR ")) == 2,
                         "Changing filters preserves previous rows and includes new events once");
-                    Check(buttons.Where(b => b.Visible).All(b => window.ClientRectangle.Contains(b.Bounds)),
+                    Check(buttons.Where(button => button.Visible).All(button => window.ClientRectangle.Contains(button.Bounds)),
                         "Journal buttons fit the client area");
                 }
             }
@@ -322,7 +322,7 @@ namespace RelativeProxy
             CheckConnectionStrip();
             CheckJournalWindow();
             CheckEditing();
-            var rules = Enumerable.Range(0, 6).Select(i => new RouteEntry(false, true, i + ".example"));
+            var rules = Enumerable.Range(0, 6).Select(index => new RouteEntry(false, true, index + ".example"));
             var plan = new TrafficPlan(true, rules);
             CheckPaging(plan);
             CheckReadOnly(plan);

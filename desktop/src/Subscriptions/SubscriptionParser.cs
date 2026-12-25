@@ -46,11 +46,12 @@ namespace RelativeProxy
             {
                 try
                 {
-                    string encoded = string.Concat(text.Where(c => !char.IsWhiteSpace(c))).Replace('-', '+').Replace('_', '/');
+                    string encoded = string.Concat(text.Where(character => !char.IsWhiteSpace(character)))
+                        .Replace('-', '+').Replace('_', '/');
                     text = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(
                         encoded.PadRight((encoded.Length + 3) / 4 * 4, '='))).Trim().TrimStart('\uFEFF').Trim();
                 }
-                catch (Exception e) when (e is FormatException || e is DecoderFallbackException)
+                catch (Exception error) when (error is FormatException || error is DecoderFallbackException)
                 {
                     throw new DisplayError("Ответ не распознан. Попросите у поставщика обычную ссылку подписки.");
                 }
@@ -90,8 +91,8 @@ namespace RelativeProxy
         static ImportItem TryRead(Func<ImportItem> parse)
         {
             try { return parse(); }
-            catch (Exception e) when (e is ArgumentException || e is InvalidDataException || e is FormatException ||
-                e is DisplayError || e is OverflowException || e is JsonException || e is InvalidOperationException)
+            catch (Exception error) when (error is ArgumentException || error is InvalidDataException || error is FormatException ||
+                error is DisplayError || error is OverflowException || error is JsonException || error is InvalidOperationException)
             {
                 return Skip(Damaged, true);
             }
@@ -154,7 +155,8 @@ namespace RelativeProxy
             int port, string auth, Func<string, string> field)
         {
             bool Set(string key) => !string.IsNullOrEmpty(field(key));
-            bool Unsafe(string key) => Set(key) && field(key) != "0" && !string.Equals(field(key), "false", StringComparison.OrdinalIgnoreCase);
+            bool Unsafe(string key) =>
+                Set(key) && field(key) != "0" && !string.Equals(field(key), "false", StringComparison.OrdinalIgnoreCase);
             var transport = (field("type") ?? "tcp").ToLowerInvariant();
             if (transport == "xhttp" || transport == "splithttp")
                 return new ImportItem(name, country, null, null, XHttp);

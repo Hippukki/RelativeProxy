@@ -71,6 +71,26 @@ namespace RelativeProxy
         readonly HashSet<string> allowed = new HashSet<string>();
 
         /// <summary>
+        /// Очередь первичных и повторных измерений сеанса.
+        /// </summary>
+        readonly ProbeSchedule schedule;
+
+        /// <summary>
+        /// Проверки, уже занявшие места в очереди. Результаты поступают независимо.
+        /// </summary>
+        readonly Dictionary<string, Task<ExitReading>> running = new Dictionary<string, Task<ExitReading>>();
+
+        /// <summary>
+        /// Последний опубликованный код состояния сеанса.
+        /// </summary>
+        string lastState;
+
+        /// <summary>
+        /// Последнее пояснение, в том числе список недоступных групп.
+        /// </summary>
+        string lastMessage;
+
+        /// <summary>
         /// Единый счётчик всех потоков сеанса, включая проверки выхода.
         /// </summary>
         readonly TrafficMeter meter;
@@ -113,6 +133,7 @@ namespace RelativeProxy
             Func<string, CancellationToken, Task<ExitReading>> measure, Func<long> clock, TrafficSeed[] budgets = null)
         {
             this.plan = plan;
+            schedule = new ProbeSchedule(plan);
             this.measure = measure;
             this.clock = clock;
             this.control = control;
@@ -129,7 +150,7 @@ namespace RelativeProxy
         /// <param name="signals">Сигналы от процесса текущего пользователя.</param>
         public async Task Run(CancellationToken cancel, BrowserRegions regions = null, WorkerSignals signals = null)
         {
-            var rest = plan.Routes.Single(r => r.Id == ExitRoute.Default);
+            var rest = plan.Routes.Single(route => route.Id == ExitRoute.Default);
             await control.Ready(rest.DirectOnly ? ExitRoute.Direct : ExitRoute.Block, cancel).ConfigureAwait(false);
             var tracker = new ConnectionTracker();
             using (var events = new CancellationTokenSource())
@@ -151,23 +172,34 @@ namespace RelativeProxy
                 }
                 finally
                 {
-                    // При ручной остановке запросить финальные события до разрыва канала наблюдения.
                     if (cancel.IsCancellationRequested && !observer.IsCompleted)
-                    {
-                        using (var deadline = new CancellationTokenSource(1400))
-                            try
-                            {
-                                await Task.WhenAll(plan.Routes.Select(r =>
-                                    control.Select(r.Tag, ExitRoute.Block, deadline.Token))).ConfigureAwait(false);
-                                await Task.Delay(300).ConfigureAwait(false);
-                            }
-                            catch (Exception) { }
-                    }
+                        await StopRoutes().ConfigureAwait(false);
                     events.Cancel();
                     try { await observer.ConfigureAwait(false); }
                     catch (Exception) when (events.IsCancellationRequested) { }
                     FlushTraffic();
                     threshold.Dispose();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Остановить активные соединения перед отпиской от событий при ручном отключении.
+        /// </summary>
+        /// <returns>Задача ожидания последних приращений трафика с ограничением времени.</returns>
+        async Task StopRoutes()
+        {
+            using (var deadline = new CancellationTokenSource(1400))
+            {
+                try
+                {
+                    var commands = plan.Routes.Select(route => control.Select(route.Tag, ExitRoute.Block, deadline.Token));
+                    await Task.WhenAll(commands).ConfigureAwait(false);
+                    await Task.Delay(300).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // После остановки ядра счётчики уже недоступны. Выгрузим ранее полученные данные.
                 }
             }
         }
@@ -191,16 +223,11 @@ namespace RelativeProxy
         /// <param name="signals">Сигналы от процесса текущего пользователя.</param>
         async Task Monitor(Task observer, CancellationToken cancel, BrowserRegions regions, WorkerSignals signals)
         {
-            var schedule = new ProbeSchedule(plan);
-            var running = new Dictionary<string, Task<ExitReading>>();
-            bool first = true;
-            bool routed = false;
-            string last = null;
-            var closed = new HashSet<string>();
-            long lastFlush = 0;
+            bool? lastReady = null;
+            var blocked = new HashSet<string>();
+            long? lastFlush = null;
             while (!cancel.IsCancellationRequested)
             {
-                long now = clock();
                 if (observer.IsCompleted)
                 {
                     await observer.ConfigureAwait(false);
@@ -208,110 +235,222 @@ namespace RelativeProxy
                         throw new System.IO.IOException("Connection observer lost");
                     return;
                 }
+
+                long now = clock();
                 var capped = meter.Blocked(TrafficDates.Local(now), signals?.StorageFailed == true);
-                bool ready = signals?.RoutesReady ?? true;
-                bool changed = first || ready != routed || !capped.SetEquals(closed);
-                routed = ready;
-                // Сначала закрыть общий выход. Проверки и публикация в интерфейсе могут занять время.
                 bool Permitted(string id) => id == ExitRoute.Direct || !plan.Expired(id, now) && !capped.Contains(id);
-                foreach (string profile in allowed.Where(id => !Permitted(id)).ToArray())
-                {
-                    await control.Select("cap-" + profile, ExitRoute.Block, cancel).ConfigureAwait(false);
-                    allowed.Remove(profile);
-                    readings.Remove(profile);
-                    schedule.Forget(profile);
-                    changed = true;
-                }
-                if (now != lastFlush || changed)
+
+                // Закрыть общий выход до отправки событий, ожидания проб и выбора отдельных маршрутов.
+                bool revoked = await CloseDenied(Permitted, cancel).ConfigureAwait(false);
+                bool ready = signals?.RoutesReady ?? true;
+                bool limitsChanged = !capped.SetEquals(blocked);
+                bool changed = revoked || ready != lastReady || limitsChanged;
+                lastReady = ready;
+                if (changed || lastFlush != now)
                 {
                     FlushTraffic();
                     lastFlush = now;
                 }
-                if (!capped.SetEquals(closed))
+                if (limitsChanged)
                 {
-                    closed = capped;
-                    report("CAPS", string.Join(",", closed));
+                    blocked = capped;
+                    report("CAPS", string.Join(",", blocked));
                 }
-                RouteObservation[] events;
-                lock (observed)
-                {
-                    events = observed.ToArray();
-                    observed.Clear();
-                }
-                if (events.Length != 0)
-                    report("OBSERVED", Convert.ToBase64String(SettingsCodec.Write(events)));
-                foreach (var id in running.Keys.Where(key => running[key].IsCompleted).ToArray())
-                {
-                    var value = await running[id].ConfigureAwait(false);
-                    running.Remove(id);
-                    if (!allowed.Contains(id))
-                        continue;
-                    readings[id] = value;
-                    schedule.Complete(id, value.Available, now);
+                FlushObservations();
+
+                if (await CollectReadings(now).ConfigureAwait(false))
                     changed = true;
-                    report("READING", id + "|" + value.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
-                        (value.Exit?.Encode() ?? "-"));
-                }
                 if (changed)
-                {
-                    var latency = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Milliseconds);
-                    var countries = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Exit?.Country);
-                    var failed = new List<string>();
-                    bool checking = false;
-                    foreach (var route in plan.Routes)
-                    {
-                        lastWorking.TryGetValue(route.Id, out var previous);
-                        var choice = plan.Choose(route, latency, previous, closed, now, countries);
-                        string id = choice.Selected;
-                        if (!selected.TryGetValue(route.Id, out var prior) || id != prior)
-                        {
-                            var tag = id == ExitRoute.Block || id == ExitRoute.Direct ? id : "cap-" + id;
-                            await control.Select(route.Tag, tag, cancel).ConfigureAwait(false);
-                            selected[route.Id] = id;
-                            if (id != ExitRoute.Block)
-                                lastWorking[route.Id] = id;
-                        }
-                        PublishRoute(route.Id, choice, previous);
-                        if (choice.Pending || id == ExitRoute.Direct && !readings.ContainsKey(id))
-                            checking = true;
-                        else if (id == ExitRoute.Block || id == ExitRoute.Direct && !readings[id].Available)
-                            failed.Add(route.Id);
-                    }
-                    string state = !routed ? "DEGRADED" : failed.Count > 0 ? "PARTIAL" : checking ? "STARTING" : "ONLINE";
-                    var message = !routed ? "Windows пока не выбрала туннель. Проверьте другие VPN и дождитесь восстановления маршрутов." :
-                        failed.Count > 0 ? string.Join(",", failed) :
-                        checking ? "Проверяем выходы…" : "Выбранные подключения проверены.";
-                    if (last != state + message)
-                    {
-                        last = state + message;
-                        report(state, message);
-                    }
-                    var used = selected.Values.Distinct().ToArray();
-                    if (used.Length == 1 && readings.TryGetValue(used[0], out var active))
-                    {
-                        report("EXIT_IP", active.Exit?.Encode() ?? "-");
-                        report("PING", active.Available ? active.Milliseconds.ToString(CultureInfo.InvariantCulture) : "-");
-                    }
-                    else
-                    {
-                        report("EXIT_IP", "-");
-                        report("PING", "-");
-                    }
-                    first = false;
-                }
+                    await UpdateRoutes(now, blocked, ready, cancel).ConfigureAwait(false);
                 var packet = regions?.Update(changed, now, confirmed, readings);
                 if (packet != null)
                     report("BROWSER", packet);
-                foreach (var id in schedule.Take(now, Concurrency - running.Count, lastWorking.Values,
-                    Permitted, running.ContainsKey))
-                {
-                    if (allowed.Add(id) && id != ExitRoute.Direct)
-                        await control.Select("cap-" + id, "out-" + id, cancel).ConfigureAwait(false);
-                    running[id] = measure(id == ExitRoute.Direct ? id : "cap-" + id, cancel);
-                }
+
+                await StartProbes(now, Permitted, cancel).ConfigureAwait(false);
                 if (await threshold.WaitAsync(250, cancel).ConfigureAwait(false))
-                    lastFlush = long.MinValue;
+                    lastFlush = null;
             }
+        }
+
+        /// <summary>
+        /// Закрыть недоступные подписки и исчерпанные профили сразу для всех потребителей.
+        /// </summary>
+        /// <param name="permitted">Проверка срока действия и доступного лимита.</param>
+        /// <param name="cancel">Сигнал завершения сеанса.</param>
+        /// <returns>Истина, когда пришлось отозвать хотя бы одно разрешение.</returns>
+        async Task<bool> CloseDenied(Func<string, bool> permitted, CancellationToken cancel)
+        {
+            var denied = allowed.Where(id => !permitted(id)).ToArray();
+            foreach (var id in denied)
+            {
+                await control.Select(ExitRoute.SelectionTag(id), ExitRoute.Block, cancel).ConfigureAwait(false);
+                allowed.Remove(id);
+                readings.Remove(id);
+                schedule.Forget(id);
+            }
+            return denied.Length != 0;
+        }
+
+        /// <summary>
+        /// Передать накопленные примеры маршрутов без удержания блокировки во время записи.
+        /// </summary>
+        void FlushObservations()
+        {
+            RouteObservation[] events;
+            lock (observed)
+            {
+                if (observed.Count == 0)
+                    return;
+                events = observed.ToArray();
+                observed.Clear();
+            }
+            report("OBSERVED", Convert.ToBase64String(SettingsCodec.Write(events)));
+        }
+
+        /// <summary>
+        /// Принять завершённые проверки, пропуская ответы по уже закрытым профилям.
+        /// </summary>
+        /// <param name="now">Время проверки в секундах Unix.</param>
+        /// <returns>Истина, если обновились сведения хотя бы об одном выходе.</returns>
+        async Task<bool> CollectReadings(long now)
+        {
+            bool changed = false;
+            foreach (var probe in running.Where(pair => pair.Value.IsCompleted).ToArray())
+            {
+                var reading = await probe.Value.ConfigureAwait(false);
+                string id = probe.Key;
+                running.Remove(id);
+                if (!allowed.Contains(id))
+                    continue;
+
+                readings[id] = reading;
+                schedule.Complete(id, reading.Available, now);
+                changed = true;
+                report("READING", id + "|" + reading.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
+                    (reading.Exit?.Encode() ?? "-"));
+            }
+            return changed;
+        }
+
+        /// <summary>
+        /// Занять свободные места первичными и повторными проверками разрешённых серверов.
+        /// </summary>
+        /// <param name="now">Время проверки в секундах Unix.</param>
+        /// <param name="permitted">Проверка срока действия и доступного лимита.</param>
+        /// <param name="cancel">Сигнал завершения сеанса.</param>
+        /// <returns>Задача запуска измерений без ожидания их результатов.</returns>
+        async Task StartProbes(long now, Func<string, bool> permitted, CancellationToken cancel)
+        {
+            int capacity = Concurrency - running.Count;
+            foreach (var id in schedule.Take(now, capacity, lastWorking.Values, permitted, running.ContainsKey))
+            {
+                string tag = ExitRoute.SelectionTag(id);
+                if (allowed.Add(id) && id != ExitRoute.Direct)
+                    await control.Select(tag, ExitRoute.OutboundPrefix + id, cancel).ConfigureAwait(false);
+                running[id] = measure(tag, cancel);
+            }
+        }
+
+        /// <summary>
+        /// Применить решения по группам и опубликовать только подтверждённые назначения.
+        /// </summary>
+        /// <param name="now">Время проверки в секундах Unix.</param>
+        /// <param name="blocked">Профили, остановленные ограничениями расхода.</param>
+        /// <param name="ready">Windows направляет трафик в туннель.</param>
+        /// <param name="cancel">Сигнал завершения сеанса.</param>
+        /// <returns>Задача применения изменившихся маршрутов.</returns>
+        async Task UpdateRoutes(long now, ISet<string> blocked, bool ready, CancellationToken cancel)
+        {
+            var latency = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Milliseconds);
+            var countries = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Exit?.Country);
+            var failed = new List<string>();
+            bool checking = false;
+            foreach (var route in plan.Routes)
+            {
+                lastWorking.TryGetValue(route.Id, out var previous);
+                var choice = plan.Choose(route, latency, previous, blocked, now, countries);
+                await ApplyRoute(route, choice.Selected, cancel).ConfigureAwait(false);
+                PublishRoute(route.Id, choice, previous);
+
+                if (choice.Pending)
+                    checking = true;
+                else if (choice.Selected == ExitRoute.Block)
+                    failed.Add(route.Id);
+                else if (choice.Selected == ExitRoute.Direct)
+                {
+                    if (!readings.TryGetValue(ExitRoute.Direct, out var direct))
+                        checking = true;
+                    else if (!direct.Available)
+                        failed.Add(route.Id);
+                }
+            }
+            PublishState(ready, failed, checking);
+            PublishCommonExit();
+        }
+
+        /// <summary>
+        /// Дождаться подтверждения ядра до изменения состояния группы.
+        /// </summary>
+        /// <param name="route">Маршрут, для которого принято решение.</param>
+        /// <param name="id">Выбранный выход либо явная остановка.</param>
+        /// <param name="cancel">Сигнал завершения сеанса.</param>
+        /// <returns>Задача переключения при смене назначения.</returns>
+        async Task ApplyRoute(ExitRoute route, string id, CancellationToken cancel)
+        {
+            if (selected.TryGetValue(route.Id, out var current) && id == current)
+                return;
+            await control.Select(route.Tag, ExitRoute.SelectionTag(id), cancel).ConfigureAwait(false);
+            selected[route.Id] = id;
+            if (id != ExitRoute.Block)
+                lastWorking[route.Id] = id;
+        }
+
+        /// <summary>
+        /// Выбрать наиболее важное сообщение о доступности сеанса.
+        /// </summary>
+        /// <param name="ready">Windows направляет трафик в туннель.</param>
+        /// <param name="failed">Группы без работающего выхода.</param>
+        /// <param name="checking">Есть незавершённые первичные проверки.</param>
+        void PublishState(bool ready, List<string> failed, bool checking)
+        {
+            if (!ready)
+                ReportState("DEGRADED", "Windows пока не выбрала туннель. Проверьте другие VPN и дождитесь восстановления маршрутов.");
+            else if (failed.Count > 0)
+                ReportState("PARTIAL", string.Join(",", failed));
+            else if (checking)
+                ReportState("STARTING", "Проверяем выходы…");
+            else
+                ReportState("ONLINE", "Выбранные подключения проверены.");
+        }
+
+        /// <summary>
+        /// Передать изменение состояния, включая смену состава недоступных групп.
+        /// </summary>
+        /// <param name="state">Код события сетевого процесса.</param>
+        /// <param name="message">Безопасное пояснение или идентификаторы групп.</param>
+        void ReportState(string state, string message)
+        {
+            if (lastState == state && lastMessage == message)
+                return;
+            lastState = state;
+            lastMessage = message;
+            report(state, message);
+        }
+
+        /// <summary>
+        /// Показать единый IP и задержку только при совпадении выходов всех маршрутов.
+        /// </summary>
+        void PublishCommonExit()
+        {
+            var used = selected.Values.Distinct().Take(2).ToArray();
+            if (used.Length == 1 && readings.TryGetValue(used[0], out var active))
+            {
+                report("EXIT_IP", active.Exit?.Encode() ?? "-");
+                report("PING", active.Available ? active.Milliseconds.ToString(CultureInfo.InvariantCulture) : "-");
+                return;
+            }
+            report("EXIT_IP", "-");
+            report("PING", "-");
         }
 
         /// <summary>

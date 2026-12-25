@@ -14,12 +14,13 @@ private fun Connection.flow(): TrafficFlow {
     var group: String? = null
     while (chain.hasNext()) {
         val tag = chain.next()
-        if (tag.startsWith("via-")) group = tag.removePrefix("via-")
+        if (tag.startsWith(ExitRoute.ROUTE_PREFIX)) group = tag.removePrefix(ExitRoute.ROUTE_PREFIX)
     }
     val exit =
         when {
-            outbound == "direct" -> "direct"
-            outbound.startsWith("out-") -> outbound.removePrefix("out-")
+            outbound == ExitRoute.DIRECT -> ExitRoute.DIRECT
+            outbound.startsWith(ExitRoute.OUTBOUND_PREFIX) ->
+                outbound.removePrefix(ExitRoute.OUTBOUND_PREFIX)
             else -> null
         }
     val host =
@@ -41,16 +42,16 @@ internal fun ConnectionTracker.consume(batch: ConnectionEvents) {
     val ids = if (batch.reset) mutableSetOf<String>() else null
     val entries = batch.iterator()
     while (entries.hasNext()) {
-        val e = entries.next()
-        val key = e.getID()
+        val event = entries.next()
+        val key = event.getID()
         ids?.add(key)
-        val c = e.connection
+        val connection = event.connection
         record(
             key,
-            c?.flow(),
-            c?.uplinkTotal ?: e.uplinkDelta,
-            c?.downlinkTotal ?: e.downlinkDelta,
-            e.type.toLong() == Libbox.ConnectionEventClosed || (c?.closedAt ?: 0) > 0,
+            connection?.flow(),
+            connection?.uplinkTotal ?: event.uplinkDelta,
+            connection?.downlinkTotal ?: event.downlinkDelta,
+            event.type.toLong() == Libbox.ConnectionEventClosed || (connection?.closedAt ?: 0) > 0,
         )
     }
     if (ids != null) reset(ids)

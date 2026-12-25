@@ -45,8 +45,8 @@ internal data class TrafficRow(val key: TrafficKey, var up: Long = 0, var down: 
 
     companion object {
         /** Прочитать и проверить хранимые счётчики. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 TrafficRow(
                     TrafficKey(
                         str("direction"),

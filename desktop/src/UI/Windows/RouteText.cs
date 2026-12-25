@@ -16,15 +16,15 @@ namespace RelativeProxy
         /// Показать сервер с источником и типом выхода, в том числе для платного резерва.
         /// </summary>
         /// <param name="data">Снимок настроек устройства.</param>
-        /// <param name="c">Запись сервера в пределах одного источника.</param>
+        /// <param name="connection">Запись сервера в пределах одного источника.</param>
         /// <returns>Название сервера и его источника.</returns>
-        public static string Profile(ClientSettings data, ConnectionRecord c)
+        public static string Profile(ClientSettings data, ConnectionRecord connection)
         {
-            if (c == null)
+            if (connection == null)
                 return "Профиль недоступен";
-            var source = data.Subscriptions.Find(s => s.Id == c.Source)?.Name ?? "Свой профиль";
-            var country = Countries.Name(c.Country);
-            return c.Name + " · " + (c.Server.IsProxy ? "Прокси" : "VPN") + " · " + source +
+            var source = data.Subscriptions.Find(subscription => subscription.Id == connection.Source)?.Name ?? "Свой профиль";
+            var country = Countries.Name(connection.Country);
+            return connection.Name + " · " + (connection.Server.IsProxy ? "Прокси" : "VPN") + " · " + source +
                 (country == null ? "" : " · " + country);
         }
 
@@ -45,8 +45,8 @@ namespace RelativeProxy
             if (group.Target == "active")
                 return "Активный профиль · " + (data.Active?.Name ?? "не выбран");
             if (group.Target == "profile")
-                return Profile(data, data.Connections.Find(c => c.Id == group.Reference));
-            var pool = data.Pools.Find(p => p.Id == group.Reference);
+                return Profile(data, data.Connections.Find(connection => connection.Id == group.Reference));
+            var pool = data.Pools.Find(candidate => candidate.Id == group.Reference);
             if (pool == null)
                 return "Группа серверов недоступна";
             var members = new HashSet<string>(pool.Members);
@@ -75,7 +75,7 @@ namespace RelativeProxy
                 case "direct": return "При отказе перейти напрямую. Изменится видимый IP.";
                 case "immediate": return "При обрыве остановить передачу сразу.";
                 case "backup":
-                    var backup = data.Connections.Find(c => c.Id == group.Backup);
+                    var backup = data.Connections.Find(connection => connection.Id == group.Backup);
                     return "Резерв · " + Profile(data, backup) + (backup?.Server.IsProxy == true ? ". Будет расходоваться пакет." : ".");
                 default: return "Использовать только разрешённые серверы. Если они недоступны, остановить передачу.";
             }

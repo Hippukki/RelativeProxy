@@ -37,8 +37,8 @@ namespace RelativeProxy
             BackColor = Theme.Ink;
             ForeColor = Theme.Text;
             Font = Theme.Font(Px(14));
-            Resize += (s, e) => Fit();
-            VisibleChanged += (s, e) => Fit();
+            Resize += (sender, args) => Fit();
+            VisibleChanged += (sender, args) => Fit();
         }
 
         /// <summary>
@@ -82,7 +82,8 @@ namespace RelativeProxy
                 FitActions(row, buttons, width);
             if (child is CheckBox check)
                 check.Height = Math.Max(Px(32), TextRenderer.MeasureText(check.Text, check.Font,
-                    new Size(Math.Max(1, width - Px(28)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(7));
+                    new Size(Math.Max(1, width - Px(28)), int.MaxValue),
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(7));
             if (child is Label label)
                 child.Height = Math.Max(label.Font.Height + Px(5),
                     TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue),
@@ -122,7 +123,7 @@ namespace RelativeProxy
                 Text = text, UseMnemonic = false, Font = Theme.Font(Px(size), bold),
                 ForeColor = color ?? Theme.Soft, TextAlign = ContentAlignment.MiddleLeft
             });
-            label.TextChanged += (s, e) => Fit(label);
+            label.TextChanged += (sender, args) => Fit(label);
             return label;
         }
 
@@ -137,7 +138,7 @@ namespace RelativeProxy
         public AppButton Button(string text, Action action, Surface style = Surface.Secondary, Glyph glyph = Glyph.None)
         {
             var button = new AppButton(ScaleFactor, text, style, glyph) { AccessibleName = text };
-            button.Click += (s, e) =>
+            button.Click += (sender, args) =>
             {
                 try { action(); }
                 catch (Exception ex) { Prompt.Tell(FindForm(), "Не удалось выполнить действие", Session.SafeMessage(ex), Notice.Caution); }
@@ -214,7 +215,7 @@ namespace RelativeProxy
             };
             var wrapper = Append(new Panel { BackColor = Theme.Box, Padding = new Padding(Px(12), Px(10), Px(12), 0) }, 44);
             wrapper.Controls.Add(input);
-            wrapper.Click += (s, e) => input.Focus();
+            wrapper.Click += (sender, args) => input.Focus();
             return input;
         }
 

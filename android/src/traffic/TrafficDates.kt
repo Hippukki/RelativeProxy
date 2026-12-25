@@ -21,6 +21,7 @@ internal object TrafficDates {
     /** Не подменять отсутствие измерений нулём. */
     fun format(bytes: Long?): String {
         if (bytes == null) return "Нет данных"
+        /** Округлить размер до заданного числа знаков в выбранных единицах. */
         fun amount(exponent: Int, digits: Int) =
             BigDecimal.valueOf(bytes, exponent)
                 .setScale(digits, RoundingMode.HALF_UP)

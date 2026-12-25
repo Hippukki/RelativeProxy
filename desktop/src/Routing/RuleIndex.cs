@@ -35,9 +35,9 @@ namespace RelativeProxy
         public RuleIndex(IEnumerable<RouteGroup> groups, ServiceCatalog catalog)
         {
             var all = groups.ToArray();
-            Rest = all.Single(g => g.Id == ExitRoute.Default);
+            Rest = all.Single(group => group.Id == ExitRoute.Default);
             var declared = new Dictionary<string, RouteGroup>();
-            foreach (var group in all.OrderByDescending(g => g.AlwaysDirect))
+            foreach (var group in all.OrderByDescending(group => group.AlwaysDirect))
                 foreach (var member in group.Items)
                 {
                     if (member.Kind == "service")
@@ -115,7 +115,7 @@ namespace RelativeProxy
                 try
                 {
                     new RuleIndex(draft.AllGroups, catalog);
-                    if (draft.Groups.SelectMany(g => g.Items).Any(m => m.Kind == "service"))
+                    if (draft.Groups.SelectMany(group => group.Items).Any(member => member.Kind == "service"))
                         draft.Catalog = draft.Catalog ?? ServiceCatalog.BuiltIn;
                     return true;
                 }
@@ -132,7 +132,7 @@ namespace RelativeProxy
                         winner.Group.Items.Add(member);
                     else
                     {
-                        other.Group.Items.RemoveAll(m => m.Key == member.Key);
+                        other.Group.Items.RemoveAll(entry => entry.Key == member.Key);
                         if (other.Group.Items.Count == 0)
                             draft.Groups.Remove(other.Group);
                     }

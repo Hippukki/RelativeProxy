@@ -6,11 +6,11 @@ package app.relativeproxy
 /** Определить все группы, на которые повлияет удаление подключений или смена резерва. */
 internal fun ClientSettings.affected(ids: Set<String>): List<RouteGroup> {
     val affectedPools = pools.filter { it.members.any(ids::contains) }.map { it.id }.toSet()
-    return allGroups.filter { g ->
-        g.target == "active" && activeId in ids ||
-            g.target == "profile" && g.ref in ids ||
-            g.target == "pool" && g.ref in affectedPools ||
-            g.backup in ids
+    return allGroups.filter { group ->
+        group.target == "active" && activeId in ids ||
+            group.target == "profile" && group.ref in ids ||
+            group.target == "pool" && group.ref in affectedPools ||
+            group.backup in ids
     }
 }
 
@@ -51,6 +51,7 @@ internal fun ClientSettings.applyReplacements(replacements: Map<String, String?>
             throw DisplayIssue("Выбранная замена недоступна. Проверьте подключения.")
     }
     val paused = affected(replacements.filterValues { it == null }.keys).map { it.id }.toSet()
+    /** Приостановить только зависимые правила или применить подтверждённые замены. */
     fun update(group: RouteGroup): RouteGroup =
         group.copy(
             paused = group.paused || group.id in paused,

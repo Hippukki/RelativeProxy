@@ -112,10 +112,66 @@ def local_exits(config, api, handler=EchoExit, **options):
             outbound.update(type="http", tag=tag, server=HOST, server_port=listener.server_address[1])
         dns = stack.enter_context(local_dns())
         config["dns"]["servers"] = [
-            dns if s["tag"] == "remote" else s for s in config["dns"]["servers"]
+            dns if server["tag"] == "remote" else server for server in config["dns"]["servers"]
         ]
         stack.enter_context(running_engine(config, port))
         yield port, calls
+
+
+def select_test_routes(select):
+    """Открыть разрешённые направления и проверить отказ при попытке изменить состав видео."""
+    for key in ("paid", "a", "b"):
+        select(f"cap-{key} out-{key}")
+    select("via-work cap-paid")
+    select("via-shared cap-paid")
+    select("via-video cap-a")
+    select("via-video cap-paid", "denied")
+    select("via-video direct", "denied")
+
+
+def check_domain_boundaries(open_flow):
+    """Проверить адреса доставки, похожие домены и посторонние сервисы."""
+    assert exchange(open_flow("notmedia.test")) == b"direct"
+    assert exchange(open_flow("i.ytimg.com")) == b"out-a"
+    assert exchange(open_flow("r1.googlevideo.com")) == b"out-a"
+    assert exchange(open_flow("mail.google.com")) == b"direct"
+    assert exchange(open_flow("notyoutube.com")) == b"direct"
+
+
+def check_closed_flows(closed):
+    """Дождаться финальных счётчиков двух платных потоков и сверить оба направления."""
+    for _ in range(100):
+        if sum(event.startswith("closed out-paid/cap-paid/") for event in closed) >= 2:
+            break
+        time.sleep(0.03)
+    assert "closed out-paid/cap-paid/via-work 12 24" in closed, closed
+    assert "closed out-paid/cap-paid/via-shared 4 8" in closed, closed
+
+
+def probe_exit(probe, tag, target="one.one.one.one:443"):
+    """Вернуть метку приёмника или отсутствие при отклонении служебного запроса ядром."""
+    user = next(account for account in probe["users"] if account["username"] == tag)
+    auth = base64.b64encode((tag + ":" + user["password"]).encode()).decode()
+    with socket.create_connection((HOST, probe["listen_port"]), timeout=4) as sock:
+        try:
+            sock.sendall((f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n"
+                          f"Proxy-Authorization: Basic {auth}\r\n\r\n").encode())
+            return exchange(sock) if b" 200 " in headers(sock) else None
+        except (EOFError, ConnectionResetError, ConnectionAbortedError):
+            return None
+
+
+def check_probe_scope(probe, calls):
+    """Проверить ограничение служебного входа конкретными узлами и портом 443."""
+    assert probe_exit(probe, "cap-b") == b"out-b"
+    assert not probe_exit(probe, "cap-b", "work.test:443")
+    if any(user["username"] == "direct-ipv4" for user in probe["users"]):
+        assert probe_exit(probe, "direct-ipv4") == b"direct"
+        assert calls["direct"][-1] == b"1.1.1.1:443"
+        count = len(calls["direct"])
+        for target in ("work.test:443", "one.one.one.one:80", "get.geojs.io:443"):
+            assert not probe_exit(probe, "direct-ipv4", target)
+        assert len(calls["direct"]) == count
 
 
 def check(config, api):
@@ -137,13 +193,7 @@ def check(config, api):
                 except (EOFError, ConnectionResetError, ConnectionAbortedError):
                     return True
 
-        for key in ("paid", "a", "b"):
-            select(f"cap-{key} out-{key}")
-        select("via-work cap-paid")
-        select("via-shared cap-paid")
-        select("via-video cap-a")
-        select("via-video cap-paid", "denied")
-        select("via-video direct", "denied")
+        select_test_routes(select)
         paid = open_flow("work.test")
         second = open_flow("other.test")
         video = open_flow(fake_ip(port, "delivery.media.test"))
@@ -151,11 +201,7 @@ def check(config, api):
         assert list(map(exchange, (video, paid, second, direct))) == [
             b"out-a", b"out-paid", b"out-paid", b"direct"
         ]
-        assert exchange(open_flow("notmedia.test")) == b"direct"
-        assert exchange(open_flow("i.ytimg.com")) == b"out-a"
-        assert exchange(open_flow("r1.googlevideo.com")) == b"out-a"
-        assert exchange(open_flow("mail.google.com")) == b"direct"
-        assert exchange(open_flow("notyoutube.com")) == b"direct"
+        check_domain_boundaries(open_flow)
         select("via-video cap-b")
         assert not exchange(video)
         video = open_flow("live.test")
@@ -179,22 +225,10 @@ def check(config, api):
         assert sorted(calls["out-paid"]) == [b"other.test:443", b"work.test:443"], calls["out-paid"]
         assert b"live.test:443" in calls["out-b"]
         assert b"delivery.media.test:443" in calls["out-a"]
-        for _ in range(100):
-            if sum(s.startswith("closed out-paid/cap-paid/") for s in closed) >= 2:
-                break
-            time.sleep(0.03)
-        assert "closed out-paid/cap-paid/via-work 12 24" in closed, closed
-        assert "closed out-paid/cap-paid/via-shared 4 8" in closed, closed
+        check_closed_flows(closed)
         select("cap-paid out-paid")
         assert exchange(open_flow("work.test")) == b"out-paid"
-        probe = config["inbounds"][1]
-        user = next(u for u in probe["users"] if u["username"] == "cap-b")
-        auth = base64.b64encode(("cap-b:" + user["password"]).encode()).decode()
-        with socket.create_connection((HOST, probe["listen_port"]), timeout=4) as sock:
-            sock.sendall(("CONNECT one.one.one.one:443 HTTP/1.1\r\nHost: one.one.one.one:443\r\n"
-                          f"Proxy-Authorization: Basic {auth}\r\n\r\n").encode())
-            assert b" 200 " in headers(sock)
-            assert exchange(sock) == b"out-b"
+        check_probe_scope(config["inbounds"][1], calls)
 
 
 def main():

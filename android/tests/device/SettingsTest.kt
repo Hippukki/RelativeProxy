@@ -22,6 +22,7 @@ internal fun checkVaultMigration(context: Context) {
     check(directory.mkdir())
     val testContext =
         object : ContextWrapper(context) {
+            /** Поместить настройки проверки в отдельный временный каталог. */
             override fun getNoBackupFilesDir(): File = directory
         }
     val file = File(directory, "profiles.v1")

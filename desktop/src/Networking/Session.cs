@@ -406,7 +406,8 @@ namespace RelativeProxy
                 }
                 catch { verified = false; }
                 if (verified != previous)
-                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. Проверьте службу BFE и восстановите сеть.");
+                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. " +
+                        "Проверьте службу BFE и восстановите сеть.");
                 previous = verified;
             }
             while (!stop.Wait(5000));
@@ -537,8 +538,8 @@ namespace RelativeProxy
         {
             if (ex is DisplayError)
                 return ex.Message;
-            if (ex is Win32Exception w)
-                return "Ошибка Windows " + w.NativeErrorCode + ".";
+            if (ex is Win32Exception windowsError)
+                return "Ошибка Windows " + windowsError.NativeErrorCode + ".";
             if (ex is UnauthorizedAccessException)
                 return "Windows отказала в доступе. Проверьте права.";
             return "Не удалось выполнить операцию (" + ex.GetType().Name + ").";

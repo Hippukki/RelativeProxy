@@ -53,6 +53,18 @@ internal fun checkExtendedTransfer(assembly: String) {
     check(
         payload.data.subscriptions.single().url != null && !payload.data.subscriptions.single().auto
     )
+    val result = checkTransferMappings(payload)
+    checkImportedPlan(result)
+    checkRepeatedImport(result, payload)
+    checkLinkPermission(payload)
+    checkInvalidBundle(payload)
+    println(
+        "RP2 denial, consent, sealed links, mapping, independent rules, limits and repeated import passed"
+    )
+}
+
+/** Согласовать замены, отделив их от локальных профилей, лимитов и исключений. */
+private fun checkTransferMappings(payload: TransferBundle): ClientSettings {
     val vpn =
         ConnectionRecord(
             "Финляндия",
@@ -97,6 +109,14 @@ internal fun checkExtendedTransfer(assembly: String) {
     check(
         result.limits.last().profile == result.activeId && result.excludedApps == local.excludedApps
     )
+    draft.mapped["windows/bank.exe"] = "not.installed"
+    check(runCatching { draft.preview() }.isFailure)
+    check(local.json().toString() == before)
+    return result
+}
+
+/** Проверить итоговые назначения сервисов и сопоставленных программ. */
+private fun checkImportedPlan(result: ClientSettings) {
     val plan = SessionPlan(result)
     check(plan.routes.single { it.id == "video" }.servers.toSet() == setOf("a", "local"))
     check(plan.index.match("app.bank", "chatgpt.com").group.alwaysDirect)
@@ -105,18 +125,29 @@ internal fun checkExtendedTransfer(assembly: String) {
             plan.index.match(null, "twitch.tv").group.id
     )
     check(plan.index.match("app.video", null).group.id == "video")
+}
+
+/** При повторной передаче того же пакета не дублировать данные. */
+private fun checkRepeatedImport(result: ClientSettings, payload: TransferBundle) {
     val repeat = TransferDraft(result, payload, setOf("app.bank"))
     repeat.useLimits = true
     repeat.access += "source"
     val repeated = repeat.preview()
     check(repeated == result)
+}
 
+/** Переносить ссылку обновления только при самостоятельном разрешении. */
+private fun checkLinkPermission(payload: TransferBundle) {
     val noAccess = TransferDraft(ClientSettings(), payload, emptySet()).preview()
     check(noAccess.subscriptions.single().url == null)
     val restored = TransferDraft(noAccess, payload, emptySet())
     restored.access += "source"
     check(restored.preview().subscriptions.single().url != null)
     check(restored.preview().connections.size == noAccess.connections.size)
+}
+
+/** Отклонить пакет с неполным списком ссылок или другой версией протокола. */
+private fun checkInvalidBundle(payload: TransferBundle) {
     val malformed =
         JSONObject()
             .put("version", 2)
@@ -125,10 +156,4 @@ internal fun checkExtendedTransfer(assembly: String) {
             .put("missing", JSONArray())
     check(runCatching { TransferBundle.read(malformed.toString()) }.isFailure)
     check(runCatching { TransferBundle.read(BundleV1().json().toString()) }.isFailure)
-    draft.mapped["windows/bank.exe"] = "not.installed"
-    check(runCatching { draft.preview() }.isFailure)
-    check(local.json().toString() == before)
-    println(
-        "RP2 denial, consent, sealed links, mapping, independent rules, limits and repeated import passed"
-    )
 }

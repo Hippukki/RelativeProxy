@@ -52,9 +52,9 @@ namespace RelativeProxy
         /// <summary>
         /// Все условия с проверкой допустимых имён для обеих платформ.
         /// </summary>
-        public IEnumerable<RouteMember> Members => Domains.Select(d => new RouteMember("domain", d))
-            .Concat(Windows.Select(n => new RouteMember("windows", n)))
-            .Concat(Android.Select(n => new RouteMember("android", n)));
+        public IEnumerable<RouteMember> Members => Domains.Select(domain => new RouteMember("domain", domain))
+            .Concat(Windows.Select(executable => new RouteMember("windows", executable)))
+            .Concat(Android.Select(packageName => new RouteMember("android", packageName)));
 
         /// <summary>
         /// Проверить набор до показа или применения обновления.
@@ -66,7 +66,7 @@ namespace RelativeProxy
             ClientSettings.CheckLabel(Coverage, 512);
             ClientSettings.Require(Domains != null && Windows != null && Android != null);
             int total = Domains.Length + Windows.Length + Android.Length;
-            ClientSettings.Require(total > 0 && total <= 512 && Members.Select(i => i.Key).Distinct().Count() == total);
+            ClientSettings.Require(total > 0 && total <= 512 && Members.Select(member => member.Key).Distinct().Count() == total);
         }
 
         /// <summary>

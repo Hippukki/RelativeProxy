@@ -27,6 +27,7 @@ internal data class RouteDecision(
  * @param blocked Профили, остановленные по лимиту.
  * @param now Время проверки в секундах Unix.
  * @param countries Фактические страны выходов при наличии результатов.
+ * @return Разрешённый выход или явная остановка с пояснением.
  */
 internal fun SessionPlan.choose(
     route: ExitRoute,
@@ -36,13 +37,13 @@ internal fun SessionPlan.choose(
     now: Long,
     countries: Map<String, String?>? = null,
 ): RouteDecision {
-    val g = groups.single { it.id == route.id }
-    if (g.paused)
+    val group = groupsById.getValue(route.id)
+    if (group.paused)
         return RouteDecision(ExitRoute.BLOCK, "Назначение приостановлено. Выберите замену.")
     if (route.directOnly)
         return RouteDecision(
             ExitRoute.DIRECT,
-            if (g.alwaysDirect) "Приложение всегда использует обычную сеть."
+            if (group.alwaysDirect) "Приложение всегда использует обычную сеть."
             else "Сайт увидит IP обычной сети.",
         )
     if (route.servers.isEmpty())
@@ -50,10 +51,13 @@ internal fun SessionPlan.choose(
             ExitRoute.BLOCK,
             "Нет выбранных серверов. Проверьте подключение и закреплённую страну.",
         )
-    val pinned = if (g.target == "pool") settings.pools.find { it.id == g.ref }?.country else null
+    val pinned = poolFor(group)?.country
+    /** Проверить фактическую страну при наличии сетевых измерений. */
     fun matches(id: String) = pinned == null || countries == null || countries[id] == pinned
+    /** Для прогноза допустить ещё не измеренные выходы, в сеансе требовать успешную проверку. */
     fun live(id: String) = latency == null || (latency[id] ?: 0) > 0 && matches(id)
-    val primary = route.servers.filterNot { g.failure == "backup" && it == g.backup }
+    val backup = group.backup.takeIf { group.failure == "backup" }
+    val primary = route.servers.filterNot { it == backup }
     if (previous in blocked || primary.isNotEmpty() && primary.all { it in blocked })
         return RouteDecision(
             ExitRoute.BLOCK,
@@ -61,21 +65,65 @@ internal fun SessionPlan.choose(
         )
     val permitted = primary.filter { it !in blocked && !expired(it, now) }
     val available = permitted.filter(::live).sortedBy { latency?.get(it) ?: 0 }
-    if (previous != null && previous in primary) {
-        if (previous in available)
-            return RouteDecision(previous, "Сохраняем работающий сервер.", available - previous)
-        if (g.failure == "immediate") {
-            if (latency != null && previous in permitted && previous !in latency)
-                return RouteDecision(
-                    ExitRoute.BLOCK,
-                    "Повторно проверяем выбранный сервер.",
-                    pending = true,
-                )
+    val strict = group.failure == "immediate" && previous in primary
+    choosePrimary(previous, strict, permitted, available, latency)?.let {
+        return it
+    }
+
+    if (pinned != null && permitted.any { !matches(it) })
+        return RouteDecision(
+            ExitRoute.BLOCK,
+            "Закреплённая страна не подтверждена. Проверьте выход или измените закрепление.",
+        )
+    if (backup != null && backup in route.servers && backup !in blocked && !expired(backup, now)) {
+        if (live(backup))
+            return RouteDecision(
+                backup,
+                "Используется выбранный резерв. Основной выход недоступен.",
+            )
+        if (latency != null && backup !in latency)
+            return RouteDecision(ExitRoute.BLOCK, "Проверяем резервный сервер.", pending = true)
+    }
+    if (route.allowDirect && group.failure == "direct")
+        return RouteDecision(ExitRoute.DIRECT, "Вы разрешили прямой резерв. Сайт видит обычный IP.")
+    return RouteDecision(
+        ExitRoute.BLOCK,
+        if (permitted.isEmpty() && primary.any { expired(it, now) })
+            "Срок доступа истёк. Обновите подписку."
+        else "Нет доступных разрешённых серверов. Передача остановлена.",
+    )
+}
+
+/**
+ * Сохранить работающий выход и дождаться первичных проб до выбора резерва.
+ *
+ * @param previous Последний работающий сервер этой группы.
+ * @param strict Остановить передачу при отказе ранее выбранного основного сервера.
+ * @param permitted Основные серверы с действующим доступом и оставшимся лимитом.
+ * @param available Подтверждённые выходы в порядке возрастания задержки.
+ * @param latency Измерения в миллисекундах или отсутствие при прогнозе.
+ * @return Основное решение или отсутствие, когда можно рассмотреть резерв.
+ */
+private fun choosePrimary(
+    previous: String?,
+    strict: Boolean,
+    permitted: List<String>,
+    available: List<String>,
+    latency: Map<String, Int>?,
+): RouteDecision? {
+    if (previous != null && previous in available)
+        return RouteDecision(previous, "Сохраняем работающий сервер.", available - previous)
+    if (strict) {
+        if (latency != null && previous in permitted && previous !in latency)
             return RouteDecision(
                 ExitRoute.BLOCK,
-                "При отказе выбранного сервера задана немедленная остановка.",
+                "Повторно проверяем выбранный сервер.",
+                pending = true,
             )
-        }
+        return RouteDecision(
+            ExitRoute.BLOCK,
+            "При отказе выбранного сервера задана немедленная остановка.",
+        )
     }
     if (available.isNotEmpty()) {
         val reason =
@@ -88,33 +136,5 @@ internal fun SessionPlan.choose(
     }
     if (latency != null && permitted.any { it !in latency })
         return RouteDecision(ExitRoute.BLOCK, "Проверяем разрешённые серверы.", pending = true)
-    if (pinned != null && permitted.any { !matches(it) })
-        return RouteDecision(
-            ExitRoute.BLOCK,
-            "Закреплённая страна не подтверждена. Проверьте выход или измените закрепление.",
-        )
-    val backup = g.backup
-    if (
-        g.failure == "backup" &&
-            backup != null &&
-            backup in route.servers &&
-            backup !in blocked &&
-            !expired(backup, now)
-    ) {
-        if (live(backup))
-            return RouteDecision(
-                backup,
-                "Используется выбранный резерв. Основной выход недоступен.",
-            )
-        if (latency != null && backup !in latency)
-            return RouteDecision(ExitRoute.BLOCK, "Проверяем резервный сервер.", pending = true)
-    }
-    if (route.allowDirect && g.failure == "direct")
-        return RouteDecision(ExitRoute.DIRECT, "Вы разрешили прямой резерв. Сайт видит обычный IP.")
-    return RouteDecision(
-        ExitRoute.BLOCK,
-        if (permitted.isEmpty() && primary.any { expired(it, now) })
-            "Срок доступа истёк. Обновите подписку."
-        else "Нет доступных разрешённых серверов. Передача остановлена.",
-    )
+    return null
 }

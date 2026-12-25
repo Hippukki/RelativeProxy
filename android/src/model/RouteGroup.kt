@@ -78,8 +78,8 @@ internal data class RouteGroup(
             )
 
         /** Загрузить и проверить запись из снимка настроек. */
-        fun read(j: JSONObject) =
-            with(j) {
+        fun read(json: JSONObject) =
+            with(json) {
                 RouteGroup(
                     str("name"),
                     getJSONArray("items").readItems(ClientSettings.MAX_RULES) {

@@ -43,6 +43,22 @@ internal partial class Runner
             rows.Add(record);
         }
 
+        const string failure = "connection: open connection to [2001:db8::9]:443 using outbound/http[upstream]: unexpected status: 502";
+        CheckTracePrivacy(trace, rows, Collect, failure);
+        CheckTraceBurst(trace, rows, Collect, failure);
+        CheckManagedTrace(rows, Collect);
+        CheckJournalExport(rows);
+    }
+
+    /// <summary>
+    /// Отделить успешные запросы от отказов и скрыть данные доступа в диагностике.
+    /// </summary>
+    /// <param name="trace">Разбор событий текущей сессии.</param>
+    /// <param name="rows">Проверяемые строки журнала.</param>
+    /// <param name="collect">Приёмник записей с проверкой допустимого формата.</param>
+    /// <param name="failure">Пример отказа прокси при установке соединения.</param>
+    static void CheckTracePrivacy(NetworkTrace trace, List<string> rows, Action<string, string> collect, string failure)
+    {
         trace.Observe("INFO[0001] [12 0ms] inbound/tun[tun-in]: inbound connection to [2001:db8::9]:443");
         trace.Observe(@"INFO[0001] [12 1ms] router: found process path: C:\Users\private-user\chrome.exe");
         trace.Observe("INFO[0001] [12 1ms] router: sniffed protocol: tls, domain: one.example, client: chrome");
@@ -50,21 +66,21 @@ internal partial class Runner
         trace.Observe("INFO[0001] [14 3ms] router: found fakeip domain: successful.example");
         trace.Observe("INFO[0001] [14 4ms] outbound/http[upstream]: outbound connection to successful.example:443");
         trace.Observe("DEBUG[0001] [14 8ms] router: match[4] network=udp => reject");
-        trace.Flush(Collect);
+        trace.Flush(collect);
         Check(rows.Count == 0, "No browsing history for successes");
 
-        const string failure = "connection: open connection to [2001:db8::9]:443 using outbound/http[upstream]: unexpected status: 502";
         trace.Observe("ERROR[0001] [12 32ms] " + failure + " Proxy-Authorization: Basic secret");
         trace.Observe("ERROR[0001] [13 12ms] " + failure);
         trace.Observe("ERROR[0001] [15 20ms] " + failure);
         trace.Observe("INFO[0001] [16 5ms] router: sniffed packet protocol: quic, domain: udp.example");
         trace.Observe("INFO[0001] [16 6ms] router: pre-match[7] network=udp => reject");
         trace.Observe("ERROR[0001] [17 1s] dns: exchange failed for lookup.example. IN AAAA: timeout");
-        trace.Observe("ERROR[0001] [18 1s] connection: open connection to user:pw@secret.example:443 using outbound/http[upstream]: i/o timeout");
+        trace.Observe("ERROR[0001] [18 1s] connection: open connection to user:pw@secret.example:443 " +
+            "using outbound/http[upstream]: i/o timeout");
         trace.Observe("WARN[0001] strange warning with cookie=secret https://secret.example/path");
         trace.Observe("FATAL[0001] startup: invalid config with private-user");
         trace.Observe("INFO[0001] [19 1ms] dns: exchanged missing.example NXDOMAIN 0");
-        trace.Flush(Collect);
+        trace.Flush(collect);
         Check(rows.Count == 9, "Keep every warning, failure and policy rejection");
         Check(rows[0].Contains("code=502 id=12 age=32ms") && rows[0].Contains("domain=one.example source=sniff") &&
             rows[0].Contains("app=chrome network=tcp protocol=tls route=proxy"), "Correlate TLS and 502");
@@ -79,10 +95,21 @@ internal partial class Runner
             Check(rows.All(row => !row.Contains(secret)), "Omit raw engine data");
         Check(!NetworkTrace.IsRecord(rows[0] + "\nInjected") && !NetworkTrace.IsRecord(rows[0] + " password=leak"),
             "Reject extra fields and control characters");
-        trace.Flush(Collect);
+        trace.Flush(collect);
         Check(rows.Count == 9, "No duplicate records");
-        for (int i = 0; i < 500; i++)
-            trace.Observe("ERROR[0001] [" + i + " 1ms] " + failure);
+    }
+
+    /// <summary>
+    /// Проверить учёт серии отказов без пропусков и распознать разрыв уже открытой передачи.
+    /// </summary>
+    /// <param name="trace">Разбор событий текущей сессии.</param>
+    /// <param name="rows">Проверяемые строки журнала.</param>
+    /// <param name="collect">Приёмник записей с проверкой допустимого формата.</param>
+    /// <param name="failure">Повторяемый пример отказа.</param>
+    static void CheckTraceBurst(NetworkTrace trace, List<string> rows, Action<string, string> collect, string failure)
+    {
+        for (int flowId = 0; flowId < 500; flowId++)
+            trace.Observe("ERROR[0001] [" + flowId + " 1ms] " + failure);
         int burst = 0;
         trace.Flush((_, record) =>
         {
@@ -91,31 +118,42 @@ internal partial class Runner
         });
         Check(burst == 500, "No five-second sampling in the detailed stream");
 
-        trace.Flush(Collect, includeTotals: true);
-        Check(rows.Last().Contains("INFO event=Traffic proxyAttempts=1") && rows.Last().Contains("httpErrors=500") && rows.Last().Contains("affectedFlows=500"),
+        trace.Flush(collect, includeTotals: true);
+        Check(rows.Last().Contains("INFO event=Traffic proxyAttempts=1") &&
+            rows.Last().Contains("httpErrors=500") &&
+            rows.Last().Contains("affectedFlows=500"),
             "Count attempts independently and group repeated failures by ID");
         Check(rows[0].Contains("ERROR event=HttpStatus") && rows[0].Contains("phase=open"), "Classify HTTP errors");
         Check(rows[3].Contains("INFO event=RouteRejected") && rows[8].Contains("WARNING event=DnsNameError"),
             "Expected denials are not transport failures");
         Check(rows.All(row => !row.Contains("DEBUG")), "Debug is never persisted");
         trace.Observe("ERROR[0001] [499 2m7s] connection: connection download: read tcp: connection reset by peer");
-        trace.Flush(Collect);
+        trace.Flush(collect);
         Check(rows.Last().Contains("WARNING event=Reset") && rows.Last().Contains("phase=download"),
             "Separate stream interruption from initial connect failure");
+    }
 
+    /// <summary>
+    /// Распознать транспорт по метке выхода без записи частного идентификатора.
+    /// </summary>
+    /// <param name="rows">Проверяемые строки журнала.</param>
+    /// <param name="collect">Приёмник записей с проверкой допустимого формата.</param>
+    static void CheckManagedTrace(List<string> rows, Action<string, string> collect)
+    {
         var managed = new NetworkTrace();
         managed.Observe("INFO[0001] [601 0ms] outbound/http[out-private-key]: outbound connection to api.example:443");
-        managed.Observe("ERROR[0001] [601 10ms] connection: open connection to api.example:443 using outbound/http[out-private-key]: i/o timeout");
+        managed.Observe("ERROR[0001] [601 10ms] connection: open connection to api.example:443 " +
+            "using outbound/http[out-private-key]: i/o timeout");
         managed.Observe("INFO[0001] [602 0ms] outbound/hysteria2[out-do-not-export]: outbound packet connection to live.example:443");
-        managed.Observe("ERROR[0001] [602 7ms] connection: open packet connection to live.example:443 using outbound/hysteria2[out-do-not-export]: refused");
+        managed.Observe("ERROR[0001] [602 7ms] connection: open packet connection to live.example:443 " +
+            "using outbound/hysteria2[out-do-not-export]: refused");
         managed.Observe("INFO[0001] [603 0ms] outbound/vless[out-private-key]: outbound connection to media.example:443");
-        managed.Flush(Collect, true);
+        managed.Flush(collect, true);
         Check(rows.Any(row => row.Contains("id=601 ") && row.Contains("route=proxy")) &&
             rows.Any(row => row.Contains("id=602 ") && row.Contains("route=vpn")),
             "Recognize real managed transports without copying their private tags");
         Check(rows.Last().Contains("proxyAttempts=1 directAttempts=0 vpnAttempts=2"), "Count VPN attempts independently");
         Check(!rows.Any(row => row.Contains("private-key") || row.Contains("do-not-export")), "No profile ID in diagnostics");
-        CheckJournalExport(rows);
     }
 
     /// <summary>
@@ -142,7 +180,7 @@ internal partial class Runner
                 Check(journal.Entries().Length == 1 + rows.Count, "One stream for both kinds of event");
                 var export = journal.ExportAsync(Path.Combine(dir, "support.log")).GetAwaiter().GetResult();
                 Check(File.ReadAllLines(export).SequenceEqual(journal.Entries()), "Queued writes included in export");
-                Check(journal.Entries().Select(x => x.Split("session=")[1]).Distinct().Count() == 1, "Session ID stable");
+                Check(journal.Entries().Select(entry => entry.Split("session=")[1]).Distinct().Count() == 1, "Session ID stable");
                 journal.Add(EventId.StartHttps);
                 Check(journal.Entries().First().Split("session=")[1] != journal.Entries().Last().Split("session=")[1],
                     "New connection changes session ID");

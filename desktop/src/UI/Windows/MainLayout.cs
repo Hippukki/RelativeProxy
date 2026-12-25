@@ -117,80 +117,113 @@ namespace RelativeProxy
         /// <summary>
         /// Разместить навигацию и закрепить действие подключения над прокручиваемым содержимым.
         /// </summary>
-        /// <param name="e">Параметры события.</param>
-        protected override void OnLayout(LayoutEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnLayout(LayoutEventArgs eventArgs)
         {
-            base.OnLayout(e);
+            base.OnLayout(eventArgs);
             if (!built || WindowState == FormWindowState.Minimized)
                 return;
             int width = (int)Math.Round(ClientSize.Width / scale);
             int height = (int)Math.Round(ClientSize.Height / scale);
             int side = width < 820 ? 181 : width < 1000 ? 195 : 216;
+            divider = Px(side);
+            LayoutNavigation(width, height, side);
+            LayoutVerifyButton(width);
+            LayoutContent(width, height, side);
+        }
+
+        /// <summary>
+        /// Разместить основное меню в свободном месте над нижними действиями.
+        /// </summary>
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        /// <param name="height">Высота окна в единицах интерфейса.</param>
+        /// <param name="side">Ширина левого меню.</param>
+        void LayoutNavigation(int width, int height, int side)
+        {
             int inset = width < 820 ? 8 : 14;
             int start = TitleHeight + (height > 700 ? 22 : 10);
             int navWidth = side - 2 * inset;
-            divider = Px(side);
-            int y = height - (height < 520 ? 44 : height < 650 ? 56 : 76);
+            int rowTop = height - (height < 520 ? 44 : height < 650 ? 56 : 76);
             int secondary = height > 690 ? 44 : height < 520 ? 34 : 39;
-            startup.Bounds = Area(inset + 8, y, navWidth - 10, 36);
+            startup.Bounds = Area(inset + 8, rowTop, navWidth - 10, 36);
             foreach (var button in new[] { restore, guard, chrome, logs })
             {
-                y -= secondary;
-                button.Bounds = Area(inset, y, navWidth, secondary - 3);
+                rowTop -= secondary;
+                button.Bounds = Area(inset, rowTop, navWidth, secondary - 3);
             }
 
             // Windows может ограничить даже минимальное окно рабочей областью удалённого экрана.
             int preferredStep = height > 700 ? 54 : 46;
-            int step = Math.Min(preferredStep, (y - start - 14) / navigation.Length);
+            int step = Math.Min(preferredStep, (rowTop - start - 14) / navigation.Length);
             for (int index = 0; index < navigation.Length; index++)
                 navigation[index].Bounds = Area(inset, start + index * step, navWidth, Math.Max(1, step - 6));
+        }
 
+        /// <summary>
+        /// Свернуть подпись проверки маршрута, оставив доступную кнопку на узком экране.
+        /// </summary>
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        void LayoutVerifyButton(int width)
+        {
+            bool compact = width < 830;
+            verify.Text = compact ? "" : "Проверить маршрут";
+            int buttonWidth = Px(compact ? 42 : 195);
+            int top = (Px(TitleHeight) - Px(38)) / 2;
+            verify.SetBounds(WindowButtonLeft - buttonWidth - Px(9), top, buttonWidth, Px(38));
+        }
+
+        /// <summary>
+        /// Оставить главное действие над списком, а для остальных разделов использовать всю высоту.
+        /// </summary>
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        /// <param name="height">Высота окна в единицах интерфейса.</param>
+        /// <param name="side">Ширина левого меню.</param>
+        void LayoutContent(int width, int height, int side)
+        {
             int margin = width < 820 ? 16 : 28;
             int body = Math.Min(1120, width - side - 2 * margin);
-            int x = side + (width - side - body) / 2;
-            contentLeft = Px(x);
+            int left = side + (width - side - body) / 2;
+            contentLeft = Px(left);
             int top = TitleHeight + (height > 690 ? 15 : 9);
             int bottom = height - 12;
-            verify.Text = width < 830 ? "" : "Проверить маршрут";
-            int verifyWidth = Px(width < 830 ? 42 : 195);
-            verify.SetBounds(WindowButtonLeft - verifyWidth - Px(9), (Px(TitleHeight) - Px(38)) / 2, verifyWidth, Px(38));
             int hero = height >= 690 ? 154 : height < 520 ? 123 : 134;
-            banner.Bounds = Area(x, top, body, hero);
+            banner.Bounds = Area(left, top, body, hero);
             int action = height >= 690 ? 49 : 42;
-            connect.Bounds = Area(x, top + hero + 9, body, action);
+            connect.Bounds = Area(left, top + hero + 9, body, action);
             var first = top + hero + action + 23;
-            overview.Bounds = Area(x, first, body + Math.Min(margin - 6, 16), Math.Max(1, bottom - first));
+            int pageWidth = body + Math.Min(margin - 6, 16);
+            overview.Bounds = Area(left, first, pageWidth, Math.Max(1, bottom - first));
             if (page != null && page != overview)
-                page.Bounds = Area(x, top, body + Math.Min(margin - 6, 16), Math.Max(1, bottom - top));
+                page.Bounds = Area(left, top, pageWidth, Math.Max(1, bottom - top));
         }
 
         /// <summary>
         /// Нарисовать название приложения, заголовок раздела и разделители.
         /// </summary>
-        /// <param name="e">Параметры события.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
+            base.OnPaint(eventArgs);
             if (!built)
                 return;
-            var g = e.Graphics;
+            var graphics = eventArgs.Graphics;
             int middle = Px(TitleHeight * .5f);
-            Theme.Line(g, Theme.Stroke, divider, 0, divider, ClientSize.Height, Math.Max(1, scale));
-            Theme.Line(g, Theme.Stroke, divider, Px(TitleHeight), Width - 1, Px(TitleHeight), Math.Max(1, scale));
-            Theme.Symbol(g, Glyph.Logo, Px(28), middle, Px(28), Theme.Mint);
+            Theme.Line(graphics, Theme.Stroke, divider, 0, divider, ClientSize.Height, Math.Max(1, scale));
+            Theme.Line(graphics, Theme.Stroke, divider, Px(TitleHeight), Width - 1, Px(TitleHeight), Math.Max(1, scale));
+            Theme.Symbol(graphics, Glyph.Logo, Px(28), middle, Px(28), Theme.Mint);
             var brand = new Rectangle(Px(49), 0, divider - Px(56), Px(TitleHeight));
-            Theme.Write(g, "Relative Proxy", brand, Theme.Text,
-                Theme.FittedSize(g, "Relative Proxy", brand.Width, 18 * scale, 13 * scale), true);
+            Theme.Write(graphics, "Relative Proxy", brand, Theme.Text,
+                Theme.FittedSize(graphics, "Relative Proxy", brand.Width, 18 * scale, 13 * scale), true);
             var head = new Rectangle(contentLeft, 0, Math.Max(1, verify.Left - contentLeft - Px(8)), Px(TitleHeight));
             var title = navigation[(int)section].Text;
-            Theme.Write(g, title, head, Theme.Text, Theme.FittedSize(g, title, head.Width, 23 * scale, 15 * scale), true);
+            Theme.Write(graphics, title, head, Theme.Text, Theme.FittedSize(graphics, title, head.Width, 23 * scale, 15 * scale), true);
             int lineY = logs.Top - Px(10);
-            Theme.Line(g, Theme.Stroke, Px(20), lineY, divider - Px(20), lineY, Math.Max(1, scale));
+            Theme.Line(graphics, Theme.Stroke, Px(20), lineY, divider - Px(20), lineY, Math.Max(1, scale));
             if (Height > Px(650))
-                Theme.Write(g, "v" + typeof(MainWindow).Assembly.GetName().Version.ToString(3),
+                Theme.Write(graphics, "v" + typeof(MainWindow).Assembly.GetName().Version.ToString(3),
                     new Rectangle(Px(24), Height - Px(38), divider - Px(32), Px(26)), Theme.Hint, 12 * scale);
             if (pendingSettings)
-                Theme.Circle(g, navigation[0].Right - Px(12), navigation[0].Top + Px(12), Px(4), Theme.Amber);
+                Theme.Circle(graphics, navigation[0].Right - Px(12), navigation[0].Top + Px(12), Px(4), Theme.Amber);
         }
     }
 }

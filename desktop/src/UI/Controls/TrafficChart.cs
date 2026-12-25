@@ -77,14 +77,14 @@ namespace RelativeProxy
         /// <summary>
         /// Показать точное значение соседнего дня.
         /// </summary>
-        /// <param name="e">Параметры события.</param>
-        protected override void OnKeyDown(KeyEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnKeyDown(KeyEventArgs eventArgs)
         {
-            base.OnKeyDown(e);
-            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right)
+            base.OnKeyDown(eventArgs);
+            if (eventArgs.KeyCode == Keys.Left || eventArgs.KeyCode == Keys.Right)
             {
-                selected = Math.Max(0, Math.Min(days.Length - 1, selected + (e.KeyCode == Keys.Left ? -1 : 1)));
-                e.Handled = true;
+                selected = Math.Max(0, Math.Min(days.Length - 1, selected + (eventArgs.KeyCode == Keys.Left ? -1 : 1)));
+                eventArgs.Handled = true;
                 Invalidate();
             }
         }
@@ -92,29 +92,29 @@ namespace RelativeProxy
         /// <summary>
         /// Выбрать день по горизонтальной координате.
         /// </summary>
-        /// <param name="e">Параметры события.</param>
-        protected override void OnMouseDown(MouseEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnMouseDown(MouseEventArgs eventArgs)
         {
-            base.OnMouseDown(e);
+            base.OnMouseDown(eventArgs);
             Focus();
             float pad = 14 * factor;
-            selected = Math.Max(0, Math.Min(days.Length - 1, (int)((e.X - pad) * days.Length / Math.Max(1f, Width - pad * 2))));
+            selected = Math.Max(0, Math.Min(days.Length - 1, (int)((eventArgs.X - pad) * days.Length / Math.Max(1f, Width - pad * 2))));
             Invalidate();
         }
 
         /// <summary>
         /// Изобразить значения без подстановки нулей за дни без измерений.
         /// </summary>
-        /// <param name="e">Параметры события.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
+            base.OnPaint(eventArgs);
             if (days.Length == 0)
                 return;
-            var totals = days.Select(d =>
+            var totals = days.Select(day =>
             {
-                var rows = d.Rows.Where(r => r.Direction == direction && (profile == null || profile == r.Profile)).ToArray();
-                return rows.Length == 0 ? (long?)null : rows.Sum(r => r.Total);
+                var rows = day.Rows.Where(row => row.Direction == direction && (profile == null || profile == row.Profile)).ToArray();
+                return rows.Length == 0 ? (long?)null : rows.Sum(row => row.Total);
             }).ToArray();
             float pad = 14 * factor, bottom = Height - 40 * factor;
             float dx = Math.Max(1f, Width - 2 * pad) / days.Length;
@@ -124,15 +124,15 @@ namespace RelativeProxy
             using (var muted = new SolidBrush(Theme.Mix(Theme.Box, color, .58f)))
             using (var missing = new SolidBrush(Theme.Hint))
             {
-                for (int i = 0; i < days.Length; i++)
+                for (int dayIndex = 0; dayIndex < days.Length; dayIndex++)
                 {
-                    float x = pad + dx * (i + .5f) - width * .5f;
-                    if (totals[i] == null)
-                        e.Graphics.FillRectangle(missing, x + width * .3f, bottom - 2 * factor, width * .4f, 2 * factor);
+                    float barLeft = pad + dx * (dayIndex + .5f) - width * .5f;
+                    if (totals[dayIndex] == null)
+                        eventArgs.Graphics.FillRectangle(missing, barLeft + width * .3f, bottom - 2 * factor, width * .4f, 2 * factor);
                     else
                     {
-                        float height = Math.Max(1, (float)totals[i].Value / max * (bottom - pad));
-                        e.Graphics.FillRectangle(selected == i ? fill : muted, x, bottom - height, width, height);
+                        float height = Math.Max(1, (float)totals[dayIndex].Value / max * (bottom - pad));
+                        eventArgs.Graphics.FillRectangle(selected == dayIndex ? fill : muted, barLeft, bottom - height, width, height);
                     }
                 }
             }
@@ -140,10 +140,10 @@ namespace RelativeProxy
             string detail = date + " · " + TrafficDates.Format(totals[selected]);
             if (AccessibleDescription != detail)
                 AccessibleDescription = detail;
-            Theme.Write(e.Graphics, detail, new Rectangle((int)pad, (int)bottom, Width - (int)(2 * pad), Height - (int)bottom),
+            Theme.Write(eventArgs.Graphics, detail, new Rectangle((int)pad, (int)bottom, Width - (int)(2 * pad), Height - (int)bottom),
                 Theme.Text, 14 * factor, true);
             if (Focused)
-                ControlPaint.DrawFocusRectangle(e.Graphics, ClientRectangle, Theme.Mint, Theme.Box);
+                ControlPaint.DrawFocusRectangle(eventArgs.Graphics, ClientRectangle, Theme.Mint, Theme.Box);
         }
     }
 }

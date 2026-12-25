@@ -56,10 +56,11 @@ namespace RelativeProxy
             bool damaged = false)
         {
             name = (name ?? "").Trim();
-            if (name.Length > 128 || name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) == UnicodeCategory.Format) ||
+            if (name.Length > 128 ||
+                name.Any(character => char.IsControl(character) || char.GetUnicodeCategory(character) == UnicodeCategory.Format) ||
                 Regex.IsMatch(name, @"(?i)://|@|[?&#=]|[a-z0-9_-]{28,}") ||
                 server != null && new[] { server.Password, server.User, server.ObfsPassword, server.PublicKey, server.ShortId }
-                    .Any(s => !string.IsNullOrEmpty(s) && s.Length >= 4 && name.Contains(s)))
+                    .Any(secret => !string.IsNullOrEmpty(secret) && secret.Length >= 4 && name.Contains(secret)))
                 name = "";
             Country = GuessCountry(name, country);
             Name = name.Length == 0 ? Countries.Name(Country) ?? server?.Description ?? "Запись" : name;
@@ -82,14 +83,14 @@ namespace RelativeProxy
             var code = country?.ToUpperInvariant();
             if (Countries.Name(code) != null)
                 return code;
-            for (int i = 0; i + 3 < name.Length; i++)
+            for (int index = 0; index + 3 < name.Length; index++)
             {
-                if (!char.IsSurrogatePair(name, i) || !char.IsSurrogatePair(name, i + 2))
+                if (!char.IsSurrogatePair(name, index) || !char.IsSurrogatePair(name, index + 2))
                     continue;
-                int a = char.ConvertToUtf32(name, i) - 0x1F1E6, b = char.ConvertToUtf32(name, i + 2) - 0x1F1E6;
-                if (a >= 0 && a < 26 && b >= 0 && b < 26)
+                int firstLetter = char.ConvertToUtf32(name, index) - 0x1F1E6, secondLetter = char.ConvertToUtf32(name, index + 2) - 0x1F1E6;
+                if (firstLetter >= 0 && firstLetter < 26 && secondLetter >= 0 && secondLetter < 26)
                 {
-                    code = new string(new[] { (char)('A' + a), (char)('A' + b) });
+                    code = new string(new[] { (char)('A' + firstLetter), (char)('A' + secondLetter) });
                     if (Countries.Name(code) != null)
                         return code;
                 }

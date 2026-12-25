@@ -46,10 +46,17 @@ const messages = {
   ready: ["Регион включён", "Обновите открытые вкладки. Координаты определены по IP и могут быть неточными."],
   error: ["Ошибка расширения", "Разрешите расширению доступ к сайтам в Chrome и обновите вкладки."],
 };
-let last,
-  profile,
-  revision = 0,
-  requestId = 0;
+/** Последний отрисованный ответ для пропуска повторных уведомлений. */
+let last;
+
+/** Текущий ожидаемый регион активной вкладки. */
+let profile;
+
+/** Номер представления для отбрасывания устаревших результатов сравнения. */
+let revision = 0;
+
+/** Порядковый номер последнего запроса фоновой службе. */
+let requestId = 0;
 
 /**
  * Найти флаг в сетке 26 × 26. Первая буква задаёт строку, вторая — столбец.
@@ -59,6 +66,17 @@ let last,
 function flagPosition(code) {
   const step = 100 / 25;
   return `${(code.charCodeAt(1) - 65) * step}% ${(code.charCodeAt(0) - 65) * step}%`;
+}
+
+/**
+ * Выбрать оформление готового, проблемного или промежуточного состояния.
+ * @param {string} status Код состояния фоновой службы.
+ * @returns {string} Класс окна или пустая строка для нейтрального оформления.
+ */
+function statusClass(status) {
+  if (status === "ready" || status === "proxy") return "ready";
+  if (["error", "mismatch", "unavailable", "badLogin", "blocked"].includes(status)) return "warning";
+  return "";
 }
 
 /**
@@ -75,12 +93,7 @@ function display(state) {
   const { status, country, locale, zone } = state;
   const ready = status === "ready";
   const [title, detail] = messages[status] || messages.error;
-  document.body.className =
-    ready || status === "proxy"
-      ? "ready"
-      : ["error", "mismatch", "unavailable", "badLogin", "blocked"].includes(status)
-        ? "warning"
-        : "";
+  document.body.className = statusClass(status);
   byId("site").hidden = !state.site;
   byId("site").textContent = state.site || "";
   byId("route").hidden = !state.expected;
@@ -159,7 +172,11 @@ async function inspectTab() {
         ];
       },
     });
-    if (!Array.isArray(matches) || matches.length !== 2 || !matches.every((x) => typeof x === "boolean"))
+    if (
+      !Array.isArray(matches) ||
+      matches.length !== 2 ||
+      !matches.every((value) => typeof value === "boolean")
+    )
       throw Error();
     ok = matches[0] && matches[1];
     text = comparisonText(matches);

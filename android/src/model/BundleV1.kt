@@ -93,18 +93,18 @@ data class BundleV1(
      */
     fun merge(incoming: BundleV1): BundleV1 {
         val all = profiles.toMutableList()
-        for (p in incoming.profiles) {
-            if (p in all) continue
-            var i = 2
-            var name = p.name
+        for (profile in incoming.profiles) {
+            if (profile in all) continue
+            var suffixNumber = 2
+            var name = profile.name
             while (all.any { it.name.equals(name, true) }) {
-                val suffix = " (" + (i++) + ")"
+                val suffix = " (" + (suffixNumber++) + ")"
                 name =
-                    p.name.take(Profile.NAME_LIMIT - suffix.length).trimEnd {
+                    profile.name.take(Profile.NAME_LIMIT - suffix.length).trimEnd {
                         it.isHighSurrogate()
                     } + suffix
             }
-            all += p.copy(name = name)
+            all += profile.copy(name = name)
         }
         return copy(profiles = all, rules = incoming.rules ?: rules)
     }

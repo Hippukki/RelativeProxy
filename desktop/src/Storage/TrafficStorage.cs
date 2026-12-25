@@ -34,9 +34,9 @@ namespace RelativeProxy
         /// <returns>Идентификаторы выходов с запретом новых передач.</returns>
         public static HashSet<string> Closed(ClientSettings settings)
         {
-            var limits = settings.Limits.Where(l => l.Stop).ToDictionary(l => l.Profile);
+            var limits = settings.Limits.Where(limit => limit.Stop).ToDictionary(limit => limit.Profile);
             return new HashSet<string>(Archive.Seed(limits.Values, DateTime.Today)
-                .Where(s => s.Unavailable || s.Used >= limits[s.Profile].Bytes).Select(s => s.Profile));
+                .Where(seed => seed.Unavailable || seed.Used >= limits[seed.Profile].Bytes).Select(seed => seed.Profile));
         }
     }
 }
