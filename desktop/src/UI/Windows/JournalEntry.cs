@@ -47,6 +47,11 @@ namespace RelativeProxy
             ["TestHttps"] = "Проверка HTTPS",
             ["StartHttp"] = "Подключение по HTTP",
             ["StartHttps"] = "Подключение по HTTPS",
+            ["StartManaged"] = "Подключение по правилам",
+            ["SubscriptionUpdated"] = "Список серверов обновлён",
+            ["SubscriptionFailed"] = "Проверьте подписку",
+            ["GroupChanged"] = "Выход маршрута изменён",
+            ["GroupStopped"] = "Маршрут остановлен",
             ["TestOk"] = "Прокси отвечает",
             ["UserDisconnect"] = "Отключение по запросу",
             ["WorkerConnected"] = "Сетевой процесс готов",
@@ -103,8 +108,9 @@ namespace RelativeProxy
         /// <param name="line">Строка из локального журнала.</param>
         public JournalEntry(string line)
         {
-            Raw = line;
-            var parts = line.Split(' ');
+            int split = line.IndexOf(" | ", StringComparison.Ordinal);
+            Raw = split < 0 ? line : line.Substring(0, split);
+            var parts = Raw.Split(' ');
             Time = parts[1].TrimEnd('Z');
             Level = parts[2];
             var fields = ParseFields(parts);
@@ -115,7 +121,7 @@ namespace RelativeProxy
             if (Field("code") != null)
                 Title += "  ·  " + Field("code");
 
-            Detail = Describe(name, Field);
+            Detail = split < 0 ? Describe(name, Field) : line.Substring(split + 3);
         }
 
         /// <summary>

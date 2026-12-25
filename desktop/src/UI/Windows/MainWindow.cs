@@ -561,7 +561,7 @@ namespace RelativeProxy
         /// <param name="text">Пояснение.</param>
         void SetStatus(string tag, string title, string text)
         {
-            region.SetTunnel(tag == "ONLINE");
+            region.SetTunnel(tag == "ONLINE" || tag == "PARTIAL");
             if (tag != "ONLINE" || connection.Code != "ONLINE")
                 readings.Reset(tag == "ONLINE");
             connection.SetCode(tag);

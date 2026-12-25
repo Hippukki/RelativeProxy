@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+package app.relativeproxy
+
+/** Показать подключение с поставщиком, типом и доступной страной. */
+internal fun ClientSettings.display(c: ConnectionRecord?): String {
+    if (c == null) return "Профиль недоступен"
+    val country = c.country?.let { Status(countryCode = it).country }
+    val source = subscriptions.find { it.id == c.source }?.name ?: "Свой профиль"
+    return listOfNotNull(c.name, if (c.server.isProxy) "Прокси" else "VPN", source, country)
+        .joinToString(" · ")
+}
+
+/** Назвать выбранное направление, включая приостановку и ограничения по стране. */
+internal fun ClientSettings.target(group: RouteGroup): String =
+    when {
+        group.paused -> "Приостановлено · выберите замену"
+        group.alwaysDirect -> "Всегда напрямую"
+        group.target == "direct" -> "Напрямую"
+        group.target == "active" -> "Активный профиль · " + (current?.name ?: "не выбран")
+        group.target == "profile" -> display(connections.find { it.id == group.ref })
+        else ->
+            pools
+                .find { it.id == group.ref }
+                ?.let { pool ->
+                    pool.name +
+                        " · " +
+                        when {
+                            pool.pin != null -> "Закреплён сервер"
+                            pool.country != null ->
+                                "Только " +
+                                    (Status(countryCode = pool.country).country ?: pool.country)
+                            else -> "Автовыбор из " + pool.members.size
+                        }
+                } ?: "Группа серверов недоступна"
+    }
+
+/** Объяснить последствия отказа до изменения работающей сессии. */
+internal fun ClientSettings.failure(group: RouteGroup): String =
+    when {
+        group.target == "direct" -> "Только обычная сеть. Сайт видит ваш IP."
+        group.failure == "direct" -> "При отказе перейти напрямую. Изменится видимый IP."
+        group.failure == "immediate" -> "При обрыве остановить передачу сразу."
+        group.failure == "backup" -> {
+            val backup = connections.find { it.id == group.backup }
+            "Резерв · " +
+                display(backup) +
+                (if (backup?.server?.isProxy == true) ". Будет расходоваться пакет." else ".")
+        }
+        else -> "Только выбранные серверы. Если они недоступны, передача остановится."
+    }
+
+/** Расшифровать состав с понятными названиями установленных приложений. */
+internal fun Main.members(group: RouteGroup, catalog: ServiceCatalog) =
+    group.items.joinToString { item ->
+        when (item.kind) {
+            "service" -> catalog.get(item.name).name
+            "android" -> installed[item.name] ?: item.name + " (не установлено)"
+            "windows" -> item.name + " (нужно сопоставить)"
+            else -> item.name
+        }
+    }

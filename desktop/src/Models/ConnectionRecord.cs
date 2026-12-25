@@ -76,6 +76,7 @@ namespace RelativeProxy
         public void Validate()
         {
             ClientSettings.CheckId(Id);
+            ClientSettings.Require(Id != ExitRoute.Direct && Id != ExitRoute.Block && Id != ExitRoute.Default);
             ClientSettings.CheckLabel(Name, Manual ? 28 : 128);
             ClientSettings.Require(Access == null && Server != null && Slot >= 0 && Slot <= ProfileSlot.Limit);
             Server.Validate();

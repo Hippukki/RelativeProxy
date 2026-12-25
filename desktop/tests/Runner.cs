@@ -485,6 +485,14 @@ internal partial class Runner
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--business-config")
+        {
+            var live = new SessionPlan(BusinessPlan());
+            Console.OpenStandardOutput().Write(TunnelConfig.Managed(live.Servers, live.Routes, new EnginePorts()));
+            return 0;
+        }
+        if (args.Length == 2 && args[0] == "--business-control")
+            return BusinessControl(int.Parse(args[1])).GetAwaiter().GetResult();
         if (args.Length == 1 && args[0] == "--probe-config")
         {
             Console.OpenStandardOutput().Write(TunnelConfig.Test(DemoServers()["b"], new EnginePorts()));
@@ -568,6 +576,7 @@ internal partial class Runner
         CheckManaged();
         CheckSettings();
         CheckSubscriptions();
+        CheckGroups();
         CheckRouteEditor();
         CheckRegion();
         CheckReadings();

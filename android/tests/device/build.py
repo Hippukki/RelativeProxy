@@ -18,6 +18,7 @@ def main():
         root = Path(temporary)
         checkout = root / "android"
         checkout.mkdir()
+        shutil.copytree(android.parent / "shared/catalog", root / "shared/catalog")
         for name in ("NOTICE.txt", "LICENSE"):
             shutil.copyfile(android.parent / name, root / name)
         for directory in ("src", "libs", "licenses", "res"):

@@ -20,7 +20,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
     with(body) {
         var counter: TextView? = null
         val status = Tunnel.state
-        val profile = data.current
+        val profile = applied.current
         val hero = add(FrameLayout(this@renderHome), top = 17)
         hero.addView(Orbit(this@renderHome), FrameLayout.LayoutParams(Full, Full))
         val box = column()
@@ -65,16 +65,17 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
         }
         metric("Пинг", status.delay, .72f)
         if (status.running) counter = metrics.add(label("↓  —       ↑  —", 13, Mint, true), top = 7)
-        if (profile != null) {
-            item(
-                profile.name,
-                profile.server.description +
-                    "   ·   " +
-                    if (data.single) "Одно подключение" else "По правилам",
-                true,
-            ) {
-                navigate(PROFILES_PAGE)
-            }
+        if (profile != null || data.managed || status.running) {
+            if (profile != null)
+                item(
+                    profile.name,
+                    profile.server.description +
+                        "   ·   " +
+                        if (data.single) "Одно подключение" else "По правилам",
+                    true,
+                ) {
+                    navigate(PROFILES_PAGE)
+                }
             add(
                 button(if (status.running) "Отключить" else "Подключить", true) {
                     if (status.running)
@@ -112,7 +113,7 @@ internal fun Main.renderHome(body: LinearLayout): TextView? =
         val unresolved = data.groups.sumOf { g -> g.items.count { it.kind == "windows" } }
         item(
             "Маршруты",
-            (if (data.rest.target == "active") "Через активный профиль" else "Напрямую") +
+            applied.target(applied.rest) +
                 " по умолчанию  ·  " +
                 data.groups.sumOf { it.items.size } +
                 if (unresolved > 0) "\nБез приложения  ·  " + unresolved else "",

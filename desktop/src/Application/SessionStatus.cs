@@ -24,13 +24,15 @@ namespace RelativeProxy
         /// Признак состояния, требующего внимания пользователя.
         /// </summary>
         public bool IsWarning =>
-            Code == "ERROR" || Code == "HELD" || Code == "UNSAFE" || Code == "RECOVER" || Code == "DEGRADED";
+            Code == "ERROR" || Code == "HELD" || Code == "UNSAFE" || Code == "RECOVER" || Code == "DEGRADED" ||
+            Code == "PARTIAL";
 
         /// <summary>
         /// Признак отображения активной блокировки в интерфейсе.
         /// </summary>
         public bool GuardActive =>
-            Code == "GUARD" || Code == "AUTH" || Code == "STARTING" || Code == "ONLINE" || Code == "HELD";
+            Code == "GUARD" || Code == "AUTH" || Code == "STARTING" || Code == "ONLINE" || Code == "HELD" ||
+            Code == "PARTIAL";
 
         /// <summary>
         /// Сбросить признак успешного подключения перед новым сеансом.
@@ -47,7 +49,7 @@ namespace RelativeProxy
         public void SetCode(string code)
         {
             Code = code;
-            if (code == "ONLINE")
+            if (code == "ONLINE" || code == "PARTIAL")
                 HasBeenOnline = true;
         }
 

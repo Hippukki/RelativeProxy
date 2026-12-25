@@ -23,6 +23,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <Compile Include="src/**/*.cs" />
     <EmbeddedResource Include="src/mark.png" LogicalName="RelativeProxy.mark.png" />
+    <EmbeddedResource Include="../shared/catalog/services.json" LogicalName="RelativeProxy.services.json" />
     <EmbeddedResource Include="extension/flags.png" LogicalName="RelativeProxy.flags.png" />
     <Reference Include="System.Runtime.Serialization" />
     <Reference Include="System.Net.Http" />

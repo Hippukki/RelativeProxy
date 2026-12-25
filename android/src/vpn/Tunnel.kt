@@ -42,6 +42,31 @@ class Tunnel : VpnService() {
         internal var meter: Meter? = null
             private set
 
+        /** Наблюдавшиеся ответы доступны интерфейсу только до отключения. */
+        @Volatile
+        internal var tracker: ConnectionTracker? = null
+            private set
+
+        /** Снимок активного сеанса до явного переподключения. */
+        @Volatile
+        internal var snapshot: ClientSettings? = null
+            private set
+
+        /** Проверить конфигурацию без изменения работающего VPN. */
+        internal fun validatePlan(context: Context, plan: SessionPlan, ready: (Boolean) -> Unit) {
+            serial.execute {
+                val success =
+                    runCatching {
+                            BoxEnvironment.initialize(context.applicationContext)
+                            Libbox.checkConfig(
+                                managedConfig(plan.servers, plan.routes, ProbePort())
+                            )
+                        }
+                        .isSuccess
+                ready(success)
+            }
+        }
+
         /** Последовательный исполнитель операций VPN. */
         private val serial = Executors.newSingleThreadScheduledExecutor()
 
@@ -183,6 +208,7 @@ class Tunnel : VpnService() {
         var failureMessage = "Проверьте сохранённый профиль."
         try {
             val data = Vault.load(this)
+            snapshot = data
             phase = "permission"
             require(prepare(this) == null)
             failureMessage = "Не удалось запустить сетевой модуль."
@@ -230,6 +256,7 @@ class Tunnel : VpnService() {
             check(tunnel != null)
             if (closing) return
             journal.info("TunnelReady", "ms=${android.os.SystemClock.elapsedRealtime() - started}")
+            tracker = if (plan != null) ConnectionTracker() else null
             startTrafficMeter()
             if (plan != null && port != null)
                 runtime = ManagedRuntime(plan, port, requireNotNull(stats))
@@ -247,7 +274,8 @@ class Tunnel : VpnService() {
     /** Подписаться на счётчики трафика и журнал ядра. */
     private fun startTrafficMeter() {
         runCatching {
-                val client = EngineControl()
+                val client =
+                    EngineControl(tracker?.let { local -> { batch -> local.consume(batch) } })
                 client.connect()
                 stats = client
                 meter = client.meter
@@ -414,6 +442,8 @@ class Tunnel : VpnService() {
         stats = null
         tunnel = null
         meter = null
+        tracker = null
+        snapshot = null
         journal.info("Stopped", "probesOk=$checksPassed probesFailed=$checksFailed")
         publish(Status(detail = message))
         stopForeground(STOP_FOREGROUND_REMOVE)

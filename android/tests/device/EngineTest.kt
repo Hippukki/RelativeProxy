@@ -202,10 +202,12 @@ class TestVpn : VpnService() {
         val server = Libbox.newCommandServer(platform, platform)
         val received = CountDownLatch(1)
         val closed = CountDownLatch(1)
+        val tracker = ConnectionTracker()
         val control =
             EngineControl(
                 receive = { batch ->
                     if (batch.reset) received.countDown()
+                    tracker.consume(batch)
                     val events = batch.iterator()
                     while (events.hasNext()) {
                         val event = events.next()
@@ -233,7 +235,7 @@ class TestVpn : VpnService() {
             Thread.sleep(800)
             val work = flow("work.test")
             val other = flow("other.test")
-            val video = flow("delivery.media.test")
+            val video = flow("r1.googlevideo.com")
             val direct = flow("direct.media.test")
             work.expect("out-paid")
             other.expect("out-paid")
@@ -243,11 +245,12 @@ class TestVpn : VpnService() {
             work.expect(null)
             other.expect(null)
             check(closed.await(5, TimeUnit.SECONDS))
+            check(tracker.last("work.test", null)?.exit == "paid")
             video.expect("out-a")
             direct.expect("direct")
             control.select("via-video", "cap-b")
             video.expect(null)
-            flow("live.test").use { it.expect("out-b") }
+            flow("irc-ws.chat.twitch.tv").use { it.expect("out-b") }
             control.select("cap-paid", "out-paid")
             flow("work.test").use { it.expect("out-paid") }
             direct.expect("direct")

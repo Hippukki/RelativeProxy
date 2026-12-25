@@ -28,6 +28,10 @@ internal fun LogRow.title() =
     when (event) {
         "AppStart" -> "Клиент запущен"
         "Connecting" -> "Подключение"
+        "GroupStopped" -> "Маршрут остановлен"
+        "GroupChanged" -> "Выход маршрута изменён"
+        "SubscriptionFailed" -> "Проверьте подписку"
+        "SubscriptionUpdated" -> "Список серверов обновлён"
         "VpnStart" -> "Настройки VPN"
         "VpnStartFailed" -> "Ошибка подключения"
         "ConfigChecked" -> "Конфигурация проверена"
@@ -75,6 +79,9 @@ internal fun LogRow.title() =
  * @return Данные соединения, показатели проверки или идентификатор сеанса.
  */
 private fun LogRow.detail(): String {
+    localDetail?.let {
+        return it
+    }
     val endpoint = field("domain") ?: field("target")
     val route =
         when (field("route")) {

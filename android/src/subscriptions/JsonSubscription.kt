@@ -8,7 +8,7 @@ import org.json.JSONObject
 import org.json.JSONTokener
 
 /** Ограничить глубину ещё до рекурсивного разбора системным JSONTokener. */
-private fun checkJsonDepth(text: String) {
+internal fun checkJsonDepth(text: String) {
     var depth = 0
     var quote: Char? = null
     var escaped = false

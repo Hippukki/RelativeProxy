@@ -21,9 +21,14 @@ namespace RelativeProxy
         readonly SessionPlan plan;
 
         /// <summary>
-        /// Временные порты и ключи этого экземпляра sing-box.
+        /// Проверка выхода через локальный вход ядра.
         /// </summary>
-        readonly EnginePorts ports;
+        readonly Func<string, CancellationToken, Task<ExitReading>> measure;
+
+        /// <summary>
+        /// Время проверок и применения сроков в секундах Unix.
+        /// </summary>
+        readonly Func<long> clock;
 
         /// <summary>
         /// Единственный управляющий канал.
@@ -46,6 +51,16 @@ namespace RelativeProxy
         readonly Dictionary<string, string> selected = new Dictionary<string, string>();
 
         /// <summary>
+        /// Последние успешные назначения для режима немедленной остановки.
+        /// </summary>
+        readonly Dictionary<string, string> lastWorking = new Dictionary<string, string>();
+
+        /// <summary>
+        /// Очередь наблюдений до передачи в интерфейс. Не пишется в файл диагностики.
+        /// </summary>
+        readonly Queue<RouteObservation> observed = new Queue<RouteObservation>();
+
+        /// <summary>
         /// Профили, допущенные к использованию в текущем сеансе.
         /// </summary>
         readonly HashSet<string> allowed = new HashSet<string>();
@@ -63,9 +78,25 @@ namespace RelativeProxy
         /// <param name="control">Канал управления работающим ядром.</param>
         /// <param name="report">Получатель безопасных сообщений о состоянии.</param>
         public ManagedRuntime(SessionPlan plan, EnginePorts ports, EngineControl control, Action<string, string> report)
+            : this(plan, control, report, (tag, cancel) => ExitReading.Measure(ports, tag, cancel),
+                () => DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+        {
+        }
+
+        /// <summary>
+        /// Передать контроллеру проверку и источник времени, сохранив реальное применение команд ядра.
+        /// </summary>
+        /// <param name="plan">Согласованные назначения.</param>
+        /// <param name="control">Управляющий канал.</param>
+        /// <param name="report">Получатель событий приложения.</param>
+        /// <param name="measure">Измерение заданного выхода.</param>
+        /// <param name="clock">Время в секундах Unix.</param>
+        internal ManagedRuntime(SessionPlan plan, EngineControl control, Action<string, string> report,
+            Func<string, CancellationToken, Task<ExitReading>> measure, Func<long> clock)
         {
             this.plan = plan;
-            this.ports = ports;
+            this.measure = measure;
+            this.clock = clock;
             this.control = control;
             this.report = report;
         }
@@ -79,6 +110,8 @@ namespace RelativeProxy
         {
             var rest = plan.Routes.Single(r => r.Id == ExitRoute.Default);
             await control.Ready(rest.DirectOnly ? ExitRoute.Direct : ExitRoute.Block, cancel).ConfigureAwait(false);
+            var tracker = new ConnectionTracker();
+            var observer = control.Observe(batch => tracker.Receive(batch, Receive), cancel);
             var next = new Dictionary<string, long>();
             var running = new Dictionary<string, Task<ExitReading>>();
             var outputs = plan.Servers.Keys.ToList();
@@ -90,7 +123,22 @@ namespace RelativeProxy
             string last = null;
             while (!cancel.IsCancellationRequested)
             {
-                long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                long now = clock();
+                if (observer.IsCompleted)
+                {
+                    await observer.ConfigureAwait(false);
+                    if (!cancel.IsCancellationRequested)
+                        throw new System.IO.IOException("Connection observer lost");
+                    return;
+                }
+                RouteObservation[] events;
+                lock (observed)
+                {
+                    events = observed.ToArray();
+                    observed.Clear();
+                }
+                if (events.Length != 0)
+                    report("OBSERVED", Convert.ToBase64String(SettingsCodec.Write(events)));
                 bool changed = first;
                 foreach (string id in outputs)
                 {
@@ -113,7 +161,7 @@ namespace RelativeProxy
                         if (open)
                         {
                             readings[id] = value;
-                            next[id] = now + (value.Available ? 45 : 10);
+                            next[id] = now + (value.Available ? 20 : 8);
                             changed = true;
                             report("READING", id + "|" + value.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
                                 (value.Exit?.Encode() ?? "-"));
@@ -122,38 +170,75 @@ namespace RelativeProxy
                 }
                 if (changed)
                 {
+                    var latency = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Milliseconds);
+                    var countries = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Exit?.Country);
+                    var failed = new List<string>();
+                    bool checking = false;
                     foreach (var route in plan.Routes)
                     {
-                        string id = route.DirectOnly ? ExitRoute.Direct :
-                            route.Servers.FirstOrDefault(k => readings.TryGetValue(k, out var value) && value.Available);
-                        if (!selected.TryGetValue(route.Id, out var previous) || id != previous)
+                        lastWorking.TryGetValue(route.Id, out var previous);
+                        var choice = plan.Choose(route, latency, previous, null, now, countries);
+                        string id = choice.Selected;
+                        if (!selected.TryGetValue(route.Id, out var prior) || id != prior)
                         {
-                            var tag = id == null ? ExitRoute.Block : id == ExitRoute.Direct ? id : "cap-" + id;
+                            var tag = id == ExitRoute.Block || id == ExitRoute.Direct ? id : "cap-" + id;
                             await control.Select(route.Tag, tag, cancel).ConfigureAwait(false);
                             selected[route.Id] = id;
-                            report("ROUTE", route.Id + "|" + (id ?? ExitRoute.Block));
+                            if (id != ExitRoute.Block)
+                                lastWorking[route.Id] = id;
+                            var reason = prior != null && id != ExitRoute.Block && previous != null && id != previous ?
+                                "Выход изменился. Открытая передача может прерваться. " + choice.Reason : choice.Reason;
+                            report("ROUTE", route.Id + "|" + id + "|" + reason);
                         }
+                        if (choice.Pending || id == ExitRoute.Direct && !readings.ContainsKey(id))
+                            checking = true;
+                        else if (id == ExitRoute.Block || id == ExitRoute.Direct && !readings[id].Available)
+                            failed.Add(route.Id);
                     }
-                    bool waiting = outputs.Any(id => allowed.Contains(id) && !readings.ContainsKey(id));
-                    bool failed = selected.Values.Any(id => id == null || !readings.TryGetValue(id, out var r) || !r.Available);
-                    string state = !failed ? "ONLINE" : waiting ? "STARTING" : "DEGRADED";
-                    if (last != state)
+                    string state = failed.Count > 0 ? "PARTIAL" : checking ? "STARTING" : "ONLINE";
+                    var message = failed.Count > 0 ? string.Join(",", failed) :
+                        checking ? "Проверяем выходы…" : "Выбранные подключения проверены.";
+                    if (last != state + message)
                     {
-                        last = state;
-                        report(state, state == "ONLINE" ? "Выбранные подключения проверены." :
-                            state == "STARTING" ? "Проверяем выходы…" : "Нет подтверждения связи. Проверки продолжатся.");
+                        last = state + message;
+                        report(state, message);
                     }
-                    if (plan.Settings.ActiveId != null && readings.TryGetValue(plan.Settings.ActiveId, out var active))
+                    var used = selected.Values.Distinct().ToArray();
+                    if (used.Length == 1 && readings.TryGetValue(used[0], out var active))
                     {
                         report("EXIT_IP", active.Exit?.Encode() ?? "-");
                         report("PING", active.Available ? active.Milliseconds.ToString(CultureInfo.InvariantCulture) : "-");
+                    }
+                    else
+                    {
+                        report("EXIT_IP", "-");
+                        report("PING", "-");
                     }
                     first = false;
                 }
                 foreach (var id in outputs.Where(id => allowed.Contains(id) && !running.ContainsKey(id) && next[id] <= now)
                     .OrderBy(id => next[id]).Take(Math.Max(0, Concurrency - running.Count)))
-                    running[id] = ExitReading.Measure(ports, id == ExitRoute.Direct ? id : "cap-" + id, cancel);
+                    running[id] = measure(id == ExitRoute.Direct ? id : "cap-" + id, cancel);
                 await Task.Delay(250, cancel).ConfigureAwait(false);
+            }
+        }
+        /// <summary>
+        /// Сохранить только подтверждённые ответы приложений без служебных проверок.
+        /// </summary>
+        /// <param name="flow">Признаки фактического соединения ядра.</param>
+        /// <param name="up">Прирост отправленного объёма в байтах.</param>
+        /// <param name="down">Прирост полученного объёма в байтах.</param>
+        /// <param name="firstResponse">Первое подтверждение доставки данных в этом потоке.</param>
+        void Receive(TrafficFlow flow, long up, long down, bool firstResponse)
+        {
+            if (!firstResponse || flow.Service || flow.Group == null ||
+                flow.Domain == null && flow.Application == null)
+                return;
+            lock (observed)
+            {
+                if (observed.Count == 128)
+                    observed.Dequeue();
+                observed.Enqueue(new RouteObservation(flow));
             }
         }
     }

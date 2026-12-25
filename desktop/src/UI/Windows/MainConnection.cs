@@ -4,6 +4,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace RelativeProxy
@@ -11,6 +12,21 @@ namespace RelativeProxy
     /// <remarks>Обработчики подключения согласуют состояние сетевого процесса с интерфейсом.</remarks>
     internal sealed partial class MainWindow
     {
+        /// <summary>
+        /// Последние измерения по каждому выходу активной сессии.
+        /// </summary>
+        readonly Dictionary<string, ExitReading> checks = new Dictionary<string, ExitReading>();
+
+        /// <summary>
+        /// Подтверждённое сетевым процессом назначение каждой группы.
+        /// </summary>
+        readonly Dictionary<string, string> exits = new Dictionary<string, string>();
+
+        /// <summary>
+        /// Краткоживущие записи фактических ответов. Очищаются при смене сеанса.
+        /// </summary>
+        readonly List<RouteObservation> observed = new List<RouteObservation>();
+
         /// <summary>
         /// Запросить подтверждение передачи данных входа по HTTP.
         /// </summary>
@@ -79,6 +95,35 @@ namespace RelativeProxy
                 return;
             switch (kind)
             {
+                case "READING":
+                    var fields = message.Split('|');
+                    if (fields.Length == 3 && int.TryParse(fields[1], out var ms))
+                        checks[fields[0]] = new ExitReading(ms, ExitInfo.Decode(fields[2]));
+                    break;
+                case "OBSERVED":
+                    observed.AddRange(SettingsCodec.Read<RouteObservation[]>(Convert.FromBase64String(message)));
+                    if (observed.Count > 256)
+                        observed.RemoveRange(0, observed.Count - 256);
+                    break;
+                case "ROUTE":
+                    var change = message.Split('|');
+                    if (change.Length != 3)
+                        break;
+                    string Display(string key) => key == ExitRoute.Direct ? "Напрямую" : key == ExitRoute.Block ?
+                        "Остановлено" : settings.Connections.Find(c => c.Id == key)?.Name ?? "Нет выбора";
+                    var group = settings.AllGroups.FirstOrDefault(g => g.Id == change[0]);
+                    exits.TryGetValue(change[0], out var previous);
+                    exits[change[0]] = change[1];
+                    if (group != null && previous != null)
+                        journal.RouteChanged(group.Name + " · " + Display(previous) + " → " + Display(change[1]) +
+                            ". " + change[2], change[1] == ExitRoute.Block);
+                    break;
+                case "PARTIAL":
+                    var failed = message.Split(',');
+                    var names = settings.AllGroups.Where(g => failed.Contains(g.Id)).Select(g => g.Name);
+                    SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
+                        " · Откройте «Маршруты», чтобы проверить выход.");
+                    break;
                 case "EXIT_IP":
                     if (connection.Code == "ONLINE")
                     {
@@ -240,6 +285,9 @@ namespace RelativeProxy
         {
             isBusy = true;
             isDisconnecting = false;
+            checks.Clear();
+            exits.Clear();
+            observed.Clear();
             connection.BeginSession();
             saveLoginOnSuccess = snapshot == null && !usingSavedLogin && remember.Checked;
             if (snapshot == null)
@@ -282,7 +330,15 @@ namespace RelativeProxy
             finally
             {
                 session = null;
+                checks.Clear();
+                exits.Clear();
+                observed.Clear();
                 isDisconnecting = isBusy = false;
+                if (pendingSettings)
+                {
+                    pendingSettings = false;
+                    LoadSettings();
+                }
                 if (!usingSavedLogin && connection.HasBeenOnline)
                     pass.Clear();
                 RefreshButtons();
