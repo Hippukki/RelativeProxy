@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 
 namespace RelativeProxy
@@ -12,6 +13,38 @@ namespace RelativeProxy
     /// </summary>
     internal static class RouteText
     {
+        /// <summary>
+        /// Выбрать пиктограмму по составу и назначению, не анализируя пользовательское имя.
+        /// </summary>
+        /// <param name="group">Группа сервисов.</param>
+        /// <param name="direct">Направление работает напрямую.</param>
+        /// <param name="proxy">Сервер является HTTP- или HTTPS-прокси.</param>
+        /// <returns>Пиктограмма строки.</returns>
+        public static Glyph Symbol(RouteGroup group, bool direct, bool proxy)
+        {
+            if (direct)
+                return group.AlwaysDirect ? Glyph.Apps : Glyph.Globe;
+            if (group.Items.Any(item => item.Kind == "service" && (item.Name == "youtube" || item.Name == "twitch")))
+                return Glyph.Play;
+            return proxy ? Glyph.Briefcase : Glyph.Shield;
+        }
+
+        /// <summary>
+        /// Обозначить назначения одинаковыми цветами во всех сводках.
+        /// </summary>
+        /// <param name="direct">Прямой выход.</param>
+        /// <param name="proxy">HTTP- или HTTPS-прокси.</param>
+        /// <returns>Цвет значка.</returns>
+        public static Color Accent(bool direct, bool proxy) => direct ? Theme.Mint : proxy ? Theme.Amber : Theme.Sky;
+
+        /// <summary>
+        /// Кратко назвать профиль без адреса и логина.
+        /// </summary>
+        /// <param name="profile">Выбранный сервер.</param>
+        /// <returns>Тип подключения и имя профиля.</returns>
+        public static string ShortProfile(ConnectionRecord profile) =>
+            (profile.Server.IsProxy ? "Прокси" : "VPN") + " · " + profile.Name;
+
         /// <summary>
         /// Показать сервер с источником и типом выхода, в том числе для платного резерва.
         /// </summary>

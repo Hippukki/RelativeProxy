@@ -39,9 +39,9 @@ namespace RelativeProxy
         readonly AppButton connect;
 
         /// <summary>
-        /// Кнопка восстановления сети.
+        /// Управление автозапуском и восстановлением сети.
         /// </summary>
-        readonly AppButton restore;
+        readonly AppButton preferences;
 
         /// <summary>
         /// Кнопка справки о блокировке.
@@ -49,9 +49,9 @@ namespace RelativeProxy
         readonly AppButton guard;
 
         /// <summary>
-        /// Переключатель автозапуска.
+        /// Перенос выбранных подключений на телефон.
         /// </summary>
-        readonly Toggle startup;
+        readonly AppButton transfer;
 
         /// <summary>
         /// Значок в области уведомлений.
@@ -170,26 +170,33 @@ namespace RelativeProxy
             WindowHints();
             navigation = new[]
             {
-                Nav("Обзор", DesktopPage.Home, Glyph.Globe),
+                Nav("Обзор", DesktopPage.Home, Glyph.Apps),
                 Nav("Подключения", DesktopPage.Connections, Glyph.Server),
                 Nav("Маршруты", DesktopPage.Routes, Glyph.Routes),
-                Nav("Трафик", DesktopPage.Traffic, Glyph.Signal)
+                Nav("Трафик", DesktopPage.Traffic, Glyph.Chart)
             };
             logs = SideButton("Журнал", ShowJournal, Glyph.File, 10);
-            chrome = SideButton("Регион Chrome", ShowChrome, Glyph.Globe, 11);
-            guard = SideButton("Защита сети", GuardHelp, Glyph.Shield, 12);
-            restore = SideButton("Восстановить сеть", RestoreClicked, Glyph.Undo, 13);
-            verify = ActionButton("Проверить маршрут", Verify, Surface.Secondary, Glyph.Pulse, 13);
+            transfer = SideButton("Перенос по QR", ShowTransfer, Glyph.Qr, 11);
+            chrome = SideButton("Регион Chrome", ShowChrome, Glyph.Globe, 12);
+            preferences = SideButton("Настройки", ShowPreferences, Glyph.Settings, 13);
+            guard = SideButton("Защита при обрыве", GuardHelp, Glyph.Shield, 14);
+            verify = ActionButton("Проверить маршрут", Verify, Surface.Secondary, Glyph.Search, 13);
             verify.TabIndex = 5;
+            create = ActionButton("Добавить", AddItem, Surface.Main, Glyph.Plus, 13);
+            create.TabIndex = 6;
+            Hint(create, "Добавить");
+            create.Visible = false;
             Hint(verify, "Проверить маршрут сайта или программы · Ctrl+K");
             banner = Place(new TunnelStatus(scale), 0, 0, 700, 156);
-            connect = ActionButton("Подключить", ConnectClicked, Surface.Main, Glyph.Power, 16);
-            connect.TabIndex = 6;
-            overview = Place(new OverviewPage(scale, OpenGroup, ShowTraffic, ShowProfiles), 0, 0, 700, 380);
-            overview.TabIndex = 7;
-            startup = Place(new Toggle(scale, "Автозапуск"), 0, 0, 180, 34);
-            startup.TabIndex = 14;
-            Hint(startup, "Запускать приложение в трее при входе в Windows без подключения");
+            banner.TabIndex = 7;
+            connect = new AppButton(scale, "Подключить", Surface.Main, Glyph.Power, 13)
+            {
+                Backdrop = banner.PaintBehind, TabIndex = 0
+            };
+            connect.Click += (sender, args) => ConnectClicked();
+            banner.Controls.Add(connect);
+            overview = Place(new OverviewPage(scale, OpenGroup, ShowTraffic, ShowProfiles, ShowRoutes), 0, 0, 700, 380);
+            overview.TabIndex = 8;
             trayAction = new ToolStripMenuItem("Подключить", null, (sender, args) => ConnectClicked());
             trayProfiles = new ToolStripMenuItem("Профили");
             tray = CreateTrayIcon();
@@ -231,34 +238,52 @@ namespace RelativeProxy
         /// </summary>
         public void StartDesktop()
         {
-            try
-            {
-                startup.Checked = Program.Auto;
-            }
-            catch
-            {
-                startup.Enabled = false;
-                journal.Add(EventId.SettingsUnavailable);
-            }
-            startup.Click += (sender, args) =>
-            {
-                try
-                {
-                    Program.Auto = startup.Checked;
-                }
-                catch
-                {
-                    journal.Add(EventId.SettingsUnavailable);
-                    startup.Checked = !startup.Checked;
-                    Warn("Не удалось изменить настройку автозапуска.");
-                }
-            };
             region.RestoreRegistration();
             ChromeColor();
             tray.Visible = true;
             CheckPreviousSession();
             RefreshButtons();
             wakeTimer.Start();
+        }
+
+        /// <summary>
+        /// Предложить выбор данных для переноса без начала обмена до подтверждения.
+        /// </summary>
+        void ShowTransfer()
+        {
+            if (routesUnavailable || settings == null)
+                return;
+            try { TransferWindow.Show(this, settings); }
+            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+        }
+
+        /// <summary>
+        /// Прочитать параметр Windows только при открытии его редактора.
+        /// </summary>
+        void ShowPreferences()
+        {
+            bool? auto = null;
+            try { auto = Program.Auto; }
+            catch (Exception) { journal.Add(EventId.SettingsUnavailable); }
+            using (var dialog = new PreferencesWindow(auto, isBusy, SaveStartup))
+            {
+                if (dialog.ShowDialog(this) == DialogResult.Retry)
+                    RestoreClicked();
+            }
+        }
+
+        /// <summary>
+        /// Сохранить выбор пользователя или оставить окно открытым при ошибке.
+        /// </summary>
+        /// <param name="enabled">Истина для запуска в трее при входе.</param>
+        void SaveStartup(bool enabled)
+        {
+            try { Program.Auto = enabled; }
+            catch (Exception)
+            {
+                journal.Add(EventId.SettingsUnavailable);
+                throw new DisplayError("Не удалось изменить настройку автозапуска.");
+            }
         }
 
         /// <summary>
@@ -434,6 +459,9 @@ namespace RelativeProxy
             Hint(banner, title + " · " + text);
             Invalidate();
             guard.ForeColor = armed ? Theme.Mint : warning ? Theme.Amber : Theme.Soft;
+            guard.Caption = armed ? "Включена" : warning ? "Проверьте сеть" : "Туннель отключён";
+            Hint(guard, guard.Text + " · " + guard.Caption);
+            guard.Invalidate();
             tray.Text = "Relative Proxy · " + title;
             DismissNotice();
             if (warning && !Visible && IsHandleCreated)
@@ -459,7 +487,7 @@ namespace RelativeProxy
         /// </summary>
         void RefreshConnectionActions()
         {
-            restore.Enabled = !isBusy;
+            transfer.Enabled = settings != null && !routesUnavailable;
             bool active = session != null;
             connect.Enabled = !isDisconnecting && (!isBusy || active);
             if (isDisconnecting)
@@ -468,7 +496,7 @@ namespace RelativeProxy
                 connect.Text = "Отключить";
             else
                 connect.Text = needsRecovery ? "Восстановить сеть" : routesUnavailable ? "Повторить" : "Подключить";
-            connect.Style = needsRecovery ? Surface.Caution : Surface.Main;
+            connect.Style = needsRecovery ? Surface.Caution : active ? Surface.Connected : Surface.Main;
             connect.AccessibleName = connect.Text;
             connect.IconGlyph = needsRecovery ? Glyph.Undo : Glyph.Power;
             trayAction.Enabled = connect.Enabled;

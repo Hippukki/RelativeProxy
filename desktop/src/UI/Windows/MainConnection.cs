@@ -114,6 +114,7 @@ namespace RelativeProxy
                     break;
                 case "PROBING":
                     exits.Remove(message);
+                    (page as RoutesPage)?.UpdateOutput(message);
                     break;
                 case "ROUTE":
                     UpdateRoute(message);
@@ -183,6 +184,9 @@ namespace RelativeProxy
             bool stopped = chosen == ExitRoute.Block;
             exits.TryGetValue(groupId, out var previous);
             exits[groupId] = chosen;
+            (page as RoutesPage)?.UpdateOutput(groupId);
+            if (groupId == ExitRoute.Default && connection.Code == "ONLINE")
+                SetStatus("ONLINE", "Подключено", SessionSummary("Общий маршрут проверяется"));
             if (stopped && previous != null && capped.Contains(previous))
                 checks.Remove(previous);
 
@@ -243,7 +247,7 @@ namespace RelativeProxy
                     break;
                 case "ONLINE":
                     journal.Add(EventId.Online);
-                    SetStatus(kind, "Подключено", message);
+                    SetStatus(kind, "Подключено", SessionSummary(message));
                     break;
                 case "DEGRADED":
                     journal.Add(EventId.Degraded);
@@ -277,6 +281,19 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Показать фактическое общее назначение, не подменяя его сохранённым черновиком.
+        /// </summary>
+        /// <param name="fallback">Сообщение ядра до получения маршрута.</param>
+        /// <returns>Подпись текущего сеанса.</returns>
+        string SessionSummary(string fallback)
+        {
+            if (runningSettings == null || !exits.TryGetValue(ExitRoute.Default, out string output))
+                return fallback;
+            string label = runningSettings.Single ? "Подключение" : "Остальной трафик";
+            return label + " · " + ExitName(output);
+        }
+
+        /// <summary>
         /// При аварии ядра не выдавать предыдущие результаты за работающие выходы.
         /// </summary>
         void MarkSessionStopped()
@@ -284,7 +301,10 @@ namespace RelativeProxy
             checks.Clear();
             observed.Clear();
             foreach (var group in runningSettings.AllGroups)
+            {
                 exits[group.Id] = ExitRoute.Block;
+                (page as RoutesPage)?.UpdateOutput(group.Id);
+            }
             RefreshOverview(true);
         }
 

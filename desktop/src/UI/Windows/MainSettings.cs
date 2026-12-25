@@ -92,7 +92,24 @@ namespace RelativeProxy
         /// <summary>
         /// Открыть расход и лимиты.
         /// </summary>
-        void ShowTraffic() => Navigate(DesktopPage.Traffic);
+        /// <param name="id">Профиль выбранного пакета.</param>
+        void ShowTraffic(string id)
+        {
+            Navigate(DesktopPage.Traffic);
+            if (page is TrafficPage statistics)
+                statistics.ShowPeriod(id);
+        }
+
+        /// <summary>
+        /// Вызвать действие открытого раздела с учётом фоновой проверки подключений.
+        /// </summary>
+        void AddItem()
+        {
+            if (page == null || !page.Enabled || routesUnavailable)
+                return;
+            try { page.AddItem?.Invoke(); }
+            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+        }
 
         /// <summary>
         /// Открыть раздел, освобождая отменяемые проверки предыдущего списка.
@@ -125,6 +142,8 @@ namespace RelativeProxy
                     page.TabIndex = 7;
                     Controls.Add(page);
                 }
+                create.Visible = page.AddItem != null;
+                verify.Visible = section == DesktopPage.Home || section == DesktopPage.Routes;
                 banner.Visible = connect.Visible = overview.Visible = page == overview;
                 for (int index = 0; index < navigation.Length; index++)
                     navigation[index].Style = index == (int)target ? Surface.ChoiceOn : Surface.Bare;
@@ -222,6 +241,7 @@ namespace RelativeProxy
         void RefreshNavigation()
         {
             trayProfiles.Enabled = !isBusy && !routesUnavailable;
+            create.Enabled = settings != null && !routesUnavailable;
             verify.Enabled = settings != null && !routesUnavailable;
             RefreshOverview(true);
         }
@@ -234,6 +254,7 @@ namespace RelativeProxy
         {
             if (section != DesktopPage.Home || !force && !Visible)
                 return;
+            banner.RefreshClock();
             overview.UpdateState(routesUnavailable ? null : runningSettings ?? settings, checks, exits, capped,
                 pendingSettings, trafficUnavailable, session != null, force);
         }

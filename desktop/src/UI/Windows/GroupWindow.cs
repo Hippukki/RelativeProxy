@@ -111,7 +111,7 @@ namespace RelativeProxy
         /// <param name="group">Изменяемая группа или отсутствие для новой.</param>
         /// <param name="save">Действие после успешной проверки черновика.</param>
         internal GroupWindow(ClientSettings data, RouteGroup group, Func<ClientSettings, string, bool> save)
-            : base(TitleFor(group), "Проверить изменения", 748, 694)
+            : base(TitleFor(group), "Проверить изменения", group?.Id == ExitRoute.Default ? 588 : 748, 640)
         {
             settings = data;
             original = group ?? new RouteGroup();
@@ -178,12 +178,19 @@ namespace RelativeProxy
         {
             groupName = Body.Input("Название группы", original.Name ?? "", 80);
             var choices = catalog.Services.Select(service => new KeyValuePair<string, string>(service.Id, service.Name));
-            services = new CheckPicker(Body, "Какие сервисы · поиск", choices, Names("service"), 126);
-            Body.Row(Body.Button("Состав и ограничения набора", ShowService, Surface.Secondary, Glyph.Info));
-            domains = Lines(Body, "Домены с поддоменами · по одному в строке", Names("domain"));
-            applications = Lines(Body, "Программы Windows · по одному имени .exe в строке", Names("windows"));
-            Body.Row(Body.Button("Выбрать программы…", () => Browse(this, applications), Surface.Secondary, Glyph.Folder));
-            alwaysDirect = Body.Check("Всегда напрямую · только для приложений, важнее доменов", original.AlwaysDirect);
+            var inspect = Body.Button("Состав набора", ShowService, Surface.Link, Glyph.Info);
+            services = new CheckPicker(Body, "Поиск сервиса", choices, Names("service"), 132, inspect);
+            var domainFields = Names("domain");
+            var programFields = Names("windows");
+            var custom = Body.Button("Свои домены", () => domains.Focus(), Surface.Secondary, Glyph.Plus);
+            var programs = Body.Button("Программы", () => applications.Focus(), Surface.Secondary, Glyph.Apps);
+            Body.Row(custom, programs);
+            domains = Lines(Body, "Домены с поддоменами · по одному в строке", domainFields, custom);
+            applications = Lines(Body, "Программы Windows · по одному имени .exe в строке", programFields, programs);
+            var browse = Body.Row(Body.Button("Выбрать программы…", () => Browse(this, applications), Surface.Link, Glyph.Folder));
+            alwaysDirect = Body.Check("Всегда напрямую · для программ, важнее доменов", original.AlwaysDirect);
+            browse.Visible = alwaysDirect.Visible = programFields.Length > 0;
+            programs.Click += (sender, args) => browse.Visible = alwaysDirect.Visible = true;
         }
 
         /// <summary>
@@ -399,15 +406,24 @@ namespace RelativeProxy
         /// <param name="title">Заголовок для пользователя.</param>
         /// <param name="values">Исходные значения по одному на строку.</param>
         /// <returns>Многострочный редактор.</returns>
-        static TextBox Lines(PageColumn body, string title, string[] values)
+        /// <param name="reveal">Команда раскрытия пустого поля.</param>
+        static TextBox Lines(PageColumn body, string title, string[] values, AppButton reveal)
         {
-            body.Note(title, Theme.Text, 14, true);
-            return body.Append(new TextBox
+            var label = body.Note(title, Theme.Soft, 13, true);
+            var input = new TextBox
             {
-                Multiline = true, AcceptsReturn = true, Lines = values, WordWrap = false, ScrollBars = ScrollBars.Both,
+                Multiline = true, AcceptsReturn = true, Lines = values, WordWrap = false, ScrollBars = ScrollBars.Vertical,
                 BackColor = Theme.Box, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle,
                 AccessibleName = title, Font = Theme.Font(body.Px(15)), MaxLength = TrafficPlan.MaxBytes
-            }, 76);
+            };
+            var box = body.Append(new InputPanel(input, body.ScaleFactor), 78);
+            label.Visible = box.Visible = values.Length > 0;
+            reveal.Click += (sender, args) =>
+            {
+                label.Visible = box.Visible = true;
+                input.Focus();
+            };
+            return input;
         }
 
         /// <summary>

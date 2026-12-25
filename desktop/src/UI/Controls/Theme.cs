@@ -5,6 +5,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using System.Runtime.InteropServices;
 
 namespace RelativeProxy
 {
@@ -16,62 +17,105 @@ namespace RelativeProxy
         /// <summary>
         /// Основной фон.
         /// </summary>
-        public static readonly Color Ink = Rgb(12, 18, 30);
+        public static readonly Color Ink = Rgb(12, 19, 32);
 
         /// <summary>
         /// Фон панелей.
         /// </summary>
-        public static readonly Color Box = Rgb(20, 29, 44);
+        public static readonly Color Box = Rgb(19, 30, 46);
 
         /// <summary>
         /// Фон выделенных элементов.
         /// </summary>
-        public static readonly Color Raised = Rgb(30, 43, 61);
+        public static readonly Color Raised = Rgb(27, 43, 64);
 
         /// <summary>
         /// Цвет границ.
         /// </summary>
-        public static readonly Color Stroke = Rgb(47, 62, 81);
+        public static readonly Color Stroke = Rgb(37, 51, 72);
 
         /// <summary>
         /// Основной цвет текста.
         /// </summary>
-        public static readonly Color Text = Rgb(244, 248, 255);
+        public static readonly Color Text = Rgb(243, 247, 255);
 
         /// <summary>
         /// Цвет второстепенного текста.
         /// </summary>
-        public static readonly Color Soft = Rgb(189, 203, 222);
+        public static readonly Color Soft = Rgb(161, 177, 200);
 
         /// <summary>
         /// Цвет подсказок.
         /// </summary>
-        public static readonly Color Hint = Rgb(143, 161, 185);
+        public static readonly Color Hint = Rgb(137, 158, 185);
 
         /// <summary>
         /// Цвет основного действия и успешного состояния.
         /// </summary>
-        public static readonly Color Mint = Rgb(64, 238, 197);
+        public static readonly Color Mint = Rgb(81, 229, 196);
 
         /// <summary>
         /// Цвет текста на ярком фоне.
         /// </summary>
-        public static readonly Color Deep = Rgb(4, 45, 43);
+        public static readonly Color Deep = Rgb(6, 40, 37);
 
         /// <summary>
         /// Цвет предупреждения.
         /// </summary>
-        public static readonly Color Amber = Rgb(255, 191, 110);
+        public static readonly Color Amber = Rgb(255, 199, 136);
 
         /// <summary>
         /// Цвет ошибки.
         /// </summary>
-        public static readonly Color Rose = Rgb(255, 134, 148);
+        public static readonly Color Rose = Rgb(255, 165, 154);
 
         /// <summary>
         /// Цвет информационного акцента.
         /// </summary>
-        public static readonly Color Sky = Rgb(112, 187, 255);
+        public static readonly Color Sky = Rgb(119, 183, 255);
+
+        /// <summary>
+        /// Фон постоянной боковой панели.
+        /// </summary>
+        public static readonly Color Sidebar = Rgb(15, 25, 41);
+
+        /// <summary>
+        /// Контур полей ввода и кнопок.
+        /// </summary>
+        public static readonly Color Outline = Rgb(49, 67, 91);
+
+        /// <summary>
+        /// Выбранная строка навигации.
+        /// </summary>
+        public static readonly Color Selection = Rgb(23, 51, 56);
+
+        /// <summary>
+        /// Подложка заголовка группы подключений.
+        /// </summary>
+        public static readonly Color Subhead = Rgb(23, 37, 57);
+
+        /// <summary>
+        /// Назначить системное оформление окну элемента управления.
+        /// </summary>
+        /// <param name="handle">Дескриптор элемента.</param>
+        /// <param name="application">Имя набора стилей Windows.</param>
+        /// <param name="part">Необязательное имя компонента.</param>
+        /// <returns>Результат применения стиля Windows.</returns>
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        static extern int SetWindowTheme(IntPtr handle, string application, string part);
+
+        /// <summary>
+        /// Подобрать тёмную полосу прокрутки, сохраняя системный вид в контрастном режиме.
+        /// </summary>
+        /// <param name="control">Элемент с системной прокруткой.</param>
+        public static void DarkScroll(Control control)
+        {
+            control.HandleCreated += (sender, args) =>
+            {
+                if (Application.RenderWithVisualStyles && !SystemInformation.HighContrast)
+                    SetWindowTheme(control.Handle, "DarkMode_Explorer", null);
+            };
+        }
 
         /// <summary>
         /// Создать непрозрачный цвет.

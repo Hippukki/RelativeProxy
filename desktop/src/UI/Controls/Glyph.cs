@@ -147,6 +147,46 @@ namespace RelativeProxy
         /// <summary>
         /// Стрелка вправо.
         /// </summary>
-        Right
+        Right,
+        /// <summary>
+        /// Переход к сведениям о строке.
+        /// </summary>
+        Chevron,
+        /// <summary>
+        /// Поиск или проверка маршрута.
+        /// </summary>
+        Search,
+        /// <summary>
+        /// Перенос настроек.
+        /// </summary>
+        Qr,
+        /// <summary>
+        /// Доступные команды строки.
+        /// </summary>
+        More,
+        /// <summary>
+        /// Видеосервисы.
+        /// </summary>
+        Play,
+        /// <summary>
+        /// Подключение через прокси.
+        /// </summary>
+        Briefcase,
+        /// <summary>
+        /// Группа серверов или подписка.
+        /// </summary>
+        Layers,
+        /// <summary>
+        /// Избранное подключение.
+        /// </summary>
+        Star,
+        /// <summary>
+        /// Фильтры и настройки.
+        /// </summary>
+        Settings,
+        /// <summary>
+        /// Статистика расхода.
+        /// </summary>
+        Chart
     }
 }

@@ -38,6 +38,34 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Нарисовать угловые метки QR-кода.
+        /// </summary>
+        void DrawQr()
+        {
+            canvas.DrawRectangle(pen, 3, 3, 6, 6);
+            canvas.DrawRectangle(pen, 15, 3, 6, 6);
+            canvas.DrawRectangle(pen, 3, 15, 6, 6);
+            Line(15, 15, 18, 15);
+            Line(15, 15, 15, 21);
+            Line(21, 18, 21, 21);
+            Line(19, 21, 21, 21);
+        }
+
+        /// <summary>
+        /// Нарисовать три ползунка разной длины.
+        /// </summary>
+        void DrawSettings()
+        {
+            foreach (int center in new[] { 6, 12, 18 })
+            {
+                int position = center == 12 ? 8 : 16;
+                Line(3, center, position - 2, center);
+                Line(position + 2, center, 21, center);
+                canvas.DrawEllipse(pen, position - 2, center - 2, 4, 4);
+            }
+        }
+
+        /// <summary>
         /// Нарисовать отрезок текущим пером.
         /// </summary>
         /// <param name="startX">Начальная координата по горизонтали.</param>
@@ -65,6 +93,52 @@ namespace RelativeProxy
         {
             switch (glyph)
             {
+                case Glyph.Chevron:
+                    Line(9, 5, 16, 12);
+                    Line(16, 12, 9, 19);
+                    return;
+                case Glyph.Search:
+                    canvas.DrawEllipse(pen, 3, 3, 13, 13);
+                    Line(15, 15, 21, 21);
+                    return;
+                case Glyph.Qr: DrawQr(); return;
+                case Glyph.More:
+                    foreach (int center in new[] { 5, 12, 19 })
+                        Theme.Circle(canvas, center, 12, 1.5f, color);
+                    return;
+                case Glyph.Play:
+                    canvas.DrawEllipse(pen, 2, 2, 20, 20);
+                    canvas.DrawPolygon(pen, new[] { new Point(10, 8), new Point(16, 12), new Point(10, 16) });
+                    return;
+                case Glyph.Briefcase:
+                    Outline(2, 7, 20, 14);
+                    Line(8, 7, 8, 3);
+                    Line(8, 3, 16, 3);
+                    Line(16, 3, 16, 7);
+                    Line(3, 13, 21, 13);
+                    Line(12, 12, 12, 15);
+                    return;
+                case Glyph.Layers:
+                    canvas.DrawPolygon(pen, new[] { new Point(2, 8), new Point(12, 3), new Point(22, 8), new Point(12, 13) });
+                    foreach (int top in new[] { 12, 16 })
+                    {
+                        Line(2, top, 12, top + 5);
+                        Line(12, top + 5, 22, top);
+                    }
+                    return;
+                case Glyph.Star:
+                    canvas.DrawPolygon(pen, new[] { new Point(12, 2), new Point(15, 9), new Point(22, 9),
+                        new Point(17, 14), new Point(19, 21), new Point(12, 17), new Point(5, 21),
+                        new Point(7, 14), new Point(2, 9), new Point(9, 9) });
+                    return;
+                case Glyph.Settings: DrawSettings(); return;
+                case Glyph.Chart:
+                    Line(4, 3, 4, 21);
+                    Line(4, 21, 22, 21);
+                    Line(9, 11, 9, 16);
+                    Line(14, 6, 14, 16);
+                    Line(19, 13, 19, 16);
+                    return;
                 case Glyph.Logo: DrawLogo(); return;
                 case Glyph.Apps: DrawApps(); return;
                 case Glyph.Plus: DrawPlus(); return;

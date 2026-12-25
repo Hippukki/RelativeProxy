@@ -26,6 +26,11 @@ namespace RelativeProxy
         ClientSettings undo;
 
         /// <summary>
+        /// Строки для обновления текущего выхода при переключении в фоне.
+        /// </summary>
+        readonly Dictionary<string, OverviewCard> cards = new Dictionary<string, OverviewCard>();
+
+        /// <summary>
         /// Получатель сохранённой ревизии для обновления других разделов.
         /// </summary>
         readonly Action<ClientSettings> saved;
@@ -64,6 +69,7 @@ namespace RelativeProxy
             IReadOnlyDictionary<string, ExitReading> checks, IReadOnlyDictionary<string, string> exits,
             IReadOnlyList<RouteObservation> observed, Action<ClientSettings> saved) : base(scale)
         {
+            AddItem = () => Edit(null);
             data = settings;
             this.checks = checks;
             this.exits = exits;
@@ -74,58 +80,175 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Обновить раздел, сохранив назначения неактивного режима.
+        /// Сгруппировать назначения по приоритету, оставив дополнительные действия в меню строки.
         /// </summary>
         void Render()
         {
             SuspendLayout();
-            ClearPage();
-            var catalog = ServiceCatalog.Read(data.Catalog);
-            Row(Button("Добавить", () => Edit(null), Surface.Main, Glyph.Plus),
-                Button("Каталог", () => Catalog(catalog), Surface.Secondary, Glyph.Apps));
-            if (data.Single)
+            try
             {
-                Note("Сейчас выбран режим одного подключения. Группы сохранены. " +
-                    "Безусловные исключения продолжают действовать.", Theme.Amber);
-                Row(Button("Вернуться к правилам", () => { var next = data.Copy(); next.Single = false; Apply(next, null); }));
-            }
-            if (running)
-                Note("Просмотр не переключает трафик. Сохранённые изменения применятся при следующем подключении.", Theme.Amber);
-            foreach (var group in new[] { data.Rest }.Concat(data.Groups))
-            {
-                Note(group.Name, Theme.Text, 17, true);
-                if (group != data.Rest)
-                    Note(RouteText.Items(catalog, group), Theme.Soft);
-                string description = RouteText.Target(data, group);
-                if (running && exits.TryGetValue(group.Id, out string actual))
-                    description += "    ·    " + (actual == ExitRoute.Direct ? "Напрямую" : actual == ExitRoute.Block ?
-                        "Остановлено" : data.Connections.Find(connection => connection.Id == actual)?.Name ?? "Сервер изменился");
-                Note(description, group.Paused ? Theme.Amber : Theme.Mint);
-                var actions = new List<Control> { Button("Изменить", () => Edit(group), Surface.Secondary, Glyph.Edit) };
-                if (group != data.Rest)
+                ClearPage();
+                cards.Clear();
+                var catalog = ServiceCatalog.Read(data.Catalog);
+                if (data.Single)
                 {
-                    actions.Add(Button("Проверить", () => Verify(group), Surface.Secondary, Glyph.Pulse));
-                    actions.Add(Button("Удалить", () =>
-                    {
-                        var next = data.Copy();
-                        next.Groups.RemoveAll(item => item.Id == group.Id);
-                        Apply(next, null);
-                    }, Surface.Bare, Glyph.Remove));
-                    actions[actions.Count - 1].ForeColor = Theme.Rose;
+                    Note("Включён один профиль. Обычные группы сохранены, прямые исключения действуют.", Theme.Amber);
+                    Row(Button("Вернуться к правилам", ResumeGroups, Surface.Secondary, Glyph.Routes));
                 }
-                Row(actions.ToArray());
-            }
-            if (undo != null)
-                Row(Button("Отменить последнее изменение", () =>
+                if (running)
+                    Note("Изменения вступят в силу после переподключения.", Theme.Amber);
+
+                AddRule(data.Rest, catalog, true, true);
+                Section("Группы сервисов", Button("Каталог", () => Catalog(catalog), Surface.Link, Glyph.Apps));
+                var groups = data.Groups.Where(group => !group.AlwaysDirect).ToArray();
+                if (groups.Length == 0)
+                    Note("Нажмите «Добавить», чтобы выбрать сервисы, приложения или свои домены.");
+                ShowGroups(groups, catalog);
+
+                var exceptions = data.Groups.Where(group => group.AlwaysDirect).ToArray();
+                if (exceptions.Length > 0)
                 {
-                    var earlier = undo.Copy();
-                    earlier.Revision = data.Revision;
-                    Apply(earlier, null);
-                }, Surface.Secondary, Glyph.Undo));
-            Note("Сначала применяется «Всегда напрямую», затем самый точный домен, " +
-                "обычное правило программы и общий маршрут. " +
-                "При неизвестном приложении защищённый трафик может быть остановлен.");
-            ResumeLayout(true);
+                    Section("Особые правила");
+                    ShowGroups(exceptions, catalog);
+                }
+                if (undo != null)
+                    Row(Button("Отменить последнее изменение", Undo, Surface.Secondary, Glyph.Undo));
+                Info("", "«Всегда напрямую» имеет приоритет. Затем учитывается самый точный домен, правило программы и общий маршрут. " +
+                    "Если программа не распознана, защищённый трафик может быть остановлен.", Theme.Sky);
+            }
+            finally { ResumeLayout(true); }
+        }
+
+        /// <summary>
+        /// Показать список правил с общим контуром.
+        /// </summary>
+        /// <param name="groups">Группы одного раздела.</param>
+        /// <param name="catalog">Названия сервисов.</param>
+        void ShowGroups(RouteGroup[] groups, ServiceCatalog catalog)
+        {
+            for (int index = 0; index < groups.Length; index++)
+                AddRule(groups[index], catalog, index == 0, index == groups.Length - 1);
+        }
+
+        /// <summary>
+        /// Подготовить строку правила и привязать команды к выбранной группе.
+        /// </summary>
+        /// <param name="group">Сохранённое назначение.</param>
+        /// <param name="catalog">Состав сервисов.</param>
+        /// <param name="first">Начало списка.</param>
+        /// <param name="last">Конец списка.</param>
+        void AddRule(RouteGroup group, ServiceCatalog catalog, bool first, bool last)
+        {
+            bool fallback = group.Id == ExitRoute.Default;
+            var card = Append(new OverviewCard(ScaleFactor, () => Edit(group), first, last, true), 73, last ? 13 : 0);
+            string items = fallback ? "При отсутствии правила" : RouteText.Items(catalog, group);
+            var connection = group.Target == "active" ? data.Active :
+                data.Connections.Find(profile => profile.Id == group.Reference && group.Target == "profile");
+            bool direct = group.Target == "direct";
+            bool proxy = connection?.Server.IsProxy == true;
+            bool missing = (group.Target == "profile" || group.Target == "active") && connection == null;
+            bool paused = group.Paused || missing;
+            string title = paused ? "Приостановлено" : TargetTitle(group, connection);
+            string detail = connection == null || paused ? RouteText.Target(data, group) :
+                (group.Target == "active" ? "Активный · " : "") + connection.Name;
+            if (direct && !group.AlwaysDirect && !paused)
+                detail = "Обычная сеть";
+            var glyph = paused ? Glyph.Warn : RouteText.Symbol(group, direct, proxy);
+            var color = paused ? Theme.Amber : RouteText.Accent(direct, proxy);
+            string summary = fallback ? "" : "Правил · " + group.Items.Count;
+            card.Set(glyph, group.Name, items, title, detail, color, paused ? null : connection?.Country, "", summary, paused);
+            cards.Add(group.Id, card);
+            UpdateOutput(group.Id);
+            if (!fallback)
+                card.AttachMenu(RuleMenu(card, group));
+        }
+
+        /// <summary>
+        /// Отделить смешанные наборы от полностью прокси- или VPN-групп.
+        /// </summary>
+        /// <param name="group">Сохранённое назначение.</param>
+        /// <param name="connection">Конкретный сервер, если он задан.</param>
+        /// <returns>Вид подключения без обещания конкретного выхода.</returns>
+        string TargetTitle(RouteGroup group, ConnectionRecord connection)
+        {
+            if (group.Target == "direct")
+                return "Напрямую";
+            if (connection != null)
+                return connection.Server.IsProxy ? "Прокси" : "VPN";
+            var pool = data.Pools.Find(item => item.Id == group.Reference);
+            if (pool == null)
+                return "Нет назначения";
+            var members = new HashSet<string>(pool.Members);
+            var types = data.Connections.Where(item => members.Contains(item.Id))
+                .Select(item => item.Server.IsProxy).Distinct().Take(2).ToArray();
+            if (types.Length != 1)
+                return "Группа серверов";
+            return types[0] ? "Прокси" : "VPN";
+        }
+
+        /// <summary>
+        /// Обновить одну группу, даже если пользователь продолжает просматривать правила.
+        /// </summary>
+        /// <param name="id">Ключ группы.</param>
+        public void UpdateOutput(string id)
+        {
+            if (running && cards.TryGetValue(id, out var card))
+                card.SetCurrent(exits.TryGetValue(id, out string output) ? Current(output) : "Проверка…");
+        }
+
+        /// <summary>
+        /// Подписать выход отдельно от сохранённой настройки.
+        /// </summary>
+        /// <param name="output">Назначение, полученное от ядра.</param>
+        /// <returns>Краткое имя работающего направления.</returns>
+        string Current(string output)
+        {
+            if (output == ExitRoute.Direct)
+                return "Напрямую";
+            if (output == ExitRoute.Block)
+                return "Остановлено";
+            return data.Connections.Find(server => server.Id == output)?.Name ?? "Сервер изменился";
+        }
+
+        /// <summary>
+        /// Предложить изменение, проверку или удаление с подтверждением.
+        /// </summary>
+        /// <param name="owner">Строка маршрута.</param>
+        /// <param name="group">Пользовательская группа.</param>
+        /// <returns>Доступное с клавиатуры меню.</returns>
+        ActionMenu RuleMenu(Control owner, RouteGroup group)
+        {
+            var menu = new ActionMenu(owner, ScaleFactor);
+            menu.Command("Изменить", () => Edit(group));
+            menu.Command("Проверить маршрут", () => Verify(group));
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Command("Удалить", () =>
+            {
+                var next = data.Copy();
+                next.Groups.RemoveAll(item => item.Id == group.Id);
+                Apply(next, null);
+            }, true);
+            return menu;
+        }
+
+        /// <summary>
+        /// Согласовать выход из режима одного подключения.
+        /// </summary>
+        void ResumeGroups()
+        {
+            var next = data.Copy();
+            next.Single = false;
+            Apply(next, null);
+        }
+
+        /// <summary>
+        /// Предложить прежнее состояние поверх текущей ревизии без потери проверки конфликтов.
+        /// </summary>
+        void Undo()
+        {
+            var earlier = undo.Copy();
+            earlier.Revision = data.Revision;
+            Apply(earlier, null);
         }
 
         /// <summary>
@@ -208,7 +331,7 @@ namespace RelativeProxy
                             form.Close();
                     }));
                 foreach (var service in catalog.Services)
-                    body.Note(service.Description());
+                    body.Info(service.Name, service.Description(), Theme.Sky, Glyph.Apps);
                 form.ShowDialog(FindForm());
             }
         }

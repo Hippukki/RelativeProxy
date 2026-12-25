@@ -56,6 +56,7 @@ namespace RelativeProxy
         /// <param name="eligible">Допустимые серверы.</param>
         public ServerPoolEditor(float scale, ClientSettings settings, ConnectionRecord[] eligible) : base(scale)
         {
+            AutoScroll = false;
             this.settings = settings;
             this.eligible = eligible;
         }
@@ -75,7 +76,7 @@ namespace RelativeProxy
                 poolName = Input("Название группы серверов", pool.Name ?? suggestion, 80);
                 var routes = settings.AllGroups.Where(group => group.Target == "pool" && group.Reference == pool.Id)
                     .Select(group => group.Name).ToArray();
-                if (routes.Length != 0)
+                if (routes.Length > 1)
                     Note("Общий набор · " + string.Join(", ", routes), Theme.Amber);
 
                 var options = eligible.Select(server =>
@@ -89,6 +90,7 @@ namespace RelativeProxy
                     selection = "country/" + pool.Country;
                 ShowPins(selection);
                 servers.Changed = () => ShowPins(pinKeys[pin.SelectedIndex]);
+                Height = Controls.Cast<Control>().Sum(item => item.Height + item.Margin.Vertical);
             }
             finally { ResumeLayout(true); }
         }

@@ -13,7 +13,7 @@ sdk=${1:?"Pass the absolute path to Android 35 android.jar"}
 
 mkdir -p gen out
 aapt2 compile --dir "$root/res" -o out/compiled.zip
-aapt2 link -I "$sdk" --manifest "$root/AndroidManifest.xml" -A "$root/../shared/catalog" -o out/base.apk --java gen out/compiled.zip
+aapt2 link -I "$sdk" --manifest "$root/AndroidManifest.xml" -A "$root/../shared/catalog" -A "$root/../shared/art" -o out/base.apk --java gen out/compiled.zip
 javac --release 8 -d out gen/app/relativeproxy/R.java
 
 kotlinc/bin/kotlinc "$root"/src/*/*.kt \

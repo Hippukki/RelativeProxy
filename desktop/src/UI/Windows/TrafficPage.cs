@@ -33,7 +33,17 @@ namespace RelativeProxy
         /// <summary>
         /// Выбранный период в списке календарных интервалов.
         /// </summary>
-        int range;
+        int range = 2;
+
+        /// <summary>
+        /// Ключ профиля, определяющего начало периода.
+        /// </summary>
+        string billing;
+
+        /// <summary>
+        /// Выбранная разбивка одного и того же расхода.
+        /// </summary>
+        int breakdown;
 
         /// <summary>
         /// Направление для графика и детализации.
@@ -57,6 +67,18 @@ namespace RelativeProxy
             data = settings;
             this.running = running;
             this.saved = saved;
+            Render();
+        }
+
+        /// <summary>
+        /// Открыть период конкретного пакета без изменения лимита или активного сервера.
+        /// </summary>
+        /// <param name="id">Ключ подключения.</param>
+        public void ShowPeriod(string id)
+        {
+            range = 2;
+            direction = "proxy";
+            billing = profile = id;
             Render();
         }
 
@@ -92,21 +114,23 @@ namespace RelativeProxy
                 var days = TrafficStorage.Archive.Read(start, today);
                 var rows = days.SelectMany(day => day.Rows).ToArray();
 
-                Row(DirectionTab(rows, "proxy", "Прокси", Glyph.Server),
-                    DirectionTab(rows, "vpn", "VPN", Glyph.Shield),
-                    DirectionTab(rows, "direct", "Напрямую", Glyph.Globe));
+                Row(DirectionTab(rows, "proxy", "Прокси", Theme.Amber),
+                    DirectionTab(rows, "vpn", "VPN", Theme.Sky),
+                    DirectionTab(rows, "direct", "Напрямую", Theme.Mint));
                 var matching = rows.Where(row => row.Direction == direction).ToArray();
                 SelectProfile(matching, names);
                 var color = direction == "proxy" ? Theme.Amber : direction == "vpn" ? Theme.Sky : Theme.Mint;
-                Append(new TrafficChart(days, direction, profile, color, ScaleFactor), 152);
-                ShowTotals(profile == null ? matching : matching.Where(row => row.Profile == profile).ToArray());
+                var selected = profile == null ? matching : matching.Where(row => row.Profile == profile).ToArray();
+                var label = ProfileLabel(selected) ?? DirectionLabel(direction);
+                Append(new TrafficChart(days, direction, profile, label, color, ScaleFactor), days.Length == 1 ? 122 : 283, 15);
                 ShowBudgets(today, budgets);
+                ShowTotals(selected);
                 foreach (var source in data.Subscriptions)
                     Note(source.Name + "\n" + SubscriptionWindow.Summary(source), Theme.Soft);
                 Note("Оценка на этом устройстве. " +
                     "Строки разных разбивок описывают один и тот же объём. " +
                     "Служебные запросы учитываются при наличии данных. " +
-                    "Трафик вне туннеля не учтён. Счётчик провайдера может отличаться.", Theme.Hint);
+                    "Трафик вне туннеля не учтён. Счётчик провайдера может отличаться.", Theme.Hint, 13);
             }
             catch (Exception)
             {
@@ -120,52 +144,81 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Выбрать календарный интервал или расчётный период конкретного профиля.
+        /// Связать короткий переключатель с календарными датами и отдельными периодами пакетов.
         /// </summary>
-        /// <param name="today">Местная дата конца периода.</param>
-        /// <param name="budgets">Настроенные лимиты существующих подключений.</param>
-        /// <param name="names">Названия профилей по постоянным ключам.</param>
-        /// <returns>Дата начала интервала включительно.</returns>
+        /// <param name="today">Текущая местная дата.</param>
+        /// <param name="budgets">Доступные пакеты.</param>
+        /// <param name="names">Имена серверов.</param>
+        /// <returns>Первый день интервала.</returns>
         DateTime SelectPeriod(DateTime today, TrafficLimit[] budgets, IReadOnlyDictionary<string, string> names)
         {
-            var ranges = new List<string> { "Сегодня", "Последние 7 дней" };
-            if (budgets.Length == 0)
-                ranges.Add("Текущий месяц");
-            else
-                ranges.AddRange(budgets.Select(limit => "Расчётный период · " + names[limit.Profile]));
-            range = Math.Min(range, ranges.Count - 1);
-            var period = Choice("Период", ranges.ToArray(), range);
-            period.SelectionChangeCommitted += (sender, args) =>
+            int position = Math.Max(0, Array.FindIndex(budgets, limit => limit.Profile == billing));
+            var selected = budgets.Length == 0 ? null : budgets[position];
+            billing = selected?.Profile;
+            string period = selected == null ? "Месяц" : "Период с " + TrafficDates.Period(today, selected.Day).ToString("dd.MM");
+            Segments(new[] { "Сегодня", "7 дней", period }, range, index =>
             {
-                range = period.SelectedIndex;
-                BeginInvoke(new Action(Render));
-            };
+                range = index;
+                Render();
+            });
             if (range == 0)
                 return today;
             if (range == 1)
                 return today.AddDays(-6);
-            return TrafficDates.Period(today, budgets.Length == 0 ? 1 : budgets[range - 2].Day);
+            if (budgets.Length > 1)
+            {
+                var profileNames = budgets.Select(limit => names[limit.Profile]).ToArray();
+                var picker = Choice("Расчётный период профиля", profileNames, position);
+                picker.SelectionChangeCommitted += (sender, args) =>
+                {
+                    billing = budgets[picker.SelectedIndex].Profile;
+                    profile = null;
+                    BeginInvoke(new Action(Render));
+                };
+            }
+            return TrafficDates.Period(today, selected?.Day ?? 1);
         }
 
         /// <summary>
-        /// Показать сумму направления независимо от фильтра конкретного профиля.
+        /// Собрать общую сумму направления до фильтрации по серверу.
         /// </summary>
-        /// <param name="rows">Записи за выбранный период.</param>
-        /// <param name="key">Прямое соединение, прокси или VPN.</param>
-        /// <param name="name">Заголовок кнопки.</param>
-        /// <param name="glyph">Значок направления.</param>
-        /// <returns>Кнопка выбора со сбросом фильтра профиля.</returns>
-        AppButton DirectionTab(TrafficRow[] rows, string key, string name, Glyph glyph)
+        /// <param name="rows">Строки интервала.</param>
+        /// <param name="key">Направление в истории.</param>
+        /// <param name="name">Подпись направления.</param>
+        /// <param name="accent">Цвет графика.</param>
+        /// <returns>Интерактивная карточка направления.</returns>
+        MetricCard DirectionTab(TrafficRow[] rows, string key, string name, Color accent)
         {
             var matching = rows.Where(row => row.Direction == key).ToArray();
             long? total = matching.Length == 0 ? (long?)null : matching.Sum(row => row.Total);
-            var style = direction == key ? Surface.ChoiceOn : Surface.Secondary;
-            return Button(name + " · " + TrafficDates.Format(total), () =>
+            string label = key == "direct" ? "Обычная сеть" : ProfileLabel(matching) ?? "Все подключения";
+            return new MetricCard(ScaleFactor, name, TrafficDates.Format(total), label, accent, direction == key, () =>
             {
                 direction = key;
                 profile = null;
                 Render();
-            }, style, glyph);
+            });
+        }
+
+        /// <summary>
+        /// Назвать график без выделения отсутствующего профиля.
+        /// </summary>
+        /// <param name="key">Сетевое направление.</param>
+        /// <returns>Общее название.</returns>
+        static string DirectionLabel(string key) => key == "proxy" ? "Прокси" : key == "vpn" ? "VPN" : "Напрямую";
+
+        /// <summary>
+        /// Определить название единственного задействованного профиля без его реквизитов.
+        /// </summary>
+        /// <param name="rows">Отобранные строки истории.</param>
+        /// <returns>Название или отсутствие единственного известного сервера.</returns>
+        string ProfileLabel(TrafficRow[] rows)
+        {
+            var ids = rows.Select(row => row.Profile).Distinct().Take(2).ToArray();
+            if (ids.Length != 1)
+                return null;
+            var server = data.Connections.Find(item => item.Id == ids[0]);
+            return server == null ? null : server.Name + " · " + server.Server.Description;
         }
 
         /// <summary>
@@ -176,6 +229,8 @@ namespace RelativeProxy
         void SelectProfile(TrafficRow[] rows, IReadOnlyDictionary<string, string> names)
         {
             var keys = rows.Select(row => row.Profile).Distinct().ToList();
+            if (profile != null && !keys.Contains(profile) && names.ContainsKey(profile))
+                keys.Add(profile);
             if (!keys.Contains(profile))
                 profile = null;
             if (keys.Count <= 1)
@@ -203,11 +258,14 @@ namespace RelativeProxy
                 Note("Нет данных за выбранный период.");
                 return;
             }
-            Note("↓ Получено " + TrafficDates.Format(selected.Sum(row => row.Down)) +
-                "     ↑ Отправлено " + TrafficDates.Format(selected.Sum(row => row.Up)), Theme.Text, 15, true);
-            Details("По группам", selected, row => row.Label);
-            Details("По сервисам", selected, row => row.Service);
-            Details("По приложениям", selected, row => row.App);
+            var labels = new[] { "По группам", "По сервисам", "По приложениям" };
+            var selectors = new Func<TrafficRow, string>[] { row => row.Label, row => row.Service, row => row.App };
+            Segments(labels, breakdown, index =>
+            {
+                breakdown = index;
+                Render();
+            });
+            Details(selected, selectors[breakdown]);
         }
 
         /// <summary>
@@ -217,16 +275,15 @@ namespace RelativeProxy
         /// <param name="budgets">Настроенные лимиты существующих подключений.</param>
         void ShowBudgets(DateTime today, TrafficLimit[] budgets)
         {
-            Note("Лимиты подключений", Theme.Text, 17, true);
             var seeds = TrafficStorage.Archive.Seed(budgets, today).ToDictionary(seed => seed.Profile);
             var limits = budgets.ToDictionary(limit => limit.Profile);
             var proxies = data.Connections.Where(server => server.Server.IsProxy).ToArray();
             foreach (var proxy in proxies)
             {
                 limits.TryGetValue(proxy.Id, out var limit);
-                string description = limit == null ? "Лимит не задан" : Summary(limit, seeds[proxy.Id]);
-                Note(proxy.Name + " · " + description, Theme.Soft);
-                Row(Button(limit == null ? "Задать лимит" : "Изменить лимит", () => EditLimit(proxy, limit)));
+                string title = limit == null ? "Задать лимит" : "Лимит · " + TrafficDates.Format(limit.Bytes);
+                string description = limit == null ? "Предупреждение и остановка" : Summary(limit, seeds[proxy.Id]);
+                Entry(proxy.Name + "  ·  " + title, description, Glyph.Chart, Theme.Amber, () => EditLimit(proxy, limit));
             }
             if (proxies.Length == 0)
                 Note("Добавьте HTTP/HTTPS-профиль, чтобы настроить предупреждение или остановку.");
@@ -235,12 +292,10 @@ namespace RelativeProxy
         /// <summary>
         /// Независимо сгруппировать одни и те же строки, не прибавляя суммы к общему объёму.
         /// </summary>
-        /// <param name="name">Заголовок разбивки.</param>
         /// <param name="selected">Срез по направлению и профилю.</param>
         /// <param name="key">Правило группировки строк.</param>
-        void Details(string name, TrafficRow[] selected, Func<TrafficRow, string> key)
+        void Details(TrafficRow[] selected, Func<TrafficRow, string> key)
         {
-            Note(name, Theme.Text, 15, true);
             var known = selected.Where(row => key(row) != null).ToArray();
             if (known.Length == 0)
             {
@@ -260,9 +315,12 @@ namespace RelativeProxy
         /// <param name="current">Прежнее ограничение профиля при наличии.</param>
         void EditLimit(ConnectionRecord connection, TrafficLimit current)
         {
-            using (var form = new EditorWindow("Лимит · " + connection.Name, "Проверить и сохранить", 658))
+            using (var form = new EditorWindow("Лимит прокси", "Проверить и сохранить", 722, 538))
             {
                 var body = form.Body;
+                string detail = current == null ? "Лимит пока не задан" :
+                    Summary(current, TrafficStorage.Archive.Seed(new[] { current }, DateTime.Today).Single());
+                body.Info(connection.Name, detail, Theme.Sky, Glyph.Server);
                 var number = body.Input("Объём пакета в ГБ · 1 ГБ = 1 000 000 000 байт",
                     ((current?.Bytes ?? 10 * TrafficLimit.BytesPerGigabyte) / (decimal)TrafficLimit.BytesPerGigabyte)
                         .ToString(CultureInfo.CurrentCulture), 18);
@@ -273,8 +331,8 @@ namespace RelativeProxy
                 var groups = ConnectionActions.Affected(data, new[] { connection.Id }).Select(group => group.Name).ToArray();
                 if (groups.Length > 0)
                     body.Note("Затронуты группы · " + string.Join(", ", groups));
-                body.Note("Остановка происходит при обнаружении порога. " +
-                    "Байты в передаче и задержка измерения могут привести к небольшому превышению.", Theme.Amber);
+                body.Info("", "Остановка действует на весь профиль. Данные в пути и задержка измерения могут дать небольшой перерасход.",
+                    Theme.Amber, Glyph.Warn);
                 form.Submit = () =>
                 {
                     var next = data.Copy();

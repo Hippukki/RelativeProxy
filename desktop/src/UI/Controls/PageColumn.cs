@@ -19,6 +19,11 @@ namespace RelativeProxy
         public readonly float ScaleFactor;
 
         /// <summary>
+        /// Команда добавления записи в заголовке текущей страницы.
+        /// </summary>
+        public Action AddItem { get; protected set; }
+
+        /// <summary>
         /// Защита от повторной раскладки при изменении ширины дочерних полей.
         /// </summary>
         bool fitting;
@@ -31,6 +36,7 @@ namespace RelativeProxy
         {
             ScaleFactor = scale;
             AutoScroll = true;
+            Theme.DarkScroll(this);
             DoubleBuffered = true;
             WrapContents = false;
             FlowDirection = FlowDirection.TopDown;
@@ -82,7 +88,7 @@ namespace RelativeProxy
                 FitActions(row, buttons, width);
             if (child is CheckBox check)
                 check.Height = Math.Max(Px(32), TextRenderer.MeasureText(check.Text, check.Font,
-                    new Size(Math.Max(1, width - Px(28)), int.MaxValue),
+                    new Size(Math.Max(1, width - Px(34)), int.MaxValue),
                         TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(7));
             if (child is Label label)
                 child.Height = Math.Max(label.Font.Height + Px(5),
@@ -128,6 +134,64 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Показать заметное пояснение или результат проверки.
+        /// </summary>
+        /// <param name="title">Заголовок или пустая строка.</param>
+        /// <param name="detail">Текст без реквизитов.</param>
+        /// <param name="accent">Цвет статуса.</param>
+        /// <param name="glyph">Символ.</param>
+        /// <returns>Созданная карточка для обновления при вводе.</returns>
+        public InfoCard Info(string title, string detail, Color accent, Glyph glyph = Glyph.Info)
+        {
+            var card = Append(new InfoCard(ScaleFactor), 0, 12);
+            card.Set(title, detail, accent, glyph);
+            return card;
+        }
+
+        /// <summary>
+        /// Добавить заголовок раздела и компактную команду у его правой границы.
+        /// </summary>
+        /// <param name="title">Название раздела.</param>
+        /// <param name="action">Действие или переход в соседний раздел.</param>
+        /// <param name="size">Размер заголовка.</param>
+        /// <param name="context">Уточнение к показателям раздела для широкого окна.</param>
+        public void Section(string title, AppButton action = null, int size = 18, string context = null)
+        {
+            var bar = Append(new Panel { BackColor = Theme.Ink }, 39, 7);
+            var heading = new Label
+            {
+                Text = title, UseMnemonic = false, Font = Theme.Font(Px(size), true),
+                TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, AutoEllipsis = true
+            };
+            bar.Controls.Add(heading);
+            if (context != null)
+            {
+                var help = new Label
+                {
+                    Text = context, Font = Theme.Font(Px(13)), ForeColor = Theme.Soft,
+                    TextAlign = ContentAlignment.MiddleLeft, AutoSize = true, UseMnemonic = false
+                };
+                heading.Controls.Add(help);
+                int start = TextRenderer.MeasureText(title, heading.Font).Width + Px(11);
+                void Align()
+                {
+                    help.Location = new Point(start, (heading.Height - help.Height) / 2);
+                    help.Visible = heading.Width > start + help.PreferredWidth + Px(6);
+                }
+                heading.Resize += (sender, args) => Align();
+                Align();
+            }
+            if (action == null)
+                return;
+
+            int width = TextRenderer.MeasureText(action.Text, action.Font).Width + Px(47);
+            action.Dock = DockStyle.Right;
+            bar.Controls.Add(action);
+            bar.Resize += (sender, args) => action.Width = Math.Min(width, Math.Max(Px(86), bar.Width / 2));
+            action.Width = Math.Min(width, Math.Max(Px(86), bar.Width / 2));
+        }
+
+        /// <summary>
         /// Создать кнопку действия для отдельной строки или панели команд.
         /// </summary>
         /// <param name="text">Отображаемый текст.</param>
@@ -135,9 +199,10 @@ namespace RelativeProxy
         /// <param name="style">Оформление кнопки.</param>
         /// <param name="glyph">Значок действия.</param>
         /// <returns>Подготовленная кнопка действия.</returns>
-        public AppButton Button(string text, Action action, Surface style = Surface.Secondary, Glyph glyph = Glyph.None)
+        /// <param name="size">Размер подписи при масштабе 100%.</param>
+        public AppButton Button(string text, Action action, Surface style = Surface.Secondary, Glyph glyph = Glyph.None, int size = 13)
         {
-            var button = new AppButton(ScaleFactor, text, style, glyph) { AccessibleName = text };
+            var button = new AppButton(ScaleFactor, text, style, glyph, size) { AccessibleName = text };
             button.Click += (sender, args) =>
             {
                 try { action(); }
@@ -154,7 +219,56 @@ namespace RelativeProxy
         public TableLayoutPanel Row(params Control[] controls)
         {
             var row = new TableLayoutPanel { BackColor = Theme.Ink, Tag = controls };
-            return Append(row, 43);
+            return Append(row, 43, controls[0] is MetricCard ? 15 : 9);
+        }
+
+        /// <summary>
+        /// Добавить карточку с описанием и безопасным вызовом команды.
+        /// </summary>
+        /// <param name="title">Название действия.</param>
+        /// <param name="detail">Подпись.</param>
+        /// <param name="glyph">Пиктограмма.</param>
+        /// <param name="accent">Цвет категории.</param>
+        /// <param name="click">Команда.</param>
+        /// <returns>Кнопка для фокуса и доступности.</returns>
+        public EntryCard Entry(string title, string detail, Glyph glyph, Color accent, Action click)
+        {
+            var card = new EntryCard(ScaleFactor, title, detail, glyph, accent, () =>
+            {
+                try { click(); }
+                catch (Exception ex) { Prompt.Tell(FindForm(), title, Session.SafeMessage(ex), Notice.Caution); }
+            });
+            return Append(card, 72, 12);
+        }
+
+        /// <summary>
+        /// Добавить компактный выбор из нескольких взаимоисключающих вариантов.
+        /// </summary>
+        /// <param name="labels">Названия вариантов.</param>
+        /// <param name="selected">Выбранный вариант.</param>
+        /// <param name="choose">Команда изменения выбора.</param>
+        /// <returns>Строка переключателей.</returns>
+        public TableLayoutPanel Segments(string[] labels, int selected, Action<int> choose)
+        {
+            var bar = new TableLayoutPanel
+            {
+                ColumnCount = labels.Length, RowCount = 1, BackColor = Theme.Sidebar, Padding = new Padding(Px(4))
+            };
+            for (int index = 0; index < labels.Length; index++)
+            {
+                int choice = index;
+                var button = Button(labels[index], () => choose(choice),
+                    index == selected ? Surface.ChoiceOn : Surface.Choice);
+                button.Dock = DockStyle.Fill;
+                button.TabIndex = index;
+                button.Margin = Padding.Empty;
+                button.BackColor = bar.BackColor;
+                if (index == selected)
+                    button.AccessibleDescription = "Выбрано";
+                bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / labels.Length));
+                bar.Controls.Add(button, index, 0);
+            }
+            return Append(bar, 46, 14);
         }
 
         /// <summary>
@@ -165,9 +279,11 @@ namespace RelativeProxy
         /// <param name="width">Доступное место в пикселях.</param>
         void FitActions(TableLayoutPanel row, Control[] buttons, int width)
         {
-            var stacked = buttons.Length > 1 && width < Px(139 * buttons.Length);
-            int columns = stacked ? 1 : buttons.Length;
-            int lines = stacked ? buttons.Length : 1;
+            bool metrics = buttons[0] is MetricCard;
+            int minWidth = metrics ? 115 : 137;
+            bool stacked = buttons.Length > 1 && width < Px(minWidth * buttons.Length);
+            int columns = stacked ? buttons.Length == 4 && width >= Px(280) ? 2 : 1 : buttons.Length;
+            int lines = buttons.Length / columns;
             if (row.ColumnCount == columns && row.RowCount == lines)
                 return;
             row.SuspendLayout();
@@ -178,7 +294,7 @@ namespace RelativeProxy
                 row.RowStyles.Clear();
                 row.ColumnCount = columns;
                 row.RowCount = lines;
-                row.Height = Px(lines * 43 + (lines - 1) * 6);
+                row.Height = Px(lines * (metrics ? 108 : 43) + (lines - 1) * 6);
                 for (int column = 0; column < columns; column++)
                     row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
                 for (int line = 0; line < lines; line++)
@@ -188,8 +304,10 @@ namespace RelativeProxy
                     var button = buttons[index];
                     button.TabIndex = index;
                     button.Dock = DockStyle.Fill;
-                    button.Margin = stacked ? new Padding(0, Px(3), 0, Px(3)) :
-                        new Padding(index == 0 ? 0 : Px(4), 0, index == buttons.Length - 1 ? 0 : Px(4), 0);
+                    int vertical = stacked ? Px(3) : 0;
+                    int horizontal = Px(metrics ? 6 : 4);
+                    button.Margin = new Padding(index % columns == 0 ? 0 : horizontal, vertical,
+                        index % columns == columns - 1 ? 0 : horizontal, vertical);
                     row.Controls.Add(button, index % columns, index / columns);
                 }
             }
@@ -206,16 +324,40 @@ namespace RelativeProxy
         /// <returns>Доступное для чтения и редактирования поле.</returns>
         public TextBox Input(string title, string text = "", int limit = 128, bool secret = false)
         {
-            Note(title, Theme.Text, 14, true);
+            Note(title, Theme.Soft, 13, true);
             var input = new TextBox
             {
-                Text = text, AccessibleName = title, MaxLength = limit, Font = Theme.Font(Px(16)),
+                Text = text, AccessibleName = title, MaxLength = limit, Font = Theme.Font(Px(15)),
                 BackColor = Theme.Box, ForeColor = Theme.Text, BorderStyle = BorderStyle.None,
                 UseSystemPasswordChar = secret, Dock = DockStyle.Fill
             };
-            var wrapper = Append(new Panel { BackColor = Theme.Box, Padding = new Padding(Px(12), Px(10), Px(12), 0) }, 44);
-            wrapper.Controls.Add(input);
-            wrapper.Click += (sender, args) => input.Focus();
+            Append(new InputPanel(input, ScaleFactor), 44, 13);
+            return input;
+        }
+
+        /// <summary>
+        /// Добавить компактный поиск с необязательным фильтром справа.
+        /// </summary>
+        /// <param name="title">Подсказка и доступное имя.</param>
+        /// <param name="filter">Кнопка переключения фильтра.</param>
+        /// <returns>Поле для применения поискового запроса.</returns>
+        public TextBox Search(string title, AppButton filter = null)
+        {
+            var input = new TextBox { AccessibleName = title, Font = Theme.Font(Px(14)), MaxLength = 128 };
+            var box = new InputPanel(input, ScaleFactor, title) { Dock = DockStyle.Fill };
+            var row = Append(new Panel { BackColor = Theme.Ink }, 43, 13);
+            row.Controls.Add(box);
+            if (filter != null)
+            {
+                filter.Dock = DockStyle.Right;
+                filter.Width = Px(148);
+                row.Controls.Add(filter);
+                row.Resize += (sender, args) =>
+                {
+                    filter.IconOnly = row.Width < Px(540);
+                    filter.Width = Px(filter.IconOnly ? 48 : 148);
+                };
+            }
             return input;
         }
 
@@ -227,11 +369,7 @@ namespace RelativeProxy
         /// <returns>Встроенный флажок.</returns>
         public CheckBox Check(string text, bool initial)
         {
-            return Append(new CheckBox
-            {
-                Text = text, AccessibleName = text, Checked = initial, ForeColor = Theme.Text,
-                BackColor = Theme.Ink, UseMnemonic = false, AutoEllipsis = true
-            }, 32);
+            return Append(new TickBox(ScaleFactor, text, initial), 32);
         }
 
         /// <summary>
@@ -243,26 +381,8 @@ namespace RelativeProxy
         /// <returns>Раскрывающийся список.</returns>
         public ComboBox Choice(string title, string[] items, int selected = 0)
         {
-            Note(title, Theme.Text, 14, true);
-            var combo = new ComboBox
-            {
-                AccessibleName = title, DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat,
-                Font = Theme.Font(Px(16)), BackColor = Theme.Box, ForeColor = Theme.Text, MaxDropDownItems = 12,
-                DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Px(32)
-            };
-            combo.DrawItem += (sender, args) =>
-            {
-                bool selectedRow = (args.State & DrawItemState.Selected) != 0;
-                using (var fill = new SolidBrush(selectedRow ? Theme.Raised : Theme.Box))
-                    args.Graphics.FillRectangle(fill, args.Bounds);
-                if (args.Index < 0 || args.Index >= combo.Items.Count)
-                    return;
-                var area = args.Bounds;
-                area.Inflate(-Px(7), 0);
-                Theme.Write(args.Graphics, combo.Items[args.Index].ToString(), area,
-                    selectedRow ? Theme.Mint : Theme.Text, Px(15));
-                args.DrawFocusRectangle();
-            };
+            Note(title, Theme.Soft, 13, true);
+            var combo = new ChoiceBox(ScaleFactor) { AccessibleName = title };
             combo.DropDown += (sender, args) =>
             {
                 int maximum = Screen.FromControl(combo).WorkingArea.Width - Px(32);

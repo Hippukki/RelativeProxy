@@ -53,11 +53,13 @@ namespace RelativeProxy
             Require(navigation.All(button => button.Right < divider && button.Top > 0) && navigation.Last().Bottom + Px(14) < logs.Top,
                 "Navigation overlaps secondary actions at " + label + ", divider=" + divider +
                 ", menu=" + string.Join(" / ", navigation.Select(button => button.Bounds.ToString())) + ", logs=" + logs.Bounds);
-            Require(verify.Left > contentLeft && verify.Right <= WindowButtonLeft, "The title action overlaps window controls");
+            Require(headEnd > contentLeft && (!verify.Visible || verify.Right <= WindowButtonLeft) &&
+                (!create.Visible || create.Right <= WindowButtonLeft && (!verify.Visible || verify.Right < create.Left)),
+                "The title actions must be outside of the caption and window controls");
             Require(!tray.Visible, "No tray registration during the test");
             if (page == overview)
-                Require(connect.Visible && banner.Bottom < connect.Top && connect.Bottom < overview.Top,
-                    "The primary action must stay visible above the list");
+                Require(connect.Visible && connect.Parent == banner && banner.ClientRectangle.Contains(connect.Bounds) &&
+                    connect.Top > Px(90) && banner.Bottom < overview.Top, "The action must fit inside the fixed session card");
             using (var bitmap = new Bitmap(Width, Height))
             {
                 DrawToBitmap(bitmap, ClientRectangle);
@@ -122,6 +124,8 @@ namespace RelativeProxy
             UpdateSession("ONLINE", "Выбранные подключения проверены.");
             RefreshButtons();
             CaptureFrame(folder, "online");
+            if (scale == 1f && folder != null)
+                CheckInteractions(folder);
             Require(Selected("Видео").Contains("Франкфурт") && Selected("Работа").Contains("Рабочий"),
                 "Each group needs its own exit");
             UpdateSession("ROUTE", "video|fi|Основной сервер недоступен");
@@ -155,6 +159,43 @@ namespace RelativeProxy
             settings = runningSettings.Copy();
             pendingSettings = false;
             RefreshButtons();
+        }
+
+        /// <summary>
+        /// Проверить переход от одного пакета к его графику и открыть меню без изменения профиля.
+        /// </summary>
+        /// <param name="folder">Каталог иллюстраций.</param>
+        void CheckInteractions(string folder)
+        {
+            var cards = overview.Controls.OfType<OverviewCard>().ToArray();
+            DialogScenes.Modal(this, folder, "details", cards.First().PerformClick);
+            overview.Controls.OfType<BudgetCard>().Single().PerformClick();
+            Require(page is TrafficPage && page.Controls.OfType<TrafficChart>().Single().AccessibleName.Contains("Рабочий"),
+                "Opening the budget selects its own profile");
+            CaptureFrame(folder, "traffic");
+            var limit = page.Controls.OfType<EntryCard>().First();
+            DialogScenes.Modal(this, folder, "limit-editor", limit.PerformClick);
+            Navigate(DesktopPage.Connections);
+            DialogScenes.Modal(this, folder, "add", create.PerformClick);
+            CaptureFrame(folder, "connections");
+            var list = page.Controls.OfType<ConnectionList>().Single();
+            DialogScenes.Menu(list, folder, "connection-menu");
+            var actions = page.Controls.OfType<TableLayoutPanel>().SelectMany(row => row.Controls.OfType<AppButton>()).ToArray();
+            DialogScenes.Modal(this, folder, "select", actions.Single(button => button.Text == "Выбрать").PerformClick);
+            Navigate(DesktopPage.Routes);
+            CaptureFrame(folder, "routes");
+            DialogScenes.Modal(this, folder, "catalog", page.Controls.OfType<Panel>()
+                .SelectMany(row => row.Controls.OfType<AppButton>()).Single(button => button.Text == "Каталог").PerformClick);
+            var rule = page.Controls.OfType<OverviewCard>().First(card => card.ContextMenuStrip != null);
+            DialogScenes.Menu(rule, folder, "group-menu");
+            UpdateSession("ROUTE", "video|fi|Новый выход");
+            Require(rule.AccessibleDescription.Contains("Хельсинки"), "Open route list must show a change of exit");
+            UpdateSession("ROUTE", "video|de|Выход восстановлен");
+            Require(rule.AccessibleDescription.Contains("Франкфурт"), "Route list must follow recovery");
+            Navigate(DesktopPage.Home);
+            FillProfiles();
+            DialogScenes.Menu(tray.ContextMenuStrip, folder, "tray");
+            Require(session != null && !pendingSettings, "Opening details or cancelling an editor cannot change the active session");
         }
 
         /// <summary>
@@ -230,7 +271,9 @@ namespace RelativeProxy
             Require(warning.Alerts.Count == 1, "The warning must appear only once");
             archive.Add(warning);
             RefreshOverview(true);
-            var budget = overview.Controls.OfType<OverviewCard>().First();
+            var budget = overview.Controls.OfType<BudgetCard>().Single();
+            Require(overview.Controls.OfType<OverviewCard>().All(row => row.Bottom <= budget.Top),
+                "Daily group totals must appear above the period meter");
             Require(budget.AccessibleDescription.Contains("80%"), "Warning visible on the overview");
             CaptureFrame(folder, "warning");
 

@@ -53,7 +53,7 @@ namespace RelativeProxy
                 Id = "bank", Name = "Банк", Target = "direct", AlwaysDirect = true,
                 Items = { new RouteMember("windows", "bank.exe") }
             });
-            data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = 1 });
+            data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = DateTime.Today.AddDays(-20).Day });
             data.Validate();
             return data;
         }
@@ -183,6 +183,31 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Добавить 2,16 ГБ прошлых дней к 240 МБ за сегодня, сохранив пороги проверяемого пакета.
+        /// </summary>
+        static void SeedHistory()
+        {
+            int[] volumes = { 80, 144, 52, 94, 89, 205, 76, 182, 146, 40, 82, 61, 190, 149, 56, 122, 85, 200, 107 };
+            for (int index = 0; index < volumes.Length; index++)
+            {
+                var day = DateTime.Today.AddDays(index - volumes.Length);
+                long total = volumes[index] * 1000000L;
+                TrafficStorage.Archive.Add(new TrafficDay
+                {
+                    Day = TrafficDates.Key(day),
+                    Rows =
+                    {
+                        new TrafficRow
+                        {
+                            Direction = "proxy", Profile = "paid", Group = "work", Label = "Работа",
+                            Down = total * 9 / 10, Up = total / 10, Service = "ChatGPT", App = "chrome.exe"
+                        }
+                    }
+                });
+            }
+        }
+
+        /// <summary>
         /// Отрисовать окна без запуска реального туннеля, записи профилей и регистрации расширения.
         /// </summary>
         /// <param name="args">Необязательный каталог для снимков с вымышленными данными.</param>
@@ -224,7 +249,7 @@ namespace RelativeProxy
                 Rows =
                 {
                     new TrafficRow { Direction = "proxy", Profile = "paid", Group = "work", Label = "Работа",
-                        Down = 2100000000, Up = 300000000, App = "chrome.exe" },
+                        Down = 210000000, Up = 30000000, App = "chrome.exe" },
                     new TrafficRow { Direction = "vpn", Profile = "de", Group = "video", Label = "Видео",
                         Down = 8500000000, Up = 200000000, App = "chrome.exe", Service = "YouTube" },
                     new TrafficRow { Direction = "direct", Profile = ExitRoute.Direct, Group = "bank", Label = "Банк",
@@ -237,10 +262,18 @@ namespace RelativeProxy
                 foreach (float factor in new[] { 1f, 1.25f, 1.5f, 2f })
                 {
                     TrafficStorage.Reset(initial);
-                    UserSettings.Sample = Example();
+                    SeedHistory();
+                    var settings = Example();
+                    var source = new SubscriptionRecord { Name = "Моя подписка", Url = "https://provider.example/source" };
+                    settings.Subscriptions.Add(source);
+                    foreach (var profile in settings.Connections.Where(item => !item.Server.IsProxy))
+                        profile.Source = source.Id;
+                    UserSettings.Sample = settings;
                     using (var form = new MainWindow(false, wake, log, factor))
                         form.CheckPages(folder);
                 }
+                if (folder != null)
+                    DialogScenes.Capture(folder, Example(), log);
                 TrafficStorage.Reset(new TrafficDay { Day = TrafficDates.Key(DateTime.Today) });
                 UserSettings.Sample = new ClientSettings();
                 using (var form = new MainWindow(false, wake, log, 1f))

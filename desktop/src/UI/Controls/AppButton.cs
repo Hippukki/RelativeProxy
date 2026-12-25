@@ -11,17 +11,37 @@ namespace RelativeProxy
     /// <summary>
     /// Кнопка с масштабируемым значком и индикацией состояния.
     /// </summary>
-    internal sealed class AppButton : Button
+    internal class AppButton : Button
     {
         /// <summary>
         /// Масштаб интерфейса.
         /// </summary>
-        readonly float scale;
+        protected readonly float scale;
 
         /// <summary>
-        /// Признак наведения указателя.
+        /// Подсветка при перемещении указателя.
         /// </summary>
-        bool hover;
+        readonly Transition highlight;
+
+        /// <summary>
+        /// Рисование подложки в том же масштабе, что у родительской карточки.
+        /// </summary>
+        public Action<Graphics, Rectangle> Backdrop { get; set; }
+
+        /// <summary>
+        /// Краткое состояние под названием команды, если его позволяет показать высота.
+        /// </summary>
+        public string Caption { get; set; }
+
+        /// <summary>
+        /// В узкой навигации сохранять доступное имя и показывать только значок.
+        /// </summary>
+        public bool IconOnly { get; set; }
+
+        /// <summary>
+        /// Интенсивность фона с учётом нажатия и доступности.
+        /// </summary>
+        protected float Highlight => !Enabled ? 0f : pressed ? 1f : highlight.Value * .65f;
 
         /// <summary>
         /// Признак нажатия кнопки.
@@ -82,6 +102,7 @@ namespace RelativeProxy
         public AppButton(float uiScale, string text, Surface surface, Glyph glyph, int size = 14, bool bold = true)
         {
             scale = uiScale;
+            highlight = new Transition(this);
             Text = text;
             style = surface;
             icon = glyph;
@@ -105,7 +126,7 @@ namespace RelativeProxy
         /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseEnter(EventArgs eventArgs)
         {
-            hover = true;
+            highlight.Move(true);
             Invalidate();
             base.OnMouseEnter(eventArgs);
         }
@@ -116,7 +137,8 @@ namespace RelativeProxy
         /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseLeave(EventArgs eventArgs)
         {
-            hover = pressed = false;
+            highlight.Move(false);
+            pressed = false;
             Invalidate();
             base.OnMouseLeave(eventArgs);
         }
@@ -127,7 +149,7 @@ namespace RelativeProxy
         /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
         protected override void OnMouseDown(MouseEventArgs eventArgs)
         {
-            pressed = true;
+            pressed = eventArgs.Button == MouseButtons.Left;
             Invalidate();
             base.OnMouseDown(eventArgs);
         }
@@ -170,7 +192,10 @@ namespace RelativeProxy
         protected override void OnPaint(PaintEventArgs eventArgs)
         {
             var graphics = eventArgs.Graphics;
-            graphics.Clear(BackColor);
+            if (Backdrop != null)
+                Backdrop(graphics, Bounds);
+            else
+                graphics.Clear(BackColor);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             ResolveColors(out var fill, out var stroke, out var foreground);
             PaintFrame(graphics, fill, stroke, foreground);
@@ -202,16 +227,24 @@ namespace RelativeProxy
                     fill = Theme.Rose;
                     fg = Theme.Ink;
                     break;
+                case Surface.Connected:
+                    fill = Theme.Rgb(21, 60, 67);
+                    stroke = Theme.Rgb(66, 113, 111);
+                    fg = Theme.Rgb(172, 255, 235);
+                    break;
+                case Surface.Link:
+                    fg = Theme.Mint;
+                    break;
                 case Surface.Secondary:
-                    fill = Theme.Box;
+                    fill = Theme.Rgb(21, 34, 52);
                     fg = Theme.Text;
-                    stroke = Theme.Stroke;
+                    stroke = Theme.Outline;
                     break;
                 case Surface.Choice:
                     fg = Theme.Hint;
                     break;
                 case Surface.ChoiceOn:
-                    fill = Theme.Rgb(26, 67, 68);
+                    fill = Theme.Selection;
                     fg = Theme.Mint;
                     break;
             }
@@ -224,12 +257,13 @@ namespace RelativeProxy
                         fill = Theme.Box;
                 }
             }
-            else if (hover || pressed)
+            else if (Highlight > 0)
             {
-                fill = style == Surface.Close ? Theme.Rgb(170, 58, 77) : Theme.Mix(
-                    fill, pressed ? Theme.Hint : Color.White, pressed ? .20f : .08f);
-                if (style == Surface.Bare || style == Surface.Close)
-                    fg = Theme.Text;
+                var shade = style == Surface.Close ? Theme.Rgb(200, 61, 80) : Color.White;
+                float strength = style == Surface.Close ? 1f : pressed ? .17f : .095f;
+                fill = Theme.Mix(fill, shade, Highlight * strength);
+                if (style == Surface.Bare || style == Surface.Link || style == Surface.Close)
+                    fg = Theme.Mix(fg, Theme.Text, Highlight);
             }
         }
 
@@ -258,14 +292,14 @@ namespace RelativeProxy
         /// <param name="fg">Цвет текста и значка.</param>
         void PaintContent(Graphics graphics, Color fg)
         {
-            int labelWidth = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(
+            int labelWidth = IconOnly || string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(
                 graphics, Text, Font, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
-            bool choice = style == Surface.ChoiceOn || style == Surface.Choice;
             int iconUnits = Font.Size / scale < 14 ? 17 : 19;
-            int iconSize = icon == Glyph.None ? 0 : (int)Math.Round((choice ? 15 : iconUnits) * scale);
-            int gap = labelWidth > 0 && iconSize > 0 ? (int)(7 * scale) : 0;
-            bool aligned = TextAlign == ContentAlignment.MiddleLeft;
-            int pad = (int)Math.Round((aligned ? 12 : 6) * scale);
+            int iconSize = icon == Glyph.None ? 0 : (int)Math.Round((TextAlign == ContentAlignment.MiddleLeft ? 19 : iconUnits) * scale);
+            int gap = labelWidth > 0 && iconSize > 0
+                ? (int)((TextAlign == ContentAlignment.MiddleLeft ? 12 : 7) * scale) : 0;
+            bool aligned = !IconOnly && TextAlign == ContentAlignment.MiddleLeft;
+            int pad = (int)Math.Round((aligned ? Width < scale * 180 ? 9 : 14 : 6) * scale);
             int room = Width - iconSize - gap - 2 * pad;
             float size = labelWidth > room && room > 0
                 ? Theme.FittedSize(graphics, Text, room, Font.Size, 11 * scale, Font.Bold)
@@ -278,10 +312,18 @@ namespace RelativeProxy
             {
                 int start = left + iconSize + gap;
                 var area = new Rectangle(start, 0, Math.Max(1, Width - start - pad), Height);
+                if (!string.IsNullOrEmpty(Caption) && Height >= scale * 44)
+                {
+                    int middle = Height / 2;
+                    var caption = new Rectangle(start, middle, area.Width, (int)(19 * scale));
+                    Theme.Write(graphics, Caption, caption, Theme.Soft, 12 * scale);
+                    area.Height = caption.Height;
+                    area.Y = middle - area.Height;
+                }
                 if (size == Font.Size)
-                    TextRenderer.DrawText(graphics, Text, Font, area, fg, Theme.Row);
+                    Theme.Write(graphics, Text, area, fg, Font.Size, Font.Bold || style == Surface.ChoiceOn);
                 else
-                    Theme.Write(graphics, Text, area, fg, size, Font.Bold, Theme.Row | TextFormatFlags.HorizontalCenter);
+                    Theme.Write(graphics, Text, area, fg, size, Font.Bold, aligned ? Theme.Row : Theme.Row | TextFormatFlags.HorizontalCenter);
             }
         }
     }

@@ -18,36 +18,6 @@ namespace RelativeProxy
         readonly string heading;
 
         /// <summary>
-        /// Пояснение пользователю.
-        /// </summary>
-        readonly string body;
-
-        /// <summary>
-        /// Цвет индикатора.
-        /// </summary>
-        readonly Color accent;
-
-        /// <summary>
-        /// Значок типа уведомления.
-        /// </summary>
-        readonly Glyph glyph;
-
-        /// <summary>
-        /// Кнопка основного действия.
-        /// </summary>
-        readonly AppButton primary;
-
-        /// <summary>
-        /// Кнопка отмены.
-        /// </summary>
-        readonly AppButton secondary;
-
-        /// <summary>
-        /// Высота текста в единицах макета.
-        /// </summary>
-        readonly int bodyHeight;
-
-        /// <summary>
         /// Высота области перетаскивания.
         /// </summary>
         protected override int DragHeight
@@ -69,31 +39,35 @@ namespace RelativeProxy
             : base(480, 360, Theme.Scale(620, 584))
         {
             heading = title;
-            body = text;
             Text = title + " · " + Program.Title;
             AccessibleName = title;
             AccessibleDescription = text;
             bool confirm = action != null;
-            accent = type == Notice.Caution ? Theme.Amber : type == Notice.Error ? Theme.Rose : type == Notice.Success ? Theme.Mint : Theme.Sky;
-            glyph = type == Notice.Information ? Glyph.Info : type == Notice.Success ? Glyph.Done : Glyph.Warn;
-            using (var face = Theme.Font(15 * scale))
-                bodyHeight = Math.Max(36, (int)Math.Ceiling(TextRenderer.MeasureText(text, face, new Size(Px(420), 10000),
-                    Theme.Base | TextFormatFlags.WordBreak).Height / scale) + 6);
-            int buttons = 124 + bodyHeight;
-            ClientSize = new Size(Px(480), Px(buttons + 68));
-            var close = ButtonAt("", 426, 14, 36, 36, () => DialogResult = DialogResult.Cancel, Surface.Close, Glyph.Close);
+            var accent = type == Notice.Caution ? Theme.Amber : type == Notice.Error ? Theme.Rose :
+                type == Notice.Success ? Theme.Mint : Theme.Sky;
+            var glyph = type == Notice.Information ? Glyph.Info : type == Notice.Success ? Glyph.Done : Glyph.Warn;
+            var body = Place(new PageColumn(scale), 23, 81, 452, 365);
+            var notice = body.Info("", text, accent, glyph);
+            notice.Margin = Padding.Empty;
+            body.Height = Math.Min(Px(365), Math.Max(Px(56), notice.Height + Px(2)));
+            int buttons = (int)Math.Ceiling(body.Bottom / scale) + 35;
+            ClientSize = new Size(Px(480), Px(buttons + 60));
+            var close = ButtonAt("", 422, 14, 36, 36, () => DialogResult = DialogResult.Cancel, Surface.Close, Glyph.Close);
             close.AccessibleName = "Закрыть";
             close.TabStop = false;
+            AppButton secondary = null;
+            string label = action ?? "Понятно";
+            int width = Math.Max(117, Math.Min(288, 41 + label.Length * 9));
+            int left = 456 - width;
             if (confirm)
             {
-                secondary = ButtonAt("Отмена", 26, buttons, 154, 44, () => DialogResult = DialogResult.Cancel, Surface.Secondary);
+                secondary = ButtonAt("Отмена", left - 118, buttons, 106, 42, () => DialogResult = DialogResult.Cancel, Surface.Secondary);
                 CancelButton = secondary;
             }
             else
                 CancelButton = close;
-            var surface = !confirm ? Surface.Main : type == Notice.Error ? Surface.Danger : type == Notice.Caution ? Surface.Caution : Surface.Main;
-            primary = ButtonAt(action ?? "Понятно", confirm ? 194 : 290, buttons, confirm ? 260 : 164,
-                44, () => DialogResult = DialogResult.OK, surface);
+            var surface = confirm && type == Notice.Error ? Surface.Danger : Surface.Main;
+            var primary = ButtonAt(label, left, buttons, width, 42, () => DialogResult = DialogResult.OK, surface);
             primary.DialogResult = DialogResult.OK;
             ActiveControl = secondary ?? primary;
             AcceptButton = secondary ?? primary;
@@ -106,12 +80,11 @@ namespace RelativeProxy
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            var g = e.Graphics;
-            Theme.Circle(g, Px(44), Px(37), Px(19), Theme.Mix(Theme.Ink, accent, .13f));
-            Theme.Symbol(g, glyph, Px(44), Px(37), Px(23), accent);
-            Theme.Write(g, Program.Title, Area(75, 21, 294, 32), Theme.Soft, 14 * scale, true);
-            Theme.Write(g, heading, Area(25, 65, 429, 32), Theme.Text, Theme.FittedSize(g, heading, Px(429), 21 * scale, 17 * scale), true);
-            Theme.Write(g, body, Area(26, 104, 428, bodyHeight), Theme.Soft, 15 * scale, false, Theme.Wrap);
+            var canvas = e.Graphics;
+            Theme.Line(canvas, Theme.Stroke, 0, Px(63), Width, Px(63), scale);
+            Theme.Line(canvas, Theme.Stroke, 0, Height - Px(76), Width, Height - Px(76), scale);
+            Theme.Write(canvas, heading, Area(24, 11, 386, 42), Theme.Text,
+                Theme.FittedSize(canvas, heading, Px(386), 20 * scale, 16 * scale), true);
         }
 
         /// <summary>

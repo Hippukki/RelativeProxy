@@ -65,12 +65,17 @@ namespace RelativeProxy
         /// <summary>
         /// Фильтр избранных подключений.
         /// </summary>
-        readonly CheckBox favorites;
+        readonly AppButton favorites;
+
+        /// <summary>
+        /// Режим отображения только избранных.
+        /// </summary>
+        bool favoritesOnly;
 
         /// <summary>
         /// Список серверов, не создающий отдельное окно для каждой строки.
         /// </summary>
-        readonly ListBox list;
+        readonly ConnectionList list;
 
         /// <summary>
         /// Полная подпись выделенного элемента с источником и состоянием.
@@ -85,7 +90,12 @@ namespace RelativeProxy
         /// <summary>
         /// Дополнительные действия над найденными подключениями.
         /// </summary>
-        readonly TableLayoutPanel managementActions;
+        readonly ToolStripMenuItem delete;
+
+        /// <summary>
+        /// Команда добавления или удаления отметки избранного.
+        /// </summary>
+        readonly ToolStripMenuItem star;
 
         /// <summary>
         /// Снимок на момент последней загрузки.
@@ -108,37 +118,33 @@ namespace RelativeProxy
             this.login = login;
             this.live = live;
             SuspendLayout();
-            Row(Button("Добавить", Add, Surface.Main, Glyph.Plus), Button("Подписки", Sources, Surface.Secondary, Glyph.Server),
-                Button("Перенос по QR", Pair, Surface.Secondary, Glyph.Signal));
+            AddItem = Add;
             if (live != null)
-                Note("Сейчас действуют прежние назначения. " +
-                    "Изменения применятся при следующем подключении. Задержка измеряется внутри туннеля.", Theme.Amber);
-            search = Input("Поиск по названию, стране или подписке");
-            favorites = Check("Только избранные", false);
-            list = Append(new ListBox
-            {
-                IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, ItemHeight = Px(62),
-                AccessibleName = "Все подключения", BackColor = Theme.Box, ForeColor = Theme.Text,
-                BorderStyle = BorderStyle.None
-            }, 250);
-            list.DrawItem += Draw;
-            list.DoubleClick += (sender, args) => Edit();
-            list.KeyDown += (sender, args) =>
-            {
-                if (args.KeyCode == Keys.Enter)
-                {
-                    Edit();
-                    args.SuppressKeyPress = true;
-                }
-            };
-            detail = Note("Нет подключений.");
+                Note("Изменения вступят в силу после переподключения. Измерения выполняются в туннеле.", Theme.Amber, 13);
+            favorites = Button("Избранное", ToggleFavorites, Surface.Bare, Glyph.Star);
+            search = Search("Поиск по названию, стране или подписке", favorites);
+            list = Append(new ConnectionList(scale, Source, record => Status(record, false), Favorite, Edit), 250);
+            list.Resize += (sender, args) => list.Invalidate();
+
+            var menu = new ActionMenu(list, scale);
+            menu.Command("Выбрать", SelectCurrent);
+            menu.Command("Проверить задержку", () => Measure(false));
+            menu.Command("Сведения", Edit);
+            star = menu.Command("В избранное", Favorite);
+            menu.Items.Add(new ToolStripSeparator());
+            delete = menu.Command("Удалить", Remove, true);
+            menu.Opening += (sender, args) => args.Cancel = list.SelectedIndex < 0;
+            list.ContextMenuStrip = menu;
+            detail = Note("Нет подключений.", Theme.Soft, 13);
+            var more = new AppButton(scale, "Ещё", Surface.Bare, Glyph.More, 13) { AccessibleName = "Другие действия" };
+            more.Click += (sender, args) => menu.OpenBelow(more);
             selectionActions = Row(Button("Выбрать", SelectCurrent, Surface.Main, Glyph.Done),
                 Button("Проверить", () => Measure(false), Surface.Secondary, Glyph.Pulse),
-                Button("Избранное", Favorite, Surface.Secondary, Glyph.Pin));
-            managementActions = Row(Button("Сведения", Edit), Button("Сравнить задержку", () => Measure(true)),
-                Button("Удалить", Remove, Surface.Bare, Glyph.Remove));
+                Button("Сведения", Edit, Surface.Secondary, Glyph.Info), more);
+            Row(Button("Подписки", Sources, Surface.Link, Glyph.Layers),
+                Button("Сравнить задержку", () => Measure(true), Surface.Link, Glyph.Signal),
+                Button("Перенос по QR", Pair, Surface.Link, Glyph.Qr));
             search.TextChanged += (sender, args) => Filter();
-            favorites.CheckedChanged += (sender, args) => Filter();
             list.SelectedIndexChanged += (sender, args) => Describe();
             Reload();
             ResumeLayout(true);
@@ -163,14 +169,15 @@ namespace RelativeProxy
         {
             string previous = (list.SelectedItem as ConnectionRecord)?.Id ?? data.ActiveId;
             string query = search.Text.Trim();
+            list.Active = data.ActiveId;
             list.BeginUpdate();
             try
             {
                 list.Items.Clear();
-                foreach (var connection in data.Connections.Where(record => !favorites.Checked || record.Favorite)
-                    .OrderByDescending(connection => connection.Favorite)
-                    .ThenBy(connection => connection.Source != null)
+                foreach (var connection in data.Connections.Where(record => !favoritesOnly || record.Favorite)
+                    .OrderBy(connection => connection.Source != null)
                     .ThenBy(connection => connection.Source)
+                    .ThenByDescending(connection => connection.Favorite)
                     .ThenBy(connection => checks.TryGetValue(connection.Id, out var reading) && reading.Available
                         ? reading.Milliseconds : int.MaxValue))
                 {
@@ -225,31 +232,14 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Нарисовать двухстрочную карточку в пределах выделенной части списка.
+        /// Сохранить строку поиска при переключении фильтра избранных.
         /// </summary>
-        /// <param name="sender">Источник события.</param>
-        /// <param name="eventArgs">Параметры события.</param>
-        void Draw(object sender, DrawItemEventArgs eventArgs)
+        void ToggleFavorites()
         {
-            if (eventArgs.Index < 0 || eventArgs.Index >= list.Items.Count)
-                return;
-            var connection = (ConnectionRecord)list.Items[eventArgs.Index];
-            var bounds = eventArgs.Bounds;
-            bool focus = (eventArgs.State & DrawItemState.Selected) != 0;
-            using (var fill = new SolidBrush(focus ? Theme.Rgb(20, 58, 60) : Theme.Box))
-                eventArgs.Graphics.FillRectangle(fill, bounds);
-            int left = bounds.Left + Px(14), rowWidth = bounds.Width - Px(28), state = Px(140);
-            string title = (connection.Favorite ? "★  " : "") + connection.Name + (data.ActiveId == connection.Id ? "   ·   Выбран" : "");
-            Theme.Write(eventArgs.Graphics, title, new Rectangle(left, bounds.Top + Px(6), rowWidth - state, Px(25)),
-                data.ActiveId == connection.Id ? Theme.Mint : Theme.Text, Px(15), true);
-            Theme.Write(eventArgs.Graphics, Status(connection, false),
-                new Rectangle(left + rowWidth - state, bounds.Top + Px(6), state, Px(25)),
-                Expired(connection) ? Theme.Amber : Theme.Soft, Px(13), false, Theme.Row | TextFormatFlags.Right);
-            Theme.Write(eventArgs.Graphics, Source(connection) + "    ·    " + connection.Server.Description +
-                (connection.Country == null ? "" : "    ·    " + Countries.Name(connection.Country)),
-                new Rectangle(left, bounds.Top + Px(31), rowWidth, Px(24)), Theme.Soft, Px(13));
-            Theme.Line(eventArgs.Graphics, Theme.Stroke, left, bounds.Bottom - 1, bounds.Right - Px(12), bounds.Bottom - 1, 1);
-            eventArgs.DrawFocusRectangle();
+            favoritesOnly = !favoritesOnly;
+            favorites.Style = favoritesOnly ? Surface.ChoiceOn : Surface.Bare;
+            favorites.AccessibleName = favoritesOnly ? "Показать все подключения" : "Только избранные";
+            Filter();
         }
 
         /// <summary>
@@ -259,10 +249,10 @@ namespace RelativeProxy
         {
             var record = list.SelectedItem as ConnectionRecord;
             bool available = record != null;
-            selectionActions.Visible = managementActions.Visible = available;
-            selectionActions.Enabled = managementActions.Enabled = available;
+            selectionActions.Visible = available;
+            selectionActions.Enabled = available;
             list.Visible = list.Items.Count != 0;
-            list.Height = Px(62 * Math.Max(1, Math.Min(5, list.Items.Count)));
+            list.FitRows();
             if (!available)
             {
                 detail.Text = data.Connections.Count == 0 ? "Здесь будут ваши подключения. " +
@@ -271,10 +261,9 @@ namespace RelativeProxy
                 return;
             }
             detail.Text = record.Name + "  ·  " + Source(record) + "  ·  " + Status(record, true);
-            var remove = managementActions.Controls[2];
-            remove.Text = record.Manual ? "Удалить" : "Источник";
-            remove.AccessibleName = remove.Text;
-            remove.ForeColor = record.Manual ? Theme.Rose : Theme.Soft;
+            delete.Text = record.Manual ? "Удалить" : "Управление подписками";
+            delete.ForeColor = record.Manual ? Theme.Rose : Theme.Text;
+            star.Text = record.Favorite ? "Убрать из избранного" : "В избранное";
         }
 
         /// <summary>
@@ -282,13 +271,15 @@ namespace RelativeProxy
         /// </summary>
         void Add()
         {
-            using (var dialog = new EditorWindow("Добавить подключение", "Закрыть", 355))
+            using (var dialog = new EditorWindow("Добавить подключение", "Закрыть", 421, 504))
             {
                 var page = dialog.Body;
-                page.Row(page.Button("По ссылке подписки", () => { dialog.Close(); Subscription(null); }, Surface.Main, Glyph.Plus));
-                page.Row(page.Button("Прокси вручную · HTTP или HTTPS",
-                    () => { dialog.Close(); Manual(null); }, Surface.Secondary, Glyph.Server));
-                page.Row(page.Button("Перенос на Android по QR", () => { dialog.Close(); Pair(); }, Surface.Secondary, Glyph.Signal));
+                page.Entry("По ссылке подписки", "Несколько серверов от поставщика", Glyph.Layers, Theme.Sky,
+                    () => { dialog.Close(); Subscription(null); });
+                page.Entry("Прокси вручную", "HTTP или HTTPS", Glyph.Server, Theme.Amber,
+                    () => { dialog.Close(); Manual(null); });
+                page.Entry("Перенос на Android", "Профили и правила по QR", Glyph.Qr, Theme.Mint,
+                    () => { dialog.Close(); Pair(); });
                 dialog.ShowDialog(FindForm());
             }
         }
@@ -359,12 +350,16 @@ namespace RelativeProxy
         {
             if (!(list.SelectedItem is ConnectionRecord connection))
                 return;
-            var next = data.Copy();
-            next.Connections.Single(record => record.Id == connection.Id).Favorite = !connection.Favorite;
-            UserSettings.Save(next);
-            data = next;
-            saved(data);
-            Filter();
+            try
+            {
+                var next = data.Copy();
+                next.Connections.Single(record => record.Id == connection.Id).Favorite = !connection.Favorite;
+                UserSettings.Save(next);
+                data = next;
+                saved(data);
+                Filter();
+            }
+            catch (Exception ex) { Prompt.Tell(FindForm(), "Избранное", Session.SafeMessage(ex), Notice.Caution); }
         }
 
         /// <summary>

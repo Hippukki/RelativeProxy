@@ -20,6 +20,7 @@ namespace RelativeProxy
             Text = entry.Title;
             StartPosition = FormStartPosition.CenterParent;
             CancelButton = ButtonAt("", 522, 14, 38, 38, Close, Surface.Close, Glyph.Close);
+            ((AppButton)CancelButton).AccessibleName = "Закрыть";
             var detail = Place(new TextBox
             {
                 ReadOnly = true,
@@ -31,6 +32,7 @@ namespace RelativeProxy
                 Font = new Font("Consolas", 14 * scale, GraphicsUnit.Pixel),
                 Text = entry.Raw.Substring(0, 24) + "\r\n" + entry.Raw.Substring(25).Replace(" ", "\r\n")
             }, 28, 72, 528, 294);
+            Theme.DarkScroll(detail);
             detail.Select(0, 0);
             ButtonAt("Закрыть", 28, 382, 162, 44, Close, Surface.Secondary);
             ButtonAt("Скопировать запись", 318, 382, 238, 44, () =>

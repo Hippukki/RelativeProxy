@@ -63,7 +63,7 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="data">Ревизия компьютера.</param>
         /// <param name="networks">Доступные сети с частными адресами.</param>
-        TransferWindow(ClientSettings data, PairNetwork[] networks)
+        internal TransferWindow(ClientSettings data, PairNetwork[] networks)
             : base("Перенос на Android", "Проверить состав", 730, 690)
         {
             settings = data;

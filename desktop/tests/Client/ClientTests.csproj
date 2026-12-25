@@ -28,6 +28,7 @@
     <!-- Сборка настоящих страниц с настройками и трафиком только в памяти. -->
     <Compile Include="../../src/**/*.cs" Exclude="../../src/Storage/UserSettings.cs;../../src/Storage/TrafficStorage.cs" />
     <EmbeddedResource Include="../../src/mark.png" LogicalName="RelativeProxy.mark.png" />
+    <EmbeddedResource Include="../../../shared/art/orbit.png" LogicalName="RelativeProxy.orbit.png" />
     <EmbeddedResource Include="../../../shared/catalog/services.json" LogicalName="RelativeProxy.services.json" />
     <EmbeddedResource Include="../../extension/flags.png" LogicalName="RelativeProxy.flags.png" />
     <Reference Include="System.Runtime.Serialization" />

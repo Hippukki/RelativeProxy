@@ -3,6 +3,7 @@
 
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Linq;
 using System.Windows.Forms;
@@ -10,27 +11,27 @@ using System.Windows.Forms;
 namespace RelativeProxy
 {
     /// <summary>
-    /// Дневные значения одного направления. Пропущенные измерения обозначаются отдельным знаком.
+    /// График дневного расхода с предварительным просмотром и закреплением выбранной даты.
     /// </summary>
     internal sealed class TrafficChart : Control
     {
         /// <summary>
-        /// Дни слева направо вместе с пропусками.
+        /// Даты с короткой подписью для оси.
         /// </summary>
-        readonly TrafficDay[] days;
+        readonly string[] dates;
 
         /// <summary>
-        /// Направление фактического соединения.
+        /// Измеренные объёмы с пропусками в дни без наблюдений.
         /// </summary>
-        readonly string direction;
+        readonly long?[] totals;
 
         /// <summary>
-        /// Выбранный профиль либо все профили направления.
+        /// Название выбранного выхода.
         /// </summary>
-        readonly string profile;
+        readonly string title;
 
         /// <summary>
-        /// Цвет столбцов, дублируемый текстовым названием над графиком.
+        /// Цвет выбранного направления.
         /// </summary>
         readonly Color color;
 
@@ -40,110 +41,263 @@ namespace RelativeProxy
         readonly float factor;
 
         /// <summary>
-        /// Индекс дня, выбранного мышью или клавиатурой.
+        /// Входящий объём за весь интервал.
         /// </summary>
-        int selected;
+        readonly long down;
 
         /// <summary>
-        /// Создать доступный для клавиатуры график расхода.
+        /// Исходящий объём за весь интервал.
         /// </summary>
-        /// <param name="days">Дневные значения выбранного интервала.</param>
-        /// <param name="direction">Направление сравнения на диаграмме.</param>
-        /// <param name="profile">Фильтр подключения или отсутствие ограничения.</param>
-        /// <param name="color">Цвет столбцов.</param>
-        /// <param name="factor">Масштаб интерфейса.</param>
-        public TrafficChart(TrafficDay[] days, string direction, string profile, Color color, float factor)
+        readonly long up;
+
+        /// <summary>
+        /// Текстовый итог, если дата не выделена.
+        /// </summary>
+        readonly string summary;
+
+        /// <summary>
+        /// Индекс закреплённого дня или минус один для всего периода.
+        /// </summary>
+        int selected = -1;
+
+        /// <summary>
+        /// Временная подсветка под указателем.
+        /// </summary>
+        int hovered = -1;
+
+        /// <summary>
+        /// Подготовить суммы до перерисовки, сохранив пропуски в истории.
+        /// </summary>
+        /// <param name="days">Дни выбранного периода.</param>
+        /// <param name="direction">Тип выхода.</param>
+        /// <param name="profile">Фильтр сервера или все выходы данного типа.</param>
+        /// <param name="title">Подпись графика.</param>
+        /// <param name="color">Цвет направления.</param>
+        /// <param name="factor">Масштаб окна.</param>
+        public TrafficChart(TrafficDay[] days, string direction, string profile, string title, Color color, float factor)
         {
-            this.days = days;
-            this.direction = direction;
-            this.profile = profile;
+            this.title = title;
             this.color = color;
             this.factor = factor;
-            selected = days.Length - 1;
+            dates = new string[days.Length];
+            totals = new long?[days.Length];
+            for (int index = 0; index < days.Length; index++)
+            {
+                dates[index] = TrafficDates.Date(days[index].Day).ToString("d MMM", CultureInfo.GetCultureInfo("ru-RU"));
+                foreach (var row in days[index].Rows)
+                {
+                    if (row.Direction != direction || profile != null && profile != row.Profile)
+                        continue;
+                    totals[index] = checked((totals[index] ?? 0L) + row.Total);
+                    down = checked(down + row.Down);
+                    up = checked(up + row.Up);
+                }
+            }
+            summary = totals.Any(total => total.HasValue) ? TrafficDates.Format(checked(up + down)) : "Нет данных";
             DoubleBuffered = true;
             SetStyle(ControlStyles.Selectable | ControlStyles.ResizeRedraw, true);
-            TabStop = true;
-            BackColor = Theme.Box;
-            AccessibleName = "Дневной расход. Выберите день стрелками влево и вправо.";
+            TabStop = days.Length > 1;
+            BackColor = Theme.Ink;
+            AccessibleName = title + " · " + summary + (TabStop ? ". Выберите день стрелками, Esc — весь период." : "");
         }
 
         /// <summary>
-        /// Зарезервировать стрелки для перехода между днями.
+        /// Преобразовать размер в физические пиксели.
         /// </summary>
-        /// <param name="keyData">Клавиша и модификаторы.</param>
-        /// <returns>Истина для обрабатываемой графиком клавиши.</returns>
-        protected override bool IsInputKey(Keys keyData) => keyData == Keys.Left || keyData == Keys.Right || base.IsInputKey(keyData);
+        /// <param name="units">Размер при 100%.</param>
+        /// <returns>Размер на текущем экране.</returns>
+        int Px(int units) => (int)Math.Round(units * factor);
 
         /// <summary>
-        /// Показать точное значение соседнего дня.
+        /// Передать управление графику при просмотре дат.
         /// </summary>
-        /// <param name="eventArgs">Параметры события.</param>
-        protected override void OnKeyDown(KeyEventArgs eventArgs)
+        /// <param name="keyData">Нажатая клавиша.</param>
+        /// <returns>Истина для навигации по графику.</returns>
+        protected override bool IsInputKey(Keys keyData) => keyData == Keys.Left || keyData == Keys.Right ||
+            keyData == Keys.Home || keyData == Keys.End || keyData == Keys.Escape || base.IsInputKey(keyData);
+
+        /// <summary>
+        /// Изменить закреплённый день независимо от положения мыши.
+        /// </summary>
+        /// <param name="args">Событие клавиатуры.</param>
+        protected override void OnKeyDown(KeyEventArgs args)
         {
-            base.OnKeyDown(eventArgs);
-            if (eventArgs.KeyCode == Keys.Left || eventArgs.KeyCode == Keys.Right)
+            base.OnKeyDown(args);
+            switch (args.KeyCode)
             {
-                selected = Math.Max(0, Math.Min(days.Length - 1, selected + (eventArgs.KeyCode == Keys.Left ? -1 : 1)));
-                eventArgs.Handled = true;
-                Invalidate();
+                case Keys.Left: selected = selected < 0 ? dates.Length - 1 : Math.Max(0, selected - 1); break;
+                case Keys.Right: selected = Math.Min(dates.Length - 1, selected + 1); break;
+                case Keys.Home: selected = 0; break;
+                case Keys.End: selected = dates.Length - 1; break;
+                case Keys.Escape: selected = -1; break;
+                default: return;
             }
-        }
-
-        /// <summary>
-        /// Выбрать день по горизонтальной координате.
-        /// </summary>
-        /// <param name="eventArgs">Параметры события.</param>
-        protected override void OnMouseDown(MouseEventArgs eventArgs)
-        {
-            base.OnMouseDown(eventArgs);
-            Focus();
-            float pad = 14 * factor;
-            selected = Math.Max(0, Math.Min(days.Length - 1, (int)((eventArgs.X - pad) * days.Length / Math.Max(1f, Width - pad * 2))));
+            hovered = -1;
+            args.Handled = true;
             Invalidate();
         }
 
         /// <summary>
-        /// Изобразить значения без подстановки нулей за дни без измерений.
+        /// Определить день под указателем только внутри поля столбцов.
         /// </summary>
-        /// <param name="eventArgs">Параметры события.</param>
-        protected override void OnPaint(PaintEventArgs eventArgs)
+        /// <param name="at">Точка относительно графика.</param>
+        /// <returns>Индекс дня либо минус один вне поля.</returns>
+        int DayAt(Point at)
         {
-            base.OnPaint(eventArgs);
-            if (days.Length == 0)
+            int pad = Px(21);
+            if (dates.Length < 2 || at.X < pad || at.X >= Width - pad || at.Y < Px(55) || at.Y > Height - Px(45))
+                return -1;
+            return (at.X - pad) * dates.Length / Math.Max(1, Width - 2 * pad);
+        }
+
+        /// <summary>
+        /// Предварительно показать расход при наведении.
+        /// </summary>
+        /// <param name="args">Положение указателя.</param>
+        protected override void OnMouseMove(MouseEventArgs args)
+        {
+            base.OnMouseMove(args);
+            int next = DayAt(args.Location);
+            if (next == hovered)
                 return;
-            var totals = days.Select(day =>
+            hovered = next;
+            Cursor = hovered < 0 ? Cursors.Default : Cursors.Hand;
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Вернуться к ранее закреплённому значению.
+        /// </summary>
+        /// <param name="args">Событие ухода мыши.</param>
+        protected override void OnMouseLeave(EventArgs args)
+        {
+            base.OnMouseLeave(args);
+            hovered = -1;
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Зафиксировать дату или снять выделение повторным нажатием.
+        /// </summary>
+        /// <param name="args">Позиция мыши.</param>
+        protected override void OnMouseDown(MouseEventArgs args)
+        {
+            base.OnMouseDown(args);
+            Focus();
+            int day = DayAt(args.Location);
+            selected = day == selected ? -1 : day;
+            hovered = -1;
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Показать заголовок, шкалу, подписи дат и суммы в обоих направлениях.
+        /// </summary>
+        /// <param name="args">Холст и область перерисовки.</param>
+        protected override void OnPaint(PaintEventArgs args)
+        {
+            if (dates.Length == 0 || Width < Px(150))
+                return;
+            int day = hovered >= 0 ? hovered : selected;
+            var canvas = args.Graphics;
+            canvas.Clear(BackColor);
+            canvas.SmoothingMode = SmoothingMode.AntiAlias;
+            int pad = Px(21);
+            Theme.Rect(canvas, Theme.Frame(Width, Height, factor), Px(15), Theme.Box,
+                Focused && ShowFocusCues ? Theme.Mint : Theme.Stroke, factor);
+            string value = day < 0 ? summary : dates[day] + " · " + TrafficDates.Format(totals[day]);
+            if (AccessibleDescription != value)
+                AccessibleDescription = value;
+            int right = Math.Min(Px(206), Width / 2);
+            var heading = new Rectangle(pad, Px(14), Width - pad * 2 - right, Px(29));
+            Theme.Write(canvas, title, heading, Theme.Text, Px(17), true);
+            var amount = new Rectangle(heading.Right, heading.Top, right, heading.Height);
+            Theme.Write(canvas, value, amount, color, Px(15), true, Theme.Row | TextFormatFlags.Right);
+            if (totals.All(total => total == null))
             {
-                var rows = day.Rows.Where(row => row.Direction == direction && (profile == null || profile == row.Profile)).ToArray();
-                return rows.Length == 0 ? (long?)null : rows.Sum(row => row.Total);
-            }).ToArray();
-            float pad = 14 * factor, bottom = Height - 40 * factor;
-            float dx = Math.Max(1f, Width - 2 * pad) / days.Length;
-            float width = Math.Max(2, Math.Min(38 * factor, dx * .65f));
-            long max = Math.Max(1L, totals.Max() ?? 1L);
-            using (var fill = new SolidBrush(color))
-            using (var muted = new SolidBrush(Theme.Mix(Theme.Box, color, .58f)))
-            using (var missing = new SolidBrush(Theme.Hint))
-            {
-                for (int dayIndex = 0; dayIndex < days.Length; dayIndex++)
-                {
-                    float barLeft = pad + dx * (dayIndex + .5f) - width * .5f;
-                    if (totals[dayIndex] == null)
-                        eventArgs.Graphics.FillRectangle(missing, barLeft + width * .3f, bottom - 2 * factor, width * .4f, 2 * factor);
-                    else
-                    {
-                        float height = Math.Max(1, (float)totals[dayIndex].Value / max * (bottom - pad));
-                        eventArgs.Graphics.FillRectangle(selected == dayIndex ? fill : muted, barLeft, bottom - height, width, height);
-                    }
-                }
+                Theme.Write(canvas, "Нет измерений за этот период", new Rectangle(pad, Px(50), Width - pad * 2, Height - Px(65)),
+                    Theme.Soft, Px(14), false, Theme.Row | TextFormatFlags.HorizontalCenter);
+                return;
             }
-            var date = TrafficDates.Date(days[selected].Day).ToString("d MMMM", CultureInfo.GetCultureInfo("ru-RU"));
-            string detail = date + " · " + TrafficDates.Format(totals[selected]);
-            if (AccessibleDescription != detail)
-                AccessibleDescription = detail;
-            Theme.Write(eventArgs.Graphics, detail, new Rectangle((int)pad, (int)bottom, Width - (int)(2 * pad), Height - (int)bottom),
-                Theme.Text, 14 * factor, true);
-            if (Focused)
-                ControlPaint.DrawFocusRectangle(eventArgs.Graphics, ClientRectangle, Theme.Mint, Theme.Box);
+            if (dates.Length > 1)
+                DrawBars(canvas, pad, day);
+            else
+                DrawSplit(canvas, pad);
+            DrawTotals(canvas, pad);
+        }
+
+        /// <summary>
+        /// Сопоставить полученные и отправленные данные, когда известен только один день.
+        /// </summary>
+        /// <param name="canvas">Холст карточки.</param>
+        /// <param name="pad">Внутренний отступ.</param>
+        void DrawSplit(Graphics canvas, int pad)
+        {
+            var track = new RectangleF(pad, Px(57), Width - pad * 2, Px(11));
+            Theme.Rect(canvas, track, Px(6), Theme.Mix(Theme.Box, color, .36f), Color.Transparent);
+            if (down == 0)
+                return;
+            track.Width *= (float)down / (down + up);
+            Theme.Rect(canvas, track, Px(6), color, Color.Transparent);
+        }
+
+        /// <summary>
+        /// Нарисовать столбцы и несколько дат без наложений.
+        /// </summary>
+        /// <param name="canvas">Холст графика.</param>
+        /// <param name="pad">Отступ от края в пикселях.</param>
+        /// <param name="active">Выбранная дата либо минус один.</param>
+        void DrawBars(Graphics canvas, int pad, int active)
+        {
+            int bottom = Height - Px(75);
+            int height = bottom - Px(59);
+            float step = (Width - 2f * pad) / dates.Length;
+            float width = Math.Max(2, Math.Min(Px(50), step * .7f));
+            long maximum = Math.Max(1L, totals.Max() ?? 1L);
+            for (int line = 0; line <= 4; line++)
+            {
+                float vertical = bottom - line * height / 4f;
+                Theme.Line(canvas, Theme.Stroke, pad, vertical, Width - pad, vertical, factor);
+            }
+            var regular = Theme.Mix(Theme.Box, color, .72f);
+            for (int index = 0; index < dates.Length; index++)
+            {
+                float center = pad + step * (index + .5f);
+                if (!totals[index].HasValue)
+                {
+                    Theme.Circle(canvas, center, bottom - Px(2), Px(1), Theme.Hint);
+                    continue;
+                }
+                float measured = Math.Max(factor, (float)totals[index].Value / maximum * height);
+                Theme.Rect(canvas, new RectangleF(center - width / 2, bottom - measured, width, measured),
+                    Px(4), index == active ? color : regular, Color.Transparent);
+            }
+            int labels = Math.Min(dates.Length, Width < Px(510) ? 3 : 5);
+            for (int position = 0; position < labels; position++)
+            {
+                int index = (int)Math.Round((dates.Length - 1) * position / (labels - 1d));
+                int left = (int)(pad + step * (index + .5f)) - Px(32);
+                left = Math.Max(Px(6), Math.Min(Width - Px(70), left));
+                var area = new Rectangle(left, bottom + Px(5), Px(64), Px(20));
+                Theme.Write(canvas, dates[index], area, Theme.Soft, Px(12), false, Theme.Row | TextFormatFlags.HorizontalCenter);
+            }
+        }
+
+        /// <summary>
+        /// Отделить общие суммы периода от показателя выбранного дня.
+        /// </summary>
+        /// <param name="canvas">Холст карточки.</param>
+        /// <param name="pad">Внутренний отступ.</param>
+        void DrawTotals(Graphics canvas, int pad)
+        {
+            int width = Width / 2 - pad;
+            var area = new Rectangle(pad, Height - Px(39), width, Px(24));
+            string received = "↓  Получено  " + TrafficDates.Format(down);
+            string sent = "↑  Отправлено  " + TrafficDates.Format(up);
+            Theme.Write(canvas, received, area, Theme.Text, Theme.FittedSize(canvas, received, width, Px(14), Px(11)), true);
+            area.Offset(width, 0);
+            Theme.Write(canvas, sent, area, Theme.Text, Theme.FittedSize(canvas, sent, width, Px(14), Px(11)),
+                true, Theme.Row | TextFormatFlags.Right);
         }
     }
 }

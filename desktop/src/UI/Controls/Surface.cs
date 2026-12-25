@@ -39,6 +39,14 @@ namespace RelativeProxy
         /// <summary>
         /// Закрытие окна.
         /// </summary>
-        Close
+        Close,
+        /// <summary>
+        /// Отключение работающего туннеля внутри карточки сеанса.
+        /// </summary>
+        Connected,
+        /// <summary>
+        /// Компактная ссылка на соседний раздел.
+        /// </summary>
+        Link
     }
 }

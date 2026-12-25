@@ -24,6 +24,11 @@ namespace RelativeProxy
         bool hover;
 
         /// <summary>
+        /// Смещение бегунка и изменение цвета при переключении.
+        /// </summary>
+        readonly Transition slide;
+
+        /// <summary>
         /// Создать переключатель.
         /// </summary>
         /// <param name="uiScale">Масштаб интерфейса.</param>
@@ -31,6 +36,7 @@ namespace RelativeProxy
         public Toggle(float uiScale, string label)
         {
             scale = uiScale;
+            slide = new Transition(this);
             AutoSize = false;
             Text = label;
             BackColor = Theme.Ink;
@@ -91,6 +97,7 @@ namespace RelativeProxy
         protected override void OnCheckedChanged(EventArgs e)
         {
             Invalidate();
+            slide?.Move(Checked);
             base.OnCheckedChanged(e);
         }
 
@@ -103,14 +110,14 @@ namespace RelativeProxy
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
-            var fill = Checked ? Theme.Mint : Theme.Rgb(59, 76, 98);
+            var fill = Theme.Mix(Theme.Rgb(59, 76, 98), Theme.Mint, slide.Value);
             if (!Enabled)
                 fill = Theme.Mix(fill, Theme.Ink, .39f);
             if (Enabled && hover)
                 fill = Theme.Mix(fill, Color.White, .14f);
             float mid = Height / 2f;
             Theme.Rect(g, new RectangleF(scale, mid - 10 * scale, 36 * scale, 20 * scale), 10 * scale, fill, Color.Transparent);
-            Theme.Circle(g, (Checked ? 27 : 11) * scale, mid, 7 * scale, Checked ? Theme.Deep : Theme.Text);
+            Theme.Circle(g, (11 + 16 * slide.Value) * scale, mid, 7 * scale, Theme.Mix(Theme.Text, Theme.Deep, slide.Value));
             int x = (int)(47 * scale);
             var textArea = new Rectangle(x, 0, Width - x, Height);
             Theme.Write(g, Text, textArea, Enabled ? Theme.Soft : Theme.Hint,
