@@ -16,6 +16,7 @@ kotlinc/bin/kotlinc \
     "$root"/src/routing/*.kt \
     "$root"/src/subscriptions/*.kt \
     "$root"/src/catalog/*.kt \
+    "$root"/src/traffic/*.kt \
     "$root/src/diagnostics/Severity.kt" \
     "$root/src/diagnostics/LogRow.kt" \
     "$root/src/diagnostics/EventJournal.kt" \
@@ -26,6 +27,7 @@ kotlinc/bin/kotlinc \
     "$root/tests/SettingsTests.kt" \
     "$root/tests/SubscriptionTests.kt" \
     "$root/tests/GroupTests.kt" \
+    "$root/tests/TrafficTests.kt" \
     "$root/tests/Contract.kt" \
     -cp json.jar:zxing.jar -include-runtime -d contract.jar
 

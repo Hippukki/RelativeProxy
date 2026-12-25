@@ -16,6 +16,7 @@ import java.util.Locale
  * @property detail Пояснение к ошибке.
  * @property selections Подтверждённое назначение каждого маршрута или метка остановки.
  * @property checks Последнее измерение по каждому выходу.
+ * @property capped Профили, фактически закрытые ограничителем.
  */
 internal data class Status(
     val running: Boolean = false,
@@ -26,6 +27,7 @@ internal data class Status(
     val detail: String = "",
     val selections: Map<String, String> = emptyMap(),
     val checks: Map<String, ExitReading> = emptyMap(),
+    val capped: Set<String> = emptySet(),
 ) {
     /** Название для экранного диктора. Справочник Desktop также включает Косово (XK). */
     val country =

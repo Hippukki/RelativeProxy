@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+package app.relativeproxy
+
+import java.time.LocalDate
+
+/**
+ * Отдельное от настроек хранилище срезов статистики устройства.
+ *
+ * @property read Загрузка проверяемого файла дня после расшифровки.
+ * @property write Атомарная запись сведений за один день.
+ */
+internal class TrafficArchive(
+    private val read: (LocalDate) -> ByteArray?,
+    private val write: (LocalDate, ByteArray) -> Unit,
+) {
+    /** Использованные в этом процессе агрегаты по дням. */
+    private val days = mutableMapOf<LocalDate, TrafficDay>()
+
+    /** Дни, требующие повторной записи после ошибки хранилища. */
+    private val pending = mutableSetOf<LocalDate>()
+
+    /** Получить профили, которые нельзя использовать даже для ручной проверки. */
+    fun closed(settings: ClientSettings): Set<String> {
+        val limits = settings.limits.filter { it.stop }.associateBy { it.profile }
+        return seed(limits.values.toList(), LocalDate.now())
+            .filter { it.unavailable || it.used >= limits.getValue(it.profile).bytes }
+            .mapTo(mutableSetOf()) { it.profile }
+    }
+
+    /** Отличить отсутствие файла от повреждённой записи. */
+    private fun get(day: LocalDate) =
+        days.getOrPut(day) {
+            val bytes = read(day) ?: return@getOrPut TrafficDay(day)
+            try {
+                TrafficDay.parse(bytes, day)
+            } finally {
+                bytes.fill(0)
+            }
+        }
+
+    /** Сохранить только новые приращения. Кеш удерживает их и при временном отказе диска. */
+    @Synchronized
+    fun add(packet: TrafficDay) {
+        get(packet.day).merge(packet)
+        pending.add(packet.day)
+        flush()
+    }
+
+    /** Повторить неудавшиеся записи, не удваивая данные. */
+    @Synchronized
+    fun flush() {
+        for (date in pending.toList()) {
+            val bytes = get(date).bytes()
+            try {
+                write(date, bytes)
+                pending.remove(date)
+            } finally {
+                bytes.fill(0)
+            }
+        }
+    }
+
+    /** Вернуть независимый снимок от первого по последний день включительно. */
+    @Synchronized
+    fun range(start: LocalDate, end: LocalDate): List<TrafficDay> =
+        generateSequence(start) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(end) }
+            .map { day -> TrafficDay(day).apply { merge(get(day)) } }
+            .toList()
+
+    /** Восстановить суммы и отметки в единственном проходе по нужному периоду. */
+    @Synchronized
+    fun seed(limits: List<TrafficLimit>, today: LocalDate): List<TrafficSeed> {
+        val seeds = limits.map { TrafficSeed(it.profile, TrafficDates.period(today, it.day)) }
+        val map = seeds.associateBy { it.profile }
+        val markers = seeds.associateBy { it.mark }
+        var day = seeds.minOfOrNull { it.period } ?: return emptyList()
+        while (!day.isAfter(today)) {
+            try {
+                val current = get(day)
+                for (row in current.rows.values) {
+                    val seed = map[row.key.profile] ?: continue
+                    if (!day.isBefore(seed.period)) seed.used = Math.addExact(seed.used, row.total)
+                }
+                current.alerts.forEach { markers[it]?.warned = true }
+            } catch (_: Exception) {
+                seeds.filter { !day.isBefore(it.period) }.forEach { it.unavailable = true }
+            }
+            day = day.plusDays(1)
+        }
+        return seeds
+    }
+}

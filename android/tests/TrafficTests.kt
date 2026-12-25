@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+package app.relativeproxy
+
+import java.time.LocalDate
+
+/** Проверить даты, сохранение истории и лимита после переключений и перезапуска процесса. */
+internal fun checkTraffic() {
+    val leap = LocalDate.of(2028, 2, 29)
+    check(TrafficDates.period(leap, 31) == leap)
+    check(TrafficDates.period(LocalDate.of(2028, 3, 29), 31) == leap)
+    check(TrafficDates.period(LocalDate.of(2027, 2, 28), 31) == LocalDate.of(2027, 2, 28))
+    check(TrafficDates.period(LocalDate.of(2027, 1, 1), 15) == LocalDate.of(2026, 12, 15))
+    check(TrafficDates.format(null) == "Нет данных" && TrafficDates.format(0) == "0 Б")
+    val vpn = ServerSpec("hysteria2", "test.example", 443, "demo")
+    val data =
+        ClientSettings(
+            connections =
+                listOf(
+                    ConnectionRecord("A", vpn, "a"),
+                    ConnectionRecord("B", vpn.copy(port = 8443), "b"),
+                    ConnectionRecord(
+                        "Рабочий",
+                        ServerSpec("https", "proxy.example", 443, "demo", "demo"),
+                        "paid",
+                        slot = 1,
+                    ),
+                ),
+            activeId = "paid",
+            pools = listOf(ServerPool("Европа", listOf("a", "b"), "pool")),
+            groups =
+                listOf(
+                    RouteGroup(
+                        "Видео",
+                        listOf(RouteMember("service", "youtube")),
+                        "video",
+                        "pool",
+                        "pool",
+                    ),
+                    RouteGroup(
+                        "Работа",
+                        listOf(RouteMember("service", "chatgpt"), RouteMember("service", "codex")),
+                        "work",
+                        "profile",
+                        "paid",
+                    ),
+                ),
+            limits = listOf(TrafficLimit("paid", 10_000_000_000, 31, 80, true)),
+        )
+    val apps =
+        RouteGroup("Список", listOf(RouteMember("android", "demo.player")), "v1-proxy", "active")
+    val legacy = SessionPlan(data.copy(groups = listOf(apps), rest = RouteGroup.rest(false)))
+    check(legacy.routes.single { it.legacyFallback }.id == "v1-proxy")
+    val json = managedConfig(legacy.servers, legacy.routes, ProbePort())
+    check(json.contains("via-v1-proxy"))
+    val modern =
+        SessionPlan(
+            legacy.settings.copy(groups = listOf(apps.copy(target = "profile", ref = "paid")))
+        )
+    check(modern.routes.none { it.legacyFallback })
+    val plan = SessionPlan(data)
+    val storage = mutableMapOf<LocalDate, ByteArray>()
+    var fail = false
+    fun open() =
+        TrafficArchive(
+            { storage[it]?.copyOf() },
+            { day, bytes ->
+                check(!fail)
+                storage[day] = bytes.copyOf()
+            },
+        )
+    val archive = open()
+    val meter = TrafficMeter(plan, archive.seed(data.limits, leap), leap)
+    val paid = TrafficFlow("work", "paid", "chatgpt.com", "demo.work", false)
+    val probe = TrafficFlow(null, "paid", "one.one.one.one", null, true)
+    meter.add(
+        TrafficFlow("video", "a", "r1.googlevideo.com", "demo.player", false),
+        100,
+        8_000_000_000,
+        leap,
+    )
+    meter.add(
+        TrafficFlow("video", "b", "i.ytimg.com", "demo.player", false),
+        200,
+        2_000_000_000,
+        leap,
+    )
+    check(!meter.add(paid, 100, 7_999_999_899, leap))
+    check(meter.add(probe, 0, 1, leap))
+    check(!meter.add(paid, 0, 100, leap))
+    val first = meter.drain().single()
+    check(first.alerts.single() == "paid/2028-02-29")
+    check(
+        first.rows.values.filter { it.key.service == "YouTube" }.sumOf { it.total } ==
+            10_000_000_300L
+    )
+    check(first.rows.values.single { it.key.group == "internal" }.total == 1L)
+    check(first.rows.values.single { it.key.group == "work" }.key.service == null)
+    check(meter.drain().isEmpty())
+    archive.add(first)
+    val text = storage.getValue(leap).toString(Charsets.UTF_8)
+    check("googlevideo.com" !in text && "chatgpt.com" !in text && "password" !in text)
+    val previous = open().seed(data.limits, leap)
+    check(previous.single().warned && previous.single().used == 8_000_000_100L)
+    val resumed = TrafficMeter(plan, previous, leap)
+    check(resumed.add(paid, 0, 1_999_999_900, leap))
+    check(resumed.blocked(leap) == setOf("paid"))
+    val second = resumed.drain().single()
+    check(second.alerts.isEmpty())
+    fail = true
+    check(runCatching { archive.add(second) }.isFailure)
+    fail = false
+    archive.flush()
+    val persisted = open().seed(data.limits, leap)
+    check(persisted.single().used == 10_000_000_000L)
+    val cold = TrafficMeter(plan, persisted, leap)
+    check(cold.blocked(leap) == setOf("paid"))
+    val next = LocalDate.of(2028, 3, 31)
+    check(cold.blocked(next).isEmpty())
+    check(cold.add(paid, 0, 8_000_000_000, next))
+    val days = open().range(leap.minusDays(6), leap)
+    check(
+        days.size == 7 &&
+            days
+                .flatMap { it.rows.values }
+                .filter { it.key.direction == "vpn" }
+                .sumOf { it.total } == 10_000_000_300L
+    )
+    val noticeOnly = data.copy(limits = data.limits.map { it.copy(stop = false) })
+    check(
+        TrafficMeter(SessionPlan(noticeOnly), open().seed(data.limits, leap), leap)
+            .blocked(leap)
+            .isEmpty()
+    )
+    storage[leap] = "{}".toByteArray()
+    val corrupt = open().seed(data.limits, leap)
+    check(
+        corrupt.single().unavailable &&
+            TrafficMeter(plan, corrupt, leap).blocked(leap) == setOf("paid")
+    )
+    println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
+}

@@ -17,8 +17,8 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.service.quicksettings.TileService
 import io.nekohasekai.libbox.*
-import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -115,14 +115,11 @@ class Tunnel : VpnService() {
     /** Запланированная проверка выхода. */
     private var monitor: ScheduledFuture<*>? = null
 
-    /** Адрес и порт для измерения задержки. */
-    private var target: InetSocketAddress? = null
+    /** Локальный счётчик активного сеанса, независимый от состояния окна. */
+    private var traffic: TrafficMeter? = null
 
-    /** Число успешных проверок выхода за сеанс. */
-    private var checksPassed = 0
-
-    /** Число сбоев проверки выхода за сеанс. */
-    private var checksFailed = 0
+    /** Один сигнал о недоступности дневного файла до восстановления записи. */
+    private var writeFailed = false
 
     /** Признак начатой остановки службы. */
     @Volatile private var closing = false
@@ -215,30 +212,12 @@ class Tunnel : VpnService() {
             phase = "engine"
             BoxEnvironment.initialize(this)
             if (closing) return
-            val plan = if (data.managed) SessionPlan(data) else null
-            val port = plan?.let { ProbePort() }
-            val configuration =
-                if (plan != null && port != null) {
-                    managedConfig(plan.servers, plan.routes, port)
-                } else {
-                    val profile = requireNotNull(data.activeProfile)
-                    failureMessage =
-                        "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
-                    phase = "resolve"
-                    val ip =
-                        InetAddress.getAllByName(profile.host).filter(::legalIp).minByOrNull {
-                            it.address.size
-                        } ?: error("DNS")
-                    target = InetSocketAddress(ip, profile.port)
-                    val rules = data.effectiveRules
-                    journal.routing(
-                        profile.scheme,
-                        rules,
-                        if (ip.address.size == 4) 4 else 6,
-                        profile.port,
-                    )
-                    config(profile, ip, rules)
-                }
+            val plan = SessionPlan(data)
+            val port = ProbePort()
+            val today = LocalDate.now()
+            val budget = TrafficMeter(plan, Vault.traffic(this).seed(data.limits, today), today)
+            traffic = budget
+            val configuration = managedConfig(plan.servers, plan.routes, port)
             failureMessage = "Ядро отклонило конфигурацию. Проверьте параметры подключений."
             phase = "engine"
             Libbox.checkConfig(configuration)
@@ -256,10 +235,7 @@ class Tunnel : VpnService() {
             check(tunnel != null)
             if (closing) return
             journal.info("TunnelReady", "ms=${android.os.SystemClock.elapsedRealtime() - started}")
-            tracker = if (plan != null) ConnectionTracker() else null
-            startTrafficMeter()
-            if (plan != null && port != null)
-                runtime = ManagedRuntime(plan, port, requireNotNull(stats))
+            startTrafficMeter(plan, port, budget)
             publish(Status(true, "Проверка выхода…"))
             schedule(1)
         } catch (e: Exception) {
@@ -271,16 +247,92 @@ class Tunnel : VpnService() {
         }
     }
 
-    /** Подписаться на счётчики трафика и журнал ядра. */
-    private fun startTrafficMeter() {
-        runCatching {
-                val client =
-                    EngineControl(tracker?.let { local -> { batch -> local.consume(batch) } })
-                client.connect()
-                stats = client
-                meter = client.meter
+    /** Дождаться исходного снимка до открытия любого ограниченного выхода. */
+    private fun startTrafficMeter(plan: SessionPlan, port: ProbePort, budget: TrafficMeter) {
+        val ready = CountDownLatch(1)
+        val local = ConnectionTracker { flow, up, down ->
+            if (budget.add(flow, up, down, LocalDate.now()) && !closing) serial.execute { probe() }
+        }
+        tracker = local
+        val client =
+            EngineControl(
+                receive = { batch ->
+                    local.consume(batch)
+                    if (batch.reset) ready.countDown()
+                },
+                onFailure = {
+                    if (!closing)
+                        serial.execute {
+                            runtime?.stopMetered()
+                            journal.warning("MeterDisconnected")
+                            probe()
+                        }
+                },
+            )
+        stats = client
+        client.connect()
+        check(ready.await(8, TimeUnit.SECONDS))
+        meter = client.meter
+        runtime = ManagedRuntime(plan, port, client, budget)
+    }
+
+    /**
+     * Сохранить только дневные суммы. Сеть и интерфейс не записывают данные независимо друг от
+     * друга.
+     */
+    private fun flushTraffic() {
+        val archive = Vault.traffic(this)
+        for (day in traffic?.drain().orEmpty()) {
+            try {
+                archive.add(day)
+                writeFailed = false
+            } catch (e: Exception) {
+                if (!writeFailed) journal.error("TrafficWriteFailed", e)
+                writeFailed = true
+                runtime?.stopMetered()
             }
-            .onFailure { journal.error("MeterStartFailed", it) }
+            for (mark in day.alerts) warn(mark.substringBefore('/'))
+        }
+    }
+
+    /**
+     * Показать системное предупреждение без адреса, реквизитов и названия профиля на
+     * заблокированном экране.
+     */
+    private fun warn(id: String) {
+        val limit = snapshot?.limits?.find { it.profile == id } ?: return
+        journal.warning("TrafficWarning", "code=" + limit.warn)
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                "traffic",
+                "Предупреждения о расходе",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            )
+        )
+        val action =
+            PendingIntent.getActivity(
+                this,
+                2,
+                Intent(this, Main::class.java).putExtra("showTraffic", true),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        runCatching {
+            manager.notify(
+                "traffic-" + id,
+                8,
+                Notification.Builder(this, "traffic")
+                    .setSmallIcon(R.drawable.mark)
+                    .setContentTitle("Relative Proxy · Трафик")
+                    .setContentText(
+                        "Израсходовано не менее " + limit.warn + "% пакета. Откройте «Трафик»."
+                    )
+                    .setContentIntent(action)
+                    .setAutoCancel(true)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .build(),
+            )
+        }
     }
 
     /**
@@ -357,62 +409,43 @@ class Tunnel : VpnService() {
         if (!closing) monitor = serial.schedule({ probe() }, seconds, TimeUnit.SECONDS)
     }
 
-    /** Измерить задержку и обновить сведения о выходе. */
+    /**
+     * Сначала остановить направления с исчерпанным лимитом, затем обновить состояние и запись
+     * истории.
+     */
     private fun probe() {
         if (closing || tunnel == null) return
-        runtime?.let { active ->
-            try {
-                val next = active.tick()
-                if (state != next) publish(next)
-                schedule(1)
-            } catch (e: Exception) {
-                journal.error("ControlFailed", e)
-                publish(
-                    Status(
-                        true,
-                        "Не удалось проверить выходы",
-                        detail = "Повторная проверка через 5 секунд.",
-                    )
-                )
-                schedule(5)
-            }
-            return
-        }
-        val started = android.os.SystemClock.elapsedRealtime()
-        val latency = measureProxyLatency(target)
-        if (latency == "—") journal.warning("LatencyUnavailable")
+        val active = runtime ?: return
         try {
-            val result = readExitStatus(latency)
-            if (closing) return
-            checksPassed++
-            journal.info(
-                "ProbeOk",
-                "ms=${android.os.SystemClock.elapsedRealtime() - started} " +
-                    "probesOk=$checksPassed probesFailed=$checksFailed next_ms=60000",
-            )
-            publish(result)
-            schedule(60)
+            val current = active.tick()
+            flushTraffic()
+            val next =
+                if (writeFailed)
+                    current.copy(
+                        detail =
+                            "Не удалось записать расход. Ограниченные подключения приостановлены."
+                    )
+                else current
+            if (state.capped != next.capped && next.capped.isNotEmpty())
+                journal.warning("TrafficStopped")
+            if (state != next) {
+                publish(next)
+                meter?.totals()
+            }
+            schedule(1)
         } catch (e: Exception) {
-            if (closing) return
-            checksFailed++
-            journal.error(
-                "ProbeFailed",
-                e,
-                "ms=${android.os.SystemClock.elapsedRealtime() - started} " +
-                    "probesOk=$checksPassed probesFailed=$checksFailed next_ms=15000",
-            )
+            journal.error("ControlFailed", e)
+            // Без управления выходами нельзя гарантировать остановку пакета. Дескриптор VPN
+            // остаётся у службы.
+            runCatching { server?.closeService() }
             publish(
                 Status(
                     true,
-                    "Выход не проверен",
-                    delay = latency,
-                    detail =
-                        "VPN активен. Проверьте сеть и данные прокси. Повторная проверка через 15 секунд.",
+                    "Сетевой модуль недоступен",
+                    detail = "Передача остановлена. Переподключите VPN.",
                 )
             )
-            schedule(15)
         }
-        meter?.totals()
     }
 
     /** Запросить однократное завершение VPN. */
@@ -431,8 +464,12 @@ class Tunnel : VpnService() {
         closing = true
         monitor?.cancel(false)
         runtime?.close()
+        if (runtime != null) Thread.sleep(300)
         runtime = null
         stats?.close()
+        flushTraffic()
+        runCatching { Vault.traffic(this).flush() }
+        traffic = null
         runCatching { server?.closeService() }
         runCatching { server?.close() }
         runCatching { platform?.release() }
@@ -444,7 +481,7 @@ class Tunnel : VpnService() {
         meter = null
         tracker = null
         snapshot = null
-        journal.info("Stopped", "probesOk=$checksPassed probesFailed=$checksFailed")
+        journal.info("Stopped")
         publish(Status(detail = message))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

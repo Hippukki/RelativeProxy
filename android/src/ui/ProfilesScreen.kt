@@ -281,13 +281,18 @@ private fun Main.removeProfile(c: ConnectionRecord) {
 
 /** Проверить видимые серверы по очереди через настоящий транспорт без создания VPN. */
 private fun Main.compareConnections(only: ConnectionRecord? = null, confirmed: Boolean = false) {
+    val blocked = Vault.traffic(this).closed(data)
     val checks =
         (only?.let { listOf(it) } ?: filtered()).filter { c ->
-            data.subscriptions
-                .find { it.id == c.source }
-                ?.expired(System.currentTimeMillis() / 1000) != true
+            c.id !in blocked &&
+                data.subscriptions
+                    .find { it.id == c.source }
+                    ?.expired(System.currentTimeMillis() / 1000) != true
         }
-    if (checks.isEmpty()) return
+    if (checks.isEmpty()) {
+        say("Нет доступных серверов. Проверьте лимиты и срок действия.")
+        return
+    }
     if (!confirmed && checks.any { it.server.scheme == "http" }) {
         confirm(
             "Проверка HTTP",

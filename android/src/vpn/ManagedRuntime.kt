@@ -12,11 +12,15 @@ import java.util.concurrent.Future
  * @property plan Состав активных назначений.
  * @property probe Параметры локального входа текущего запуска.
  * @property control Канал переключения серверов.
+ * @property traffic Счётчик всех использующих выход групп.
+ * @property measure Проверка доступности конкретного выхода.
  */
 internal class ManagedRuntime(
     private val plan: SessionPlan,
     private val probe: ProbePort,
     private val control: EngineControl,
+    private val traffic: TrafficMeter,
+    private val measure: (String) -> ExitReading = { tag -> ExitReading.measure(probe, tag) },
 ) : AutoCloseable {
     /** Фоновые измерения с ограниченной параллельностью. */
     private val executor = Executors.newFixedThreadPool(4)
@@ -39,6 +43,14 @@ internal class ManagedRuntime(
     /** Выходы, доступные с учётом срока подписки и лимита. */
     private val allowed = mutableSetOf<String>()
 
+    /** При потере счётчика не продолжать расход защищённых пакетов. */
+    private var accountingUnavailable = false
+
+    /** Блокировать платные направления, для которых утрачена возможность наблюдения. */
+    fun stopMetered() {
+        accountingUnavailable = true
+    }
+
     /** Серверы и при необходимости обычная сеть. */
     private val outputs =
         plan.servers.keys.toList() +
@@ -53,14 +65,25 @@ internal class ManagedRuntime(
     }
 
     /** Проверить состояние выходов и опубликовать только фактический выбор ядра. */
-    fun tick(): Status {
+    fun tick(today: java.time.LocalDate = java.time.LocalDate.now()): Status {
         val now = System.currentTimeMillis() / 1000
+        val capped = traffic.blocked(today).toMutableSet()
+        if (accountingUnavailable)
+            capped.addAll(plan.settings.limits.filter { it.stop }.map { it.profile })
+        for (id in capped.filter { it in allowed }) {
+            control.select("cap-$id", ExitRoute.BLOCK)
+            allowed.remove(id)
+            readings.remove(id)
+        }
         for (id in outputs) {
-            val open = id == ExitRoute.DIRECT || !plan.expired(id, now)
+            val open = id == ExitRoute.DIRECT || !plan.expired(id, now) && id !in capped
             if (open != (id in allowed)) {
                 if (id != ExitRoute.DIRECT)
                     control.select("cap-$id", if (open) "out-$id" else ExitRoute.BLOCK)
-                if (open) allowed.add(id) else allowed.remove(id)
+                if (open) {
+                    allowed.add(id)
+                    due.remove(id)
+                } else allowed.remove(id)
                 readings.remove(id)
             }
             val job = jobs[id]
@@ -78,7 +101,7 @@ internal class ManagedRuntime(
         var checking = false
         val failed = mutableListOf<String>()
         for (r in plan.routes) {
-            val decision = plan.choose(r, latency, lastWorking[r.id], emptySet(), now, countries)
+            val decision = plan.choose(r, latency, lastWorking[r.id], capped, now, countries)
             val chosen = decision.selected
             val name = plan.groups.single { it.id == r.id }.name
             if (decision.pending || chosen == ExitRoute.DIRECT && chosen !in readings)
@@ -124,7 +147,7 @@ internal class ManagedRuntime(
             .forEach { id ->
                 jobs[id] =
                     executor.submit<ExitReading> {
-                        ExitReading.measure(probe, if (id == ExitRoute.DIRECT) id else "cap-$id")
+                        measure(if (id == ExitRoute.DIRECT) id else "cap-$id")
                     }
             }
         val current = readings[selected.values.distinct().singleOrNull()]
@@ -145,6 +168,7 @@ internal class ManagedRuntime(
             else "",
             selected.toMap(),
             readings.toMap(),
+            capped,
         )
     }
 
@@ -152,5 +176,6 @@ internal class ManagedRuntime(
     override fun close() {
         resetNetwork()
         executor.shutdownNow()
+        for (r in plan.routes) runCatching { control.select(r.tag, ExitRoute.BLOCK) }
     }
 }
