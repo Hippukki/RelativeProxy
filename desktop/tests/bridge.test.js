@@ -24,7 +24,7 @@ const id = crypto
   .update(Buffer.from(manifest.key, "base64"))
   .digest("hex")
   .slice(0, 32)
-  .replace(/./g, (x) => String.fromCharCode(97 + parseInt(x, 16)));
+  .replace(/./g, (digit) => String.fromCharCode(97 + parseInt(digit, 16)));
 const base = "chrome-extension://" + id + "/";
 const ready = {
   state: "ready",
@@ -53,10 +53,10 @@ function event() {
   return {
     /**
      * Зарегистрировать тестовый обработчик.
-     * @param {Function} f Функция подписчика.
+     * @param {Function} handler Функция подписчика.
      */
-    addListener(f) {
-      handlers.push(f);
+    addListener(handler) {
+      handlers.push(handler);
     },
 
     /**
@@ -64,7 +64,7 @@ function event() {
      * @param {...unknown} args Аргументы события.
      */
     emit(...args) {
-      for (const f of handlers) f(...args);
+      for (const handler of handlers) handler(...args);
     },
   };
 }
@@ -74,172 +74,207 @@ function event() {
  * @returns {Promise<void>} Завершение нескольких циклов обработки.
  */
 async function settle() {
-  for (let i = 0; i < 3; i++) await new Promise((resolve) => setImmediate(resolve));
+  for (let index = 0; index < 3; index++) await new Promise((resolve) => setImmediate(resolve));
 }
 
 /**
- * Создать изолированный фоновый обработчик расширения.
- * @param {boolean} [stale=false] Оставить регистрации от прошлого запуска.
- * @returns {Object} Состояние и команды тестового браузера.
+ * Открывать только ожидаемый канал Desktop и сохранять обращения к нему.
+ * @param {Object} state Состояние изолированного браузера.
+ * @returns {Object} Подмена chrome.runtime.
  */
-function worker(stale = false) {
-  const state = {
-    scripts: stale ? [{ id: "region-position" }, { id: "region-page" }] : [],
-    rules: stale ? [{}] : [],
-    calls: [],
-    connections: [],
-    registered: 0,
-    badge: "",
-    alarm: null,
-    timers: new Map(),
+function bridgeRuntime(state) {
+  return {
+    id,
+    getURL: (url) => base + url,
+    onInstalled: event(),
+    onStartup: event(),
+    onMessage: event(),
+
+    /**
+     * Открыть подмену канала Desktop.
+     * @param {string} name Зарегистрированное имя моста.
+     * @returns {Object} Порт тестового клиента.
+     */
+    connectNative(name) {
+      assert.equal(name, host.name);
+      const port = {
+        onMessage: event(),
+        onDisconnect: event(),
+
+        /** Сообщить о закрытии порта. */
+        disconnect() {
+          port.onDisconnect.emit();
+        },
+      };
+      state.connections.push(port);
+      return port;
+    },
   };
+}
+
+/**
+ * Запомнить расписание повторного подключения.
+ * @param {Object} state Состояние изолированного браузера.
+ * @returns {Object} Подмена chrome.alarms.
+ */
+function bridgeAlarms(state) {
+  return {
+    onAlarm: event(),
+
+    /**
+     * Получить тестовое расписание.
+     * @returns {Promise<Object>} Параметры таймера.
+     */
+    async get() {
+      return state.alarm;
+    },
+
+    /**
+     * Запомнить расписание подключения.
+     * @param {string} name Имя таймера.
+     * @param {Object} opt Настройки таймера.
+     * @returns {Promise<void>} Завершение записи.
+     */
+    async create(name, opt) {
+      state.alarm = { name, ...opt };
+    },
+  };
+}
+
+/**
+ * Запомнить изменения значка расширения.
+ * @param {Object} state Состояние изолированного браузера.
+ * @returns {Object} Подмена chrome.action.
+ */
+function bridgeAction(state) {
+  return {
+    /**
+     * Запомнить подпись значка.
+     * @param {Object} arg Новая подпись.
+     * @returns {Promise<void>} Завершение обновления.
+     */
+    async setBadgeText(arg) {
+      state.badge = arg.text;
+    },
+
+    /**
+     * Принять запрос изменения цвета значка.
+     * @returns {Promise<void>} Завершение обработки.
+     */
+    async setBadgeBackgroundColor() {},
+  };
+}
+
+/**
+ * Проверить обновление и возможность отказа правил заголовков.
+ * @param {Object} state Состояние изолированного браузера.
+ * @returns {Object} Подмена chrome.declarativeNetRequest.
+ */
+function headerRules(state) {
+  return {
+    /**
+     * Проверить замену правил сессии.
+     * @param {Object} arg Наборы удаляемых и новых правил.
+     * @returns {Promise<void>} Завершение замены.
+     */
+    async updateSessionRules(arg) {
+      assert.equal(arg.removeRuleIds[0], 1201);
+      assert.equal(arg.removeRuleIds.length, 129);
+      if (state.rejectHeader && arg.addRules.length) throw Error("Rejected");
+      state.rules = structuredClone(arg.addRules);
+    },
+  };
+}
+
+/**
+ * Запомнить регистрации и вызовы скриптов для проверки смены региона.
+ * @param {Object} state Состояние изолированного браузера.
+ * @returns {Object} Подмена chrome.scripting.
+ */
+function bridgeScripting(state) {
+  return {
+    /**
+     * Выбрать зарегистрированные скрипты.
+     * @param {Object} filter Запрошенные идентификаторы.
+     * @returns {Promise<Object[]>} Активные регистрации.
+     */
+    async getRegisteredContentScripts(filter) {
+      assert.deepEqual(Object.keys(filter), []);
+      return state.scripts;
+    },
+
+    /**
+     * Снять тестовые регистрации.
+     * @param {Object} filter Идентификаторы скриптов.
+     * @returns {Promise<void>} Завершение операции.
+     */
+    async unregisterContentScripts({ ids }) {
+      state.scripts = state.scripts.filter((script) => !ids.includes(script.id));
+    },
+
+    /**
+     * Добавить скрипты в тестовый браузер.
+     * @param {Object[]} items Регистрации.
+     * @returns {Promise<void>} Завершение регистрации.
+     */
+    async registerContentScripts(items) {
+      assert.equal(state.scripts.length, 0);
+      state.registered++;
+      for (const script of items) for (const file of script.js) read("extension/" + file);
+      if (state.block) await state.block;
+      state.scripts = structuredClone(items);
+    },
+
+    /**
+     * Заменить настройки тестовых скриптов.
+     * @param {Object[]} items Новые регистрации.
+     * @returns {Promise<void>} Завершение обновления.
+     */
+    async updateContentScripts(items) {
+      state.registered++;
+      state.scripts = structuredClone(items);
+    },
+
+    /**
+     * Запомнить запрос на применение скрипта.
+     * @param {Object} call Параметры выполнения.
+     * @returns {Promise<void>} Завершение обработки.
+     */
+    async executeScript(call) {
+      state.calls.push(call);
+    },
+  };
+}
+
+/**
+ * Предоставить доступные и исключённые вкладки для проверки области применения.
+ * @returns {Object} Подмена chrome.tabs.
+ */
+function bridgeTabs() {
+  return {
+    /**
+     * Получить вкладки тестового окна.
+     * @returns {Promise<Object[]>} Открытые вкладки.
+     */
+    async query() {
+      return [
+        tab,
+        { ...tab, id: 4, incognito: true },
+        { ...tab, id: 5, discarded: true },
+        { id: 6, url: "chrome://settings/" },
+        { id: 7, url: "https://chromewebstore.google.com/detail/test" },
+      ];
+    },
+  };
+}
+
+/**
+ * Загрузить реальные обработчики расширения с управляемыми таймерами.
+ * @param {Object} chrome Изолированные API браузера.
+ * @param {Object} state Состояние для проверки повторных запусков и обрывов.
+ */
+function runBridge(chrome, state) {
   let timer = 0;
-  const chrome = {
-    runtime: {
-      id,
-      getURL: (url) => base + url,
-      onInstalled: event(),
-      onStartup: event(),
-      onMessage: event(),
-
-      /**
-       * Открыть подмену канала Desktop.
-       * @param {string} name Зарегистрированное имя моста.
-       * @returns {Object} Порт тестового клиента.
-       */
-      connectNative(name) {
-        assert.equal(name, host.name);
-        const port = {
-          onMessage: event(),
-          onDisconnect: event(),
-
-          /** Сообщить о закрытии порта. */
-          disconnect() {
-            port.onDisconnect.emit();
-          },
-        };
-        state.connections.push(port);
-        return port;
-      },
-    },
-    alarms: {
-      onAlarm: event(),
-
-      /**
-       * Получить тестовое расписание.
-       * @returns {Promise<Object>} Параметры таймера.
-       */
-      async get() {
-        return state.alarm;
-      },
-
-      /**
-       * Запомнить расписание подключения.
-       * @param {string} name Имя таймера.
-       * @param {Object} opt Настройки таймера.
-       * @returns {Promise<void>} Завершение записи.
-       */
-      async create(name, opt) {
-        state.alarm = { name, ...opt };
-      },
-    },
-    action: {
-      /**
-       * Запомнить подпись значка.
-       * @param {Object} arg Новая подпись.
-       * @returns {Promise<void>} Завершение обновления.
-       */
-      async setBadgeText(arg) {
-        state.badge = arg.text;
-      },
-
-      /**
-       * Принять запрос изменения цвета значка.
-       * @returns {Promise<void>} Завершение обработки.
-       */
-      async setBadgeBackgroundColor() {},
-    },
-    declarativeNetRequest: {
-      /**
-       * Проверить замену правил сессии.
-       * @param {Object} arg Наборы удаляемых и новых правил.
-       * @returns {Promise<void>} Завершение замены.
-       */
-      async updateSessionRules(arg) {
-        assert.equal(arg.removeRuleIds[0], 1201);
-        assert.equal(arg.removeRuleIds.length, 129);
-        if (state.rejectHeader && arg.addRules.length) throw Error("Rejected");
-        state.rules = structuredClone(arg.addRules);
-      },
-    },
-    scripting: {
-      /**
-       * Выбрать зарегистрированные скрипты.
-       * @param {Object} filter Запрошенные идентификаторы.
-       * @returns {Promise<Object[]>} Активные регистрации.
-       */
-      async getRegisteredContentScripts(filter) {
-        assert.deepEqual(Object.keys(filter), []);
-        return state.scripts;
-      },
-
-      /**
-       * Снять тестовые регистрации.
-       * @param {Object} filter Идентификаторы скриптов.
-       * @returns {Promise<void>} Завершение операции.
-       */
-      async unregisterContentScripts({ ids }) {
-        state.scripts = state.scripts.filter((x) => !ids.includes(x.id));
-      },
-
-      /**
-       * Добавить скрипты в тестовый браузер.
-       * @param {Object[]} items Регистрации.
-       * @returns {Promise<void>} Завершение регистрации.
-       */
-      async registerContentScripts(items) {
-        assert.equal(state.scripts.length, 0);
-        state.registered++;
-        for (const script of items) for (const file of script.js) read("extension/" + file);
-        if (state.block) await state.block;
-        state.scripts = structuredClone(items);
-      },
-
-      /**
-       * Заменить настройки тестовых скриптов.
-       * @param {Object[]} items Новые регистрации.
-       * @returns {Promise<void>} Завершение обновления.
-       */
-      async updateContentScripts(items) {
-        state.registered++;
-        state.scripts = structuredClone(items);
-      },
-
-      /**
-       * Запомнить запрос на применение скрипта.
-       * @param {Object} call Параметры выполнения.
-       * @returns {Promise<void>} Завершение обработки.
-       */
-      async executeScript(call) {
-        state.calls.push(call);
-      },
-    },
-    tabs: {
-      /**
-       * Получить вкладки тестового окна.
-       * @returns {Promise<Object[]>} Открытые вкладки.
-       */
-      async query() {
-        return [
-          tab,
-          { ...tab, id: 4, incognito: true },
-          { ...tab, id: 5, discarded: true },
-          { id: 6, url: "chrome://settings/" },
-          { id: 7, url: "https://chromewebstore.google.com/detail/test" },
-        ];
-      },
-    },
-  };
   vm.runInNewContext(
     read("extension/routes.js") + "\n" + read("extension/worker.js"),
     {
@@ -261,14 +296,41 @@ function worker(stale = false) {
 
       /**
        * Удалить таймер по номеру.
-       * @param {number} n Номер таймера.
+       * @param {number} timerId Номер таймера.
        */
-      clearTimeout(n) {
-        state.timers.delete(n);
+      clearTimeout(timerId) {
+        state.timers.delete(timerId);
       },
     },
     { timeout: 3000 },
   );
+}
+
+/**
+ * Создать изолированный фоновый обработчик расширения.
+ * @param {boolean} [stale=false] Оставить регистрации от прошлого запуска.
+ * @returns {Object} Состояние и команды тестового браузера.
+ */
+function worker(stale = false) {
+  const state = {
+    scripts: stale ? [{ id: "region-position" }, { id: "region-page" }] : [],
+    rules: stale ? [{}] : [],
+    calls: [],
+    connections: [],
+    registered: 0,
+    badge: "",
+    alarm: null,
+    timers: new Map(),
+  };
+  const chrome = {
+    runtime: bridgeRuntime(state),
+    alarms: bridgeAlarms(state),
+    action: bridgeAction(state),
+    declarativeNetRequest: headerRules(state),
+    scripting: bridgeScripting(state),
+    tabs: bridgeTabs(),
+  };
+  runBridge(chrome, state);
 
   /**
    * Передать обработчику сообщение тестовой вкладки.
@@ -320,66 +382,75 @@ test("Manifest, host, relay and compiled extension origin agree. Required proxy 
 });
 
 test("Fresh startup clears abandoned session rules and reloads no websites", async () => {
-  const w = worker(true);
+  const client = worker(true);
   await settle();
-  assert.equal(w.scripts.length + w.rules.length, 0);
+  assert.equal(client.scripts.length + client.rules.length, 0);
   assert.deepEqual(
-    w.calls.map((x) => x.world),
+    client.calls.map((call) => call.world),
     ["MAIN", "ISOLATED"],
   );
-  assert.ok(w.calls.every((x) => x.func && x.target.tabId === 2));
-  w.chrome.runtime.onStartup.emit();
-  w.chrome.runtime.onInstalled.emit();
-  assert.equal(w.connections.length, 1);
-  assert.equal(w.alarm.periodInMinutes, 1);
+  assert.ok(client.calls.every((call) => call.func && call.target.tabId === 2));
+  client.chrome.runtime.onStartup.emit();
+  client.chrome.runtime.onInstalled.emit();
+  assert.equal(client.connections.length, 1);
+  assert.equal(client.alarm.periodInMinutes, 1);
 });
 
 test("Ready, heartbeat, changed exit, offline and permission isolation", async () => {
-  const w = worker();
+  const client = worker();
   await settle();
-  w.frame({ state: "pending" });
+  client.frame({ state: "pending" });
   await settle();
-  assert.equal(w.position(), null);
-  w.frame(ready);
+  assert.equal(client.position(), null);
+  client.frame(ready);
   await settle();
-  assert.deepEqual(w.status(), { status: "ready", country: "NL", locale: "nl-NL", zone: "Europe/Amsterdam" });
-  assert.deepEqual(w.position(), { latitude: 52.37, longitude: 4.895, accuracy: 20000 });
-  assert.equal(w.position({ id: "untrusted" }), undefined);
-  assert.equal(w.position({ url: "http://site.test/" }), null);
-  assert.equal(w.position({ tab: { ...tab, incognito: true } }), undefined);
-  assert.equal(w.send("status", { tab, url: tab.url }), undefined);
-  assert.equal(w.badge, "ON");
-  assert.equal(w.rules[0].action.requestHeaders[0].value, "nl-NL,nl;q=0.9");
-  assert.ok(w.scripts.every((x) => !x.persistAcrossSessions && x.allFrames && x.runAt === "document_start"));
-  assert.deepEqual(w.scripts[1].js, [
+  assert.deepEqual(client.status(), {
+    status: "ready",
+    country: "NL",
+    locale: "nl-NL",
+    zone: "Europe/Amsterdam",
+  });
+  assert.deepEqual(client.position(), { latitude: 52.37, longitude: 4.895, accuracy: 20000 });
+  assert.equal(client.position({ id: "untrusted" }), undefined);
+  assert.equal(client.position({ url: "http://site.test/" }), null);
+  assert.equal(client.position({ tab: { ...tab, incognito: true } }), undefined);
+  assert.equal(client.send("status", { tab, url: tab.url }), undefined);
+  assert.equal(client.badge, "ON");
+  assert.equal(client.rules[0].action.requestHeaders[0].value, "nl-NL,nl;q=0.9");
+  assert.ok(
+    client.scripts.every(
+      (script) => !script.persistAcrossSessions && script.allFrames && script.runAt === "document_start",
+    ),
+  );
+  assert.deepEqual(client.scripts[1].js, [
     "data/country/NL.js",
     "data/zone/Europe~Amsterdam.js",
     "page-region.js",
   ]);
   assert.deepEqual(
-    w.calls.map((x) => x.world),
+    client.calls.map((call) => call.world),
     ["ISOLATED", "MAIN"],
   );
-  assert.ok(w.calls.every((x) => x.target.tabId === 2));
-  for (let i = 0; i < 10; i++) w.frame({ ...ready });
+  assert.ok(client.calls.every((call) => call.target.tabId === 2));
+  for (let index = 0; index < 10; index++) client.frame({ ...ready });
   await settle();
-  assert.equal(w.registered, 1);
-  w.frame(jp);
-  assert.equal(w.position(), null);
+  assert.equal(client.registered, 1);
+  client.frame(jp);
+  assert.equal(client.position(), null);
   await settle();
-  assert.equal(w.status().locale, "ja-JP");
-  assert.equal(w.position().latitude, jp.latitude);
-  assert.equal(w.registered, 2);
-  w.frame({ state: "offline" });
-  assert.equal(w.position(), null);
+  assert.equal(client.status().locale, "ja-JP");
+  assert.equal(client.position().latitude, jp.latitude);
+  assert.equal(client.registered, 2);
+  client.frame({ state: "offline" });
+  assert.equal(client.position(), null);
   await settle();
-  assert.equal(w.badge, "");
-  assert.equal(w.rules.length + w.scripts.length, 0);
-  assert.ok(w.calls.slice(-2).every((c) => typeof c.func === "function"));
+  assert.equal(client.badge, "");
+  assert.equal(client.rules.length + client.scripts.length, 0);
+  assert.ok(client.calls.slice(-2).every((call) => typeof call.func === "function"));
 });
 
 test("Reset on loss of trust or on a malformed packet", async () => {
-  const w = worker();
+  const client = worker();
   await settle();
   for (const packet of [
     null,
@@ -401,79 +472,79 @@ test("Reset on loss of trust or on a malformed packet", async () => {
       { accuracy: 0 },
     ].map((changes) => ({ ...ready, ...changes })),
   ]) {
-    w.frame(ready);
+    client.frame(ready);
     await settle();
-    assert.equal(w.badge, "ON");
-    w.frame(packet);
+    assert.equal(client.badge, "ON");
+    client.frame(packet);
     await settle();
-    assert.equal(w.position(), null);
-    assert.equal(w.scripts.length + w.rules.length, 0);
-    assert.notEqual(w.status().status, "ready");
+    assert.equal(client.position(), null);
+    assert.equal(client.scripts.length + client.rules.length, 0);
+    assert.notEqual(client.status().status, "ready");
   }
 });
 
 test("Disconnect, alarm, manual retry, heartbeat expiry and stale native port", async () => {
-  const w = worker();
+  const client = worker();
   await settle();
-  const old = w.connections[0];
-  w.frame(ready);
+  const old = client.connections[0];
+  client.frame(ready);
   await settle();
   old.disconnect();
   await settle();
-  assert.equal(w.status().status, "unlinked");
-  assert.equal(w.rules.length + w.scripts.length, 0);
-  w.send("retry", { url: tab.url, tab });
-  assert.equal(w.connections.length, 1);
-  w.send("retry");
-  assert.equal(w.connections.length, 2);
+  assert.equal(client.status().status, "unlinked");
+  assert.equal(client.rules.length + client.scripts.length, 0);
+  client.send("retry", { url: tab.url, tab });
+  assert.equal(client.connections.length, 1);
+  client.send("retry");
+  assert.equal(client.connections.length, 2);
   old.onMessage.emit(ready);
   await settle();
-  assert.equal(w.position(), null);
-  w.frame(jp);
+  assert.equal(client.position(), null);
+  client.frame(jp);
   await settle();
-  assert.equal(w.status().country, "JP");
-  assert.equal(w.timers.size, 1);
-  const timeout = [...w.timers.values()][0];
+  assert.equal(client.status().country, "JP");
+  assert.equal(client.timers.size, 1);
+  const timeout = [...client.timers.values()][0];
   assert.ok(timeout.ms <= 20000);
   timeout.fn();
   await settle();
-  assert.equal(w.connections.length, 3);
-  assert.equal(w.rules.length + w.scripts.length, 0);
-  w.connections.at(-1).disconnect();
-  w.chrome.alarms.onAlarm.emit(w.alarm);
-  assert.equal(w.connections.length, 4);
+  assert.equal(client.connections.length, 3);
+  assert.equal(client.rules.length + client.scripts.length, 0);
+  client.connections.at(-1).disconnect();
+  client.chrome.alarms.onAlarm.emit(client.alarm);
+  assert.equal(client.connections.length, 4);
 });
 
 test("No partial application after rejection of the HTTP header rule", async () => {
-  const w = worker();
+  const client = worker();
   await settle();
-  w.rejectHeader = true;
-  w.frame(ready);
+  client.rejectHeader = true;
+  client.frame(ready);
   await settle();
-  assert.equal(w.status().status, "error");
-  assert.equal(w.rules.length + w.scripts.length, 0);
-  assert.equal(w.position(), null);
-  w.rejectHeader = false;
-  w.frame(ready);
+  assert.equal(client.status().status, "error");
+  assert.equal(client.rules.length + client.scripts.length, 0);
+  assert.equal(client.position(), null);
+  client.rejectHeader = false;
+  client.frame(ready);
   await settle();
-  assert.equal(w.status().status, "ready");
+  assert.equal(client.status().status, "ready");
 });
 
 test("A disconnect wins over a delayed Chrome registration and rapid state changes", async () => {
-  const w = worker();
+  const client = worker();
   await settle();
   let resolve;
-  w.block = new Promise((r) => (resolve = r));
-  w.frame(ready);
+  client.block = new Promise((release) => (resolve = release));
+  client.frame(ready);
   await settle();
-  w.frame(jp);
-  w.frame({ state: "offline" });
+  client.frame(jp);
+  client.frame({ state: "offline" });
   resolve();
   await settle();
-  assert.equal(w.status().status, "offline");
-  assert.equal(w.position(), null);
-  assert.equal(w.rules.length + w.scripts.length, 0);
-  assert.ok(!w.calls.some((x) => x.files));
+  assert.equal(client.status().status, "offline");
+  assert.equal(client.position(), null);
+  assert.equal(client.rules.length + client.scripts.length, 0);
+  assert.ok(!client.calls.some((call) => call.files));
 });
 
 test(
@@ -484,12 +555,12 @@ test(
     assert.equal(bytes.readUInt32LE(0), bytes.length - 4);
     const frame = JSON.parse(bytes.subarray(4).toString("utf8"));
     assert.deepEqual(frame, ready);
-    const w = worker();
+    const client = worker();
     await settle();
-    w.frame(frame);
+    client.frame(frame);
     await settle();
-    assert.equal(w.status().locale, "nl-NL");
-    assert.equal(w.position().accuracy, 20000);
+    assert.equal(client.status().locale, "nl-NL");
+    assert.equal(client.position().accuracy, 20000);
   },
 );
 
@@ -554,8 +625,8 @@ test("Popup checks actual tab language and timezone only on demand and handles r
     chrome,
     document,
     URL,
-    setInterval(f) {
-      tick = f;
+    setInterval(callback) {
+      tick = callback;
     },
   });
   await settle();
@@ -586,7 +657,7 @@ test("Popup checks actual tab language and timezone only on demand and handles r
 });
 
 test("Mixed Chrome routing scopes headers, page scripts, coordinates and popup to the same domains", async () => {
-  const w = worker();
+  const client = worker();
   await settle();
   const scoped = {
     ...ready,
@@ -594,15 +665,15 @@ test("Mixed Chrome routing scopes headers, page scripts, coordinates and popup t
     defaultProxy: true,
     domains: ["+inside.direct.test", "-direct.test", "-out.inside.direct.test"],
   };
-  w.frame(scoped);
+  client.frame(scoped);
   await settle();
-  assert.equal(w.badge, "ON");
-  assert.equal(w.rules.length, 2);
-  assert.equal(w.scripts.length, 4);
-  assert.deepEqual(w.scripts[0].excludeMatches, ["*://*.direct.test/*"]);
-  assert.deepEqual(w.rules[1].condition.requestDomains, ["inside.direct.test"]);
-  assert.deepEqual(w.rules[1].condition.excludedRequestDomains, ["out.inside.direct.test"]);
-  assert.ok(w.calls.every((c) => !c.files));
+  assert.equal(client.badge, "ON");
+  assert.equal(client.rules.length, 2);
+  assert.equal(client.scripts.length, 4);
+  assert.deepEqual(client.scripts[0].excludeMatches, ["*://*.direct.test/*"]);
+  assert.deepEqual(client.rules[1].condition.requestDomains, ["inside.direct.test"]);
+  assert.deepEqual(client.rules[1].condition.excludedRequestDomains, ["out.inside.direct.test"]);
+  assert.ok(client.calls.every((call) => !call.files));
   for (const [site, enabled] of [
     ["direct.test", false],
     ["x.direct.test", false],
@@ -612,19 +683,19 @@ test("Mixed Chrome routing scopes headers, page scripts, coordinates and popup t
     ["out.inside.direct.test", false],
   ]) {
     const url = "https://" + site + "/";
-    assert.equal(Boolean(w.position({ url })), enabled);
-    assert.equal(w.send("status", {}, url).status, enabled ? "ready" : "bypass");
+    assert.equal(Boolean(client.position({ url })), enabled);
+    assert.equal(client.send("status", {}, url).status, enabled ? "ready" : "bypass");
   }
-  w.frame({ ...scoped, defaultProxy: false, domains: ["+work.test", "-cdn.work.test"] });
+  client.frame({ ...scoped, defaultProxy: false, domains: ["+work.test", "-cdn.work.test"] });
   await settle();
-  assert.equal(w.rules.length, 1);
-  assert.equal(w.scripts.length, 2);
-  assert.deepEqual(w.scripts[1].matches, ["*://*.work.test/*"]);
-  assert.equal(w.position(), null);
-  w.frame({ state: "direct" });
+  assert.equal(client.rules.length, 1);
+  assert.equal(client.scripts.length, 2);
+  assert.deepEqual(client.scripts[1].matches, ["*://*.work.test/*"]);
+  assert.equal(client.position(), null);
+  client.frame({ state: "direct" });
   await settle();
-  assert.equal(w.status().status, "direct");
-  assert.equal(w.scripts.length + w.rules.length, 0);
+  assert.equal(client.status().status, "direct");
+  assert.equal(client.scripts.length + client.rules.length, 0);
   for (const name of [
     "*.test",
     "-*.test",
@@ -634,18 +705,18 @@ test("Mixed Chrome routing scopes headers, page scripts, coordinates and popup t
     "+a b.test",
     "+x://test.org",
   ]) {
-    w.frame({ ...scoped, domains: [name] });
+    client.frame({ ...scoped, domains: [name] });
     await settle();
-    assert.equal(w.status().status, "error");
-    assert.equal(w.scripts.length + w.rules.length, 0);
+    assert.equal(client.status().status, "error");
+    assert.equal(client.scripts.length + client.rules.length, 0);
   }
-  w.frame(ready);
+  client.frame(ready);
   await settle();
-  assert.ok(w.position());
+  assert.ok(client.position());
 });
 
 test("A malformed desktop scope cannot become a global region", async () => {
-  const w = worker();
+  const client = worker();
   await settle();
   for (const domains of [
     [],
@@ -653,15 +724,15 @@ test("A malformed desktop scope cannot become a global region", async () => {
     "example.org",
     [42],
     ["+example.org", "-example.org"],
-    Array.from({ length: 129 }, (_, i) => "+" + i + ".example.org"),
+    Array.from({ length: 129 }, (_, index) => "+" + index + ".example.org"),
   ]) {
-    w.frame(ready);
+    client.frame(ready);
     await settle();
-    w.frame({ ...ready, state: "scoped", defaultProxy: true, domains });
+    client.frame({ ...ready, state: "scoped", defaultProxy: true, domains });
     await settle();
-    assert.equal(w.status().status, "error");
-    assert.equal(w.position(), null);
-    assert.equal(w.scripts.length + w.rules.length, 0);
+    assert.equal(client.status().status, "error");
+    assert.equal(client.position(), null);
+    assert.equal(client.scripts.length + client.rules.length, 0);
   }
 });
 
@@ -674,9 +745,9 @@ test(
     const frame = JSON.parse(bytes.subarray(4).toString("utf8"));
     assert.equal(frame.state, "scoped");
     assert.doesNotMatch(JSON.stringify(frame), /\.exe|203\.0\./);
-    const w = worker();
+    const client = worker();
     await settle();
-    w.frame(frame);
+    client.frame(frame);
     await settle();
     for (const [name, route] of [
       ["other.test", "ready"],
@@ -684,10 +755,10 @@ test(
       ["cdn.secure.files.example.test", "ready"],
       ["local.test", "bypass"],
     ])
-      assert.equal(w.send("status", {}, "https://" + name + "/").status, route);
-    w.connections[0].disconnect();
+      assert.equal(client.send("status", {}, "https://" + name + "/").status, route);
+    client.connections[0].disconnect();
     await settle();
-    assert.equal(w.rules.length + w.scripts.length, 0);
+    assert.equal(client.rules.length + client.scripts.length, 0);
   },
 );
 
