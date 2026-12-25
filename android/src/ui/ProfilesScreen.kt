@@ -25,26 +25,15 @@ internal fun Main.addConnection() {
     )
 }
 
-/** Показать серверы, явно раскрывая источник и отличая пропущенное измерение от ошибки. */
+/** Ограничить число одновременно созданных строк, сохраняя поиск по всему каталогу. */
+private const val PROFILES_PER_PAGE = 25
+
+/** Показать фильтры и обновлять только список, чтобы ввод не терял фокус. */
 internal fun Main.renderProfiles(body: LinearLayout) =
     with(body) {
         add(button("＋  Добавить подключение", true) { addConnection() }, top = 14)
         val sources = data.subscriptions.associateBy { it.id }
-        if (sources.isNotEmpty()) {
-            section("Подписки")
-            sources.values.forEach { source ->
-                val warning = source.expired(System.currentTimeMillis() / 1000)
-                item(
-                    source.name,
-                    (if (warning) "Истёк доступ · " else "") +
-                        (source.result ?: "Нет данных") +
-                        "\n" +
-                        if (source.auto) "Автообновление включено" else "Автообновление отключено",
-                ) {
-                    sourceActions(source)
-                }
-            }
-        }
+        showSources(body, sources.values)
         val search = field("Серверы и прокси", "Название, страна", connectionSearch, 128)
         val only =
             add(
@@ -57,72 +46,15 @@ internal fun Main.renderProfiles(body: LinearLayout) =
             )
         val compare = add(button("Сравнить задержку") { compareConnections() }, top = 4)
         val rows = add(column())
-        /** Обновить видимые результаты поиска без замены поля ввода. */
+
+        /** Обновить выдачу и доступность сравнения по одному снимку состояния сеанса. */
         fun refresh() {
-            rows.removeAllViews()
-            val visible = filtered()
-            compare.isEnabled = visible.isNotEmpty() && !Tunnel.state.running
-            if (visible.isEmpty())
-                rows.note(
-                    if (data.connections.isEmpty())
-                        "Добавьте подписку, ручной прокси или перенесите данные с ПК."
-                    else "Совпадений нет."
-                )
-            val start =
-                (connectionPage * 25).coerceAtMost(((visible.size - 1) / 25).coerceAtLeast(0) * 25)
-            for (connection in visible.drop(start).take(25)) {
-                val current = connection.id == data.activeId
-                val title =
-                    (if (current) "✓  " else "") +
-                        (if (connection.favorite) "★  " else "") +
-                        connection.name
-                val country = connection.country?.let { Status(countryCode = it).countryWithFlag }
-                val measurement =
-                    if (Tunnel.state.running) Tunnel.state.checks[connection.id]
-                    else connectionChecks[connection.id]
-                val status =
-                    when {
-                        connection.id in Tunnel.state.capped -> "Остановлено по лимиту"
-                        sources[connection.source]?.expired(System.currentTimeMillis() / 1000) ==
-                            true -> "Истёк доступ"
-                        measurement == null -> "Не проверено"
-                        !measurement.available -> measurement.failure ?: "Нет ответа"
-                        else -> "${measurement.milliseconds} мс"
-                    }
-                rows.item(
-                    title,
-                    listOfNotNull(
-                            sources[connection.source]?.name ?: "Свой профиль",
-                            country,
-                            connection.server.description,
-                            status,
-                        )
-                        .joinToString(" · "),
-                    current,
-                ) {
-                    connectionActions(connection, measurement)
-                }
-            }
-            if (visible.size > 25) {
-                rows.note("Показано ${start+1}–${minOf(start+25,visible.size)} из ${visible.size}")
-                if (start > 0)
-                    rows.add(
-                        button("Предыдущие") {
-                            connectionPage = start / 25 - 1
-                            navigate(PROFILES_PAGE)
-                        },
-                        top = 8,
-                    )
-                if (start + 25 < visible.size)
-                    rows.add(
-                        button("Следующие") {
-                            connectionPage = start / 25 + 1
-                            navigate(PROFILES_PAGE)
-                        },
-                        top = 8,
-                    )
-            }
+            val state = Tunnel.state
+            val visible = filtered(sources)
+            compare.isEnabled = visible.isNotEmpty() && !state.running
+            showProfilePage(rows, visible, sources, state)
         }
+
         only.setOnCheckedChangeListener { _, checked ->
             onlyFavorites = checked
             connectionPage = 0
@@ -137,10 +69,100 @@ internal fun Main.renderProfiles(body: LinearLayout) =
         refresh()
     }
 
+/** Показать состояние подписки без ключей и полного адреса. */
+private fun Main.showSources(body: LinearLayout, sources: Collection<SubscriptionRecord>) {
+    if (sources.isEmpty()) return
+    body.section("Подписки")
+    val now = System.currentTimeMillis() / 1000
+    for (source in sources) {
+        val warning = if (source.expired(now)) "Истёк доступ · " else ""
+        val schedule = if (source.auto) "Автообновление включено" else "Автообновление отключено"
+        val status = source.result ?: "Нет данных"
+        body.item(source.name, "$warning$status\n$schedule") { sourceActions(source) }
+    }
+}
+
+/** После фильтрации и удаления остаться в пределах существующих страниц. */
+private fun Main.showProfilePage(
+    rows: LinearLayout,
+    visible: List<ConnectionRecord>,
+    sources: Map<String, SubscriptionRecord>,
+    state: Status,
+) {
+    rows.removeAllViews()
+    if (visible.isEmpty()) {
+        connectionPage = 0
+        rows.note(
+            if (data.connections.isEmpty())
+                "Добавьте подписку, ручной прокси или перенесите данные с ПК."
+            else "Совпадений нет."
+        )
+        return
+    }
+
+    val lastPage = visible.lastIndex / PROFILES_PER_PAGE
+    connectionPage = connectionPage.coerceIn(0, lastPage)
+    val start = connectionPage * PROFILES_PER_PAGE
+    val end = minOf(start + PROFILES_PER_PAGE, visible.size)
+    for (connection in visible.subList(start, end)) showConnection(
+        rows,
+        connection,
+        sources[connection.source],
+        state,
+    )
+    if (lastPage == 0) return
+
+    rows.note("Показано ${start + 1}–$end из ${visible.size}")
+    if (connectionPage > 0)
+        rows.add(button("Предыдущие") { goToProfilePage(connectionPage - 1) }, top = 8)
+    if (connectionPage < lastPage)
+        rows.add(button("Следующие") { goToProfilePage(connectionPage + 1) }, top = 8)
+}
+
+/** Обновить страницу, сохранив текущие поиск и фильтр избранного. */
+private fun Main.goToProfilePage(index: Int) {
+    connectionPage = index
+    navigate(PROFILES_PAGE)
+}
+
+/** Отличить истечение доступа, остановку по лимиту, отсутствие измерений и сетевой отказ. */
+private fun Main.showConnection(
+    rows: LinearLayout,
+    connection: ConnectionRecord,
+    source: SubscriptionRecord?,
+    state: Status,
+) {
+    val current = connection.id == data.activeId
+    val title =
+        (if (current) "✓  " else "") + (if (connection.favorite) "★  " else "") + connection.name
+    val country = connection.country?.let { Status(countryCode = it).countryWithFlag }
+    val measurement =
+        if (state.running) state.checks[connection.id] else connectionChecks[connection.id]
+    val status =
+        when {
+            connection.id in state.capped -> "Остановлено по лимиту"
+            source?.expired(System.currentTimeMillis() / 1000) == true -> "Истёк доступ"
+            measurement == null -> "Не проверено"
+            !measurement.available -> measurement.failure ?: "Нет ответа"
+            else -> "${measurement.milliseconds} мс"
+        }
+    val details =
+        listOfNotNull(
+            source?.name ?: "Свой профиль",
+            country,
+            connection.server.description,
+            status,
+        )
+    rows.item(title, details.joinToString(" · "), current) {
+        connectionActions(connection, measurement)
+    }
+}
+
 /** Найти серверы выбранных поставщиков и отсортировать измеренные результаты. */
-private fun Main.filtered(): List<ConnectionRecord> {
+private fun Main.filtered(
+    sources: Map<String, SubscriptionRecord> = data.subscriptions.associateBy { it.id }
+): List<ConnectionRecord> {
     val query = connectionSearch.trim()
-    val sources = data.subscriptions.associateBy { it.id }
     return data.connections
         .filter { connection ->
             (!onlyFavorites || connection.favorite) &&
