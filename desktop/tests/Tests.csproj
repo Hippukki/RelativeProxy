@@ -69,6 +69,7 @@
     <Compile Include="../src/Pairing/TransferPacket.cs" />
     <Compile Include="../src/Pairing/TransferBundle.cs" />
     <Compile Include="../src/Pairing/TransferReference.cs" />
+    <Compile Include="../src/Pairing/TransferSelection.cs" />
     <Compile Include="PairTests.cs" />
     <Compile Include="../src/Models/Profile.cs" />
     <Compile Include="../src/Models/DnsName.cs" />
