@@ -32,6 +32,17 @@ jobs:
       - run: dotnet build desktop/bridge/RegionHost.csproj -c Release
       - run: dotnet run --project desktop/tests/Tests.csproj -c Release
       - run: dotnet run --project desktop/tests/WinForms/EditorTests.csproj -c Release
+      - name: Validate managed routing, DNS and exit isolation on loopback
+        shell: pwsh
+        run: |
+          . ./desktop/packaging/Engine.ps1
+          $engine = Join-Path $env:RUNNER_TEMP 'sing-box.exe'
+          Copy-VerifiedEngine -Source 'desktop/engine/sing-box.exe' -Destination $engine -WorkDirectory $env:RUNNER_TEMP
+          dotnet desktop/tests/bin/Release/net10.0/Tests.dll --check-guard $engine
+          if ($LASTEXITCODE) { throw 'WFP policy check failed' }
+          python desktop/tests/managed_loopback.py $engine --net48
+          if ($LASTEXITCODE) { throw 'Managed controls failed' }
+          python desktop/tests/transport_loopback.py $engine
       - run: node desktop/tests/data.js
       - name: Chrome and native messaging
         shell: pwsh
