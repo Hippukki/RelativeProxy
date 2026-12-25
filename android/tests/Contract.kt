@@ -210,6 +210,7 @@ private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
  */
 fun main(args: Array<String>) {
     checkManaged()
+    checkSubscriptions()
     checkJournal()
     checkCountry()
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")

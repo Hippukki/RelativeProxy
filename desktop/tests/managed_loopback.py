@@ -182,6 +182,9 @@ def check(config, api):
 
 def main():
     """Проверить синтаксис исходных настроек и реальные потоки на тестовых выходах."""
+    probe = subprocess.check_output(["dotnet", str(TESTS), "--probe-config"])
+    assert all(item["type"] != "tun" for item in json.loads(probe)["inbounds"])
+    subprocess.run([str(ENGINE), "check", "-c", "stdin"], input=probe, check=True)
     windows = json.loads(subprocess.check_output(["dotnet", str(TESTS), "--managed-config"]))
     configs = [windows]
     if "--android-configs" in sys.argv:

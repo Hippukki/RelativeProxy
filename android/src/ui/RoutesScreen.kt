@@ -13,6 +13,15 @@ import android.widget.LinearLayout
  */
 internal fun Main.renderRoutes(body: LinearLayout) =
     with(body) {
+        if (data.allGroups.any { it.paused }) {
+            note(
+                "Приостановлены группы «" +
+                    data.allGroups.filter { it.paused }.joinToString("», «") +
+                    "»."
+            )
+            add(button("Выбрать замену", true) { navigate(PROFILES_PAGE) }, top = 12)
+            return@with
+        }
         note(
             "Приоритет у самого точного домена, затем у приложения. Для остальных соединений действует маршрут по умолчанию."
         )

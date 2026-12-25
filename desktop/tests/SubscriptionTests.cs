@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using RelativeProxy;
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+
+/// <remarks>Тестовые ответы совпадают с JVM-проверками Android.</remarks>
+internal partial class Runner
+{
+    /// <summary>
+    /// Прочитать встроенный пример вымышленного поставщика.
+    /// </summary>
+    /// <param name="name">Имя ресурса.</param>
+    /// <returns>Ответ UTF-8 без перевода строк Windows.</returns>
+    static string Fixture(string name)
+    {
+        using var reader = new StreamReader(typeof(Runner).Assembly.GetManifestResourceStream(name));
+        return reader.ReadToEnd().Replace("\r", "").Trim();
+    }
+
+    /// <summary>
+    /// Проверить совместимость форматов, отмену, обновления, сохранность назначений и ограничения импорта.
+    /// </summary>
+    static void CheckSubscriptions()
+    {
+        var plain = Fixture("subscription.txt");
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(plain)).TrimEnd('=');
+        var preview = SubscriptionParser.Parse(plain);
+        foreach (var content in new[] { plain, encoded, Fixture("subscription.json") })
+        {
+            var result = SubscriptionParser.Parse(content);
+            Check(result.Available == 3 && result.Items.Count == 4, "Three compatible profiles and one skip");
+            Check(result.Items.Select(i => i.Country).SequenceEqual(new[] { "DE", "FI", "SE", "FR" }), "Countries");
+            Check(result.Items[0].Server.Flow == "xtls-rprx-vision" && result.Items[1].Server.Password == "demo+auth:test" &&
+                result.Items[2].Server.ServiceName == "test/grpc", "Credentials, transport and encoding");
+            Check(result.Items[3].Reason.Contains("XHTTP") && result.Items[3].Server == null, "XHTTP stays incompatible");
+        }
+        Check(preview.Upload == 200 && preview.Download == 300 && preview.Total == 10000000000L, "64-bit provider counters");
+        Check(SubscriptionParser.Parse(plain, "total=0; expire=0").Total == null, "Unknown provider quota");
+        Check(Rejected(() => SubscriptionClient.Address("http://provider.example/token")) &&
+            Rejected(() => SubscriptionClient.Address("https://user:pass@provider.example/")) &&
+            Rejected(() => SubscriptionClient.Address("https://127.0.0.1/token")), "Private subscription must use HTTPS");
+        var initial = new ClientSettings();
+        var source = new SubscriptionRecord { Name = "Личный", Url = "https://provider.test/demo", Auto = true };
+        var first = new SubscriptionChange(initial, source, preview, 200);
+        Check(initial.Connections.Count == 0 && initial.Subscriptions.Count == 0, "Cancel preview is side-effect free");
+        var saved = first.Next;
+        var chosen = saved.Connections[0];
+        chosen.Favorite = true;
+        saved.ActiveId = chosen.Id;
+        saved.Pools.Add(new ServerPool { Name = "Европа", Members = { chosen.Id } });
+        saved.Groups.Add(new RouteGroup
+        {
+            Name = "Видео", Target = "pool", Reference = saved.Pools[0].Id, Items = { new RouteMember("service", "youtube") }
+        });
+        Check(SubscriptionChange.Find(saved, source.Url + "#client").Id == source.Id, "Same URL with client fragment");
+        var failed = SubscriptionChange.Failure(saved, source.Id, SubscriptionClient.Explain(403), 250);
+        Check(failed.Connections.Count == 3 && failed.Subscriptions[0].LastSuccess == 200 &&
+            failed.Subscriptions[0].LastAttempt == 250, "Last good state");
+        Check(!SubscriptionClient.Due(failed.Subscriptions[0], 300) && SubscriptionClient.Due(failed.Subscriptions[0], 4000),
+            "Automatic retry interval");
+        var rows = plain.Split('\n');
+        var reordered = string.Join("\n", rows[3], rows[2], rows[1].Replace("Berlin", "Frankfurt"), rows[4]);
+        var updated = new SubscriptionChange(failed, source, SubscriptionParser.Parse(reordered), 300);
+        Check(updated.Added == 0 && updated.Removed.Length == 0 && updated.Next.Connections.Count == 3 &&
+            updated.Next.Active.Favorite && updated.Next.Active.Name.Contains("Frankfurt"), "Stable after reorder and rename");
+        var rotated = new SubscriptionChange(saved, source,
+            SubscriptionParser.Parse(plain.Replace("000000000001@", "000000000004@")), 310);
+        Check(rotated.Next.Active.Id == chosen.Id && rotated.Added == 0, "Unambiguous credential rotation");
+        var empty = new SubscriptionChange(saved, source, SubscriptionParser.Parse(""), 320);
+        Check(empty.Error != null && empty.Next.Active.Id == chosen.Id && empty.Next.Connections.Count == 3, "Empty response");
+        var expired = new SubscriptionChange(saved, source, SubscriptionParser.Parse(plain, "expire=300"), 330);
+        Check(expired.Error != null && expired.Next.Subscriptions[0].Expired(330), "Expired does not look active");
+        var partial = new SubscriptionChange(saved, source, SubscriptionParser.Parse(rows[2] + "\ninvalid"), 340);
+        Check(partial.Removed.Length == 0 && partial.Next.Connections.Count == 3, "Damaged row cannot delete old servers");
+        var removal = new SubscriptionChange(saved, source, SubscriptionParser.Parse(rows[2]), 350);
+        Check(removal.Removed.Length == 2 && removal.Next.Active == null && removal.Affected.Contains("Видео") &&
+            removal.Next.Pools[0].Members.SequenceEqual(new[] { chosen.Id }), "Missing does not shift assignments");
+        var second = new SubscriptionChange(saved, new SubscriptionRecord { Name = "Ещё", Url = "https://provider.test/two" },
+            preview, 400);
+        Check(second.Next.Connections.Count == 6 && second.Next.Active.Id == chosen.Id, "Same servers in different sources");
+        var large = new MemoryStream(new byte[SubscriptionParser.MaxBytes + 1]);
+        Check(Rejected(() => SubscriptionClient.Read(large, CancellationToken.None).GetAwaiter().GetResult()), "Limit response bytes");
+        var masked = SubscriptionParser.Parse("hy2://secret@test.example#https%3A%2F%2Fbad.example%2Fsecret");
+        Check(!masked.Items[0].Name.Contains("secret"), "Hide access in label");
+        Check(SubscriptionParser.Parse("hy2://demo@test.example/?insecure=1").Available == 0, "No insecure transport");
+        Check(SubscriptionParser.Parse(new string('[', 70) + new string(']', 70)).Available == 0, "Limit JSON depth");
+        var removed = saved.Copy();
+        ConnectionActions.Remove(removed, chosen.Id, null);
+        Check(removed.Groups[0].Paused && removed.Rest.Paused, "Deleting an active profile suspends dependants");
+        var changed = saved.Copy();
+        ConnectionActions.Remove(changed, chosen.Id, saved.Connections[1].Id);
+        Check(changed.Active.Id == saved.Connections[1].Id && changed.Pools[0].Members[0] == changed.ActiveId,
+            "Explicit replacement reaches the shared pool");
+    }
+}

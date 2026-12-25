@@ -29,6 +29,38 @@ internal partial class Runner
         Check(SessionProtocol.ReadStop(pipe) == SessionProtocol.Stop, "Stop byte follows both frames");
         Check(SessionProtocol.ReadStop(pipe) != SessionProtocol.Stop, "EOF is not an explicit stop");
 
+        var source = new SubscriptionRecord { Name = "Источник", Url = "https://provider.test/hidden-token", Auto = true };
+        var snapshot = ClientSettings.Migrate(new[] { new ProfileSlot(2, "Офис") }, _ => originalProfile, 2, originalPlan);
+        var vpn = new ConnectionRecord { Name = "Финляндия", Source = source.Id, Server = DemoServers()["b"] };
+        snapshot.Subscriptions.Add(source);
+        snapshot.Connections.Add(vpn);
+        snapshot.ActiveId = vpn.Id;
+        using var v2 = new MemoryStream();
+        SessionProtocol.WriteSettings(v2, snapshot);
+        v2.WriteByte(SessionProtocol.Stop);
+        var packet = v2.ToArray();
+        var text = Encoding.UTF8.GetString(packet);
+        Check(!text.Contains("hidden-token") && !text.Contains(originalProfile.Password),
+            "Worker never receives subscription URL or credentials of unused servers");
+        v2.Position = 0;
+        Check(SessionProtocol.TryReadSettings(v2, out _, out _, out var applied) &&
+            applied.Active.Server.Scheme == "hysteria2" && applied.Connections.Count == 1, "Managed settings through worker pipe");
+        Check(SessionProtocol.ReadStop(v2) == SessionProtocol.Stop, "Control after managed settings");
+        using var shortPacket = new MemoryStream(packet, 0, packet.Length - 2);
+        Check(!SessionProtocol.TryReadSettings(shortPacket, out _, out _, out _), "Truncated managed frame");
+        var live = new SessionPlan(applied);
+        Check(live.Routes.Any(r => r.DirectOnly) && live.Routes.Any(r => r.Servers.Contains(vpn.Id)),
+            "Previous rules follow selected subscription server");
+        snapshot.Single = true;
+        var simple = new SessionPlan(snapshot);
+        Check(simple.Routes.Single().Servers.Single() == vpn.Id && snapshot.Groups.Count == 2,
+            "Single mode preserves saved groups");
+        snapshot.Subscriptions.Single().Expires = 10;
+        Check(simple.Expired(vpn.Id, 10), "Access expires at the boundary");
+        snapshot.ActiveId = "removed";
+        Check(new SessionPlan(snapshot).Routes.Single().Servers.Length == 0 &&
+            !new SessionPlan(snapshot).Routes.Single().AllowDirect, "Missing server never authorizes direct");
+
         using var truncated = new MemoryStream(settings, 0, settings.Length - 1);
         Check(!SessionProtocol.TryReadSettings(truncated, out _, out _), "Truncated plan");
         using var oversized = new MemoryStream(BitConverter.GetBytes(6001));
