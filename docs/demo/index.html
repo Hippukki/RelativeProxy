@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Relative Proxy · Проверка маршрутов</title>
+    <link rel="stylesheet" href="demo.css" />
+  </head>
+  <body>
+    <header><strong>Relative Proxy</strong><span>Проверка маршрутов · Демонстрационные данные</span></header>
+    <nav aria-label="Сценарии">
+      <button data-step="0">04 · Страна</button>
+      <button data-step="1">05 · Три выхода</button>
+      <button data-step="2">08 · Отказ и возврат</button>
+      <button data-step="6">10 · Лимит</button>
+    </nav>
+    <main>
+      <article>
+        <div aria-live="polite">
+          <div id="part"></div>
+          <h1 id="title"></h1>
+          <p id="description"></p>
+          <p id="source"></p>
+        </div>
+        <div class="controls">
+          <button id="back">← Назад</button>
+          <button id="next">Далее →</button>
+        </div>
+      </article>
+      <figure id="screens" aria-label="Снимки интерфейса"></figure>
+    </main>
+    <footer>
+      <span>Используйте клавиши ← и →. Для увеличения откройте снимок в новой вкладке.</span>
+      <a href="../acceptance.md">Все 15 сценариев</a>
+    </footer>
+    <script src="demo.js"></script>
+  </body>
+</html>
