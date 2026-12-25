@@ -12,7 +12,13 @@ namespace RelativeProxy
     /// <remarks>У каждого маршрута свой селектор. Все потребители профиля используют один общий ограничитель.</remarks>
     internal static partial class TunnelConfig
     {
-        /// <summary>Создать управляемый выход, прерывающий активные соединения при смене назначения.</summary>
+        /// <summary>
+        /// Создать управляемый выход, прерывающий активные соединения при смене назначения.
+        /// </summary>
+        /// <param name="tag">Метка в конфигурации ядра.</param>
+        /// <param name="allowed">Список разрешённых выходов.</param>
+        /// <param name="direct">Начать с прямого выхода, если это единственное разрешённое назначение.</param>
+        /// <returns>Конфигурация селектора с возможностью остановки.</returns>
         static JsonObject Selector(string tag, IEnumerable<string> allowed, bool direct = false)
         {
             var members = new[] { ExitRoute.Block }.Concat(allowed).Distinct().ToArray();
@@ -26,6 +32,7 @@ namespace RelativeProxy
         /// <param name="servers">Только используемые профили, включая явный резерв.</param>
         /// <param name="routes">Проверенные назначения вместе с обязательным общим маршрутом.</param>
         /// <param name="ports">Параметры локального управления этого запуска.</param>
+        /// <returns>Конфигурация ядра в UTF-8 с реквизитами текущей сессии.</returns>
         public static byte[] Managed(IReadOnlyDictionary<string, ServerSpec> servers, IReadOnlyList<ExitRoute> routes,
             EnginePorts ports)
         {
@@ -113,10 +120,21 @@ namespace RelativeProxy
                 "route", Obj("auto_detect_interface", true, "rules", rules.ToArray(), "final", rest.Tag)));
         }
 
-        /// <summary>Закрыть UDP для HTTP CONNECT. Смешанный выбор проверяется по конечному выходу ядром.</summary>
+        /// <summary>
+        /// Закрыть UDP для HTTP CONNECT. Смешанный выбор проверяется по конечному выходу ядром.
+        /// </summary>
+        /// <param name="route">Скомпилированный маршрут.</param>
+        /// <param name="servers">Доступные подключения с учётом разрешённого резерва.</param>
+        /// <returns>Истина, когда ни один из выходов не поддерживает UDP.</returns>
         static bool TcpOnly(ExitRoute route, IReadOnlyDictionary<string, ServerSpec> servers) =>
             !route.AllowDirect && route.Servers.All(id => servers[id].IsProxy);
 
+        /// <summary>
+        /// Сопоставить имена исполняемых файлов с селектором маршрута.
+        /// </summary>
+        /// <param name="rules">Формируемые правила ядра.</param>
+        /// <param name="route">Скомпилированный маршрут.</param>
+        /// <param name="servers">Доступные подключения с учётом разрешённого резерва.</param>
         static void AddManagedApps(List<JsonObject> rules, ExitRoute route, IReadOnlyDictionary<string, ServerSpec> servers)
         {
             if (route.Applications.Length != 0)
@@ -124,6 +142,14 @@ namespace RelativeProxy
                     route, servers);
         }
 
+        /// <summary>
+        /// Добавить выбор выхода и при необходимости запретить UDP.
+        /// </summary>
+        /// <param name="rules">Формируемые правила ядра.</param>
+        /// <param name="field">Имя условия выбора маршрута.</param>
+        /// <param name="names">Список нормализованных значений для сопоставления.</param>
+        /// <param name="route">Скомпилированный маршрут.</param>
+        /// <param name="servers">Доступные подключения с учётом разрешённого резерва.</param>
         static void AddManagedRule(List<JsonObject> rules, string field, string[] names, ExitRoute route,
             IReadOnlyDictionary<string, ServerSpec> servers)
         {
@@ -132,7 +158,13 @@ namespace RelativeProxy
             rules.Add(Obj(field, names, "action", "route", "outbound", route.Tag));
         }
 
-        /// <summary>Разрешить проверки каждого выхода только на узлах проверки IP и региона.</summary>
+        /// <summary>
+        /// Разрешить проверки каждого выхода только на узлах проверки IP и региона.
+        /// </summary>
+        /// <param name="ports">Порты и временные ключи текущего запуска.</param>
+        /// <param name="targets">Идентификаторы выходов для измерений.</param>
+        /// <param name="rules">Формируемые правила ядра.</param>
+        /// <returns>Параметры локального входа либо отсутствие доступных выходов.</returns>
         static JsonObject ProbeInput(EnginePorts ports, IEnumerable<string> targets, List<JsonObject> rules)
         {
             var users = new List<JsonObject>();

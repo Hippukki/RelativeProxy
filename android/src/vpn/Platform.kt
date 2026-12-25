@@ -17,6 +17,9 @@ import java.net.NetworkInterface as Nic
  * Адаптер сетевых функций Android для libbox.
  *
  * @property vpn Служба текущего туннеля.
+ * @property open Создание интерфейса с возвратом дескриптора TUN.
+ * @property changedNetwork Уведомление о смене или потере физической сети.
+ * @property stop Обработчик запроса ядра на остановку VPN.
  */
 internal class Platform(
     private val vpn: VpnService,

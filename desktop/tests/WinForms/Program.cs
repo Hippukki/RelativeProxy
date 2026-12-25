@@ -273,6 +273,7 @@ namespace RelativeProxy
         /// <summary>
         /// Проверить окно журнала и редактор с настройками в памяти.
         /// </summary>
+        /// <param name="args">Параметры тестового режима или пустой массив.</param>
         [STAThread]
         public static void Main(string[] args)
         {

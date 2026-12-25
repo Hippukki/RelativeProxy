@@ -5,7 +5,22 @@ package app.relativeproxy
 
 import org.json.JSONObject
 
-/** Параметры единственного выхода. Не содержат входов, маршрутов и настроек DNS из подписки. */
+/**
+ * Параметры единственного выхода. Не содержат входов, маршрутов и настроек DNS из подписки.
+ *
+ * @property scheme Тип подключения с учётом транспорта VLESS.
+ * @property host Адрес сервера в нормализованном виде.
+ * @property port Номер порта сервера.
+ * @property password Пароль прокси или Hysteria2, для VLESS — идентификатор пользователя.
+ * @property username Имя пользователя HTTP-прокси.
+ * @property sni Имя сервера TLS, если оно отличается от адреса подключения.
+ * @property publicKey Публичный ключ сервера REALITY.
+ * @property shortId Короткий идентификатор REALITY в шестнадцатеричном виде.
+ * @property fingerprint Выбранный провайдером профиль ClientHello для uTLS.
+ * @property flow Режим потока VLESS, например xtls-rprx-vision.
+ * @property serviceName Имя службы для транспорта gRPC.
+ * @property obfsPassword Пароль обфускации Salamander для Hysteria2.
+ */
 internal data class ServerSpec(
     val scheme: String,
     val host: String,
@@ -20,11 +35,14 @@ internal data class ServerSpec(
     val serviceName: String? = null,
     val obfsPassword: String? = null,
 ) {
+    /** Перенести параметры ручного прокси предыдущей версии. */
     constructor(p: Profile) : this(p.scheme, p.host, p.port, p.password, p.username)
 
+    /** Признак профиля HTTP CONNECT. */
     val isProxy
         get() = scheme == "http" || scheme == "https"
 
+    /** Описание протокола и транспорта без секретов. */
     val description
         get() =
             when (scheme) {
@@ -124,5 +142,6 @@ internal data class ServerSpec(
         return out
     }
 
+    /** Вернуть только тип подключения для безопасного отображения. */
     override fun toString() = description
 }

@@ -7,10 +7,16 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
-/// <summary>Тест одной сессии управления на .NET Framework и .NET.</summary>
+/// <summary>
+/// Тест одной сессии управления на .NET Framework и .NET.
+/// </summary>
 internal static class ManagedControl
 {
-    /// <summary>Связать локальный тест Python с тем же клиентом gRPC-Web, что у Desktop.</summary>
+    /// <summary>
+    /// Связать локальный тест Python с тем же клиентом gRPC-Web, что у Desktop.
+    /// </summary>
+    /// <param name="port">Номер порта службы.</param>
+    /// <returns>Код завершения проверки.</returns>
     internal static async Task<int> Run(int port)
     {
         using (var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(45)))

@@ -10,6 +10,10 @@ using System.Text.Json;
 /// <remarks>Управление несколькими выходами и обмен с локальным тестовым ядром.</remarks>
 internal partial class Runner
 {
+    /// <summary>
+    /// Подготовить вымышленные серверы разных типов для сетевых проверок.
+    /// </summary>
+    /// <returns>Набор тестовых подключений.</returns>
     static Dictionary<string, ServerSpec> DemoServers() => new Dictionary<string, ServerSpec>
     {
         ["a"] = new ServerSpec("vless-tcp", "192.0.2.10", 443, "00000000-0000-4000-8000-000000000001",
@@ -22,6 +26,11 @@ internal partial class Runner
         ["paid"] = new ServerSpec(Sample())
     };
 
+    /// <summary>
+    /// Связать два маршрута с общим профилем, оставив отдельную группу виртуальных серверов.
+    /// </summary>
+    /// <param name="apps">Включить безусловное исключение приложения.</param>
+    /// <returns>Маршруты локального стенда.</returns>
     static ExitRoute[] DemoRoutes(bool apps) => new[]
     {
         new ExitRoute(ExitRoute.Default, Array.Empty<string>(), true),
@@ -33,7 +42,9 @@ internal partial class Runner
             applications: apps ? new[] { "bank.exe" } : null, alwaysDirect: true)
     };
 
-    /// <summary>Проверить структуру групп, фильтров и независимых резолверов без настройки системы.</summary>
+    /// <summary>
+    /// Проверить структуру групп, фильтров и независимых резолверов без настройки системы.
+    /// </summary>
     static void CheckManaged()
     {
         var ports = new EnginePorts();

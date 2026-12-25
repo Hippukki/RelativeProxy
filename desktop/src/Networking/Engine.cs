@@ -183,7 +183,9 @@ namespace RelativeProxy
             Start(TunnelConfig.Build(profile, ip, plan), check);
         }
 
-        /// <summary>Передать собранную в сетевом процессе конфигурацию ядру и очистить буфер.</summary>
+        /// <summary>
+        /// Передать собранную в сетевом процессе конфигурацию ядру и очистить буфер.
+        /// </summary>
         /// <param name="data">Конфигурация UTF-8. После вызова повторно не используется.</param>
         /// <param name="check">Только проверить конфигурацию без изменения сети.</param>
         public void Start(byte[] data, bool check = false)
