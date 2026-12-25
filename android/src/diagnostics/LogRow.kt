@@ -11,6 +11,7 @@ package app.relativeproxy
  * @property event Код события.
  * @property fields Отфильтрованные параметры.
  * @property session Идентификатор подключения.
+ * @property localDetail Пояснение только для экрана, без записи в файл и экспорт.
  */
 internal data class LogRow(
     val utc: String,
@@ -18,6 +19,7 @@ internal data class LogRow(
     val event: String,
     val fields: String,
     val session: String,
+    val localDetail: String? = null,
 ) {
     /** Строка для файла журнала и экспорта. */
     val line: String

@@ -153,16 +153,17 @@ internal class EventJournal(
      * @param level Важность сообщения.
      * @param event Фиксированный код события.
      * @param fields Параметры без исходного текста ядра и данных входа.
+     * @param localDetail Описание переключения, видимое только на устройстве.
      */
     @Synchronized
-    fun record(level: Severity, event: String, fields: String) {
+    fun record(level: Severity, event: String, fields: String, localDetail: String? = null) {
         if (
             !eventName.matches(event) ||
                 fields.length > 1200 ||
                 (fields.isNotEmpty() && !fields.split(' ').all(field::matches))
         )
             return
-        val row = LogRow(clock.format(Instant.now()), level, event, fields, session)
+        val row = LogRow(clock.format(Instant.now()), level, event, fields, session, localDetail)
         if (recent.size == 300) recent.removeFirst()
         recent.addLast(row)
         try {

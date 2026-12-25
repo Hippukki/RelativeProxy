@@ -27,6 +27,9 @@ internal class ManagedRuntime(
     /** Только подтверждённые смены направлений. */
     private val selected = mutableMapOf<String, String>()
 
+    /** Последние рабочие назначения для ручного выбора и немедленной остановки. */
+    private val lastWorking = mutableMapOf<String, String>()
+
     /** Момент следующей проверки каждого выхода в секундах Unix. */
     private val due = mutableMapOf<String, Long>()
 
@@ -66,19 +69,51 @@ internal class ManagedRuntime(
                 val result = job.get()
                 if (open) {
                     readings[id] = result
-                    due[id] = now + if (result.available) 45 else 10
+                    due[id] = now + if (result.available) 20 else 8
                 }
             }
         }
+        val latency = readings.mapValues { it.value.milliseconds }
+        val countries = readings.mapValues { it.value.country }
+        var checking = false
+        val failed = mutableListOf<String>()
         for (r in plan.routes) {
-            val chosen =
-                if (r.directOnly) ExitRoute.DIRECT
-                else r.servers.firstOrNull { readings[it]?.available == true } ?: ExitRoute.BLOCK
+            val decision = plan.choose(r, latency, lastWorking[r.id], emptySet(), now, countries)
+            val chosen = decision.selected
+            val name = plan.groups.single { it.id == r.id }.name
+            if (decision.pending || chosen == ExitRoute.DIRECT && chosen !in readings)
+                checking = true
+            else if (
+                chosen == ExitRoute.BLOCK ||
+                    chosen == ExitRoute.DIRECT && readings[chosen]?.available == false
+            )
+                failed += name
             if (selected[r.id] != chosen) {
                 val target =
                     if (chosen == ExitRoute.DIRECT || chosen == ExitRoute.BLOCK) chosen
                     else "cap-$chosen"
                 control.select(r.tag, target)
+                val old = selected[r.id]
+                if (old != null) {
+                    val stopped = chosen == ExitRoute.BLOCK
+                    val text =
+                        name +
+                            " · " +
+                            plan.describe(old) +
+                            " → " +
+                            plan.describe(chosen) +
+                            ". " +
+                            decision.reason +
+                            (if (old != ExitRoute.BLOCK) " Уже открытая передача может прерваться."
+                            else "")
+                    journal.record(
+                        if (stopped) Severity.WARNING else Severity.INFO,
+                        if (stopped) "GroupStopped" else "GroupChanged",
+                        "",
+                        text,
+                    )
+                }
+                if (chosen != ExitRoute.BLOCK) lastWorking[r.id] = chosen
                 selected[r.id] = chosen
             }
         }
@@ -92,14 +127,12 @@ internal class ManagedRuntime(
                         ExitReading.measure(probe, if (id == ExitRoute.DIRECT) id else "cap-$id")
                     }
             }
-        val waiting = allowed.any { it !in readings }
-        val failed = selected.values.any { readings[it]?.available != true }
-        val current = readings[plan.settings.activeId]
+        val current = readings[selected.values.distinct().singleOrNull()]
         val title =
             when {
-                !failed -> "Подключено"
-                waiting -> "Проверка выходов…"
-                else -> "Часть маршрутов недоступна"
+                failed.isNotEmpty() -> "Часть маршрутов недоступна"
+                checking -> "Проверка выходов…"
+                else -> "Подключено"
             }
         return Status(
             true,
@@ -107,8 +140,8 @@ internal class ManagedRuntime(
             current?.ip ?: "—",
             current?.country,
             if (current?.available == true) "${current.milliseconds} мс" else "—",
-            if (failed && !waiting)
-                "Недоступные подключения остановлены. Повторим проверку автоматически."
+            if (failed.isNotEmpty())
+                failed.joinToString() + " · Откройте «Маршруты», чтобы проверить выход."
             else "",
             selected.toMap(),
             readings.toMap(),
