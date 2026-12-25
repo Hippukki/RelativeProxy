@@ -66,7 +66,8 @@ namespace RelativeProxy
             if (scheme != "http" && scheme != "https")
                 throw new DisplayError("Выберите HTTP или HTTPS.", EventId.InvalidProfile);
             host = NormalizeHost(host);
-            if (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out int portNumber) || portNumber < 1 || portNumber > 65535)
+            if (!int.TryParse(port, NumberStyles.None, CultureInfo.InvariantCulture, out int portNumber) ||
+                portNumber < 1 || portNumber > 65535)
                 throw new DisplayError("Порт должен быть от 1 до 65535.", EventId.InvalidProfile);
             ValidateCredentials(user, pass);
             Scheme = scheme;
@@ -160,7 +161,9 @@ namespace RelativeProxy
                 var job = Dns.GetHostAddressesAsync(Host);
                 if (job.Wait(9000))
                 {
-                    ip = job.Result.Where(Allowed).OrderBy(address => address.AddressFamily == AddressFamily.InterNetwork ? 0 : 1).FirstOrDefault();
+                    ip = job.Result.Where(Allowed)
+                        .OrderBy(address => address.AddressFamily == AddressFamily.InterNetwork ? 0 : 1)
+                        .FirstOrDefault();
                     if (ip != null)
                         return ip;
                 }

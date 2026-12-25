@@ -200,7 +200,8 @@ namespace RelativeProxy
                 if (pending)
                     Note("Здесь показан действующий сеанс. Сохранённые изменения вступят в силу после переподключения.", Theme.Amber);
                 if (unreadable)
-                    Note("Архив не прочитан или не записан. Выходы с остановкой могут быть закрыты. Проверьте диск и переподключитесь.", Theme.Amber);
+                    Note("Архив не прочитан или не записан. Выходы с остановкой могут быть закрыты. " +
+                        "Проверьте диск и переподключитесь.", Theme.Amber);
                 if (data.Connections.Count == 0)
                 {
                     Note("Добавьте ссылку на подписку или свой HTTP/HTTPS-прокси. Для одного подключения группы не нужны.", Theme.Soft, 15);
@@ -349,7 +350,8 @@ namespace RelativeProxy
                                 DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("G"));
                         }
                         else if (exit == ExitRoute.Block)
-                            body.Note("Проверьте доступность серверов, страну и лимит. При восстановлении снова откройте соединение.", Theme.Amber);
+                            body.Note("Проверьте доступность серверов, страну и лимит. " +
+                                "При восстановлении снова откройте соединение.", Theme.Amber);
                     }
                     body.Note(RouteText.Failure(data, group));
                     if (pending)

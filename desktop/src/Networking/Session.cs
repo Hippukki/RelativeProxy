@@ -406,7 +406,8 @@ namespace RelativeProxy
                 }
                 catch { verified = false; }
                 if (verified != previous)
-                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. Проверьте службу BFE и восстановите сеть.");
+                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. " +
+                        "Проверьте службу BFE и восстановите сеть.");
                 previous = verified;
             }
             while (!stop.Wait(5000));

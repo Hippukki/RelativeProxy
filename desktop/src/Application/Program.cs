@@ -93,7 +93,8 @@ namespace RelativeProxy
         {
             if (!Admin())
                 return RunElevated("--recover");
-            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. Windows снова сможет подключаться к интернету напрямую.",
+            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. " +
+                "Windows снова сможет подключаться к интернету напрямую.",
                 "Восстановить сеть"))
                 return 2;
             using (new Exclusive())
@@ -195,7 +196,8 @@ namespace RelativeProxy
                 using (Engine.OpenVerified())
                     Guard.CheckSplit(sample, Engine.PathToExe);
             }
-            Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. Тестовые изменения отменены. Передача данных через TUN не проверялась.",
+            Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. " +
+                "Тестовые изменения отменены. Передача данных через TUN не проверялась.",
                 Notice.Success);
             return 0;
         }

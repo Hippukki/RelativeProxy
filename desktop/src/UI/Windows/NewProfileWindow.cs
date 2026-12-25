@@ -100,7 +100,9 @@ namespace RelativeProxy
             this.running = running;
             var draft = current?.Server.Proxy();
             var edit = current == null ? null : new ProfileSlot(current.Slot, current.Name);
-            slots = data.Connections.Where(connection => connection.Manual).Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
+            slots = data.Connections
+                .Where(connection => connection.Manual)
+                .Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
             original = edit;
             Text = edit == null ? "Новый профиль" : "Изменить профиль";
             StartPosition = FormStartPosition.CenterParent;
@@ -123,14 +125,16 @@ namespace RelativeProxy
                 pass.Text = draft.Password;
             }
             ButtonAt("", 238, 156, 38, 38, () => Prompt.Tell(this, "HTTP или HTTPS?",
-                "Выберите протокол самого прокси. HTTPS требует действительного сертификата. При HTTP данные входа передаются серверу без шифрования."), Surface.Bare, Glyph.Info)
+                "Выберите протокол самого прокси. HTTPS требует действительного сертификата. " +
+                    "При HTTP данные входа передаются серверу без шифрования."), Surface.Bare, Glyph.Info)
                 .AccessibleName = "Как выбрать протокол";
             remember = Place(new Toggle(scale, "Сохранить после успешного входа"), 28, 404, 336, 38);
             remember.Enabled = !running;
             ButtonAt("Проверить", 392, 404, 154, 38, CheckInput, Surface.Secondary, Glyph.Pulse).Enabled = !running;
             ButtonAt("Отмена", 28, 506, 105, 46, Close, Surface.Secondary);
             ButtonAt("Подключить", 143, 506, 166, 46, () => Submit(true), Surface.Secondary, Glyph.Power).Enabled = !running;
-            AcceptButton = ButtonAt(edit == null ? "Сохранить и выбрать" : "Сохранить", 319, 506, 227, 46, () => Submit(false), Surface.Main, Glyph.Done);
+            AcceptButton = ButtonAt(edit == null ? "Сохранить и выбрать" : "Сохранить",
+                319, 506, 227, 46, () => Submit(false), Surface.Main, Glyph.Done);
             ActiveControl = name;
             Deactivate += (sender, args) => ((ServerField)pass.Parent).Reveal(false);
         }
@@ -214,12 +218,15 @@ namespace RelativeProxy
             try
             {
                 var profile = ReadInput();
-                var entry = connect && (!Remember || string.IsNullOrWhiteSpace(name.Text)) ? original : ProfileSlot.Create(slots, name.Text, original?.Id ?? 0);
+                var entry = connect && (!Remember || string.IsNullOrWhiteSpace(name.Text))
+                    ? original
+                    : ProfileSlot.Create(slots, name.Text, original?.Id ?? 0);
                 var next = settings.WithLogin(profile, entry, !connect || Remember);
                 if (!connect && original != null)
                     next.ActiveId = settings.ActiveId;
                 if (connect && !new SessionPlan(next).Servers.ContainsKey(next.ActiveId))
-                    throw new DisplayError("Этот профиль не входит в действующие правила. Сохраните его и выберите режим одного подключения.");
+                    throw new DisplayError("Этот профиль не входит в действующие правила. " +
+                        "Сохраните его и выберите режим одного подключения.");
                 string id = entry == null ? next.ActiveId : next.Connections.Single(connection => connection.Slot == entry.Id).Id;
                 if (!RouteReview.Confirm(this, settings, next, null, running, id))
                     return;
@@ -252,7 +259,8 @@ namespace RelativeProxy
             Theme.Write(graphics, "Порт", Area(410, 202, 130, 24), Theme.Soft, 14 * scale);
             Theme.Write(graphics, "Логин", Area(28, 282, 252, 24), Theme.Soft, 14 * scale);
             Theme.Write(graphics, "Пароль", Area(294, 282, 252, 24), Theme.Soft, 14 * scale);
-            Theme.Write(graphics, "Для сохранения используется диспетчер учётных данных Windows.", Area(28, 363, 518, 28), Theme.Hint, 14 * scale);
+            Theme.Write(graphics, "Для сохранения используется диспетчер учётных данных Windows.",
+                Area(28, 363, 518, 28), Theme.Hint, 14 * scale);
             Theme.Write(graphics, running ? "Отключите туннель для проверки или разового входа." :
                 "«Подключить» без флажка — разовый вход. Название не требуется.",
                 Area(28, 452, 518, 42), Theme.Soft, 14 * scale, false, Theme.Wrap);

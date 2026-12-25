@@ -185,7 +185,8 @@ namespace RelativeProxy
         /// Восстановить прежнюю проверяемую модель HTTP или HTTPS.
         /// </summary>
         /// <returns>Проверенный профиль HTTP или HTTPS.</returns>
-        public Profile Proxy() => new Profile(Scheme, Host, Port.ToString(System.Globalization.CultureInfo.InvariantCulture), User, Password);
+        public Profile Proxy() =>
+            new Profile(Scheme, Host, Port.ToString(System.Globalization.CultureInfo.InvariantCulture), User, Password);
 
         /// <summary>
         /// Собрать исходящее подключение, не допуская подстановки произвольного JSON.

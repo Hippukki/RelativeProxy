@@ -258,7 +258,8 @@ namespace RelativeProxy
                 RedirectStandardError = true,
                 RedirectStandardOutput = true
             };
-            startInfo.EnvironmentVariables["PATH"] = Environment.SystemDirectory + ";" + Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            startInfo.EnvironmentVariables["PATH"] =
+                Environment.SystemDirectory + ";" + Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             startInfo.EnvironmentVariables["NO_COLOR"] = "1";
             return startInfo;
         }
@@ -274,7 +275,8 @@ namespace RelativeProxy
                 return;
             // В канал передаём только разобранные поля без исходных строк ядра.
             trace?.Observe(eventArgs.Data);
-            if (eventArgs.Data.StartsWith("DEBUG[", StringComparison.Ordinal) || eventArgs.Data.StartsWith("INFO[", StringComparison.Ordinal))
+            if (eventArgs.Data.StartsWith("DEBUG[", StringComparison.Ordinal) ||
+                eventArgs.Data.StartsWith("INFO[", StringComparison.Ordinal))
                 return;
             var text = eventArgs.Data.ToLowerInvariant();
             if (text.Contains("x509:"))
@@ -293,7 +295,8 @@ namespace RelativeProxy
         /// <returns>Истина, если такой интерфейс уже существует.</returns>
         public static bool AdapterExists()
         {
-            return NetworkInterface.GetAllNetworkInterfaces().Any(adapter => adapter.Name.Equals(TunnelConfig.Adapter, StringComparison.OrdinalIgnoreCase));
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .Any(adapter => adapter.Name.Equals(TunnelConfig.Adapter, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -302,7 +305,9 @@ namespace RelativeProxy
         /// <returns>Идентификатор интерфейса с обоими адресами или ноль.</returns>
         public static ulong AdapterLuid()
         {
-            var adapter = NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault(candidate => candidate.Name == TunnelConfig.Adapter && candidate.OperationalStatus == OperationalStatus.Up);
+            var adapter = NetworkInterface.GetAllNetworkInterfaces()
+                .FirstOrDefault(candidate => candidate.Name == TunnelConfig.Adapter &&
+                    candidate.OperationalStatus == OperationalStatus.Up);
             if (adapter == null)
                 return 0;
             var ips = adapter.GetIPProperties().UnicastAddresses.Select(ip => ip.Address).ToArray();

@@ -56,7 +56,8 @@ namespace RelativeProxy
             bool damaged = false)
         {
             name = (name ?? "").Trim();
-            if (name.Length > 128 || name.Any(character => char.IsControl(character) || char.GetUnicodeCategory(character) == UnicodeCategory.Format) ||
+            if (name.Length > 128 ||
+                name.Any(character => char.IsControl(character) || char.GetUnicodeCategory(character) == UnicodeCategory.Format) ||
                 Regex.IsMatch(name, @"(?i)://|@|[?&#=]|[a-z0-9_-]{28,}") ||
                 server != null && new[] { server.Password, server.User, server.ObfsPassword, server.PublicKey, server.ShortId }
                     .Any(secret => !string.IsNullOrEmpty(secret) && secret.Length >= 4 && name.Contains(secret)))

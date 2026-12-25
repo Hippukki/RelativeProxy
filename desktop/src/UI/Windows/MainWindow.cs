@@ -207,7 +207,9 @@ namespace RelativeProxy
                 {
                     cleanupReported = true;
                     journal.Add(EventId.CredentialDeleteFailed);
-                    Warn("Windows не удалила прежнюю запись входа. Проверьте раздел RelativeProxy/Desktop в диспетчере учётных данных. Не удаляйте действующие записи.");
+                    Warn("Windows не удалила прежнюю запись входа. " +
+                        "Проверьте раздел RelativeProxy/Desktop в диспетчере учётных данных. " +
+                        "Не удаляйте действующие записи.");
                 }
             };
             ChromeColor();
@@ -325,7 +327,8 @@ namespace RelativeProxy
                 {
                     journal.Add(EventId.ExistingBlock);
                     needsRecovery = true;
-                    SetStatus("RECOVER", "Обнаружена блокировка", "Если туннель запущен в другом сеансе, отключите его там. После сбоя нажмите «Восстановить сеть».");
+                    SetStatus("RECOVER", "Обнаружена блокировка", "Если туннель запущен в другом сеансе, отключите его там. " +
+                        "После сбоя нажмите «Восстановить сеть».");
                 }
             }
             catch { /* Сетевой процесс повторит проверку WFP с правами администратора. */ }

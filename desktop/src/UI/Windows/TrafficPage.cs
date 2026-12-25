@@ -103,7 +103,10 @@ namespace RelativeProxy
                 ShowBudgets(today, budgets);
                 foreach (var source in data.Subscriptions)
                     Note(source.Name + "\n" + SubscriptionWindow.Summary(source), Theme.Soft);
-                Note("Оценка на этом устройстве. Строки разных разбивок описывают один и тот же объём. Служебные запросы учитываются при наличии данных. Трафик вне туннеля не учтён. Счётчик провайдера может отличаться.", Theme.Hint);
+                Note("Оценка на этом устройстве. " +
+                    "Строки разных разбивок описывают один и тот же объём. " +
+                    "Служебные запросы учитываются при наличии данных. " +
+                    "Трафик вне туннеля не учтён. Счётчик провайдера может отличаться.", Theme.Hint);
             }
             catch (Exception)
             {
@@ -261,7 +264,8 @@ namespace RelativeProxy
             {
                 var body = form.Body;
                 var number = body.Input("Объём пакета в ГБ · 1 ГБ = 1 000 000 000 байт",
-                    ((current?.Bytes ?? 10 * TrafficLimit.BytesPerGigabyte) / (decimal)TrafficLimit.BytesPerGigabyte).ToString(CultureInfo.CurrentCulture), 18);
+                    ((current?.Bytes ?? 10 * TrafficLimit.BytesPerGigabyte) / (decimal)TrafficLimit.BytesPerGigabyte)
+                        .ToString(CultureInfo.CurrentCulture), 18);
                 var start = body.Input("День начала периода · от 1 до 31", (current?.Day ?? 1).ToString(), 2);
                 var percent = body.Input("Предупредить при расходе, %", (current?.Warn ?? 80).ToString(), 3);
                 var stop = body.Check("Остановить все передачи профиля при 100%", current?.Stop ?? true);
@@ -269,7 +273,8 @@ namespace RelativeProxy
                 var groups = ConnectionActions.Affected(data, new[] { connection.Id }).Select(group => group.Name).ToArray();
                 if (groups.Length > 0)
                     body.Note("Затронуты группы · " + string.Join(", ", groups));
-                body.Note("Остановка происходит при обнаружении порога. Байты в передаче и задержка измерения могут привести к небольшому превышению.", Theme.Amber);
+                body.Note("Остановка происходит при обнаружении порога. " +
+                    "Байты в передаче и задержка измерения могут привести к небольшому превышению.", Theme.Amber);
                 form.Submit = () =>
                 {
                     var next = data.Copy();

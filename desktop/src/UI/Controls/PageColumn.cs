@@ -82,7 +82,8 @@ namespace RelativeProxy
                 FitActions(row, buttons, width);
             if (child is CheckBox check)
                 check.Height = Math.Max(Px(32), TextRenderer.MeasureText(check.Text, check.Font,
-                    new Size(Math.Max(1, width - Px(28)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(7));
+                    new Size(Math.Max(1, width - Px(28)), int.MaxValue),
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(7));
             if (child is Label label)
                 child.Height = Math.Max(label.Font.Height + Px(5),
                     TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue),

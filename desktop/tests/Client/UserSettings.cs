@@ -57,6 +57,7 @@ namespace RelativeProxy
         /// Сменить активный выбор без обращения к учётным данным Windows.
         /// </summary>
         /// <param name="slot">Ячейка примера.</param>
-        public static void Select(ProfileSlot slot) => Sample.ActiveId = Sample.Connections.Single(connection => connection.Slot == slot.Id).Id;
+        public static void Select(ProfileSlot slot) =>
+            Sample.ActiveId = Sample.Connections.Single(connection => connection.Slot == slot.Id).Id;
     }
 }

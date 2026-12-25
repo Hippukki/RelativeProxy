@@ -551,7 +551,8 @@ namespace RelativeProxy
             {
                 ShowWindow();
                 var closing = session;
-                if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. Windows снова сможет подключаться к интернету напрямую.",
+                if (!Prompt.Ask(this, "Выйти из Relative Proxy?", "Программа отключит туннель и снимет блокировку. " +
+                    "Windows снова сможет подключаться к интернету напрямую.",
                     "Отключить и выйти"))
                     return;
                 if (session != closing || isDisconnecting)

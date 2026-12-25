@@ -56,8 +56,10 @@ namespace RelativeProxy
         static readonly Regex Record = new Regex(
             @"\A[0-9-]{10} [0-9:.]{12}Z (?:ERROR|WARNING|INFO) " +
             @"event=(?:RouteRejected|DnsNameError|DnsServerFailure|DnsRefused|DnsFailure|HttpStatus|Timeout|Reset|" +
-            @"Refused|Unreachable|Certificate|Closed|MissingDnsMapping|Failed|EngineMessage|Overflow|TraceError|Aborted|BrokenPipe|Cancelled|TlsHandshake|Traffic)" +
-            @"(?: proxyAttempts=[0-9]+ directAttempts=[0-9]+(?: vpnAttempts=[0-9]+)? openErrors=[0-9]+ streamErrors=[0-9]+ timeouts=[0-9]+ httpErrors=[0-9]+ affectedFlows=[0-9]+)?" +
+            @"Refused|Unreachable|Certificate|Closed|MissingDnsMapping|Failed|EngineMessage|Overflow|" +
+                @"TraceError|Aborted|BrokenPipe|Cancelled|TlsHandshake|Traffic)" +
+            @"(?: proxyAttempts=[0-9]+ directAttempts=[0-9]+(?: vpnAttempts=[0-9]+)?" +
+                @" openErrors=[0-9]+ streamErrors=[0-9]+ timeouts=[0-9]+ httpErrors=[0-9]+ affectedFlows=[0-9]+)?" +
             @"(?: count=[0-9]{1,10})?(?: code=[0-9]{3})?(?: id=[0-9]{1,10})?(?: age=[0-9a-z.]{1,20})?" +
             @"(?: phase=(?:open|upload|download|read|write|resolve|transfer|setup))?" +
             @"(?: component=(?:dns|router|connection|inbound|outbound|engine))?(?: app=(?:chrome|edge|firefox|other))?" +
@@ -660,7 +662,8 @@ namespace RelativeProxy
                 {
                     pending.Enqueue(string.Format(Inv, "{0} INFO event=Traffic proxyAttempts={1} directAttempts={2} vpnAttempts={3} " +
                         "openErrors={4} streamErrors={5} timeouts={6} httpErrors={7} affectedFlows={8}",
-                        Timestamp(), proxyAttempts, directAttempts, vpnAttempts, openErrors, streamErrors, timeouts, httpErrors, affectedFlows));
+                        Timestamp(), proxyAttempts, directAttempts, vpnAttempts, openErrors, streamErrors,
+                            timeouts, httpErrors, affectedFlows));
                     activity = false;
                 }
                 if (pending.Count == 0 && dropped == 0)

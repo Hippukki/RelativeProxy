@@ -75,7 +75,8 @@ internal partial class Runner
         trace.Observe("INFO[0001] [16 5ms] router: sniffed packet protocol: quic, domain: udp.example");
         trace.Observe("INFO[0001] [16 6ms] router: pre-match[7] network=udp => reject");
         trace.Observe("ERROR[0001] [17 1s] dns: exchange failed for lookup.example. IN AAAA: timeout");
-        trace.Observe("ERROR[0001] [18 1s] connection: open connection to user:pw@secret.example:443 using outbound/http[upstream]: i/o timeout");
+        trace.Observe("ERROR[0001] [18 1s] connection: open connection to user:pw@secret.example:443 " +
+            "using outbound/http[upstream]: i/o timeout");
         trace.Observe("WARN[0001] strange warning with cookie=secret https://secret.example/path");
         trace.Observe("FATAL[0001] startup: invalid config with private-user");
         trace.Observe("INFO[0001] [19 1ms] dns: exchanged missing.example NXDOMAIN 0");
@@ -118,7 +119,9 @@ internal partial class Runner
         Check(burst == 500, "No five-second sampling in the detailed stream");
 
         trace.Flush(collect, includeTotals: true);
-        Check(rows.Last().Contains("INFO event=Traffic proxyAttempts=1") && rows.Last().Contains("httpErrors=500") && rows.Last().Contains("affectedFlows=500"),
+        Check(rows.Last().Contains("INFO event=Traffic proxyAttempts=1") &&
+            rows.Last().Contains("httpErrors=500") &&
+            rows.Last().Contains("affectedFlows=500"),
             "Count attempts independently and group repeated failures by ID");
         Check(rows[0].Contains("ERROR event=HttpStatus") && rows[0].Contains("phase=open"), "Classify HTTP errors");
         Check(rows[3].Contains("INFO event=RouteRejected") && rows[8].Contains("WARNING event=DnsNameError"),
@@ -139,9 +142,11 @@ internal partial class Runner
     {
         var managed = new NetworkTrace();
         managed.Observe("INFO[0001] [601 0ms] outbound/http[out-private-key]: outbound connection to api.example:443");
-        managed.Observe("ERROR[0001] [601 10ms] connection: open connection to api.example:443 using outbound/http[out-private-key]: i/o timeout");
+        managed.Observe("ERROR[0001] [601 10ms] connection: open connection to api.example:443 " +
+            "using outbound/http[out-private-key]: i/o timeout");
         managed.Observe("INFO[0001] [602 0ms] outbound/hysteria2[out-do-not-export]: outbound packet connection to live.example:443");
-        managed.Observe("ERROR[0001] [602 7ms] connection: open packet connection to live.example:443 using outbound/hysteria2[out-do-not-export]: refused");
+        managed.Observe("ERROR[0001] [602 7ms] connection: open packet connection to live.example:443 " +
+            "using outbound/hysteria2[out-do-not-export]: refused");
         managed.Observe("INFO[0001] [603 0ms] outbound/vless[out-private-key]: outbound connection to media.example:443");
         managed.Flush(collect, true);
         Check(rows.Any(row => row.Contains("id=601 ") && row.Contains("route=proxy")) &&

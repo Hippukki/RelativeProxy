@@ -94,7 +94,10 @@ namespace RelativeProxy
         /// <returns>Промежуточный цвет.</returns>
         public static Color Mix(Color firstColor, Color secondColor, float fraction)
         {
-            return Rgb((int)(firstColor.R + (secondColor.R - firstColor.R) * fraction), (int)(firstColor.G + (secondColor.G - firstColor.G) * fraction), (int)(firstColor.B + (secondColor.B - firstColor.B) * fraction));
+            return Rgb(
+                (int)(firstColor.R + (secondColor.R - firstColor.R) * fraction),
+                (int)(firstColor.G + (secondColor.G - firstColor.G) * fraction),
+                (int)(firstColor.B + (secondColor.B - firstColor.B) * fraction));
         }
 
         /// <summary>

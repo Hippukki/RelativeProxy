@@ -222,7 +222,10 @@ namespace RelativeProxy
         static void Match(ConnectionRecord[] old, List<ConnectionRecord> incoming, HashSet<string> linked,
             HashSet<ConnectionRecord> matched, Func<ConnectionRecord, string> key)
         {
-            var before = old.Where(connection => !linked.Contains(connection.Id)).GroupBy(key).Where(group => group.Key != null && group.Count() == 1)
+            var before = old
+                .Where(connection => !linked.Contains(connection.Id))
+                .GroupBy(key)
+                .Where(group => group.Key != null && group.Count() == 1)
                 .ToDictionary(group => group.Key, group => group.Single());
             foreach (var group in incoming.Where(connection => !matched.Contains(connection)).GroupBy(key))
             {

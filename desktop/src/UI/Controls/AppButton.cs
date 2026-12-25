@@ -260,12 +260,16 @@ namespace RelativeProxy
         {
             int labelWidth = string.IsNullOrEmpty(Text) ? 0 : TextRenderer.MeasureText(
                 graphics, Text, Font, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
-            int iconSize = icon == Glyph.None ? 0 : (int)Math.Round((style == Surface.ChoiceOn || style == Surface.Choice ? 15 : Font.Size / scale < 14 ? 17 : 19) * scale);
+            bool choice = style == Surface.ChoiceOn || style == Surface.Choice;
+            int iconUnits = Font.Size / scale < 14 ? 17 : 19;
+            int iconSize = icon == Glyph.None ? 0 : (int)Math.Round((choice ? 15 : iconUnits) * scale);
             int gap = labelWidth > 0 && iconSize > 0 ? (int)(7 * scale) : 0;
             bool aligned = TextAlign == ContentAlignment.MiddleLeft;
             int pad = (int)Math.Round((aligned ? 12 : 6) * scale);
             int room = Width - iconSize - gap - 2 * pad;
-            float size = labelWidth > room && room > 0 ? Theme.FittedSize(graphics, Text, room, Font.Size, 11 * scale, Font.Bold) : Font.Size;
+            float size = labelWidth > room && room > 0
+                ? Theme.FittedSize(graphics, Text, room, Font.Size, 11 * scale, Font.Bold)
+                : Font.Size;
             if (size != Font.Size)
                 labelWidth = room;
             int left = aligned ? pad : Math.Max(pad, (Width - labelWidth - iconSize - gap) / 2);

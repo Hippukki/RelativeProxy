@@ -269,7 +269,8 @@ namespace RelativeProxy
         {
             // Закрываем вход для других телефонов до запроса подтверждения.
             listener.Stop();
-            var code = (BitConverter.ToUInt32(RandomBytes(4), 0) % 1000000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+            var code = (BitConverter.ToUInt32(RandomBytes(4), 0) % 1000000)
+                .ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
             Frame(tls, Encoding.ASCII.GetBytes(code));
             showCode(code);
             if (!consent.Task.GetAwaiter().GetResult() || cancelled || Remaining == 0)

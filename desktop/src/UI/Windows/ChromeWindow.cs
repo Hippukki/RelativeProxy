@@ -145,7 +145,10 @@ namespace RelativeProxy
         {
             bool add = !region.Enabled;
             if (add && !Prompt.Ask(this, "Связать Desktop и Chrome?",
-                "Desktop зарегистрирует модуль связи для текущего пользователя Windows. При подключении к туннелю и расширению GeoJS получит IP каждого используемого браузером прокси и VPN.\n\nChrome получит названия групп, правила сайтов, регион и примерные координаты. Сайтам потребуется разрешение на геолокацию. Связь можно отключить здесь.",
+                "Desktop зарегистрирует модуль связи для текущего пользователя Windows. " +
+                    "При подключении к туннелю и расширению GeoJS получит IP каждого используемого браузером прокси и VPN.\n\n" +
+                    "Chrome получит названия групп, правила сайтов, регион и примерные координаты. " +
+                    "Сайтам потребуется разрешение на геолокацию. Связь можно отключить здесь.",
                 "Включить связь", Notice.Information))
                 return;
             try
@@ -155,7 +158,8 @@ namespace RelativeProxy
             }
             catch
             {
-                Prompt.Tell(this, "Связь не изменена", "Проверьте, что рядом с программой есть папки bridge и extension, а настройки Chrome доступны для записи.",
+                Prompt.Tell(this, "Связь не изменена", "Проверьте, что рядом с программой есть папки bridge и extension, " +
+                    "а настройки Chrome доступны для записи.",
                  Notice.Caution);
             }
         }
@@ -190,14 +194,17 @@ namespace RelativeProxy
             Theme.Write(graphics, "Язык, часовой пояс и геолокация по IP выхода.", Area(26, 59, 484, 26), Theme.Soft, 15 * scale);
             Theme.Rect(graphics, Area(26, 100, 484, 74), 13 * scale, Theme.Box, Theme.Stroke, scale);
             Theme.Circle(graphics, Px(47), Px(123), Px(5), region.Ready ? Theme.Mint : region.Connected ? Theme.Sky : Theme.Hint);
-            Theme.Write(graphics, lastTitle, Area(62, 110, 433, 26), Theme.Text, Theme.FittedSize(graphics, lastTitle, Px(433), 16 * scale, 12 * scale), true);
-            Theme.Write(graphics, lastDetail, Area(43, 137, 454, 24), Theme.Soft, Theme.FittedSize(graphics, lastDetail, Px(454), 13 * scale, 11 * scale, false));
+            Theme.Write(graphics, lastTitle, Area(62, 110, 433, 26), Theme.Text,
+                Theme.FittedSize(graphics, lastTitle, Px(433), 16 * scale, 12 * scale), true);
+            Theme.Write(graphics, lastDetail, Area(43, 137, 454, 24), Theme.Soft,
+                Theme.FittedSize(graphics, lastDetail, Px(454), 13 * scale, 11 * scale, false));
             Theme.Write(graphics, "Первая настройка", Area(26, 188, 482, 32), Theme.Text, 17 * scale, true);
             Step(graphics, 234, 1, "Откройте chrome://extensions", "Включите «Режим разработчика».");
             Step(graphics, 296, 2, "Загрузите расширение из папки", "Выберите папку extension рядом с клиентом.");
             Theme.Write(graphics, "Выберите «С Desktop» в расширении. Подключитесь на ПК и обновите вкладки.",
                 Area(26, 360, 484, 52), Theme.Soft, 14 * scale, false, Theme.Wrap);
-            Theme.Write(graphics, "При ошибках HTTP/3 полностью закройте Chrome. Кнопка ниже отключает QUIC для всех сайтов до выхода из браузера.",
+            Theme.Write(graphics, "При ошибках HTTP/3 полностью закройте Chrome. " +
+                "Кнопка ниже отключает QUIC для всех сайтов до выхода из браузера.",
                 Area(26, 486, 484, 58), Theme.Soft, 14 * scale, false, Theme.Wrap);
         }
 

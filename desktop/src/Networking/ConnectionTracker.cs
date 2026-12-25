@@ -52,8 +52,12 @@ namespace RelativeProxy
                     active[connectionEvent.Id] = flow = new TrafficFlow(connectionEvent.Connection);
                 }
                 bool closing = connectionEvent.Type == ConnectionEventType.Closed || connectionEvent.Connection?.ClosedAt > 0;
-                long up = connectionEvent.Connection == null ? connectionEvent.UplinkDelta : connectionEvent.Connection.UplinkTotal - flow.Up;
-                long down = connectionEvent.Connection == null ? connectionEvent.DownlinkDelta : connectionEvent.Connection.DownlinkTotal - flow.Down;
+                long up = connectionEvent.Connection == null
+                    ? connectionEvent.UplinkDelta
+                    : connectionEvent.Connection.UplinkTotal - flow.Up;
+                long down = connectionEvent.Connection == null
+                    ? connectionEvent.DownlinkDelta
+                    : connectionEvent.Connection.DownlinkTotal - flow.Down;
                 up = Math.Max(0, up);
                 down = Math.Max(0, down);
                 bool observed = flow.Down == 0 && down > 0;

@@ -692,7 +692,8 @@ internal partial class Runner
                 Check(root.GetProperty("outbounds").GetArrayLength() == 1 && outbound.GetProperty("type").GetString() == "http",
                     "No direct outbound");
                 Check(outbound.GetProperty("server").GetString() == "192.0.2.35", "Pinned IP");
-                Check(outbound.GetProperty("password").GetString() == pw && outbound.GetProperty("username").GetString() == "demo", "Escaping");
+                Check(outbound.GetProperty("password").GetString() == pw &&
+                    outbound.GetProperty("username").GetString() == "demo", "Escaping");
                 Check(outbound.TryGetProperty("tls", out var tls) == (scheme == "https"), "TLS policy");
                 if (scheme == "https")
                     Check(tls.GetProperty("server_name").GetString() == profile.Host && !tls.TryGetProperty("insecure", out _),
@@ -729,7 +730,8 @@ internal partial class Runner
             var ip = IPAddress.Parse(addr);
             var rules = Guard.Policy(ip, 3128);
             Check(rules.Count(rule => !rule.Allow) == 2, "Two block rules");
-            Check(new[] { Guard.Layer4, Guard.Layer6 }.All(layer => rules.Any(rule => !rule.Allow && rule.Layer == layer && rule.Conditions.Length == 0)),
+            Check(new[] { Guard.Layer4, Guard.Layer6 }.All(layer =>
+                rules.Any(rule => !rule.Allow && rule.Layer == layer && rule.Conditions.Length == 0)),
                 "dual stack default deny");
             Check(rules.Where(rule => rule.Allow).All(rule => rule.Conditions.Length > 0), "No broad permit");
             var remote = rules.Single(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer));
@@ -737,7 +739,8 @@ internal partial class Runner
             Check(remote.Conditions.Single(condition => condition.Field == Guard.RemotePort).Val.Bits == 3128, "Proxy port");
             Check(ip.GetAddressBytes().Length == 4 ? remote.Conditions[0].Val.Bits == 0xc0000223 :
                 remote.Indirect.SequenceEqual(ip.GetAddressBytes()), "Proxy address encoding");
-            Check(rules.All(rule => !rule.Conditions.Any(condition => condition.Field == Guard.RemotePort && condition.Val.Bits == 53)), "No direct DNS rule");
+            Check(rules.All(rule => !rule.Conditions.Any(condition =>
+                condition.Field == Guard.RemotePort && condition.Val.Bits == 53)), "No direct DNS rule");
             var tunnel = Guard.TunnelRules(0x100000123UL);
             Check(tunnel.Length == 2 && tunnel.All(tunnelRule => tunnelRule.Conditions.Single().Field == Guard.LocalInterface &&
                 BitConverter.ToUInt64(tunnelRule.Indirect, 0) == 0x100000123UL), "Permit tunnel LUID only");

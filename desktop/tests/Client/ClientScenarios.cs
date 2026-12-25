@@ -246,7 +246,9 @@ namespace RelativeProxy
                 using (var form = new MainWindow(false, wake, log, 1f))
                     form.CheckEmpty(folder);
             }
-            Console.WriteLine("Route inspector, group and subscription editors, four sections, shortcuts, 100/125/150/200% layout, partial failure, resumed exits and empty state passed.");
+            Console.WriteLine("Route inspector, group and subscription editors, four sections, " +
+                "shortcuts, 100/125/150/200% layout, partial failure, " +
+                "resumed exits and empty state passed.");
         }
     }
 }

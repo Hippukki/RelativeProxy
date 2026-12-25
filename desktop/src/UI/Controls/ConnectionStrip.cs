@@ -251,7 +251,8 @@ namespace RelativeProxy
             while (true)
             {
                 using (var font = Theme.Font(size, true))
-                    fits = TextRenderer.MeasureText(graphics, text, font, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width <= width;
+                    fits = TextRenderer.MeasureText(graphics, text, font, Size.Empty,
+                        Theme.Base | TextFormatFlags.SingleLine).Width <= width;
                 if (fits || size <= min)
                     return size;
                 size = Math.Max(min, size - 1);

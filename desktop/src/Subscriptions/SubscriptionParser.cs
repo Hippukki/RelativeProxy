@@ -46,7 +46,8 @@ namespace RelativeProxy
             {
                 try
                 {
-                    string encoded = string.Concat(text.Where(character => !char.IsWhiteSpace(character))).Replace('-', '+').Replace('_', '/');
+                    string encoded = string.Concat(text.Where(character => !char.IsWhiteSpace(character)))
+                        .Replace('-', '+').Replace('_', '/');
                     text = new UTF8Encoding(false, true).GetString(Convert.FromBase64String(
                         encoded.PadRight((encoded.Length + 3) / 4 * 4, '='))).Trim().TrimStart('\uFEFF').Trim();
                 }
@@ -154,7 +155,8 @@ namespace RelativeProxy
             int port, string auth, Func<string, string> field)
         {
             bool Set(string key) => !string.IsNullOrEmpty(field(key));
-            bool Unsafe(string key) => Set(key) && field(key) != "0" && !string.Equals(field(key), "false", StringComparison.OrdinalIgnoreCase);
+            bool Unsafe(string key) =>
+                Set(key) && field(key) != "0" && !string.Equals(field(key), "false", StringComparison.OrdinalIgnoreCase);
             var transport = (field("type") ?? "tcp").ToLowerInvariant();
             if (transport == "xhttp" || transport == "splithttp")
                 return new ImportItem(name, country, null, null, XHttp);

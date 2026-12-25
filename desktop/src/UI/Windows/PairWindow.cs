@@ -191,7 +191,9 @@ namespace RelativeProxy
             if (result != "")
             {
                 Theme.Write(graphics, result, Area(18, 197, 530, 48), Theme.Text, 23 * scale, true, middle);
-                Theme.Write(graphics, result.StartsWith("Телефон") ? "Подтвердите импорт в приложении на Android." : "Проверьте сеть и создайте новый QR-код на ПК.",
+                Theme.Write(graphics, result.StartsWith("Телефон")
+                    ? "Подтвердите импорт в приложении на Android."
+                    : "Проверьте сеть и создайте новый QR-код на ПК.",
                     Area(18, 252, 530, 44), Theme.Soft, 15 * scale, false, middle);
                 return;
             }
@@ -200,7 +202,8 @@ namespace RelativeProxy
                 Theme.Write(graphics, "Сверьте цифры на обоих устройствах", Area(20, 133, 526, 40), Theme.Text, 19 * scale, true, middle);
                 Theme.Write(graphics, code.Substring(0, 3) + "  " + code.Substring(3), Area(28, 180, 510, 94),
                     Theme.Mint, 50 * scale, true, middle);
-                Theme.Write(graphics, "Если цифры различаются, закройте окно.", Area(28, 287, 510, 30), Theme.Amber, 15 * scale, false, middle);
+                Theme.Write(graphics, "Если цифры различаются, закройте окно.",
+                    Area(28, 287, 510, 30), Theme.Amber, 15 * scale, false, middle);
                 Theme.Write(graphics, summary,
                     Area(28, 346, 510, 81), Theme.Soft, 15 * scale, false, Theme.Wrap | TextFormatFlags.HorizontalCenter);
             }

@@ -111,7 +111,8 @@ namespace RelativeProxy
             Row(Button("Добавить", Add, Surface.Main, Glyph.Plus), Button("Подписки", Sources, Surface.Secondary, Glyph.Server),
                 Button("Перенос по QR", Pair, Surface.Secondary, Glyph.Signal));
             if (live != null)
-                Note("Сейчас действуют прежние назначения. Изменения применятся при следующем подключении. Задержка измеряется внутри туннеля.", Theme.Amber);
+                Note("Сейчас действуют прежние назначения. " +
+                    "Изменения применятся при следующем подключении. Задержка измеряется внутри туннеля.", Theme.Amber);
             search = Input("Поиск по названию, стране или подписке");
             favorites = Check("Только избранные", false);
             list = Append(new ListBox
@@ -167,10 +168,14 @@ namespace RelativeProxy
             {
                 list.Items.Clear();
                 foreach (var connection in data.Connections.Where(record => !favorites.Checked || record.Favorite)
-                    .OrderByDescending(connection => connection.Favorite).ThenBy(connection => connection.Source != null).ThenBy(connection => connection.Source)
-                    .ThenBy(connection => checks.TryGetValue(connection.Id, out var reading) && reading.Available ? reading.Milliseconds : int.MaxValue))
+                    .OrderByDescending(connection => connection.Favorite)
+                    .ThenBy(connection => connection.Source != null)
+                    .ThenBy(connection => connection.Source)
+                    .ThenBy(connection => checks.TryGetValue(connection.Id, out var reading) && reading.Available
+                        ? reading.Milliseconds : int.MaxValue))
                 {
-                    string text = connection.Name + " " + Source(connection) + " " + connection.Country + " " + Countries.Name(connection.Country);
+                    string text = connection.Name + " " + Source(connection) + " " + connection.Country + " " +
+                        Countries.Name(connection.Country);
                     if (text.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
                         continue;
                     int index = list.Items.Add(connection);
@@ -189,7 +194,8 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="connection">Запись сервера в пределах одного источника.</param>
         /// <returns>Пользовательское имя поставщика или пояснение для ручного профиля.</returns>
-        string Source(ConnectionRecord connection) => data.Subscriptions.Find(source => source.Id == connection.Source)?.Name ?? "Свой профиль";
+        string Source(ConnectionRecord connection) =>
+            data.Subscriptions.Find(source => source.Id == connection.Source)?.Name ?? "Свой профиль";
 
         /// <summary>
         /// Не выдавать истёкший доступ за работающий даже при старом положительном измерении.
@@ -236,7 +242,8 @@ namespace RelativeProxy
             string title = (connection.Favorite ? "★  " : "") + connection.Name + (data.ActiveId == connection.Id ? "   ·   Выбран" : "");
             Theme.Write(eventArgs.Graphics, title, new Rectangle(left, bounds.Top + Px(6), rowWidth - state, Px(25)),
                 data.ActiveId == connection.Id ? Theme.Mint : Theme.Text, Px(15), true);
-            Theme.Write(eventArgs.Graphics, Status(connection, false), new Rectangle(left + rowWidth - state, bounds.Top + Px(6), state, Px(25)),
+            Theme.Write(eventArgs.Graphics, Status(connection, false),
+                new Rectangle(left + rowWidth - state, bounds.Top + Px(6), state, Px(25)),
                 Expired(connection) ? Theme.Amber : Theme.Soft, Px(13), false, Theme.Row | TextFormatFlags.Right);
             Theme.Write(eventArgs.Graphics, Source(connection) + "    ·    " + connection.Server.Description +
                 (connection.Country == null ? "" : "    ·    " + Countries.Name(connection.Country)),
@@ -258,7 +265,8 @@ namespace RelativeProxy
             list.Height = Px(62 * Math.Max(1, Math.Min(5, list.Items.Count)));
             if (!available)
             {
-                detail.Text = data.Connections.Count == 0 ? "Здесь будут ваши подключения. Нажмите «Добавить», чтобы вставить ссылку подписки или создать HTTP/HTTPS-прокси." :
+                detail.Text = data.Connections.Count == 0 ? "Здесь будут ваши подключения. " +
+                    "Нажмите «Добавить», чтобы вставить ссылку подписки или создать HTTP/HTTPS-прокси." :
                     "Совпадений нет. Измените поиск или фильтр избранного.";
                 return;
             }
@@ -278,7 +286,8 @@ namespace RelativeProxy
             {
                 var page = dialog.Body;
                 page.Row(page.Button("По ссылке подписки", () => { dialog.Close(); Subscription(null); }, Surface.Main, Glyph.Plus));
-                page.Row(page.Button("Прокси вручную · HTTP или HTTPS", () => { dialog.Close(); Manual(null); }, Surface.Secondary, Glyph.Server));
+                page.Row(page.Button("Прокси вручную · HTTP или HTTPS",
+                    () => { dialog.Close(); Manual(null); }, Surface.Secondary, Glyph.Server));
                 page.Row(page.Button("Перенос на Android по QR", () => { dialog.Close(); Pair(); }, Surface.Secondary, Glyph.Signal));
                 dialog.ShowDialog(FindForm());
             }
@@ -372,7 +381,9 @@ namespace RelativeProxy
                 var page = dialog.Body;
                 page.Note(connection.Name + " · " + Source(connection) + " · " + connection.Server.Description, Theme.Mint, 16, true);
                 var mode = page.Choice("Как применить", new[] { "По правилам", "Одно подключение" }, data.Single ? 1 : 0);
-                page.Note("По правилам изменятся назначения «Активный профиль». В режиме одного подключения сохраняются безусловные прямые исключения. Все группы останутся в настройках.");
+                page.Note("По правилам изменятся назначения «Активный профиль». " +
+                    "В режиме одного подключения сохраняются безусловные прямые исключения. " +
+                    "Все группы останутся в настройках.");
                 var paused = data.AllGroups.Where(group => group.Target == "active" && group.Paused).ToList();
                 var resume = paused.Count == 0 ? null : page.Check("Возобновить приостановленные правила активного профиля", false);
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK)
@@ -471,7 +482,8 @@ namespace RelativeProxy
             {
                 list.Invalidate();
                 Describe();
-                Prompt.Tell(FindForm(), "Проверка внутри туннеля", "Выходы работающих групп проверяются автоматически. Для сравнения остальных серверов отключите туннель.");
+                Prompt.Tell(FindForm(), "Проверка внутри туннеля", "Выходы работающих групп проверяются автоматически. " +
+                    "Для сравнения остальных серверов отключите туннель.");
                 return;
             }
             var items = all ? list.Items.Cast<ConnectionRecord>().ToArray() : new[] { list.SelectedItem as ConnectionRecord };

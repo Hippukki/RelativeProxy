@@ -85,6 +85,7 @@ internal partial class Runner
         var policy = Guard.ConnectPolicy(Guard.BasePolicy(), 1234);
         Check(policy.Count(rule => !rule.Allow) == 2 && policy.All(rule => rule.Number >= 1 && rule.Number <= 12) &&
             policy.All(rule => rule.Layer == Guard.Connect4 || rule.Layer == Guard.Connect6), "WFP protection and recovery range");
-        Check(!policy.Any(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer)), "No endpoint exceptions for other processes");
+        Check(!policy.Any(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer)),
+            "No endpoint exceptions for other processes");
     }
 }

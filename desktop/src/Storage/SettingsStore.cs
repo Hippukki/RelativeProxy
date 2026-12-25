@@ -175,7 +175,9 @@ namespace RelativeProxy
                 var previous = Read();
                 if (previous == null || previous.Revision != data.Revision)
                     throw new DisplayError("Настройки изменились. Откройте редактор заново.");
-                var oldKeys = previous.Connections.Where(connection => connection.Manual).ToDictionary(connection => connection.Id, connection => connection.Access);
+                var oldKeys = previous.Connections
+                    .Where(connection => connection.Manual)
+                    .ToDictionary(connection => connection.Id, connection => connection.Access);
                 Hydrate(previous);
                 var old = previous.Connections.Where(connection => connection.Manual).ToDictionary(connection => connection.Id);
                 var next = data.Copy();

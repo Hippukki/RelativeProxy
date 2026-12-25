@@ -135,7 +135,9 @@ namespace RelativeProxy
             var next = Copy();
             if (slot == null && remember)
             {
-                var slots = next.Connections.Where(connection => connection.Manual).Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
+                var slots = next.Connections
+                    .Where(connection => connection.Manual)
+                    .Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
                 var label = slots.Length == 0 ? "Основной" : "Прокси";
                 int index = 2;
                 while (slots.Any(candidate => candidate.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))

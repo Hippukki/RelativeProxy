@@ -23,7 +23,8 @@ namespace RelativeProxy
             {
                 using (var input = new JsonTextReader(new StringReader(text)) { MaxDepth = 32, DateParseHandling = DateParseHandling.None })
                 {
-                    var value = JToken.ReadFrom(input, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+                    var value = JToken.ReadFrom(input,
+                        new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
                     if (input.Read())
                         throw new JsonReaderException();
                     var items = value as JArray ?? (value as JObject)?["servers"] as JArray ?? new JArray(value);

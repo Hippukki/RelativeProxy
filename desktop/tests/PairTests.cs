@@ -164,7 +164,8 @@ internal partial class Runner
         foreach (var connection in data.Connections.Where(record => record.Id != "paid"))
         {
             connection.Source = "source";
-            connection.Server = new ServerSpec("hysteria2", connection.Id + ".example", 443, connection.Id == "a" ? "fixture" : "not-selected");
+            connection.Server = new ServerSpec("hysteria2", connection.Id + ".example", 443,
+                connection.Id == "a" ? "fixture" : "not-selected");
             connection.Name = connection.Id == "a" ? "Берлин" : "Хельсинки";
             connection.Favorite = connection.Id == "a";
         }
