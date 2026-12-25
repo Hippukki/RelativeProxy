@@ -103,6 +103,18 @@ internal partial class Runner
         Check(rows.Last().Contains("WARNING event=Reset") && rows.Last().Contains("phase=download"),
             "Separate stream interruption from initial connect failure");
 
+        var managed = new NetworkTrace();
+        managed.Observe("INFO[0001] [601 0ms] outbound/http[out-private-key]: outbound connection to api.example:443");
+        managed.Observe("ERROR[0001] [601 10ms] connection: open connection to api.example:443 using outbound/http[out-private-key]: i/o timeout");
+        managed.Observe("INFO[0001] [602 0ms] outbound/hysteria2[out-do-not-export]: outbound packet connection to live.example:443");
+        managed.Observe("ERROR[0001] [602 7ms] connection: open packet connection to live.example:443 using outbound/hysteria2[out-do-not-export]: refused");
+        managed.Observe("INFO[0001] [603 0ms] outbound/vless[out-private-key]: outbound connection to media.example:443");
+        managed.Flush(Collect, true);
+        Check(rows.Any(row => row.Contains("id=601 ") && row.Contains("route=proxy")) &&
+            rows.Any(row => row.Contains("id=602 ") && row.Contains("route=vpn")),
+            "Recognize real managed transports without copying their private tags");
+        Check(rows.Last().Contains("proxyAttempts=1 directAttempts=0 vpnAttempts=2"), "Count VPN attempts independently");
+        Check(!rows.Any(row => row.Contains("private-key") || row.Contains("do-not-export")), "No profile ID in diagnostics");
         CheckJournalExport(rows);
     }
 

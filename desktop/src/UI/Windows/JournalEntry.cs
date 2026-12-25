@@ -158,6 +158,8 @@ namespace RelativeProxy
             var detail = new List<string>();
             if (name == "Traffic")
             {
+                if (field("vpnAttempts") != null)
+                    detail.Add("VPN " + field("vpnAttempts"));
                 detail.Add("Прокси " + field("proxyAttempts"));
                 detail.Add("Напрямую " + field("directAttempts"));
                 detail.Add("Со сбоями " + field("affectedFlows"));
@@ -169,7 +171,7 @@ namespace RelativeProxy
                     detail.Add(target);
                 string route = field("route");
                 if (route != null)
-                    detail.Add(route == "direct" ? "Напрямую" : route == "proxy" ? "Прокси" : "Блокировка");
+                    detail.Add(route == "direct" ? "Напрямую" : route == "proxy" ? "Прокси" : route == "vpn" ? "VPN" : "Блокировка");
                 if (field("network") != null)
                     detail.Add(field("network").ToUpperInvariant());
                 if (field("age") != null)

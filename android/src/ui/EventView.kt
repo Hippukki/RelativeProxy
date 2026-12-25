@@ -89,6 +89,7 @@ private fun LogRow.detail(): String {
     val route =
         when (field("route")) {
             "proxy" -> "Прокси"
+            "vpn" -> "VPN"
             "direct" -> "Напрямую"
             else -> null
         }
@@ -96,7 +97,8 @@ private fun LogRow.detail(): String {
         "AppStart" -> "Версия " + field("version") + "  ·  Android API " + field("api")
         "VpnStart" -> "Сайтов " + field("domains") + "  ·  Приложений " + field("apps")
         "Traffic" ->
-            "Прокси " +
+            field("vpnAttempts")?.let { "VPN " + it + "  ·  " }.orEmpty() +
+                "Прокси " +
                 field("proxyAttempts") +
                 "  ·  Напрямую " +
                 field("directAttempts") +
