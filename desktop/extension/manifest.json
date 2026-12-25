@@ -15,10 +15,7 @@
     "storage",
     "proxy"
   ],
-  "host_permissions": [
-    "http://*/*",
-    "https://*/*"
-  ],
+  "host_permissions": ["http://*/*", "https://*/*"],
   "background": {
     "service_worker": "worker.js"
   },
@@ -40,9 +37,5 @@
   "content_security_policy": {
     "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; connect-src https://get.geojs.io; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   },
-  "optional_permissions": [
-    "privacy",
-    "webRequest",
-    "webRequestAuthProvider"
-  ]
+  "optional_permissions": ["privacy", "webRequest", "webRequestAuthProvider"]
 }
