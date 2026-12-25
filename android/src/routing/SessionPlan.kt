@@ -20,6 +20,12 @@ internal class SessionPlan(val settings: ClientSettings) {
         if (settings.single) settings.groups.filter { it.alwaysDirect } + RouteGroup.rest(true)
         else settings.allGroups
 
+    /** Индекс приоритетов активного режима. */
+    val index = RuleIndex(groups, ServiceCatalog.read(settings.catalog))
+
+    /** Нормализованные условия по группе для генератора ядра. */
+    private val conditions = index.entries.groupBy { it.group.id }
+
     /** Назначения, подготовленные для сетевого ядра. */
     val routes = groups.map(::build)
 
@@ -63,16 +69,39 @@ internal class SessionPlan(val settings: ClientSettings) {
                     g.backup != null &&
                     g.backup in records &&
                     g.backup !in ids
-            )
-                ids += g.backup
+            ) {
+                val country =
+                    if (g.target == "pool") settings.pools.find { it.id == g.ref }?.country
+                    else null
+                if (country == null || records.getValue(g.backup).country == country)
+                    ids += g.backup
+            }
         }
+        val items = conditions[g.id].orEmpty().mapNotNull { it.member }
         return ExitRoute(
             g.id,
             ids,
             direct,
-            g.items.filter { it.kind == "domain" }.map { it.name },
-            g.items.filter { it.kind == "android" }.map { it.name },
+            items.filter { it.kind == "domain" }.map { it.name },
+            items.filter { it.kind == "android" }.map { it.name },
             g.alwaysDirect,
         )
     }
+
+    /** Показать назначение с именем сервера и источником. */
+    fun describe(id: String?): String {
+        if (id == ExitRoute.DIRECT) return "Напрямую"
+        if (id == null || id == ExitRoute.BLOCK) return "Остановлено"
+        val c = records[id] ?: return "Профиль недоступен"
+        val source = sources[c.source]?.name ?: "Свой профиль"
+        return (if (c.server.isProxy) "Прокси" else "VPN") + " · " + c.name + " · " + source
+    }
+
+    /** Оценить расход на файл, исключив служебный трафик. */
+    fun estimate(id: String): String =
+        when {
+            id == ExitRoute.BLOCK -> "Передача остановлена."
+            records[id]?.server?.isProxy == true -> "Файл 1 ГБ займёт около 1 ГБ пакета прокси."
+            else -> "Файл 1 ГБ · из пакета прокси 0 ГБ."
+        }
 }

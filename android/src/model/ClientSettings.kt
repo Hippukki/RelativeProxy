@@ -62,9 +62,16 @@ internal data class ClientSettings(
     val managed
         get() =
             single ||
+                groups.sumOf { it.items.size } > Rules.LIMIT ||
                 activeId != null && current?.manual != true ||
+                groups.any { it.id != "v1-proxy" && it.id != "v1-direct" } ||
                 allGroups.any {
-                    it.paused || it.alwaysDirect || it.target == "profile" || it.target == "pool"
+                    it.paused ||
+                        it.alwaysDirect ||
+                        it.failure != "stop" ||
+                        it.target == "profile" ||
+                        it.target == "pool" ||
+                        it.items.any { item -> item.kind == "service" }
                 }
 
     init {
