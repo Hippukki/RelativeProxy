@@ -152,19 +152,8 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
 
     /** Очистить прошлый результат перед проверкой введённого домена или приложения. */
     private fun check() {
-        val edit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        edit.isEnabled = false
-        edit.setOnClickListener(null)
-        choose.text = app?.let { screen.installed[it] ?: it } ?: "Выбрать приложение"
+        val edit = clearPrediction()
         val value = host.text.toString().trim()
-        reason.text = ""
-        estimate.text = ""
-        observed.text = "Нет подходящих наблюдений."
-        category.text = "ПРОГНОЗ ПО ПРАВИЛАМ"
-        output.setTextColor(Text)
-        estimate.setTextColor(Mint)
-        estimate.visibility = View.GONE
-        reason.visibility = View.GONE
         if (screen.applied.revision != snapshot.revision) {
             output.text = "Назначения изменились. Откройте проверку заново."
             return
@@ -196,6 +185,23 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
             (!snapshot.single || match.group.alwaysDirect) &&
                 snapshot.revision == screen.editing.revision
         edit.setOnClickListener { editRule(match.group) }
+    }
+
+    /** Снять ссылку на предыдущее правило до проверки нового ввода, в том числе пустого. */
+    private fun clearPrediction(): android.widget.Button {
+        val edit = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        edit.isEnabled = false
+        edit.setOnClickListener(null)
+        choose.text = app?.let { screen.installed[it] ?: it } ?: "Выбрать приложение"
+        reason.text = ""
+        estimate.text = ""
+        observed.text = "Нет подходящих наблюдений."
+        category.text = "ПРОГНОЗ ПО ПРАВИЛАМ"
+        output.setTextColor(Text)
+        estimate.setTextColor(Mint)
+        estimate.visibility = View.GONE
+        reason.visibility = View.GONE
+        return edit
     }
 
     /** Исключение действует раньше правил. Расход и ответы такого приложения не видны. */

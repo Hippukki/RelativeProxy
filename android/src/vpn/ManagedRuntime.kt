@@ -197,17 +197,16 @@ internal class ManagedRuntime(
                 else -> "Подключено"
             }
         return Status(
-            true,
-            title,
-            current?.ip ?: "—",
-            current?.country,
-            if (current?.available == true) "${current.milliseconds} мс" else "—",
-            if (failed.isNotEmpty())
-                failed.joinToString() + " · Откройте «Маршруты», чтобы проверить выход."
-            else "",
-            confirmed.toMap(),
-            readings.toMap(),
-            capped,
+            running = true,
+            title = title,
+            ip = current?.ip ?: "—",
+            countryCode = current?.country,
+            delay = if (current?.available == true) "${current.milliseconds} мс" else "—",
+            detail =
+                if (failed.isEmpty()) "" else failed.joinToString() + " · нет доступного выхода",
+            selections = confirmed.toMap(),
+            checks = readings.toMap(),
+            capped = capped,
         )
     }
 

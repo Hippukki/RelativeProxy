@@ -72,33 +72,42 @@ internal fun Main.subscription(existing: SubscriptionRecord? = null) {
         fields,
         "Проверить",
     ) {
-        val title = name.text.toString().trim()
-        if (title.isBlank() || !isSafeText(title)) throw DisplayIssue("Укажите название подписки.")
-        val url = SubscriptionClient.address(address.text.toString()).toASCIIString()
-        val duplicate = SubscriptionChange.find(data, url)
-        if (duplicate != null && existing != null && existing.id != duplicate.id)
-            throw DisplayIssue("Ссылка уже добавлена в «${duplicate.name}».")
-        if (
-            data.subscriptions.any {
-                it.id != (existing ?: duplicate)?.id && it.name.equals(title, true)
-            }
-        )
-            throw DisplayIssue("Выберите другое название, чтобы различать поставщиков.")
-        val source =
-            existing?.copy(name = title, url = url, auto = auto.isChecked)
-                ?: duplicate
-                ?: SubscriptionRecord(title, url, auto = auto.isChecked)
-        address.text.clear()
-        if (duplicate != null && existing == null)
-            confirm(
-                "Подписка уже добавлена",
-                "Обновить «${duplicate.name}» с сохранением назначений и избранного?",
-                "Обновить",
-            ) {
-                checkSubscription(source)
-            }
-        else checkSubscription(source)
+        submitSubscription(existing, name.text.toString().trim(), address, auto.isChecked)
     }
+}
+
+/** Проверить дубликаты до сетевого запроса и сразу очистить поле принятой ссылки. */
+private fun Main.submitSubscription(
+    existing: SubscriptionRecord?,
+    title: String,
+    address: android.widget.EditText,
+    automatic: Boolean,
+) {
+    if (title.isBlank() || !isSafeText(title)) throw DisplayIssue("Укажите название подписки.")
+    val url = SubscriptionClient.address(address.text.toString()).toASCIIString()
+    val duplicate = SubscriptionChange.find(data, url)
+    if (duplicate != null && existing != null && existing.id != duplicate.id)
+        throw DisplayIssue("Ссылка уже добавлена в «${duplicate.name}».")
+    if (
+        data.subscriptions.any {
+            it.id != (existing ?: duplicate)?.id && it.name.equals(title, true)
+        }
+    )
+        throw DisplayIssue("Выберите другое название, чтобы различать поставщиков.")
+    val source =
+        existing?.copy(name = title, url = url, auto = automatic)
+            ?: duplicate
+            ?: SubscriptionRecord(title, url, auto = automatic)
+    address.text.clear()
+    if (duplicate != null && existing == null)
+        confirm(
+            "Подписка уже добавлена",
+            "Обновить «${duplicate.name}» с сохранением назначений и избранного?",
+            "Обновить",
+        ) {
+            checkSubscription(source)
+        }
+    else checkSubscription(source)
 }
 
 /** Проверить состав без записи до согласия либо обновить по явно разрешённому расписанию. */
@@ -234,7 +243,8 @@ internal fun Main.reviewSubscription(
                     .map { it.id to draft.display(it) }
         body.section("Серверы без однозначной замены")
         body.note(
-            "Выбор затронет все связанные группы и может изменить расход платного пакета. Без замены останутся только ранее разрешённые серверы. Если их нет, передача остановится."
+            "Выбор затронет все связанные группы и может изменить расход платного пакета. " +
+                "Без замены останутся только ранее разрешённые серверы. Если их нет, передача остановится."
         )
         chooseMapping(
             body,

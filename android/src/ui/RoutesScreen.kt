@@ -13,26 +13,15 @@ internal fun Main.renderRoutes(body: LinearLayout) =
     with(body) {
         val snapshot = editing
         val catalog = ServiceCatalog.read(snapshot.catalog)
-        if (Tunnel.state.running)
-            note(
-                if (applied.revision == snapshot.revision)
-                    "Изменения вступят в силу при следующем подключении."
-                else "Ожидает переподключения. Текущая сессия использует прежние правила."
-            )
-        if (snapshot.single) {
-            note("Сейчас выбран режим одного подключения. Группы сохранены.")
-            add(
-                button("Вернуться к правилам") { reviewRoutes(snapshot.copy(single = false)) },
-                top = 6,
-            )
-        }
+        val state = Tunnel.state
+        showRuleChanges(body, snapshot, state)
         val names = applied.connections.associate { it.id to it.name }
         /** Различить запланированное назначение и фактически работающий сервер. */
         fun showRules(groups: List<RouteGroup>) {
             if (groups.isEmpty()) return
             val list = card(7)
             for (group in groups) {
-                val current = Tunnel.state.selections[group.id]
+                val current = state.selections[group.id]
                 val subtitle =
                     if (group.id == ExitRoute.DEFAULT) "Без своего правила"
                     else members(group, catalog)
@@ -62,27 +51,50 @@ internal fun Main.renderRoutes(body: LinearLayout) =
             showRules(exceptions)
         }
         exclusions(body, snapshot)
-        undoRoutes?.let { old ->
-            add(
-                button("Отменить последнее изменение") {
-                    reviewRoutes(
-                        snapshot.copy(
-                            single = old.single,
-                            groups = old.groups,
-                            rest = old.rest,
-                            pools = old.pools,
-                            catalog = old.catalog,
-                            excludedApps = old.excludedApps,
-                        )
-                    )
-                },
-                top = 10,
-            )
-        }
+        showUndo(body, snapshot)
         notice(
-            "Всегда напрямую → самый точный домен → приложение → остальной трафик. При невозможности определить программу защищённое соединение может быть остановлено."
+            "Всегда напрямую → самый точный домен → приложение → остальной трафик. " +
+                "При невозможности определить программу защищённое соединение может быть остановлено."
         )
     }
+
+/** Объяснить, чем сохранённые изменения и режим одного подключения отличаются от текущих правил. */
+private fun Main.showRuleChanges(body: LinearLayout, snapshot: ClientSettings, state: Status) =
+    with(body) {
+        if (state.running)
+            note(
+                if (applied.revision == snapshot.revision)
+                    "Изменения вступят в силу при следующем подключении."
+                else "Ожидает переподключения. Текущая сессия использует прежние правила."
+            )
+        if (snapshot.single) {
+            note("Сейчас выбран режим одного подключения. Группы сохранены.")
+            add(
+                button("Вернуться к правилам") { reviewRoutes(snapshot.copy(single = false)) },
+                top = 6,
+            )
+        }
+    }
+
+/** Восстановить только правила и исключения, сохранив актуальные профили и лимиты. */
+private fun Main.showUndo(body: LinearLayout, snapshot: ClientSettings) {
+    val old = undoRoutes ?: return
+    body.add(
+        button("Отменить последнее изменение") {
+            reviewRoutes(
+                snapshot.copy(
+                    single = old.single,
+                    groups = old.groups,
+                    rest = old.rest,
+                    pools = old.pools,
+                    catalog = old.catalog,
+                    excludedApps = old.excludedApps,
+                )
+            )
+        },
+        top = 10,
+    )
+}
 
 /** Определить подпись выхода по снимку действующего сеанса. */
 private fun activeExit(id: String, names: Map<String, String>): String =

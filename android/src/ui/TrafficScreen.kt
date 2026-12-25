@@ -237,6 +237,11 @@ private fun Main.showTrafficChart(
             height = dp(168),
             top = 10,
         )
+    showTotals(panel, rows)
+}
+
+/** Отделить приём от передачи под графиком с учётом крупного текста. */
+private fun Main.showTotals(panel: LinearLayout, rows: List<TrafficRow>) {
     val received = TrafficDates.format(rows.sumOf { it.down })
     val sent = TrafficDates.format(rows.sumOf { it.up })
     val footer = panel.add(if (largeText) column() else row(), top = 9)
@@ -304,53 +309,11 @@ private fun Main.editLimit(profile: ConnectionRecord, current: TrafficLimit?) {
         val seed = Vault.traffic(this).seed(listOf(current), LocalDate.now()).single()
         fields.notice(seed.summary(current))
     }
-    val number =
-        fields.field(
-            "Размер пакета в ГБ",
-            "10",
-            (current?.bytes ?: 10_000_000_000L)
-                .toBigDecimal()
-                .movePointLeft(9)
-                .stripTrailingZeros()
-                .toPlainString(),
-            18,
-            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
-        )
-    val start =
-        fields.field(
-            "День начала периода",
-            "1–31",
-            (current?.day ?: 1).toString(),
-            2,
-            InputType.TYPE_CLASS_NUMBER,
-        )
-    val warning =
-        fields.field(
-            "Предупредить при расходе, %",
-            "80",
-            (current?.warn ?: 80).toString(),
-            3,
-            InputType.TYPE_CLASS_NUMBER,
-        )
-    val stop =
-        fields.add(
-            CheckBox(this).apply {
-                text = "Останавливать передачи при 100%"
-                isChecked = current?.stop ?: true
-                setTextColor(Text)
-            },
-            top = 7,
-        )
-    val remove =
-        if (current == null) null
-        else
-            fields.add(
-                CheckBox(this).apply {
-                    text = "Снять лимит без удаления истории"
-                    setTextColor(Text)
-                },
-                top = 7,
-            )
+    val number = fields.limitSize(current)
+    val start = fields.limitInteger("День начала периода", "1–31", current?.day ?: 1, 2)
+    val warning = fields.limitInteger("Предупредить при расходе, %", "80", current?.warn ?: 80, 3)
+    val stop = fields.limitOption("Останавливать передачи при 100%", current?.stop ?: true)
+    val remove = current?.let { fields.limitOption("Снять лимит без удаления истории", false) }
     val affected = data.affected(setOf(profile.id))
     if (affected.isNotEmpty())
         fields.note("Затронуты группы · " + affected.joinToString { it.name })
@@ -371,6 +334,35 @@ private fun Main.editLimit(profile: ConnectionRecord, current: TrafficLimit?) {
         confirmLimit(profile.id, limit)
     }
 }
+
+/** Перевести байты в десятичные гигабайты без округления исходного лимита. */
+private fun LinearLayout.limitSize(current: TrafficLimit?) =
+    field(
+        "Размер пакета в ГБ",
+        "10",
+        (current?.bytes ?: 10_000_000_000L)
+            .toBigDecimal()
+            .movePointLeft(9)
+            .stripTrailingZeros()
+            .toPlainString(),
+        18,
+        InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL,
+    )
+
+/** Ограничить ввод дня периода и порога предупреждения целыми числами. */
+private fun LinearLayout.limitInteger(title: String, hint: String, value: Int, length: Int) =
+    field(title, hint, value.toString(), length, InputType.TYPE_CLASS_NUMBER)
+
+/** Добавить самостоятельный переключатель к черновику лимита. */
+private fun LinearLayout.limitOption(title: String, checked: Boolean) =
+    add(
+        CheckBox(context).apply {
+            text = title
+            isChecked = checked
+            setTextColor(Text)
+        },
+        top = 7,
+    )
 
 /** Сохранить изменение только после показа расхода и последствий для активного сеанса. */
 private fun Main.confirmLimit(profile: String, limit: TrafficLimit?) {

@@ -80,12 +80,6 @@ private fun Main.hero(
     action: TextView,
 ): TextView? {
     val warning = status.detail.isNotEmpty()
-    val tint =
-        when {
-            warning -> Amber
-            status.running -> Mint
-            else -> Soft
-        }
     val hero = body.add(FrameLayout(this), top = 5)
     hero.background = heroBackground(status.running, warning)
     hero.clipToOutline = true
@@ -103,6 +97,27 @@ private fun Main.hero(
     val box = column()
     box.setPadding(dp(16), dp(14), dp(13), dp(13))
     hero.addView(box)
+    val counter = addSessionTime(box, status, warning)
+    box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
+    val summary = homeSummary(plan, status)
+    val info = box.add(label(summary, 13, if (warning) Amber else Soft), Auto, top = 5)
+    val fallback = plan.groupsById[ExitRoute.DEFAULT]
+    if (fallback != null) {
+        info.isFocusable = true
+        info.setOnClickListener { if (warning) navigate(ROUTES_PAGE) else routeActions(fallback) }
+    }
+    box.add(row(), top = 10).add(action, Auto)
+    return counter
+}
+
+/** Разместить время текущего сеанса и оставить место для показаний трафика. */
+private fun Main.addSessionTime(box: LinearLayout, status: Status, warning: Boolean): TextView? {
+    val tint =
+        when {
+            warning -> Amber
+            status.running -> Mint
+            else -> Soft
+        }
     val kicker = box.add(row())
     kicker.add(android.view.View(this).apply { background = shape(tint, 6, 0) }, dp(7), dp(7))
     kicker.add(label("VPN", 11, tint, true).apply { letterSpacing = .09f }, Auto, left = 8)
@@ -120,20 +135,8 @@ private fun Main.hero(
             left = 6,
         )
     }
-    val counter =
-        if (status.running) {
-            kicker.add(label("", 11, Text), 0, left = 10, weight = 1f)
-        } else null
-    box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
-    val summary = homeSummary(plan, status)
-    val info = box.add(label(summary, 13, if (warning) Amber else Soft), Auto, top = 5)
-    val fallback = plan.groupsById[ExitRoute.DEFAULT]
-    if (fallback != null) {
-        info.isFocusable = true
-        info.setOnClickListener { if (warning) navigate(ROUTES_PAGE) else routeActions(fallback) }
-    }
-    box.add(row(), top = 10).add(action, Auto)
-    return counter
+    if (!status.running) return null
+    return kicker.add(label("", 11, Text), 0, left = 10, weight = 1f)
 }
 
 /** Подобрать фон состояния независимо от иллюстрации и размеров текста. */
@@ -159,11 +162,6 @@ private fun Main.heroBackground(active: Boolean, warning: Boolean): GradientDraw
 /** Подписать общий маршрут только после подтверждения ядром. */
 private fun homeSummary(plan: SessionPlan, status: Status): String {
     if (!status.running) return "Обычная сеть устройства"
-    if (
-        status.title == "Часть маршрутов недоступна" &&
-            status.detail.endsWith(" · Откройте «Маршруты», чтобы проверить выход.")
-    )
-        return status.detail.substringBeforeLast(" · ") + " · нет доступного выхода"
     if (status.detail.isNotEmpty())
         return if (status.detail.length <= 82) status.detail else "Проверьте состояние маршрутов"
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"
@@ -227,17 +225,28 @@ private fun liveLabel(plan: SessionPlan, group: RouteGroup, status: Status): Rou
     val measurement = status.checks[output]
     if (measurement?.available == false)
         return RouteLabel("Нет ответа", "Проверьте сеть", R.drawable.ic_warn, Amber, failed = true)
-    val delay = measurement?.milliseconds
-    if (output == ExitRoute.DIRECT) {
-        val detail =
-            when {
-                group.alwaysDirect -> "Всегда напрямую"
-                group.target == "direct" -> "Обычная сеть"
-                else -> "Прямой резерв"
-            }
-        return RouteLabel("Напрямую", detail, group.icon(true, false), Mint, latency = delay)
-    }
+    if (output == ExitRoute.DIRECT) return directLabel(group, measurement?.milliseconds)
     val profile = settings.connections.find { it.id == output } ?: return interrupted("Нет профиля")
+    return measuredLabel(group, profile, measurement)
+}
+
+/** Уточнить, запланирован ли прямой выход или выбран после сбоя. */
+private fun directLabel(group: RouteGroup, delay: Int?): RouteLabel {
+    val detail =
+        when {
+            group.alwaysDirect -> "Всегда напрямую"
+            group.target == "direct" -> "Обычная сеть"
+            else -> "Прямой резерв"
+        }
+    return RouteLabel("Напрямую", detail, group.icon(true, false), Mint, latency = delay)
+}
+
+/** Подписать проверенный профиль и не показывать устаревшую страну, пока идёт измерение. */
+private fun measuredLabel(
+    group: RouteGroup,
+    profile: ConnectionRecord,
+    measurement: ExitReading?,
+): RouteLabel {
     val proxy = profile.server.isProxy
     val country =
         if (measurement == null) "Проверка…"
@@ -250,7 +259,7 @@ private fun liveLabel(plan: SessionPlan, group: RouteGroup, status: Status): Rou
         profile.shortName(),
         group.icon(false, proxy),
         if (proxy) Amber else Sky,
-        latency = delay,
+        latency = measurement?.milliseconds,
     )
 }
 

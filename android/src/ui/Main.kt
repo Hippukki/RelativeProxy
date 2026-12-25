@@ -348,13 +348,19 @@ class Main : Activity() {
             say("Для изменения настроек отключите VPN.")
             return false
         }
-        try {
-            data = Vault.save(this, value)
-        } catch (error: Exception) {
-            journal.error("VaultWriteFailed", error)
-            say("Не удалось сохранить данные в защищённом хранилище.")
-            return false
-        }
+        val saved =
+            try {
+                Vault.save(this, value)
+            } catch (error: Exception) {
+                journal.error("VaultWriteFailed", error)
+                say("Не удалось сохранить данные в защищённом хранилище.")
+                return false
+            }
+        val replaced = data.replacedServers(saved)
+        connectionChecks.keys.removeAll(replaced)
+        if (replaced.isNotEmpty() || data.activeId != saved.activeId || data.single != saved.single)
+            undoRoutes = null
+        data = saved
         render()
         return true
     }
@@ -470,6 +476,8 @@ class Main : Activity() {
                     try {
                         Vault.reset(this)
                         data = ClientSettings()
+                        undoRoutes = null
+                        connectionChecks.clear()
                         vaultUnavailable = false
                         navigate(HOME_PAGE)
                     } catch (error: Exception) {
@@ -487,51 +495,15 @@ class Main : Activity() {
 
     /** Показать настройки и справочную информацию. */
     private fun options() {
-        val items =
-            listOf(
-                "Блокировка при обрыве",
-                "Плитка быстрых настроек",
-                "Подключение и данные",
-                "Журнал подключений",
-                "О приложении",
-            )
-        /** Открыть выбранную команду из общего меню управления. */
-        fun open(index: Int) {
-            when (index) {
-                0 ->
-                    confirm(
-                        "Блокировка при обрыве",
-                        "В настройках VPN выберите Relative Proxy. Включите постоянную работу VPN и блокировку соединений без VPN. Блокировка может помешать импорту с ПК при отключённом VPN.",
-                        "Открыть настройки",
-                    ) {
-                        runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-                            .onFailure { say("Откройте настройки VPN в Android.") }
-                    }
-                1 ->
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        getSystemService(android.app.StatusBarManager::class.java)
-                            .requestAddTileService(
-                                android.content.ComponentName(this, Quick::class.java),
-                                "Relative Proxy",
-                                android.graphics.drawable.Icon.createWithResource(
-                                    this,
-                                    R.drawable.mark,
-                                ),
-                                mainExecutor,
-                            ) {}
-                    } else say("Откройте панель быстрых настроек и добавьте плитку Relative Proxy.")
-                2 ->
-                    info(
-                        "Подключение и данные",
-                        "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. Прямые подключения используют IP вашей сети. Для DNS и проверок используется Cloudflare.\n\nКаждый выход проверяется отдельно. Задержка включает проверочный HTTPS-запрос через выбранный сервер. Статистика не видит передачи исключённых из VPN приложений.\n\nПрофили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
-                    )
-                3 -> openJournal()
-                else -> about()
-            }
-        }
         menu(
             "Настройки",
-            items.mapIndexed { index, title -> title to { open(index) } },
+            listOf(
+                "Блокировка при обрыве" to ::openVpnSettings,
+                "Плитка быстрых настроек" to ::addQuickTile,
+                "Подключение и данные" to ::showDataNotice,
+                "Журнал подключений" to { openJournal() },
+                "О приложении" to ::about,
+            ),
             icons =
                 listOf(
                     R.drawable.ic_shield,
@@ -543,6 +515,43 @@ class Main : Activity() {
         )
     }
 
+    /** Объяснить последствия системной блокировки до перехода в настройки Android. */
+    private fun openVpnSettings() {
+        confirm(
+            "Блокировка при обрыве",
+            "В настройках VPN выберите Relative Proxy. Включите постоянную работу VPN и блокировку соединений без " +
+                "VPN. Блокировка может помешать импорту с ПК при отключённом VPN.",
+            "Открыть настройки",
+        ) {
+            runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
+                .onFailure { say("Откройте настройки VPN в Android.") }
+        }
+    }
+
+    /** Запросить системный диалог добавления плитки там, где он поддерживается. */
+    private fun addQuickTile() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
+                android.content.ComponentName(this, Quick::class.java),
+                "Relative Proxy",
+                android.graphics.drawable.Icon.createWithResource(this, R.drawable.mark),
+                mainExecutor,
+            ) {}
+        } else say("Откройте панель быстрых настроек и добавьте плитку Relative Proxy.")
+    }
+
+    /** Описать проверку выхода и хранение пользовательских данных на устройстве. */
+    private fun showDataNotice() {
+        info(
+            "Подключение и данные",
+            "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. " +
+                "Прямые подключения используют IP вашей сети. Для DNS и проверок используется Cloudflare.\n\n" +
+                "Каждый выход проверяется отдельно. Задержка включает проверочный HTTPS-запрос через выбранный сервер. " +
+                "Статистика не видит передачи исключённых из VPN приложений.\n\n" +
+                "Профили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
+        )
+    }
+
     /** Показать сведения о приложении и дать доступ к условиям лицензии без сети. */
     private fun about() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
@@ -550,8 +559,10 @@ class Main : Activity() {
             AlertDialog.Builder(this)
                 .setTitle("Relative Proxy $version")
                 .setMessage(
-                    "Клиент прокси и VPN для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или переносите профили с ПК по QR-коду.\n\n" +
-                        "© 2026 Hippukki. Программу можно изменять и распространять по GNU GPL версии 3 или более поздней. Гарантии не предоставляются.\n\n" +
+                    "Клиент прокси и VPN для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или " +
+                        "переносите профили с ПК по QR-коду.\n\n" +
+                        "© 2026 Hippukki. Программу можно изменять и распространять по GNU GPL версии 3 или более поздней. " +
+                        "Гарантии не предоставляются.\n\n" +
                         "Сетевой модуль — sing-box 1.14.10 (GPLv3+).\nСканер QR-кодов — ZXing (Apache 2.0)."
                 )
                 .setNeutralButton("Лицензия") { _, _ ->
@@ -598,7 +609,6 @@ class Main : Activity() {
             navigate(PROFILES_PAGE)
             return
         }
-        val unresolved = data.groups.sumOf { group -> group.items.count { it.kind == "windows" } }
         if (
             data.single &&
                 data.subscriptions
@@ -608,38 +618,9 @@ class Main : Activity() {
             say("Подписка истекла. Обновите её или выберите другое подключение.")
             return
         }
-        val plan = SessionPlan(data)
-        val stopped =
-            plan.routes
-                .filter { it.servers.isEmpty() && !it.allowDirect }
-                .map { route -> plan.groups.first { it.id == route.id }.name }
-        val text =
-            "Android создаст локальный VPN. Используется " +
-                (if (data.single) profile?.server?.description ?: "выбранный профиль"
-                else "маршрутизация по правилам") +
-                ". Для проверки выходов и DNS применяется Cloudflare. HTTP-прокси передают только TCP." +
-                (if (stopped.isNotEmpty())
-                    "\n\nНет разрешённого выхода. Остановятся маршруты · " +
-                        stopped.joinToString() +
-                        "."
-                else "") +
-                (if (plan.servers.values.any { it.scheme == "http" })
-                    "\n\nHTTP передаёт логин и пароль прокси без шифрования."
-                else "") +
-                (if (data.excludedApps.isNotEmpty())
-                    "\n\nВне системного VPN · " +
-                        data.excludedApps.joinToString { installed[it] ?: it } +
-                        ". " +
-                        Tunnel.state.exclusionNotice()
-                else "") +
-                (if (unresolved > 0)
-                    "\n\nНеактивных правил Windows — " +
-                        unresolved +
-                        ". Назначьте приложения в «Маршрутах»."
-                else "")
         confirm(
             if (data.single) "Подключить «" + profile?.name + "»?" else "Подключить по правилам?",
-            text,
+            connectionPrompt(SessionPlan(data)),
             "Подключить",
         ) {
             if (
@@ -653,6 +634,37 @@ class Main : Activity() {
                 )
             else prepareVpn()
         }
+    }
+
+    /** Показать риски запуска для того же набора правил и профилей, который будет применён. */
+    private fun connectionPrompt(plan: SessionPlan): String = buildString {
+        val settings = plan.settings
+        val mode =
+            if (settings.single) settings.current?.server?.description ?: "выбранный профиль"
+            else "маршрутизация по правилам"
+        append("Android создаст локальный VPN. Используется $mode. ")
+        append(
+            "Для проверки выходов и DNS применяется Cloudflare. HTTP-прокси передают только TCP."
+        )
+
+        val stopped = plan.routes.filter { it.servers.isEmpty() && !it.allowDirect }
+        if (stopped.isNotEmpty()) {
+            val names = stopped.joinToString { plan.groupsById.getValue(it.id).name }
+            append("\n\nНет разрешённого выхода. Остановятся маршруты · $names.")
+        }
+        if (plan.servers.values.any { it.scheme == "http" })
+            append("\n\nHTTP передаёт логин и пароль прокси без шифрования.")
+        if (settings.excludedApps.isNotEmpty()) {
+            val outside = settings.excludedApps.joinToString { installed[it] ?: it }
+            append("\n\nВне системного VPN · $outside. ")
+            append(Tunnel.state.exclusionNotice())
+        }
+        val unresolved =
+            settings.groups.sumOf { group -> group.items.count { it.kind == "windows" } }
+        if (unresolved > 0)
+            append(
+                "\n\nНеактивных правил Windows — $unresolved. Назначьте приложения в «Маршрутах»."
+            )
     }
 
     /** Запросить системное разрешение или запустить VPN. */

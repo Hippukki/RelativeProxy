@@ -211,7 +211,6 @@ internal fun View.showSection() {
 
 /** Оформить стандартные кнопки, прокрутку и списки защищённого системного диалога. */
 internal fun Context.styleDialog(dialog: AlertDialog) {
-    val margin = dp(10)
     dialog.listView?.apply {
         divider = ColorDrawable(Border)
         dividerHeight = dp(1)
@@ -229,33 +228,38 @@ internal fun Context.styleDialog(dialog: AlertDialog) {
             AlertDialog.BUTTON_POSITIVE,
         )) {
         val action = dialog.getButton(role) ?: continue
-        val primary = role == AlertDialog.BUTTON_POSITIVE
-        action.isAllCaps = false
-        action.setSingleLine(false)
-        action.maxLines = 3
-        action.setTypeface(action.typeface, android.graphics.Typeface.BOLD)
-        (action.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.apply {
-            marginStart = dp(4)
-            marginEnd = dp(4)
-            topMargin = dp(5)
-            bottomMargin = dp(5)
-        }
-        action.requestLayout()
-        action.textSize = 13f
-        action.minHeight = dp(48)
-        action.minWidth = dp(84)
-        action.gravity = Gravity.CENTER
-        action.setTextColor(enabledColors(if (primary) Deep else Text))
-        val fill = if (primary) Mint else Panel
-        val normal = shape(fill, 10, if (primary) 0 else Outline)
-        val states =
-            android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(-android.R.attr.state_enabled), shape(Raised, 10, 0))
-                addState(intArrayOf(), normal)
-            }
-        val ripple =
-            RippleDrawable(ColorStateList.valueOf(0x3351e5c4), states, shape(Color.WHITE, 10, 0))
-        action.background = android.graphics.drawable.InsetDrawable(ripple, 0, dp(3), 0, dp(2))
-        action.setPadding(margin, dp(7), margin, dp(7))
+        styleDialogButton(action, role == AlertDialog.BUTTON_POSITIVE)
     }
+}
+
+/** Оставить удобную область нажатия и место для переноса подписи в системном окне. */
+private fun Context.styleDialogButton(action: TextView, primary: Boolean) {
+    val margin = dp(10)
+    action.isAllCaps = false
+    action.setSingleLine(false)
+    action.maxLines = 3
+    action.setTypeface(action.typeface, android.graphics.Typeface.BOLD)
+    (action.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.apply {
+        marginStart = dp(4)
+        marginEnd = dp(4)
+        topMargin = dp(5)
+        bottomMargin = dp(5)
+    }
+    action.requestLayout()
+    action.textSize = 13f
+    action.minHeight = dp(48)
+    action.minWidth = dp(84)
+    action.gravity = Gravity.CENTER
+    action.setTextColor(enabledColors(if (primary) Deep else Text))
+    val fill = if (primary) Mint else Panel
+    val normal = shape(fill, 10, if (primary) 0 else Outline)
+    val states =
+        android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), shape(Raised, 10, 0))
+            addState(intArrayOf(), normal)
+        }
+    val ripple =
+        RippleDrawable(ColorStateList.valueOf(0x3351e5c4), states, shape(Color.WHITE, 10, 0))
+    action.background = android.graphics.drawable.InsetDrawable(ripple, 0, dp(3), 0, dp(2))
+    action.setPadding(margin, dp(7), margin, dp(7))
 }

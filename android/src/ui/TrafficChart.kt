@@ -100,12 +100,7 @@ internal class TrafficChart(
         val step = width.toFloat() / values.size
         val barWidth = minOf(step * .72f, context.dp(30).toFloat())
         val bottom = height - context.dp(26).toFloat()
-        paint.strokeWidth = context.dp(1).toFloat()
-        paint.color = Border
-        for (index in 0..4) {
-            val top = bottom - (bottom - context.dp(9)) * index / 4f
-            canvas.drawLine(0f, top, width.toFloat(), top, paint)
-        }
+        drawGrid(canvas, bottom)
         for ((index, pair) in values.withIndex()) {
             val left = step * (index + .5f) - barWidth / 2
             val amount = pair.second
@@ -133,6 +128,21 @@ internal class TrafficChart(
                 paint,
             )
         }
+        drawDates(canvas)
+    }
+
+    /** Нарисовать шкалу от базовой линии до максимума диапазона. */
+    private fun drawGrid(canvas: Canvas, bottom: Float) {
+        paint.strokeWidth = context.dp(1).toFloat()
+        paint.color = Border
+        for (index in 0..4) {
+            val top = bottom - (bottom - context.dp(9)) * index / 4f
+            canvas.drawLine(0f, top, width.toFloat(), top, paint)
+        }
+    }
+
+    /** Подписать крайние дни и середину, оставляя место под столбцами. */
+    private fun drawDates(canvas: Canvas) {
         paint.color = Soft
         paint.textSize = context.dp(11).toFloat()
         paint.textAlign = Paint.Align.LEFT

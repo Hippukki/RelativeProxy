@@ -119,6 +119,17 @@ internal class GroupConditions(
                 dp(48),
                 dp(48),
             )
+            addServiceChecks(list, options, checks)
+            refresh()
+        }
+
+    /** Первые сервисы доступны сразу, весь каталог открывается из строки поиска. */
+    private fun addServiceChecks(
+        list: LinearLayout,
+        options: List<Pair<String, String>>,
+        checks: MutableMap<String, CheckBox>,
+    ) =
+        with(screen) {
             val columns = if (largeText) 1 else 2
             for (pair in options.take(6).chunked(columns)) {
                 val line = list.add(row())
@@ -138,7 +149,6 @@ internal class GroupConditions(
                     checks[key] = toggle
                 }
             }
-            refresh()
         }
 
     /** Предложить установленные пакеты и сохранить прежние записи для удалённых приложений. */
