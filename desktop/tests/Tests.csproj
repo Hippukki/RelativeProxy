@@ -45,6 +45,7 @@
     <Compile Include="../src/Storage/SettingsCodec.cs" />
     <Compile Include="../src/Storage/SettingsStore.cs" />
     <Compile Include="SettingsTests.cs" />
+    <Compile Include="SettingsFixture.cs" />
     <Compile Include="SubscriptionTests.cs" />
     <EmbeddedResource Include="../../shared/tests/subscription.txt" LogicalName="subscription.txt" />
     <EmbeddedResource Include="../../shared/tests/subscription.json" LogicalName="subscription.json" />
@@ -106,6 +107,7 @@
     <Compile Include="Routing.cs" />
     <Compile Include="ManagedTests.cs" />
     <Compile Include="ManagedControl.cs" />
+    <Compile Include="TestCommands.cs" />
     <Compile Include="Runner.cs" />
   </ItemGroup>
 </Project>

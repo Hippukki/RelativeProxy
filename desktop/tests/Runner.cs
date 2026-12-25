@@ -485,101 +485,10 @@ internal partial class Runner
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
     {
-        if (args.Length == 1 && (args[0] == "--business-config" || args[0] == "--site-config"))
-        {
-            var live = new SessionPlan(args[0] == "--site-config" ? SitePlan() : BusinessPlan());
-            Console.OpenStandardOutput().Write(TunnelConfig.Managed(live.Servers, live.Routes, new EnginePorts()));
-            return 0;
-        }
-        if (args.Length == 2 && args[0] == "--business-control")
-            return BusinessControl(int.Parse(args[1])).GetAwaiter().GetResult();
-        if (args.Length == 1 && args[0] == "--probe-config")
-        {
-            Console.OpenStandardOutput().Write(TunnelConfig.Test(DemoServers()["b"], new EnginePorts()));
-            return 0;
-        }
-        if (args.Length == 1 && args[0] == "--settings-v2")
-        {
-            var demo = ClientSettings.Migrate(new[] { new ProfileSlot(3, "Рабочий") },
-                slot => Sample(), 3, TrafficPlan.Sample());
-            demo.Limits.Add(new TrafficLimit { Profile = demo.ActiveId, Bytes = 10000000000L });
-            var source = new SubscriptionRecord { Name = "Подписка", Url = "https://sub.example/test" };
-            demo.Subscriptions.Add(source);
-            foreach (var server in DemoServers())
-                demo.Connections.Add(new ConnectionRecord { Name = server.Key, Source = source.Id, Server = server.Value });
-            demo.Validate();
-            Console.OpenStandardOutput().Write(SettingsCodec.Write(demo));
-            return 0;
-        }
-        if (args.Length == 2 && args[0] == "--check-guard" && OperatingSystem.IsWindows())
-        {
-            Guard.ValidateLayout();
-            ulong luid = 0;
-            foreach (var adapter in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
-                if (Guard.ConvertInterfaceAliasToLuid(adapter.Name, out luid) == 0 && luid != 0)
-                    break;
-            Check(luid != 0, "Test interface");
-            Guard.CheckRules(luid);
-            Guard.CheckSplit(luid, Path.GetFullPath(args[1]));
-            Console.WriteLine("WFP accepted the protected policies. Test transactions rolled back.");
-            return 0;
-        }
-        if (args.Length == 1 && args[0] == "--managed-config")
-        {
-            Console.OpenStandardOutput().Write(TunnelConfig.Managed(DemoServers(), DemoRoutes(false), new EnginePorts()));
-            return 0;
-        }
-        if (args.Length == 2 && args[0] == "--managed-control")
-            return ManagedControl.Run(int.Parse(args[1])).GetAwaiter().GetResult();
-        if (args.Length == 1 && args[0] == "--read-network-trace")
-            return ReadNetworkTrace();
-        if (args.Length > 0 && args[0] == "--emit")
-        {
-            var profile = Sample(args[1]);
-            var policy = args.Length < 3 ? TrafficPlan.All :
-                args[2] == "twitch" ? new TrafficPlan(true, new[] { new RouteEntry(false, false, "twitch.tv") }) :
-                args[2] == "twitch-explicit" ? new TrafficPlan(true, new[] {
-                    new RouteEntry(false, false, "twitch.tv"), new RouteEntry(false, true, "chatgpt.com") }) :
-                args[2] == "twitch-direct" ? new TrafficPlan(true, new[] {
-                    new RouteEntry(false, false, "twitch.tv"), new RouteEntry(false, false, "chatgpt.com"),
-                    new RouteEntry(false, true, "auth.openai.com") }) :
-                args[2] == "sites" ? new TrafficPlan(false, new[] { new RouteEntry(false, true, "пример.рф") }) :
-                args[2] == "apps" ? new TrafficPlan(true, new[] { new RouteEntry(true, false, "Video (x64)+.exe") }) :
-                TrafficPlan.Sample();
-            var buf = TunnelConfig.Build(profile, IPAddress.Parse("192.0.2.35"), policy);
-            Console.OpenStandardOutput().Write(buf, 0, buf.Length);
-            return 0;
-        }
-        if (args.Length > 0 && args[0] == "--probe")
-        {
-            try
-            {
-                Probe.CheckProxy(Sample(args[1], args[2], args[3]), IPAddress.Loopback);
-                return 0;
-            }
-            catch (DisplayError ex)
-            {
-                Console.WriteLine(ex.Diagnostic.Format(DateTime.UtcNow));
-                return 1;
-            }
-        }
-        if (args.Length >= 3 && args[0] == "--local-trace")
-            return LocalTrace(args);
-        if (args.Length == 1 && (args[0] == "--browser-frames" || args[0] == "--large-browser-frames"))
-        {
-            var message = new BrowserMessage(BrowserSample(args[0] == "--large-browser-frames"));
-            var output = Console.OpenStandardOutput();
-            foreach (var frame in message.Frames)
-                output.Write(frame);
-            return 0;
-        }
-        if (args.Length == 1 && (args[0] == "--region-frame" || args[0] == "--scoped-frame"))
-        {
-            var plan = args[0] == "--scoped-frame" ? TrafficPlan.Sample() : TrafficPlan.All;
-            var frame = RegionWire.Frame(SampleRegion().PacketFor(plan));
-            Console.OpenStandardOutput().Write(frame, 0, frame.Length);
-            return 0;
-        }
+        var result = RunCommand(args);
+        if (result.HasValue)
+            return result.Value;
+
         CheckRouting();
         CheckManaged();
         CheckSettings();
