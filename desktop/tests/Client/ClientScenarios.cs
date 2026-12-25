@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -57,6 +58,88 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Проверить выбор страны в самой форме, независимость черновика и исключение приложения.
+        /// </summary>
+        static void CheckGroupEditor()
+        {
+            var initial = Example();
+            ClientSettings proposed = null;
+            bool Preview(ClientSettings draft, string key)
+            {
+                draft.Validate();
+                proposed = draft;
+                return false;
+            }
+            var video = initial.Groups.Single(group => group.Id == "video");
+            using (var form = new GroupWindow(initial, video, Preview))
+            {
+                var pool = form.Body.Controls.OfType<ServerPoolEditor>().Single();
+                var pin = pool.Controls.OfType<ComboBox>().Single();
+                pin.SelectedIndex = pin.Items.IndexOf("Только Финляндия");
+                if (pin.SelectedIndex < 0 || form.Submit())
+                    throw new InvalidOperationException("Review cancellation must retain the draft");
+                var live = new SessionPlan(proposed);
+                var stream = live.Routes.Single(route => route.Id == video.Id);
+                if (stream.Servers.Single() != "fi" || initial.Pools.Single().Country != null ||
+                    live.Index.Match(null, "youtube.com").Group.Id != live.Index.Match(null, "twitch.tv").Group.Id)
+                    throw new InvalidOperationException("Country selection must affect both services without editing the saved pool");
+            }
+            using (var form = new GroupWindow(initial, initial.Groups.Single(group => group.Id == "bank"), Preview))
+            {
+                if (form.Body.Controls.OfType<ComboBox>().First().Enabled || form.Submit() ||
+                    !proposed.Groups.Single(group => group.Id == "bank").AlwaysDirect)
+                    throw new InvalidOperationException("A direct application exception cannot acquire a different destination");
+            }
+            using (var form = new GroupWindow(initial, initial.Rest, Preview))
+            {
+                if (form.Submit() || proposed.Rest.Target != "direct" || proposed.Rest.Items.Count != 0)
+                    throw new InvalidOperationException("Default route must not gain any member conditions");
+            }
+        }
+
+        /// <summary>
+        /// Проверить скрытие ссылки и сохранение имени и расписания без запроса к поставщику.
+        /// </summary>
+        static void CheckSubscriptionEditor()
+        {
+            var initial = Example();
+            var source = new SubscriptionRecord { Name = "Север", Url = "https://provider.example/source" };
+            initial.Subscriptions.Add(source);
+            initial.Subscriptions.Add(new SubscriptionRecord { Name = "Восток", Url = "https://another.example/source" });
+            UserSettings.Sample = initial;
+            using (var cancelled = new SubscriptionWindow(initial, source, new CancellationToken(true)))
+            {
+                if (cancelled.Submit() || UserSettings.Sample.Revision != initial.Revision || source.LastAttempt != 0)
+                    throw new InvalidOperationException("A cancelled request cannot update the stored provider");
+            }
+            using (var form = new SubscriptionWindow(initial, source, CancellationToken.None))
+            {
+                form.Opacity = 0;
+                form.ShowInTaskbar = false;
+                form.Show();
+                var inputs = form.Body.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<TextBox>());
+                var title = inputs.Single(input => input.AccessibleName == "Название");
+                var address = inputs.Single(input => input.UseSystemPasswordChar);
+                if (address.Text != source.Url)
+                    throw new InvalidOperationException("The saved URL must be in the masked input");
+
+                title.Text = " восток ";
+                if (form.Submit() || !form.Apply.Enabled || UserSettings.Sample.Revision != initial.Revision ||
+                    !form.Body.Controls.OfType<Label>().Any(label => label.Text.Contains("другое название")))
+                    throw new InvalidOperationException("Duplicate names must keep the dialog and current settings intact");
+
+                title.Text = " Северный ";
+                form.Body.Controls.OfType<CheckBox>().Single().Checked = true;
+                var buttons = form.Body.Controls.OfType<TableLayoutPanel>().SelectMany(row => row.Controls.OfType<Button>());
+                buttons.Single(button => button.Text == "Сохранить без обновления").PerformClick();
+                var saved = UserSettings.Load().Subscriptions.Single(item => item.Id == source.Id);
+                if (form.DialogResult != DialogResult.OK || saved.Name != "Северный" || !saved.Auto ||
+                    saved.Url != source.Url || saved.LastAttempt != 0 || source.Name != "Север")
+                    throw new InvalidOperationException("Offline editing must retain the saved URL and never refresh");
+            }
+        }
+
+        /// <summary>
         /// Отрисовать окна без запуска реального туннеля, записи профилей и регистрации расширения.
         /// </summary>
         /// <param name="args">Необязательный каталог для снимков с вымышленными данными.</param>
@@ -86,6 +169,8 @@ namespace RelativeProxy
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            CheckGroupEditor();
+            CheckSubscriptionEditor();
             string folder = args.Length == 1 ? Path.GetFullPath(args[0]) : null;
             if (folder != null)
                 Directory.CreateDirectory(folder);
@@ -117,7 +202,7 @@ namespace RelativeProxy
                 using (var form = new MainWindow(false, wake, log, 1f))
                     form.CheckEmpty(folder);
             }
-            Console.WriteLine("Four sections, shortcuts, 100/125/150/200% layout, partial failure, resumed exits and empty state passed.");
+            Console.WriteLine("Group and subscription editors, four sections, shortcuts, 100/125/150/200% layout, partial failure, resumed exits and empty state passed.");
         }
     }
 }

@@ -13,8 +13,68 @@ namespace RelativeProxy
     /// <summary>
     /// Проверка и предпросмотр одной подписки с возможностью отказаться до записи.
     /// </summary>
-    internal static class SubscriptionWindow
+    internal sealed class SubscriptionWindow : EditorWindow
     {
+        /// <summary>
+        /// Текущая ревизия с учётом уже записанных результатов неудачных попыток.
+        /// </summary>
+        ClientSettings settings;
+
+        /// <summary>
+        /// Исходная подписка при редактировании. При добавлении не задана.
+        /// </summary>
+        readonly SubscriptionRecord existing;
+
+        /// <summary>
+        /// Имя поставщика в списке подключений.
+        /// </summary>
+        readonly TextBox title;
+
+        /// <summary>
+        /// Адрес с ключом поставщика, скрытый при вводе.
+        /// </summary>
+        readonly TextBox url;
+
+        /// <summary>
+        /// Разрешение на ежедневную проверку.
+        /// </summary>
+        readonly CheckBox automatic;
+
+        /// <summary>
+        /// Состояние запроса или безопасное описание ошибки.
+        /// </summary>
+        readonly Label status;
+
+        /// <summary>
+        /// Остановить запрос и проигнорировать поздний ответ после закрытия окна.
+        /// </summary>
+        readonly CancellationToken cancel;
+
+        /// <summary>
+        /// Создать форму для проверки новой или сохранённой подписки.
+        /// </summary>
+        /// <param name="data">Снимок настроек на момент открытия окна.</param>
+        /// <param name="source">Редактируемая подписка или отсутствие при добавлении.</param>
+        /// <param name="cancel">Сигнал закрытия формы.</param>
+        internal SubscriptionWindow(ClientSettings data, SubscriptionRecord source, CancellationToken cancel)
+            : base(source == null ? "Добавить подписку" : "Управление подпиской", "Проверить", 654)
+        {
+            settings = data;
+            existing = source;
+            this.cancel = cancel;
+            title = Body.Input("Название", source?.Name ?? "", 80);
+            url = Body.Input("Ссылка поставщика · HTTPS", source?.Url ?? "", 8192, true);
+            automatic = Body.Check("Обновлять автоматически раз в сутки", source?.Auto ?? false);
+            Body.Note("Добавляются только совместимые подключения. Правила сайтов, DNS и лимиты определяете вы.");
+            status = Body.Note("", Theme.Amber);
+            if (source != null)
+            {
+                Body.Note(Summary(source));
+                Body.Row(Body.Button("Сохранить без обновления", SaveWithoutRefresh));
+            }
+            Submit = StartCheck;
+        }
+
         /// <summary>
         /// Показать данные поставщика отдельно от измерений на устройстве.
         /// </summary>
@@ -41,122 +101,182 @@ namespace RelativeProxy
         /// <returns>Истина после сохранения данных или результата обновления.</returns>
         public static bool Show(Form owner, ClientSettings data, SubscriptionRecord existing = null)
         {
-            using (var form = new EditorWindow(existing == null ? "Добавить подписку" : "Управление подпиской", "Проверить", 654))
             using (var cancel = new CancellationTokenSource())
+            using (var form = new SubscriptionWindow(data, existing, cancel.Token))
             {
-                var body = form.Body;
-                var name = body.Input("Название", existing?.Name ?? "", 80);
-                var url = body.Input("Ссылка поставщика · HTTPS", existing?.Url ?? "", 8192, true);
-                var auto = body.Check("Обновлять автоматически раз в сутки", existing?.Auto ?? false);
-                body.Note("Добавляются только совместимые подключения. Правила сайтов, DNS и лимиты определяете вы.");
-                var error = body.Note("", Theme.Amber);
-                if (existing != null)
-                {
-                    body.Note(Summary(existing));
-                    body.Row(body.Button("Сохранить без обновления", () =>
-                    {
-                        var next = data.Copy();
-                        var saved = next.Subscriptions.Single(s => s.Id == existing.Id);
-                        saved.Name = name.Text.Trim();
-                        if (string.IsNullOrEmpty(saved.Name))
-                            throw new DisplayError("Введите название подписки.");
-                        if (url.Text != existing.Url && !string.IsNullOrEmpty(url.Text))
-                            throw new DisplayError("Проверьте новую ссылку перед сохранением.");
-                        if (auto.Checked && existing.Url == null)
-                            throw new DisplayError("Для обновления добавьте ссылку поставщика.");
-                        saved.Auto = auto.Checked;
-                        UserSettings.Save(next);
-                        form.DialogResult = DialogResult.OK;
-                    }));
-                }
-
-                async Task Check()
-                {
-                    if (name.Text.Trim().Length == 0)
-                    {
-                        error.Text = "Введите название подписки.";
-                        return;
-                    }
-                    var token = cancel.Token;
-                    form.Apply.Enabled = false;
-                    body.Enabled = false;
-                    error.Text = "Получаем список серверов…";
-                    SubscriptionRecord source = null;
-                    try
-                    {
-                        var address = SubscriptionClient.Address(url.Text).AbsoluteUri;
-                        var duplicate = SubscriptionChange.Find(data, address);
-                        if (duplicate != null && existing != null && duplicate.Id != existing.Id)
-                            throw new DisplayError("Эта ссылка уже используется подпиской «" + duplicate.Name + "».");
-                        if (duplicate != null && existing == null && !Prompt.Ask(form, "Подписка уже добавлена",
-                            "Обновить «" + duplicate.Name + "» с сохранением назначений и избранного?", "Обновить"))
-                        {
-                            error.Text = "Добавление отменено.";
-                            return;
-                        }
-                        var old = existing ?? duplicate;
-                        if (data.Subscriptions.Any(s => s.Id != old?.Id &&
-                            string.Equals(s.Name, name.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
-                            throw new DisplayError("Выберите другое название, чтобы различать поставщиков.");
-                        source = old == null ? new SubscriptionRecord() : SettingsCodec.Clone(old);
-                        if (existing != null || duplicate == null)
-                        {
-                            source.Name = name.Text.Trim();
-                            source.Auto = auto.Checked;
-                        }
-                        source.Url = address;
-                        source.Validate();
-                        var preview = await Task.Run(() => SubscriptionClient.Check(address, token), token);
-                        if (token.IsCancellationRequested || form.IsDisposed)
-                            return;
-                        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                        var change = new SubscriptionChange(data, source, preview, now);
-                        var approved = Preview(form, change, preview, now);
-                        if (approved != null)
-                        {
-                            UserSettings.Save(approved);
-                            form.DialogResult = DialogResult.OK;
-                        }
-                        else if (change.Error != null && old != null && old.Url == source.Url)
-                        {
-                            UserSettings.Save(change.Next);
-                            form.DialogResult = DialogResult.OK;
-                        }
-                        else
-                            error.Text = change.Error ?? "Список не изменён.";
-                    }
-                    catch (OperationCanceledException) { }
-                    catch (Exception ex)
-                    {
-                        if (token.IsCancellationRequested || form.IsDisposed)
-                            return;
-                        error.Text = ex is DisplayError ? ex.Message : "Не удалось обработать подписку. Проверьте адрес и повторите.";
-                        if (source != null && data.Subscriptions.Any(saved => saved.Id == source.Id && saved.Url == source.Url))
-                        {
-                            try
-                            {
-                                var failed = SubscriptionChange.Failure(data, source.Id, error.Text, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-                                UserSettings.Save(failed);
-                                data = failed;
-                            }
-                            catch { error.Text += " Не удалось сохранить статус."; }
-                        }
-                    }
-                    finally
-                    {
-                        if (!form.IsDisposed)
-                        {
-                            body.Enabled = true;
-                            form.Apply.Enabled = true;
-                        }
-                    }
-                }
-                form.Submit = () => { _ = Check(); return false; };
-                form.FormClosed += (s, e) => cancel.Cancel();
+                form.FormClosed += (sender, args) => cancel.Cancel();
                 var result = form.ShowDialog(owner);
-                url.Clear();
+                form.url.Clear();
                 return result == DialogResult.OK;
             }
+        }
+
+        /// <summary>
+        /// Изменить имя и расписание, сохранив прежнюю ссылку и рабочий список.
+        /// </summary>
+        void SaveWithoutRefresh()
+        {
+            if (url.Text != existing.Url && !string.IsNullOrEmpty(url.Text))
+                throw new DisplayError("Проверьте новую ссылку перед сохранением.");
+            if (automatic.Checked && existing.Url == null)
+                throw new DisplayError("Для обновления добавьте ссылку поставщика.");
+
+            var next = settings.Copy();
+            var saved = next.Subscriptions.Single(source => source.Id == existing.Id);
+            saved.Name = ReadName(existing.Id);
+            saved.Auto = automatic.Checked;
+            Save(next);
+        }
+
+        /// <summary>
+        /// Проверить, что поставщика можно отличить от остальных в списке.
+        /// </summary>
+        /// <param name="id">Ключ обновляемой записи или отсутствие при добавлении.</param>
+        /// <returns>Название без пробелов по краям.</returns>
+        string ReadName(string id)
+        {
+            string name = title.Text.Trim();
+            if (name.Length == 0)
+                throw new DisplayError("Введите название подписки.");
+            if (settings.Subscriptions.Any(source => source.Id != id &&
+                string.Equals(source.Name, name, StringComparison.OrdinalIgnoreCase)))
+                throw new DisplayError("Выберите другое название, чтобы различать поставщиков.");
+            return name;
+        }
+
+        /// <summary>
+        /// При повторной вставке ссылки запросить разрешение на обновление именно этой подписки.
+        /// </summary>
+        /// <returns>Черновик для запроса или отсутствие при отказе.</returns>
+        SubscriptionRecord ReadSource()
+        {
+            var address = SubscriptionClient.Address(url.Text).AbsoluteUri;
+            var duplicate = SubscriptionChange.Find(settings, address);
+            if (duplicate != null && existing != null && duplicate.Id != existing.Id)
+                throw new DisplayError("Эта ссылка уже используется подпиской «" + duplicate.Name + "».");
+
+            var previous = existing ?? duplicate;
+            var name = ReadName(previous?.Id);
+            var source = previous == null ? new SubscriptionRecord() : SettingsCodec.Clone(previous);
+            if (existing == null && duplicate != null)
+            {
+                if (!Prompt.Ask(this, "Подписка уже добавлена",
+                    "Обновить «" + duplicate.Name + "» с сохранением назначений и избранного?", "Обновить"))
+                    return null;
+            }
+            else
+            {
+                source.Name = name;
+                source.Auto = automatic.Checked;
+            }
+            source.Url = address;
+            source.Validate();
+            return source;
+        }
+
+        /// <summary>
+        /// Начать проверку и оставить форму открытой до завершения запроса.
+        /// </summary>
+        /// <returns>Ложь, так как закрыть окно может только подтверждённое сохранение.</returns>
+        bool StartCheck()
+        {
+            if (Apply.Enabled)
+                _ = CheckAsync();
+            return false;
+        }
+
+        /// <summary>
+        /// Получить список в фоне и обработать результат, пока окно открыто.
+        /// </summary>
+        /// <returns>Задача проверки и предпросмотра.</returns>
+        async Task CheckAsync()
+        {
+            Apply.Enabled = Body.Enabled = false;
+            SubscriptionRecord source = null;
+            try
+            {
+                source = ReadSource();
+                if (source == null)
+                {
+                    status.Text = "Добавление отменено.";
+                    return;
+                }
+
+                status.Text = "Получаем список серверов…";
+                var preview = await Task.Run(() => SubscriptionClient.Check(source.Url, cancel), cancel);
+                if (!cancel.IsCancellationRequested && !IsDisposed)
+                    Review(source, preview);
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                if (!cancel.IsCancellationRequested && !IsDisposed)
+                    RecordFailure(source, error);
+            }
+            finally
+            {
+                if (!IsDisposed)
+                    Apply.Enabled = Body.Enabled = true;
+            }
+        }
+
+        /// <summary>
+        /// Проверить привязку ответа к неизменившейся ссылке сохранённой подписки.
+        /// </summary>
+        /// <param name="source">Черновик, использованный для запроса.</param>
+        /// <returns>Можно обновить состояние последней попытки.</returns>
+        bool SameSource(SubscriptionRecord source) => source != null &&
+            settings.Subscriptions.Any(saved => saved.Id == source.Id && saved.Url == source.Url);
+
+        /// <summary>
+        /// Применить подтверждённый выбор либо записать только ошибку действующей подписки.
+        /// </summary>
+        /// <param name="source">Проверенный источник.</param>
+        /// <param name="preview">Разобранный ответ поставщика.</param>
+        void Review(SubscriptionRecord source, SubscriptionPreview preview)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var change = new SubscriptionChange(settings, source, preview, now);
+            var approved = Preview(this, change, preview, now);
+            if (approved != null)
+                Save(approved);
+            else if (change.Error != null && SameSource(source))
+                Save(change.Next);
+            else
+                status.Text = change.Error ?? "Список не изменён.";
+        }
+
+        /// <summary>
+        /// Показать ошибку без адреса и сохранить статус, не заменяя рабочие серверы.
+        /// </summary>
+        /// <param name="source">Проверяемая подписка или отсутствие при ошибке ввода.</param>
+        /// <param name="error">Ошибка запроса или обработки.</param>
+        void RecordFailure(SubscriptionRecord source, Exception error)
+        {
+            status.Text = error is DisplayError ? error.Message : "Не удалось обработать подписку. Проверьте адрес и повторите.";
+            if (!SameSource(source))
+                return;
+            try
+            {
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                var failed = SubscriptionChange.Failure(settings, source.Id, status.Text, now);
+                UserSettings.Save(failed);
+                settings = failed;
+            }
+            catch
+            {
+                status.Text += " Не удалось сохранить статус.";
+            }
+        }
+
+        /// <summary>
+        /// Закрыть форму только после записи с проверкой ревизии.
+        /// </summary>
+        /// <param name="next">Подтверждённое изменение.</param>
+        void Save(ClientSettings next)
+        {
+            UserSettings.Save(next);
+            DialogResult = DialogResult.OK;
         }
 
         /// <summary>
