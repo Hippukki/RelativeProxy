@@ -81,7 +81,7 @@ internal fun Main.renderProfiles(body: LinearLayout) =
                         sources[c.source]?.expired(System.currentTimeMillis() / 1000) == true ->
                             "Истёк доступ"
                         measurement == null -> "Не проверено"
-                        !measurement.available -> "Нет ответа"
+                        !measurement.available -> measurement.failure ?: "Нет ответа"
                         else -> "${measurement.milliseconds} мс"
                     }
                 rows.item(

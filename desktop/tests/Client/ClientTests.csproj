@@ -23,6 +23,8 @@
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <Compile Include="*.cs" />
+    <None Include="../../engine/sing-box.exe" Link="engine/sing-box.exe" CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('../../engine/sing-box.exe')" />
     <!-- Сборка настоящих страниц с настройками и трафиком только в памяти. -->
     <Compile Include="../../src/**/*.cs" Exclude="../../src/Storage/UserSettings.cs;../../src/Storage/TrafficStorage.cs" />
     <EmbeddedResource Include="../../src/mark.png" LogicalName="RelativeProxy.mark.png" />

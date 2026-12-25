@@ -63,7 +63,13 @@ namespace RelativeProxy
         [STAThread]
         static void Main(string[] args)
         {
-            try { RunScenarios(args); }
+            try
+            {
+                if (args.Length == 1 && args[0] == "--probe")
+                    DirectExitCheck.Run();
+                else
+                    RunScenarios(args);
+            }
             catch (Exception ex)
             {
                 Console.Error.WriteLine(ex);

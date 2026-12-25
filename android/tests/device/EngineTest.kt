@@ -32,6 +32,10 @@ class EngineTest : Activity() {
     /** Запросить системное разрешение эмулятора и начать проверку. */
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        if (intent.getBooleanExtra("review", false)) {
+            TransferReview().open(this)
+            return
+        }
         val permission = VpnService.prepare(this)
         if (permission == null) runTest() else startActivityForResult(permission, 1)
     }
@@ -44,7 +48,9 @@ class EngineTest : Activity() {
     /** Передать тестовой службе публичные параметры стенда. */
     private fun runTest() {
         startService(
-            Intent(this, TestVpn::class.java).putExtra("local", intent.getStringExtra("local"))
+            Intent(this, TestVpn::class.java)
+                .putExtra("local", intent.getStringExtra("local"))
+                .putExtra("probe", intent.getBooleanExtra("probe", false))
         )
     }
 }
@@ -63,7 +69,8 @@ class TestVpn : VpnService() {
         thread {
             try {
                 checkVaultMigration(applicationContext)
-                checkNative(intent?.getStringExtra("local"))
+                if (intent?.getBooleanExtra("probe", false) == true) checkDirectExit()
+                else checkNative(intent?.getStringExtra("local"))
                 Log.i("RPCheck", "PASS")
             } catch (e: Throwable) {
                 Log.e("RPCheck", "FAIL", e)
@@ -74,6 +81,38 @@ class TestVpn : VpnService() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    /**
+     * Проверить штатный HTTPS-выход в отдельном режиме без вывода публичного IP или диагностических
+     * строк.
+     */
+    private fun checkDirectExit() {
+        BoxEnvironment.initialize(applicationContext)
+        val platform = Platform(this, ::open, {}, {})
+        val server = Libbox.newCommandServer(platform, platform)
+        val port = ProbePort()
+        val plan = SessionPlan(ClientSettings(rest = RouteGroup.rest(false)))
+        val configuration = managedConfig(plan.servers, plan.routes, port)
+        try {
+            server.start()
+            server.startOrReloadService(configuration, OverrideOptions())
+            val result = ExitReading.measure(port, ExitRoute.DIRECT)
+            Log.i(
+                "RPCheck",
+                "Direct via libbox · " +
+                    (result.failure ?: "OK") +
+                    " · IP=" +
+                    (result.ip != null) +
+                    " · country=" +
+                    (result.country != null),
+            )
+            check(result.available && result.ip != null)
+        } finally {
+            runCatching { server.closeService() }
+            runCatching { server.close() }
+            platform.release()
+        }
     }
 
     /** Подготовить вход VPN с такой же адресацией, как у клиента. */
