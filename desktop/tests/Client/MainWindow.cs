@@ -166,6 +166,11 @@ namespace RelativeProxy
                 foreach (var link in frame.Links)
                 {
                     Require(link.At(0) == link.Start && link.At(1) == link.End, "Anchor both arc ends");
+                    var peak = link.At(.5f);
+                    double dx = link.End.X - link.Start.X, dy = link.End.Y - link.Start.Y;
+                    double x = peak.X - link.Start.X - dx / 2, y = peak.Y - link.Start.Y - dy / 2;
+                    Require(Math.Sqrt(x * x + y * y) <= .47 * Math.Sqrt(dx * dx + dy * dy) + .00001,
+                        "Even short arcs must remain shallower than a semicircle");
                     for (int step = 0; step <= 128; step++)
                         Require(Inside(link.At(step / 128f)), "Arc and moving light must stay inside the card");
                 }

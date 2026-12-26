@@ -154,9 +154,19 @@ namespace RelativeProxy
             public readonly bool Proxy;
 
             /// <summary>
-            /// Подъём вершины относительно середины хорды в плоскости экрана.
+            /// Половина центрального угла дуги. Знак определяет сторону изгиба.
             /// </summary>
-            readonly PointF lift;
+            readonly double halfAngle;
+
+            /// <summary>
+            /// Радиус дуги в долях длины хорды с учётом направления изгиба.
+            /// </summary>
+            readonly double radius;
+
+            /// <summary>
+            /// Смещение от центра окружности до хорды в долях радиуса.
+            /// </summary>
+            readonly double baseline;
 
             /// <summary>
             /// Связать две видимые точки и один раз вычислить проекцию подъёма.
@@ -178,10 +188,12 @@ namespace RelativeProxy
                 double length = Math.Sqrt(dx * dx + dy * dy);
                 // Берём поперечную часть подъёма, чтобы дуга не заворачивала за дальнюю метку.
                 double distance = (start.X * dy - start.Y * dx) / length;
-                double rise = Math.Max(Math.Abs(distance) * ((1 + height) / middle - 1),
-                    length * (proxy ? .18 : .26));
-                double scale = (distance < 0 ? -rise : rise) / length;
-                lift = new PointF((float)(dy * scale), (float)(-dx * scale));
+                double rise = Math.Abs(distance) * ((1 + height) / middle - 1);
+                // Дуга короче полуокружности даже для соседних стран. Импульс идёт с постоянной скоростью.
+                double ratio = Math.Min(proxy ? .38 : .47, Math.Max(proxy ? .18 : .26, rise / length));
+                halfAngle = 2 * Math.Atan(2 * ratio) * (distance < 0 ? -1 : 1);
+                radius = .5 / Math.Sin(halfAngle);
+                baseline = Math.Cos(halfAngle);
             }
 
             /// <summary>
@@ -191,8 +203,14 @@ namespace RelativeProxy
             /// <returns>Точка в радиусах диска.</returns>
             public PointF At(float t)
             {
-                float s = 1 - t, arc = 4 * t * s;
-                return new PointF(s * Start.X + t * End.X + arc * lift.X, s * Start.Y + t * End.Y + arc * lift.Y);
+                if (t <= 0) return Start;
+                if (t >= 1) return End;
+                double angle = (2 * t - 1) * halfAngle;
+                double along = .5 + radius * Math.Sin(angle);
+                double lift = radius * (Math.Cos(angle) - baseline);
+                double dx = End.X - Start.X, dy = End.Y - Start.Y;
+                return new PointF((float)(Start.X + along * dx + lift * dy),
+                    (float)(Start.Y + along * dy - lift * dx));
             }
         }
 
@@ -373,10 +391,10 @@ namespace RelativeProxy
             double side = normal.Y > 0 ? -1 : 1;
             for (int step = 12; step > 0; step--)
             {
-                double offset = side * step * .11 * distance / width;
+                double offset = side * step * .145 * distance / width;
                 var view = new Point3(middle.X + offset * normal.X, middle.Y + offset * normal.Y,
                     middle.Z + offset * normal.Z);
-                double margin = Math.Min(.19, .3 * distance) * Math.Sqrt(view.Dot(view));
+                double margin = Math.Min(.18, .3 * distance) * Math.Sqrt(view.Dot(view));
                 if (points.All(p => p.Dot(view) >= margin))
                     return view;
             }

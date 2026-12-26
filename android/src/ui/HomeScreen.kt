@@ -94,7 +94,7 @@ private fun Main.hero(
     box.setPadding(0, 0, 0, dp(13))
     if (!largeText) {
         val layer = globeLayer
-        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = .68f)
+        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = .62f)
     }
     box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
     val summary = homeSummary(plan, status)

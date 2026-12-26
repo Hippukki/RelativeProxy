@@ -11,6 +11,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.Shader
 import android.os.SystemClock
@@ -71,12 +73,24 @@ internal class GlobeLayer(val globe: Globe) {
         paint.alpha = if (active) 125 else 60
         paint.strokeWidth = maxOf(1f, r * .009f)
         canvas.drawCircle(0f, 0f, r, paint)
+        // Увеличенная карта может не поместиться слева. Смягчаем срез только у фона, до нанесения меток.
+        if (disc.x < r) {
+            val edge = -disc.x
+            val fade = Paint().apply {
+                shader = LinearGradient(
+                    edge, 0f, edge + r * .3f, 0f,
+                    Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP,
+                )
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+            }
+            canvas.drawRect(edge, -disc.y, edge + r * .3f, height - disc.y, fade)
+        }
         paint.strokeJoin = Paint.Join.ROUND
         for (link in frame.links) {
             val path = Path()
             path.moveTo(link.start.x * r, link.start.y * r)
-            for (step in 1..32) {
-                val point = link.at(step / 32f)
+            for (step in 1..64) {
+                val point = link.at(step / 64f)
                 path.lineTo(point.x * r, point.y * r)
             }
             paint.color = if (link.proxy) Amber else Sky

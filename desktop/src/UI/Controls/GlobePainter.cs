@@ -55,11 +55,11 @@ namespace RelativeProxy
                 graphics.DrawEllipse(rim, box);
             using (var pen = new Pen(Theme.Mint) { LineJoin = LineJoin.Round })
             {
-                var curve = new PointF[33];
+                var curve = new PointF[65];
                 foreach (var link in frame.Links)
                 {
                     for (int j = 0; j < curve.Length; j++)
-                        curve[j] = Pixel(box, link.At(j / 32f));
+                        curve[j] = Pixel(box, link.At((float)j / (curve.Length - 1)));
                     float opacity = Math.Min(Visibility(link.Start), Visibility(link.End));
                     var color = link.Proxy ? Theme.Amber : Theme.Sky;
                     // Мягкий ореол и тонкий светлый центр входят в кэш карты.

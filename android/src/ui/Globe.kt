@@ -6,6 +6,7 @@ package app.relativeproxy
 import java.io.BufferedReader
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -77,8 +78,14 @@ internal class Globe(input: BufferedReader) {
      * @param cosine Косинус угла между странами на сфере.
      */
     class Link(val start: Pin, val end: Pin, val proxy: Boolean, cosine: Double) {
-        /** Подъём вершины относительно середины хорды в плоскости экрана. */
-        private val lift: Pin
+        /** Половина центрального угла дуги. Знак определяет сторону изгиба. */
+        private val halfAngle: Double
+
+        /** Радиус в долях длины хорды с учётом направления изгиба. */
+        private val radius: Double
+
+        /** Смещение от центра окружности до хорды в долях радиуса. */
+        private val baseline: Double
 
         init {
             // Середина хорды внутри сферы. Сначала поднимаем её до поверхности, затем над ней.
@@ -90,19 +97,27 @@ internal class Globe(input: BufferedReader) {
             val length = hypot(dx, dy)
             // Берём поперечную часть подъёма, чтобы дуга не заворачивала за дальнюю метку.
             val distance = (start.x * dy - start.y * dx) / length
-            val rise = maxOf(
-                abs(distance) * ((1 + height) / middle - 1),
-                length * (if (proxy) .18 else .26),
-            )
-            val scale = (if (distance < 0) -rise else rise) / length
-            lift = Pin((dy * scale).toFloat(), (-dx * scale).toFloat())
+            val rise = abs(distance) * ((1 + height) / middle - 1)
+            // Дуга короче полуокружности даже для соседних стран. Импульс идёт с постоянной скоростью.
+            val ratio = if (proxy) (rise / length).coerceIn(.18, .38) else (rise / length).coerceIn(.26, .47)
+            halfAngle = 2 * atan(2 * ratio) * (if (distance < 0) -1 else 1)
+            radius = .5 / sin(halfAngle)
+            baseline = cos(halfAngle)
         }
 
         /** Линия и импульс используют одну кривую с закреплёнными концами. */
         fun at(t: Float): Pin {
-            val s = 1 - t
-            val arc = 4 * t * s
-            return Pin(s * start.x + t * end.x + arc * lift.x, s * start.y + t * end.y + arc * lift.y)
+            if (t <= 0f) return start
+            if (t >= 1f) return end
+            val angle = (2 * t - 1) * halfAngle
+            val along = .5 + radius * sin(angle)
+            val lift = radius * (cos(angle) - baseline)
+            val dx = end.x - start.x
+            val dy = end.y - start.y
+            return Pin(
+                (start.x + along * dx + lift * dy).toFloat(),
+                (start.y + along * dy - lift * dx).toFloat(),
+            )
         }
     }
 
@@ -223,13 +238,13 @@ internal class Globe(input: BufferedReader) {
         // Смотрим чуть южнее середины пути, чтобы вершина оказалась над глобусом.
         val side = if (normal.y > 0) -1 else 1
         for (step in 12 downTo 1) {
-            val offset = side * step * .11 * distance / width
+            val offset = side * step * .145 * distance / width
             val view = Point3(
                 middle.x + offset * normal.x,
                 middle.y + offset * normal.y,
                 middle.z + offset * normal.z,
             )
-            val margin = minOf(.19, .3 * distance) * sqrt(view.dot(view))
+            val margin = minOf(.18, .3 * distance) * sqrt(view.dot(view))
             if (points.all { it.dot(view) >= margin }) return view
         }
         return null

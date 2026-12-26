@@ -100,6 +100,11 @@ private fun checkGlobe(plan: SessionPlan) {
         check(frame.pins.all(::inside))
         for (link in frame.links) {
             check(link.at(0f) == link.start && link.at(1f) == link.end)
+            val peak = link.at(.5f)
+            val dx = (link.end.x - link.start.x).toDouble()
+            val dy = (link.end.y - link.start.y).toDouble()
+            val rise = kotlin.math.hypot(peak.x - link.start.x - dx / 2, peak.y - link.start.y - dy / 2)
+            check(rise <= .47 * kotlin.math.hypot(dx, dy) + .00001)
             for (step in 0..128) check(inside(link.at(step / 128f)))
         }
     }

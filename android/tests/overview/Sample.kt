@@ -4,7 +4,9 @@
 package app.relativeproxy
 
 import android.graphics.Bitmap
-import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import java.io.File
 import java.time.LocalDate
 
@@ -124,9 +126,11 @@ internal fun Main.captureSample() {
     val view = window.decorView
     view.postDelayed({
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(bitmap))
-        val image = File(getExternalFilesDir(null), "frame.png")
-        image.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        check(image.renameTo(File(getExternalFilesDir(null), "overview.png")))
+        PixelCopy.request(window, bitmap, { status ->
+            check(status == PixelCopy.SUCCESS)
+            val image = File(getExternalFilesDir(null), "frame.png")
+            image.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            check(image.renameTo(File(getExternalFilesDir(null), "overview.png")))
+        }, Handler(Looper.getMainLooper()))
     }, 1800)
 }

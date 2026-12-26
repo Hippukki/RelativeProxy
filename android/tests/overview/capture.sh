@@ -33,6 +33,7 @@ cd "$RUNNER_TEMP/sample/android"
 cp tests/overview/Sample.kt src/ui/
 sed -i '/android.permission.INTERNET/d' AndroidManifest.xml
 sed -i -e 's/data = Vault.load(this)/data = sampleSettings()\n            Tunnel.example(data)/' \
+       -e '/\.associate { it.activityInfo.packageName/s/$/ + ("example.bank" to "Банк Онлайн")/' \
        -e 's/mainHandler.post(tick)/captureSample()/' \
        -e '/journal.error("VaultReadFailed", error)/a\            throw error' src/ui/Main.kt
 sed -i '/^    companion object {/a\        internal fun example(settings: ClientSettings) { state = sampleStatus(settings); startedAt = android.os.SystemClock.elapsedRealtime() - 6000L }' src/vpn/Tunnel.kt
