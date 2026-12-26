@@ -4,6 +4,7 @@
 package app.relativeproxy
 
 import java.io.File
+import kotlin.math.hypot
 import org.json.JSONArray
 
 /** Проверить единый набор сценариев маршрутизации, включая банк и ручной приоритет. */
@@ -70,8 +71,16 @@ private fun checkGlobe(plan: SessionPlan) {
     check(shared.links[0].at(.5f) != shared.links[1].at(.5f))
     val lower = shared.links.single { it.proxy }.at(.5f)
     val upper = shared.links.single { !it.proxy }.at(.5f)
-    check(lower.x * lower.x + lower.y * lower.y > 1f)
-    check(upper.x * upper.x + upper.y * upper.y > lower.x * lower.x + lower.y * lower.y)
+    check(hypot(lower.x, lower.y) < 1f && hypot(upper.x, upper.y) > hypot(lower.x, lower.y))
+    check(shared.links.single { !it.proxy }.points.any { hypot(it.x, it.y) > 1f })
+    val split = globe.project(Globe.Routes("ES", listOf(Globe.Exit("US", true), Globe.Exit("TR", false))))
+    val west = split.links.single { it.proxy }
+    val east = split.links.single { !it.proxy }
+    check(west.start == east.start && west.end.x < west.start.x && east.end.x > east.start.x)
+    check(west.end.y < west.start.y && west.at(.75f).y < west.at(.25f).y)
+    check(split.links.all { link -> link.points.any { hypot(it.x, it.y) > 1f } })
+    val side = split.fit(420f, 192f)
+    check(side.rx > 210f && side.ry < side.rx && side.x < 210f)
     val nearby = globe.project(Globe.Routes("DE", exits.drop(1)))
     check(globe.project(Globe.Routes("NL", exits.drop(1))).links.isEmpty())
 
@@ -92,20 +101,21 @@ private fun checkGlobe(plan: SessionPlan) {
     check(distant.pins.size == 3 && distant.links.size == 2)
     val pacific = globe.project(Globe.Routes("US", listOf(Globe.Exit("JP", false))))
     check(pacific.links.size == 1)
-    for (frame in listOf(mixed, independent, shared, proxy, distant, pacific, nearby)) {
+    for (frame in listOf(mixed, independent, shared, split, proxy, distant, pacific, nearby)) {
         check(frame.land.size > 500 && frame.land.all { it.x * it.x + it.y * it.y <= 1.00001f })
-        val disc = frame.fit(126f, 142f)
-        fun inside(pin: Globe.Pin) =
-            disc.x + pin.x * disc.radius in 0f..126f && disc.y + pin.y * disc.radius in 0f..142f
-        check(frame.pins.all(::inside))
-        for (link in frame.links) {
-            check(link.at(0f) == link.start && link.at(1f) == link.end)
-            val peak = link.at(.5f)
-            val dx = (link.end.x - link.start.x).toDouble()
-            val dy = (link.end.y - link.start.y).toDouble()
-            val rise = kotlin.math.hypot(peak.x - link.start.x - dx / 2, peak.y - link.start.y - dy / 2)
-            check(rise <= .47 * kotlin.math.hypot(dx, dy) + .00001)
-            for (step in 0..128) check(inside(link.at(step / 128f)))
+        for ((width, height) in listOf(126f to 142f, 94f to 170f, 420f to 192f, 196f to 121f)) {
+            val disc = frame.fit(width, height)
+            fun inside(pin: Globe.Pin) =
+                disc.x + pin.x * disc.rx in 0f..width && disc.y + pin.y * disc.ry in 0f..height
+            check(frame.pins.all(::inside))
+            for (link in frame.links) {
+                check(link.at(0f) == link.start && link.at(1f) == link.end)
+                check(link.points.all(::inside))
+                val steps = (0..64).map { link.at(it / 64f) }
+                val lengths = steps.zipWithNext { a, b -> hypot(a.x - b.x, a.y - b.y) }
+                check(lengths.min() > .95f * lengths.max())
+                for (step in 0..128) check(inside(link.at(step / 128f)))
+            }
         }
     }
 }

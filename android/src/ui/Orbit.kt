@@ -13,6 +13,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.os.SystemClock
@@ -48,86 +49,108 @@ internal class GlobeLayer(val globe: Globe) {
         disc = frame.fit(width.toFloat(), height.toFloat())
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val r = disc.radius
+        val rx = disc.rx
+        val ry = disc.ry
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         canvas.translate(disc.x, disc.y)
         val active = routes.exits.isNotEmpty()
-        paint.shader =
-            LinearGradient(
-                -r * .5f, -r, r * .5f, r,
-                if (active) Color.rgb(26, 107, 111) else Color.rgb(35, 67, 83),
-                Color.rgb(12, 31, 51),
-                Shader.TileMode.CLAMP,
-            )
-        canvas.drawCircle(0f, 0f, r, paint)
+        paint.shader = LinearGradient(
+            0f, -ry, 0f, ry * .2f,
+            if (active) Color.rgb(19, 96, 103) else Color.rgb(35, 67, 83),
+            Color.rgb(12, 39, 59),
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawOval(-rx, -ry, rx, ry, paint)
         paint.shader = null
         paint.color = if (active) Mint else Soft
+        paint.alpha = if (active) 30 else 17
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(.7f, rx * .0025f)
+        val grid = Path()
+        for (line in frame.grid) {
+            var visible = false
+            for (p in line) {
+                if (p != null) {
+                    if (visible) grid.lineTo(rx * p.x, ry * p.y) else grid.moveTo(rx * p.x, ry * p.y)
+                }
+                visible = p != null
+            }
+        }
+        canvas.drawPath(grid, paint)
+        paint.style = Paint.Style.FILL
         for (point in frame.land) {
             val depth = point.depth
-            val size = maxOf(.55f, r * .009f) * (.58f + .42f * depth)
-            paint.alpha = ((if (active) 190 else 117) * (.15f + .85f * depth)).toInt()
-            canvas.drawCircle(r * point.x, r * point.y, size, paint)
+            val size = maxOf(.55f, rx * .0054f) * (.64f + .43f * depth)
+            paint.alpha = ((if (active) 202 else 110) * (.46f + .54f * depth)).toInt()
+            canvas.drawCircle(rx * point.x, ry * point.y, size, paint)
         }
         paint.style = Paint.Style.STROKE
         paint.color = Mint
-        paint.alpha = if (active) 125 else 60
-        paint.strokeWidth = maxOf(1f, r * .009f)
-        canvas.drawCircle(0f, 0f, r, paint)
-        // Увеличенная карта может не поместиться слева. Смягчаем срез только у фона, до нанесения меток.
-        if (disc.x < r) {
+        if (active) {
+            paint.alpha = 18
+            paint.strokeWidth = rx * .029f
+            canvas.drawOval(-rx, -ry, rx, ry, paint)
+        }
+        paint.alpha = if (active) 170 else 60
+        paint.strokeWidth = maxOf(1f, rx * .005f)
+        canvas.drawOval(-rx, -ry, rx, ry, paint)
+        // Смягчаем срез только у фона, до нанесения меток.
+        if (disc.x < rx) {
             val edge = -disc.x
             val fade = Paint().apply {
                 shader = LinearGradient(
-                    edge, 0f, edge + r * .3f, 0f,
+                    edge, 0f, edge + rx * .44f, 0f,
                     Color.TRANSPARENT, Color.WHITE, Shader.TileMode.CLAMP,
                 )
                 xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
             }
-            canvas.drawRect(edge, -disc.y, edge + r * .3f, height - disc.y, fade)
+            canvas.drawRect(edge, -disc.y, edge + rx * .44f, height - disc.y, fade)
         }
         paint.strokeJoin = Paint.Join.ROUND
         for (link in frame.links) {
             val path = Path()
-            path.moveTo(link.start.x * r, link.start.y * r)
-            for (step in 1..64) {
-                val point = link.at(step / 64f)
-                path.lineTo(point.x * r, point.y * r)
-            }
+            path.moveTo(link.start.x * rx, link.start.y * ry)
+            for (point in link.points) path.lineTo(point.x * rx, point.y * ry)
             paint.color = if (link.proxy) Amber else Sky
             val opacity = minOf(link.start.visibility, link.end.visibility)
             // Мягкий ореол и тонкий светлый центр входят в кэш карты.
-            paint.strokeWidth = maxOf(1f, r * .072f)
+            paint.strokeWidth = maxOf(1f, rx * .037f)
             paint.alpha = (12 * opacity).toInt()
             canvas.drawPath(path, paint)
-            paint.strokeWidth = maxOf(1f, r * .04f)
+            paint.strokeWidth = maxOf(1f, rx * .019f)
             paint.alpha = (30 * opacity).toInt()
             canvas.drawPath(path, paint)
-            paint.strokeWidth = maxOf(1f, r * .013f)
+            paint.strokeWidth = maxOf(1f, rx * .008f)
             paint.alpha = (245 * opacity).toInt()
             canvas.drawPath(path, paint)
         }
-        frame.links.firstOrNull()?.start?.let {
-            paint.color = Mint
-            paint.strokeWidth = maxOf(1f, r * .01f)
-            canvas.drawCircle(it.x * r, it.y * r, r * .049f, paint)
+        paint.style = Paint.Style.FILL
+        for (pin in frame.pins) {
+            val x = pin.x * rx
+            val y = pin.y * ry
+            paint.alpha = (160 * pin.visibility).toInt()
+            paint.shader = RadialGradient(x, y, rx * .105f, Mint, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, y, rx * .105f, paint)
+            paint.shader = null
+            paint.color = Color.rgb(8, 41, 54)
+            paint.alpha = (220 * pin.visibility).toInt()
+            canvas.drawCircle(x, y, rx * .025f, paint)
         }
+        frame.links.firstOrNull()?.start?.let {
+            paint.style = Paint.Style.STROKE
+            paint.color = Mint
+            paint.strokeWidth = maxOf(1f, rx * .006f)
+            canvas.drawCircle(it.x * rx, it.y * ry, rx * .04f, paint)
+        }
+        // Обводка соседней страны не должна перекрывать светлый центр метки.
         paint.style = Paint.Style.FILL
         for (pin in frame.pins) {
             paint.color = Mint
-            paint.alpha = (60 * pin.visibility).toInt()
-            canvas.drawCircle(pin.x * r, pin.y * r, r * .075f, paint)
-            paint.color = Color.rgb(8, 41, 54)
-            paint.alpha = (220 * pin.visibility).toInt()
-            canvas.drawCircle(pin.x * r, pin.y * r, r * .034f, paint)
-        }
-        // Обводка соседней страны не должна перекрывать светлый центр метки.
-        for (pin in frame.pins) {
-            paint.color = Mint
             paint.alpha = (255 * pin.visibility).toInt()
-            canvas.drawCircle(pin.x * r, pin.y * r, r * .023f, paint)
+            canvas.drawCircle(pin.x * rx, pin.y * ry, rx * .019f, paint)
             paint.color = Color.WHITE
             paint.alpha = (255 * pin.visibility).toInt()
-            canvas.drawCircle(pin.x * r, pin.y * r, r * .014f, paint)
+            canvas.drawCircle(pin.x * rx, pin.y * ry, rx * .012f, paint)
         }
         previous = routes
         image = bitmap
@@ -190,36 +213,40 @@ internal class Orbit(
             layer.frame.pins.isEmpty() || !hasWindowFocus() || !isShown || windowVisibility != VISIBLE ||
                 !ValueAnimator.areAnimatorsEnabled() || !getLocalVisibleRect(viewport)
         ) return
-        val phase = SystemClock.uptimeMillis() % 2800 / 2800f
+        val phase = SystemClock.uptimeMillis() % 3400 / 3400f
         canvas.save()
         canvas.translate(layer.disc.x, layer.disc.y)
-        pulse(canvas, layer.disc.radius, phase)
+        pulse(canvas, layer.disc, phase)
         canvas.restore()
         postInvalidateDelayed(50)
     }
 
     /** Все импульсы уходят от одной метки. Если начало неизвестно, пульсируют только выходы. */
-    private fun pulse(canvas: Canvas, r: Float, phase: Float) {
+    private fun pulse(canvas: Canvas, disc: Globe.Disc, phase: Float) {
         val frame = layer.frame
+        val rx = disc.rx
+        val ry = disc.ry
+        val origin = frame.links.firstOrNull()?.start
         paint.color = Mint
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = maxOf(1f, r * .014f)
+        paint.strokeWidth = maxOf(1f, rx * .007f)
         for (pin in frame.pins) {
-            paint.alpha = (177 * (1 - phase) * pin.visibility).toInt()
-            canvas.drawCircle(pin.x * r, pin.y * r, r * (.038f + .10f * phase), paint)
+            val wave = (2 * phase + (if (pin == origin) 0f else .46f)) % 1f
+            paint.alpha = (190 * (1 - wave) * pin.visibility).toInt()
+            canvas.drawCircle(pin.x * rx, pin.y * ry, rx * (.025f + .065f * wave), paint)
         }
 
         paint.style = Paint.Style.FILL
         for ((i, link) in frame.links.withIndex()) {
-            val t = (phase + i * .23f) % 1
+            val t = (phase + i * .42f) % 1
             val point = link.at(t)
             val intensity = minOf(link.start.visibility, link.end.visibility) * sin(PI * t)
             paint.color = if (link.proxy) Amber else Sky
             paint.alpha = (108 * intensity).toInt()
-            canvas.drawCircle(point.x * r, point.y * r, r * .039f, paint)
+            canvas.drawCircle(point.x * rx, point.y * ry, rx * .033f, paint)
             paint.color = Color.WHITE
             paint.alpha = (255 * intensity).toInt()
-            canvas.drawCircle(point.x * r, point.y * r, r * .014f, paint)
+            canvas.drawCircle(point.x * rx, point.y * ry, rx * .013f, paint)
         }
     }
 }

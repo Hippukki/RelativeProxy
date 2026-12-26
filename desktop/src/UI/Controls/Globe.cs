@@ -136,7 +136,7 @@ namespace RelativeProxy
         /// <summary>
         /// Независимая дуга. Начало не зависит от порядка профилей.
         /// </summary>
-        internal readonly struct Link
+        internal sealed class Link
         {
             /// <summary>
             /// Исходная сеть.
@@ -154,63 +154,96 @@ namespace RelativeProxy
             public readonly bool Proxy;
 
             /// <summary>
-            /// Половина центрального угла дуги. Знак определяет сторону изгиба.
+            /// Одна ломаная для границ кадра, фоновой линии и импульса.
             /// </summary>
-            readonly double halfAngle;
+            public readonly PointF[] Points;
 
             /// <summary>
-            /// Радиус дуги в долях длины хорды с учётом направления изгиба.
+            /// Пройденное расстояние в радиусах от начала до каждого отсчёта.
             /// </summary>
-            readonly double radius;
+            readonly float[] distance;
 
             /// <summary>
-            /// Смещение от центра окружности до хорды в долях радиуса.
+            /// Построить дугу Безье в плоскости проекции.
             /// </summary>
-            readonly double baseline;
-
-            /// <summary>
-            /// Связать две видимые точки и один раз вычислить проекцию подъёма.
-            /// </summary>
-            /// <param name="start">Исходная сеть.</param>
-            /// <param name="end">Выход.</param>
-            /// <param name="proxy">Признак прокси.</param>
-            /// <param name="cosine">Косинус угла между странами на сфере.</param>
-            public Link(PointF start, PointF end, bool proxy, double cosine)
+            /// <param name="start">Метка исходной страны.</param>
+            /// <param name="end">Метка подтверждённого выхода.</param>
+            /// <param name="proxy">Янтарная дуга для прокси, голубая для VPN.</param>
+            /// <param name="paired">Есть второе направление с близким азимутом.</param>
+            public Link(PointF start, PointF end, bool proxy, bool paired)
             {
                 Start = start;
                 End = end;
                 Proxy = proxy;
-                // Середина хорды внутри сферы. Сначала поднимаем её до поверхности, затем над ней.
-                double chord = Math.Sqrt(Math.Max(0, 2 - 2 * cosine));
-                double middle = Math.Sqrt(Math.Max(1e-12, (1 + cosine) / 2));
-                double height = Math.Min(1, .16 + .78 * chord) * (proxy ? .56 : .74);
-                double dx = end.X - start.X, dy = end.Y - start.Y;
-                double length = Math.Sqrt(dx * dx + dy * dy);
-                // Берём поперечную часть подъёма, чтобы дуга не заворачивала за дальнюю метку.
-                double distance = (start.X * dy - start.Y * dx) / length;
-                double rise = Math.Abs(distance) * ((1 + height) / middle - 1);
-                // Дуга короче полуокружности даже для соседних стран. Импульс идёт с постоянной скоростью.
-                double ratio = Math.Min(proxy ? .38 : .47, Math.Max(proxy ? .18 : .26, rise / length));
-                halfAngle = 2 * Math.Atan(2 * ratio) * (distance < 0 ? -1 : 1);
-                radius = .5 / Math.Sin(halfAngle);
-                baseline = Math.Cos(halfAngle);
+                // Задаём форму слева направо. При смене сторон разворачиваем только порядок обхода.
+                bool reverse = start.X > end.X;
+                var left = reverse ? end : start;
+                var right = reverse ? start : end;
+                float dx = right.X - left.X, dy = right.Y - left.Y;
+                float length = (float)Math.Sqrt(dx * dx + dy * dy);
+                float side = left.X * dy < left.Y * dx ? -1 : 1;
+
+                // Управляющие точки в долях хорды: вдоль неё и наружу от центра Земли.
+                // Разводим близкие направления по высоте. У коротких дуг ограничиваем вынос вершины.
+                PointF first, second;
+                if (paired && proxy)
+                {
+                    first = new PointF(.26f, .11f);
+                    second = new PointF(.78f, .19f);
+                }
+                else if (paired)
+                {
+                    first = new PointF(.01f, .42f);
+                    second = new PointF(.64f, .44f);
+                }
+                else if (proxy)
+                {
+                    first = new PointF(.01f, .49f);
+                    second = new PointF(.66f, .31f);
+                }
+                else
+                {
+                    float reach = Math.Min(.75f / length, Math.Min(.26f + 2.9f * length, 1.55f));
+                    first = new PointF(.17f, .87f * reach);
+                    second = new PointF(1.06f, 1.15f * reach);
+                }
+                const int steps = 64;
+                Points = new PointF[steps + 1];
+                Points[0] = start;
+                Points[steps] = end;
+                for (int i = 1; i < steps; i++)
+                {
+                    float t = (reverse ? steps - i : i) / (float)steps;
+                    float u = 1 - t, a = 3 * u * u * t, b = 3 * u * t * t;
+                    float along = a * first.X + b * second.X + t * t * t;
+                    float lift = side * (a * first.Y + b * second.Y);
+                    Points[i] = new PointF(left.X + dx * along + dy * lift, left.Y + dy * along - dx * lift);
+                }
+                distance = new float[Points.Length];
+                for (int i = 1; i <= steps; i++)
+                {
+                    float x = Points[i].X - Points[i - 1].X, y = Points[i].Y - Points[i - 1].Y;
+                    distance[i] = distance[i - 1] + (float)Math.Sqrt(x * x + y * y);
+                }
             }
 
             /// <summary>
-            /// Линия и импульс используют одну кривую.
+            /// Найти точку по доле длины, чтобы свет не замедлялся на изгибе.
             /// </summary>
-            /// <param name="t">Доля пути.</param>
-            /// <returns>Точка в радиусах диска.</returns>
+            /// <param name="t">Доля пройденного пути.</param>
+            /// <returns>Точка на дуге в радиусах диска.</returns>
             public PointF At(float t)
             {
                 if (t <= 0) return Start;
                 if (t >= 1) return End;
-                double angle = (2 * t - 1) * halfAngle;
-                double along = .5 + radius * Math.Sin(angle);
-                double lift = radius * (Math.Cos(angle) - baseline);
-                double dx = End.X - Start.X, dy = End.Y - Start.Y;
-                return new PointF((float)(Start.X + along * dx + lift * dy),
-                    (float)(Start.Y + along * dy - lift * dx));
+                float target = t * distance[distance.Length - 1];
+                int found = Array.BinarySearch(distance, target);
+                if (found >= 0) return Points[found];
+                int i = ~found;
+                float f = (target - distance[i - 1]) / (distance[i] - distance[i - 1]);
+                var a = Points[i - 1];
+                var b = Points[i];
+                return new PointF(a.X + (b.X - a.X) * f, a.Y + (b.Y - a.Y) * f);
             }
         }
 
@@ -235,16 +268,23 @@ namespace RelativeProxy
             public readonly PointF[] Land;
 
             /// <summary>
+            /// Параллели и меридианы. Разрыв линии обозначает уход за горизонт.
+            /// </summary>
+            public readonly PointF?[][] Grid;
+
+            /// <summary>
             /// Запомнить точки до следующего изменения карточки.
             /// </summary>
             /// <param name="pins">Видимые страны.</param>
             /// <param name="links">Дуги от исходной сети.</param>
             /// <param name="land">География полусферы.</param>
-            public Frame(PointF[] pins, Link[] links, PointF[] land)
+            /// <param name="grid">Географическая сетка.</param>
+            public Frame(PointF[] pins, Link[] links, PointF[] land, PointF?[][] grid)
             {
                 Pins = pins;
                 Links = links;
                 Land = land;
+                Grid = grid;
             }
 
             /// <summary>
@@ -254,15 +294,17 @@ namespace RelativeProxy
             /// <returns>Положение диска, нижняя часть которого может уходить за край карточки.</returns>
             public RectangleF Fit(RectangleF area)
             {
-                var points = Pins.Concat(Links.SelectMany(link =>
-                    Enumerable.Range(1, 31).Select(i => link.At(i / 32f)))).DefaultIfEmpty().ToArray();
-                float left = points.Min(p => p.X) - .14f, right = points.Max(p => p.X) + .14f;
-                float top = points.Min(p => p.Y) - .14f, bottom = points.Max(p => p.Y) + .14f;
-                float r = Math.Min(Math.Min(area.Width * .49f, area.Height * .95f),
-                    Math.Min(area.Width / (right - left), area.Height / (bottom - top)));
-                float x = Math.Max(-left * r, Math.Min(area.Width / 2, area.Width - right * r));
-                float y = Math.Max(-top * r, Math.Min(r + area.Height * .045f, area.Height - bottom * r));
-                return new RectangleF(area.X + x - r, area.Y + y - r, r * 2, r * 2);
+                var points = Pins.Concat(Links.SelectMany(link => link.Points)).DefaultIfEmpty().ToArray();
+                float left = points.Min(p => p.X) - .10f, right = points.Max(p => p.X) + .10f;
+                float top = points.Min(p => p.Y) - .10f, bottom = points.Max(p => p.Y) + .10f;
+                // В широкой карточке виден горизонт, в узкой сохраняем округлость Земли.
+                float radius = Math.Min(area.Width * .607f, area.Height * 1.35f);
+                float aspect = Math.Min(.94f, area.Height * 1.023f / radius);
+                float rx = Math.Min(radius, Math.Min(area.Width / (right - left), area.Height / ((bottom - top) * aspect)));
+                float ry = rx * aspect;
+                float x = Math.Max(-left * rx, Math.Min(area.Width / 2 - .18f * rx, area.Width - right * rx));
+                float y = Math.Max(-top * ry, Math.Min(area.Height / 2 + .616f * ry, area.Height - bottom * ry));
+                return new RectangleF(area.X + x - rx, area.Y + y - ry, rx * 2, ry * 2);
             }
         }
 
@@ -340,7 +382,14 @@ namespace RelativeProxy
             }
             double yaw = points.Length == 0 ? .25 : Math.Atan2(x, z);
             double pitch = points.Length == 0 ? .43 : Math.Atan2(y, Math.Sqrt(x * x + z * z));
-            if (routes.Origin != null && points.Length >= 2 && points.Length <= 3)
+            // Если страны видны в исходном ракурсе, смена выхода не сдвигает материки.
+            var initial = new Point3(14, -11);
+            if (points.All(p => p.Y >= .20 && p.Dot(initial) >= .18))
+            {
+                yaw = Math.Atan2(initial.X, initial.Z);
+                pitch = Math.Atan2(initial.Y, Math.Sqrt(initial.X * initial.X + initial.Z * initial.Z));
+            }
+            else if (routes.Origin != null && points.Length >= 2 && points.Length <= 3)
             {
                 if (SideView(points) is Point3 view)
                 {
@@ -350,6 +399,8 @@ namespace RelativeProxy
             }
             else if (length > .94 * points.Length)
                 pitch = Math.Max(-.6, Math.Min(.6, pitch));
+            const double roll = 21 * Math.PI / 180;
+            double tilt = Math.Sin(roll), upright = Math.Cos(roll);
             double east = Math.Sin(yaw), forward = Math.Cos(yaw);
             double north = Math.Sin(pitch), level = Math.Cos(pitch);
 
@@ -358,17 +409,42 @@ namespace RelativeProxy
                 double distance = p.X * east + p.Z * forward;
                 if (p.Y * north + distance * level <= 0)
                     return null;
-                return new PointF((float)(p.X * forward - p.Z * east), (float)(distance * north - p.Y * level));
+                double u = p.X * forward - p.Z * east, v = distance * north - p.Y * level;
+                return new PointF((float)(u * upright - v * tilt), (float)(u * tilt + v * upright));
             }
 
             var pins = unique.ToDictionary(code => code, code => ProjectPoint(countries[code]));
             var links = new List<Link>();
             if (routes.Origin != null && pins[routes.Origin] is PointF start)
-                foreach (var exit in routes.Exits)
-                    if (pins[exit.Country] is PointF end && start != end)
-                        links.Add(new Link(start, end, exit.Proxy, points[0].Dot(countries[exit.Country])));
-            return new Frame(pins.Values.Where(p => p.HasValue).Select(p => p.Value).ToArray(), links.Take(6).ToArray(),
-                land.Select(ProjectPoint).Where(p => p.HasValue).Select(p => p.Value).ToArray());
+            {
+                var exits = routes.Exits.Where(e => pins[e.Country].HasValue && pins[e.Country].Value != start)
+                    .Select(e => (End: pins[e.Country].Value, e.Proxy)).Take(6).ToArray();
+                foreach (var exit in exits)
+                {
+                    bool paired = exits.Any(e => e.Proxy != exit.Proxy && SameDirection(start, exit.End, e.End));
+                    links.Add(new Link(start, exit.End, exit.Proxy, paired));
+                }
+            }
+            var grid = new List<PointF?[]>();
+            for (int lon = -180; lon < 180; lon += 15)
+                grid.Add(Enumerable.Range(-18, 37).Select(i => ProjectPoint(new Point3(i * 5, lon))).ToArray());
+            for (int lat = -75; lat <= 75; lat += 15)
+                grid.Add(Enumerable.Range(-36, 73).Select(i => ProjectPoint(new Point3(lat, i * 5))).ToArray());
+            return new Frame(pins.Values.Where(p => p.HasValue).Select(p => p.Value).ToArray(), links.ToArray(),
+                land.Select(ProjectPoint).Where(p => p.HasValue).Select(p => p.Value).ToArray(), grid.ToArray());
+        }
+
+        /// <summary>
+        /// Совпадающие или близкие направления из одной точки требуют разной высоты.
+        /// </summary>
+        /// <param name="start">Исходная сеть.</param>
+        /// <param name="a">Первый выход.</param>
+        /// <param name="b">Второй выход.</param>
+        /// <returns>Угол между направлениями меньше примерно 32 градусов.</returns>
+        static bool SameDirection(PointF start, PointF a, PointF b)
+        {
+            float x = a.X - start.X, y = a.Y - start.Y, u = b.X - start.X, v = b.Y - start.Y;
+            return x * u + y * v > .85 * Math.Sqrt((x * x + y * y) * (u * u + v * v));
         }
 
         /// <summary>

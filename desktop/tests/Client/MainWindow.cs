@@ -145,9 +145,21 @@ namespace RelativeProxy
                 shared.Links[0].At(.5f) != shared.Links[1].At(.5f), "Show both transports to one country");
             var lower = shared.Links.Single(link => link.Proxy).At(.5f);
             var upper = shared.Links.Single(link => !link.Proxy).At(.5f);
-            Require(lower.X * lower.X + lower.Y * lower.Y > 1 &&
-                upper.X * upper.X + upper.Y * upper.Y > lower.X * lower.X + lower.Y * lower.Y,
-                "Above the horizon the two transports must remain distinct");
+            Require(lower.X * lower.X + lower.Y * lower.Y < 1 &&
+                upper.X * upper.X + upper.Y * upper.Y > lower.X * lower.X + lower.Y * lower.Y &&
+                shared.Links.Single(link => !link.Proxy).Points.Any(p => p.X * p.X + p.Y * p.Y > 1),
+                "One route over the surface and one above the horizon");
+            var split = globe.Project(new Globe.Routes("ES", new[] { ("US", true), ("TR", false) }));
+            var west = split.Links.Single(link => link.Proxy);
+            var east = split.Links.Single(link => !link.Proxy);
+            Require(west.Start == east.Start && west.End.X < west.Start.X && east.End.X > east.Start.X,
+                "Two independent directions from the same origin");
+            Require(west.End.Y < west.Start.Y && west.At(.75f).Y < west.At(.25f).Y &&
+                split.Links.All(link => link.Points.Any(p => p.X * p.X + p.Y * p.Y > 1)),
+                "Tilted globe with off-centre arcs");
+            var side = split.Fit(new RectangleF(0, 0, 420, 192));
+            Require(side.Width > 420 && side.Height < side.Width && side.Left + side.Width / 2 < 210,
+                "Wide off-centre view of the Earth");
             var nearby = globe.Project(new Globe.Routes("DE", new[] { ("NL", true) }));
             var local = globe.Project(new Globe.Routes("NL", new[] { ("NL", true) }));
             Require(local.Pins.Length == 1 && local.Links.Length == 0, "No loop within one country");
@@ -155,24 +167,31 @@ namespace RelativeProxy
             Require(distant.Pins.Length == 3 && distant.Links.Length == 2, "Keep distant destinations in view");
             var pacific = globe.Project(new Globe.Routes("US", new[] { ("JP", false) }));
             Require(pacific.Links.Length == 1, "Project across the date line");
-            var area = new RectangleF(20, 0, 340, 192);
-            foreach (var frame in new[] { mixed, unknown, shared, proxy, distant, pacific, nearby })
+            foreach (var frame in new[] { mixed, unknown, shared, split, proxy, distant, pacific, nearby })
             {
-                var disk = frame.Fit(area);
-                bool Inside(PointF p) => area.Contains(disk.X + (1 + p.X) * disk.Width / 2,
-                    disk.Y + (1 + p.Y) * disk.Height / 2);
-                Require(frame.Land.Length > 500 && frame.Land.All(p => p.X * p.X + p.Y * p.Y <= 1.00001f) &&
-                    frame.Pins.All(Inside), "Visible hemisphere and marker margins");
-                foreach (var link in frame.Links)
+                Require(frame.Land.Length > 500 && frame.Land.All(p => p.X * p.X + p.Y * p.Y <= 1.00001f),
+                    "Visible hemisphere");
+                foreach (var area in new[] { new RectangleF(20, 0, 420, 192), new RectangleF(5, 0, 196, 121),
+                    new RectangleF(0, 0, 126, 142), new RectangleF(0, 0, 94, 170) })
                 {
-                    Require(link.At(0) == link.Start && link.At(1) == link.End, "Anchor both arc ends");
-                    var peak = link.At(.5f);
-                    double dx = link.End.X - link.Start.X, dy = link.End.Y - link.Start.Y;
-                    double x = peak.X - link.Start.X - dx / 2, y = peak.Y - link.Start.Y - dy / 2;
-                    Require(Math.Sqrt(x * x + y * y) <= .47 * Math.Sqrt(dx * dx + dy * dy) + .00001,
-                        "Even short arcs must remain shallower than a semicircle");
-                    for (int step = 0; step <= 128; step++)
-                        Require(Inside(link.At(step / 128f)), "Arc and moving light must stay inside the card");
+                    var disk = frame.Fit(area);
+                    bool Inside(PointF p) => area.Contains(disk.X + (1 + p.X) * disk.Width / 2,
+                        disk.Y + (1 + p.Y) * disk.Height / 2);
+                    Require(frame.Pins.All(Inside), "Marker margins");
+                    foreach (var link in frame.Links)
+                    {
+                        Require(link.At(0) == link.Start && link.At(1) == link.End, "Anchor both arc ends");
+                        Require(link.Points.All(Inside), "Keep the whole curve inside the card");
+                        var lengths = Enumerable.Range(1, 64).Select(i =>
+                        {
+                            var a = link.At((i - 1) / 64f);
+                            var b = link.At(i / 64f);
+                            return Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                        }).ToArray();
+                        Require(lengths.Min() > .95 * lengths.Max(), "Even speed through the bend");
+                        for (int step = 0; step <= 128; step++)
+                            Require(Inside(link.At(step / 128f)), "Moving light inside the card");
+                    }
                 }
             }
         }

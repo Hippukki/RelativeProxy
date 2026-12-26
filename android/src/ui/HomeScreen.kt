@@ -94,7 +94,9 @@ private fun Main.hero(
     box.setPadding(0, 0, 0, dp(13))
     if (!largeText) {
         val layer = globeLayer
-        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = .62f)
+        // На узком экране оставляем место заголовку и кнопке с учётом системного шрифта.
+        val wide = resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1f
+        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = if (wide) .86f else .62f)
     }
     box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
     val summary = homeSummary(plan, status)

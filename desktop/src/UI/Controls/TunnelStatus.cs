@@ -137,11 +137,12 @@ namespace RelativeProxy
         /// <returns>Границы глобуса либо пустая область, когда для него нет места.</returns>
         RectangleF GlobeBounds()
         {
-            int right = Width - Inset - (Height < Px(145) ? Px(218) : 0);
-            int room = right - Inset - Math.Max(Px(280), Width / 2);
+            int right = Height < Px(145) ? Width - Inset - Px(218) : Width;
+            int text = Math.Max(Px(280), Width * 39 / 100);
+            int room = Math.Min(right - Inset - text, Height * 23 / 10);
             if (room < Px(86) || Height < Px(76))
                 return RectangleF.Empty;
-            return new RectangleF(right - room + Px(7), 0, room - Px(14), Height);
+            return new RectangleF(right - room, 0, room, Height);
         }
 
         /// <summary>
@@ -227,7 +228,7 @@ namespace RelativeProxy
             PaintBehind(graphics, ClientRectangle);
             var map = GlobeBounds();
             if (animation.Enabled && frame != null && !map.IsEmpty)
-                GlobePainter.Pulse(graphics, disc, frame, uptime.ElapsedMilliseconds % 2800 / 2800f);
+                GlobePainter.Pulse(graphics, disc, frame, uptime.ElapsedMilliseconds % 3400 / 3400f);
             bool compact = Height < Px(175);
             int marker = Px(compact ? 20 : 29);
             int available = Width - Inset * 2;
@@ -297,7 +298,7 @@ namespace RelativeProxy
                     if (frame == null)
                         frame = globe.Project(routes);
                     disc = frame.Fit(area);
-                    GlobePainter.Background(graphics, disc, frame);
+                    GlobePainter.Background(graphics, disc, frame, area, left, right);
                 }
                 graphics.Restore(state);
                 graphics.DrawPath(border, path);
