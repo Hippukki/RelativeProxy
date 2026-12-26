@@ -14,9 +14,11 @@ import java.util.Locale
  * @property countryCode Двухбуквенный код страны выхода или null до получения данных.
  * @property delay Отображаемая задержка.
  * @property detail Пояснение к ошибке.
- * @property selections Подтверждённое назначение каждого маршрута или метка остановки.
+ * @property decisions Подтверждённые решения по ключам групп, включая причины остановки.
+ * @property revision Версия применённых правил, которым принадлежат решения.
  * @property checks Последнее измерение по каждому выходу.
  * @property capped Профили, фактически закрытые ограничителем.
+ * @property unavailable Профили, для которых остановка вызвана ошибкой учёта.
  * @property lockdown Состояние блокировки соединений вне VPN или отсутствие подтверждения.
  * @property inactiveExclusions Имена пакетов, не найденных при создании VPN.
  */
@@ -27,12 +29,31 @@ internal data class Status(
     val countryCode: String? = null,
     val delay: String = "—",
     val detail: String = "",
-    val selections: Map<String, String> = emptyMap(),
+    val decisions: Map<String, RouteDecision> = emptyMap(),
+    val revision: String? = null,
     val checks: Map<String, ExitReading> = emptyMap(),
     val capped: Set<String> = emptySet(),
+    val unavailable: Set<String> = emptySet(),
     val lockdown: Boolean? = null,
     val inactiveExclusions: Set<String> = emptySet(),
 ) {
+    /**
+     * Подпись недоступного пакета в списке серверов. Сбой хранилища не означает нулевой остаток.
+     */
+    fun restriction(id: String): String? =
+        when (id) {
+            in unavailable -> "Сбой учёта"
+            in capped -> "Лимит"
+            else -> null
+        }
+
+    /** Представление для списка правил и счётчика работающих выходов. */
+    val selections = decisions.mapValues { it.value.selected }
+
+    /** До подтверждения или при смене конфигурации не обещать выход из другого сеанса. */
+    fun decisionFor(settings: ClientSettings, id: String): RouteDecision? =
+        if (running && settings.revision == revision) decisions[id] else null
+
     /** Только выходы с успешной пробой. Общий выход нескольких групп считается один раз. */
     val confirmedExits: Int
         get() =

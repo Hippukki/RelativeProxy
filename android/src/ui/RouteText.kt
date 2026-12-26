@@ -3,6 +3,21 @@
 
 package app.relativeproxy
 
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+/** Указать срок остановки пакета только при подтверждённом исчерпании, отдельно от ошибок учёта. */
+internal fun ClientSettings.stopReason(decision: RouteDecision): String {
+    val profile = decision.limitedProfile ?: return decision.reason
+    val limit = limits.find { it.profile == profile } ?: return decision.reason
+    val name = connections.find { it.id == profile }?.name ?: return decision.reason
+    if (decision.accountingUnavailable) return "$name · ${decision.reason}"
+    val date =
+        TrafficDates.nextPeriod(LocalDate.now(), limit.day)
+            .format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+    return "$name · лимит исчерпан. Новый период с $date."
+}
+
 /** Показать подключение с поставщиком, типом и доступной страной. */
 internal fun ClientSettings.display(connection: ConnectionRecord?): String {
     if (connection == null) return "Профиль недоступен"

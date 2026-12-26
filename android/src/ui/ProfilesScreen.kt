@@ -205,7 +205,7 @@ private fun Main.showConnection(
     val description =
         listOfNotNull(country.country, connection.server.description).joinToString(" · ")
     labels.add(label(description, 12, Soft).limitLines(2), top = 3)
-    val meter = connectionMeter(connection.id in state.capped, source, reading)
+    val meter = connectionMeter(state.restriction(connection.id), source, reading)
     if (largeText) labels.add(meter, Auto, top = 3) else row.add(meter, Auto, left = 5)
     val action = if (connection.favorite) "Убрать из избранного" else "В избранное"
     val star =
@@ -222,13 +222,13 @@ private fun Main.showConnection(
 
 /** Отдать приоритет остановке и сроку действия, даже если предыдущая проба прошла успешно. */
 private fun Main.connectionMeter(
-    capped: Boolean,
+    restriction: String?,
     source: SubscriptionRecord?,
     reading: ExitReading?,
 ): android.widget.TextView {
     val issue =
         when {
-            capped -> "Лимит"
+            restriction != null -> restriction
             source?.expired(System.currentTimeMillis() / 1000) == true -> "Истёк доступ"
             reading != null && !reading.available -> "Нет ответа"
             else -> null

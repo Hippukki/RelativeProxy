@@ -30,10 +30,13 @@ internal class BudgetPanel(
     /** Заголовок над полосой расхода. */
     private val header = panel.add(if (screen.largeText) screen.column() else screen.row())
 
+    /** Границы последнего измерения, показанного на карточке. */
+    private var period: TrafficPeriod? = null
+
     init {
         with(screen) {
             panel.setPadding(dp(14), dp(12), dp(14), dp(12))
-            pressable(panel, Panel, Border) { openPackage(limit.profile) }
+            pressable(panel, Panel, Border) { period?.let { openPackage(it) } }
             val title = label(name, 14, Text, true).icon(R.drawable.ic_stats, Amber)
             header.add(
                 title.limitLines(2),
@@ -87,7 +90,8 @@ internal class BudgetPanel(
      * Вывести сумму и порог в одной системе единиц. Не смешивать архив устройства с данными
      * оператора.
      */
-    fun update(seed: TrafficSeed, days: List<Long?>, blocked: Boolean) {
+    fun update(seed: TrafficSeed, days: List<Long?>, blocked: Boolean, interval: TrafficPeriod) {
+        period = interval
         val known = !seed.unavailable && days.isNotEmpty()
         val spent = known && seed.used >= limit.bytes
         val warned = known && seed.used * 100.0 >= limit.warn * limit.bytes.toDouble()
@@ -115,19 +119,20 @@ internal class BudgetPanel(
                         TrafficDates.format(limit.bytes - seed.used)
                 else -> "Осталось " + TrafficDates.format(limit.bytes - seed.used)
             }
-        val period = seed.period.format(DateTimeFormatter.ofPattern("dd.MM"))
-        val text = if (caption.context.largeText) "$message\nС $period" else "$message · с $period"
+        val start = seed.period.format(DateTimeFormatter.ofPattern("dd.MM"))
+        val text = if (caption.context.largeText) "$message\nС $start" else "$message · с $start"
         if (caption.text != text) caption.text = text
         caption.setTextColor(if (closed || warned || seed.unavailable) tint else Soft)
     }
 }
 
 /** Выбрать для графика именно тот период и профиль, по которому нажали. */
-private fun Main.openPackage(profile: String) {
+internal fun Main.openPackage(period: TrafficPeriod) {
+    openedPeriod = period
     trafficRange = 2
     trafficDirection = "proxy"
-    trafficProfile = profile
-    billingProfile = profile
+    trafficProfile = period.profile
+    billingProfile = period.profile
     navigate(TRAFFIC_PAGE)
 }
 
@@ -154,8 +159,16 @@ internal fun Main.budgetSummary(
             if (label.text != text) label.text = text
             label.visibility = if (total == null) View.GONE else View.VISIBLE
         }
+        val status = Tunnel.state
         for ((index, seed) in totals.withIndex()) {
-            cards[index].update(seed, usage.days(seed.profile), seed.profile in Tunnel.state.capped)
+            if (seed.profile in status.unavailable) seed.unavailable = true
+            val interval = TrafficPeriod(limits[index], today, settings.revision)
+            cards[index].update(
+                seed,
+                usage.days(seed.profile),
+                seed.profile in status.capped,
+                interval,
+            )
         }
     }
     refreshBudgets?.invoke()

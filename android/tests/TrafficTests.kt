@@ -44,6 +44,8 @@ private fun checkLimitInput() {
 internal fun checkTraffic() {
     checkLimitInput()
     checkDailyOverview()
+    checkGroupHistory()
+    checkPeriodSelection()
     val leap = LocalDate.of(2028, 2, 29)
     checkTrafficDates(leap)
     val data = trafficSample()
@@ -51,6 +53,67 @@ internal fun checkTraffic() {
     checkTrafficStorage(data, leap)
     checkConcurrentTraffic(data, leap)
     println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
+}
+
+/** Имя, сервер и подписка могут меняться. Постоянный ключ остаётся у одной группы. */
+private fun checkGroupHistory() {
+    val data = trafficSample()
+    val video = data.groups.first().copy(name = "Медиа")
+    val other = video.copy(id = "new", name = "Видео")
+    val active = data.copy(groups = listOf(video, other))
+    /** Создать переданный объём с именем на дату наблюдения. */
+    fun row(id: String, name: String, profile: String, down: Long) =
+        TrafficRow(TrafficKey("vpn", profile, id, name, null, null), down = down)
+    val rows =
+        listOf(
+            row("video", "Видео", "a", 1_000_000_000L),
+            row("video", "Медиа", "b", 2_000_000_000L),
+            row("new", "Видео", "a", 500_000_000L),
+            row("old1", "Видео", "a", 10),
+            row("old2", "Видео", "b", 20),
+        )
+    val totals =
+        active.trafficGroups(rows).associate { (name, items) -> name to items.sumOf { it.total } }
+    check(totals["Медиа"] == 3_000_000_000L && totals["Видео"] == 500_000_000L)
+    check(totals.size == 4 && totals.values.sum() == rows.sumOf { it.total })
+    val same = data.copy(groups = listOf(video, other.copy(name = video.name)))
+    check(same.trafficGroups(rows).map { it.first }.distinct().size == 4)
+}
+
+/** Выбор одного из двух профилей и отложенное изменение начала периода. */
+private fun checkPeriodSelection() {
+    val today = LocalDate.of(2026, 12, 20)
+    val archive = TrafficArchive({ null }, { _, _ -> })
+    val limits =
+        listOf(
+            TrafficLimit("other", 10_000_000_000, 12, 80, true),
+            TrafficLimit("paid", 10_000_000_000, 5, 80, true),
+        )
+    for (day in listOf(10, 18)) {
+        val packet = TrafficDay(today.withDayOfMonth(day))
+        for (limit in limits) {
+            val key = TrafficKey("proxy", limit.profile, "work", "Работа", null, null)
+            val bytes =
+                if (limit.profile == "other") 5L
+                else if (day == 10) 1_000_000_000L else 2_000_000_000L
+            packet.rows[key] = TrafficRow(key, down = bytes)
+        }
+        archive.add(packet)
+    }
+    val live = trafficSample().copy(limits = limits)
+    val edited = live.copy(revision = newId(), limits = listOf(limits[0], limits[1].copy(day = 15)))
+    val opened = TrafficPeriod(limits[1], today, live.revision)
+    check(opened.current(live, today) && !opened.current(edited, today))
+    val rows = archive.range(opened.start, opened.end).flatMap { it.rows.values }
+    check(rows.filter { it.key.profile == opened.profile }.sumOf { it.total } == 3_000_000_000L)
+    check(archive.seed(live.limits, today)[1].used == 3_000_000_000L)
+    check(archive.seed(edited.limits, today)[1].used == 2_000_000_000L)
+    check(TrafficDates.nextPeriod(LocalDate.of(2028, 2, 29), 31) == LocalDate.of(2028, 3, 31))
+    check(TrafficDates.nextPeriod(today, 5) == LocalDate.of(2027, 1, 5))
+    val failures = mutableSetOf<String>()
+    val meter =
+        TrafficMeter(SessionPlan(trafficSample()), listOf(TrafficSeed("paid", today)), today)
+    check("paid" in meter.blocked(today, true, failures) && failures == setOf("paid"))
 }
 
 /** Проверить раздельные периоды, пропущенные дни и суммирование по двум выходам одной группы. */

@@ -485,8 +485,15 @@ class Tunnel : VpnService() {
                     true,
                     "Сетевой модуль недоступен",
                     detail = "Передача остановлена. Переподключите VPN.",
-                    selections =
-                        snapshot?.allGroups.orEmpty().associate { it.id to ExitRoute.BLOCK },
+                    revision = snapshot?.revision,
+                    decisions =
+                        snapshot?.allGroups.orEmpty().associate {
+                            it.id to
+                                RouteDecision(
+                                    ExitRoute.BLOCK,
+                                    "Сетевой модуль недоступен. Переподключите VPN.",
+                                )
+                        },
                 )
             )
         }

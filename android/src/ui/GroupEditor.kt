@@ -125,9 +125,7 @@ private class GroupEditor(private val screen: Main, private val original: RouteG
                 "active" -> "Активный профиль · " + (snapshot.current?.name ?: "не выбран")
                 "direct" -> "Напрямую"
                 "profile" -> snapshot.display(available[reference])
-                else ->
-                    snapshot.pools.find { it.id == reference }?.name
-                        ?: "VPN · новая группа серверов"
+                else -> snapshot.pools.find { it.id == reference }?.name ?: "Новая группа серверов"
             }
         paused.visibility = if (locked) View.GONE else View.VISIBLE
         failureButton.visibility = if (target == "direct") View.GONE else View.VISIBLE
@@ -154,7 +152,7 @@ private class GroupEditor(private val screen: Main, private val original: RouteG
             listOf(
                 "direct" to "Напрямую",
                 "active" to "Активный профиль",
-                "new" to "VPN · новая группа серверов",
+                "new" to "Новая группа серверов",
             ) +
                 snapshot.pools.map { ("pool/" + it.id) to ("Группа · " + it.name) } +
                 options.map { ("profile/" + it.first) to it.second }

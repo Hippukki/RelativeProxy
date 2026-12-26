@@ -77,6 +77,9 @@ class Main : Activity() {
     /** Направление расчётного месяца при наличии нескольких пакетов. */
     internal var billingProfile: String? = null
 
+    /** Интервал активного пакета, с которого пользователь перешёл к графику. */
+    internal var openedPeriod: TrafficPeriod? = null
+
     /** Текущая разбивка, общая для выбора периода и направления. */
     internal var trafficBreakdown = 0
 
@@ -126,6 +129,9 @@ class Main : Activity() {
     /** Обновление остатков пакетов без пересоздания экрана. */
     internal var refreshBudgets: (() -> Unit)? = null
 
+    /** Обновление результата, пока открыт диалог проверки действующих правил. */
+    internal var refreshInspector: (() -> Unit)? = null
+
     /** Названия доступных приложений по имени пакета. */
     internal val installed by lazy {
         packageManager
@@ -174,6 +180,7 @@ class Main : Activity() {
         val previous = last
         last = status
         if (previous.running != status.running) connectionChecks.clear()
+        refreshInspector?.invoke()
         if (vaultUnavailable) return
         when (page) {
             HOME_PAGE -> render(preservePosition = previous.running == status.running)
@@ -186,7 +193,11 @@ class Main : Activity() {
                 )
                     render(preservePosition = true)
             TRAFFIC_PAGE ->
-                if (previous.capped != status.capped || previous.running != status.running)
+                if (
+                    previous.capped != status.capped ||
+                        previous.unavailable != status.unavailable ||
+                        previous.running != status.running
+                )
                     render(preservePosition = true)
         }
     }

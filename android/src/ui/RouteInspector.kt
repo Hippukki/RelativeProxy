@@ -29,6 +29,11 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
     /** Индекс приоритетов и разрешённых выходов. */
     private val plan = SessionPlan(snapshot)
 
+    /**
+     * Пока открыта проверка, переиспользовать индекс отложенных правил при обновлении измерений.
+     */
+    private var deferred: SessionPlan? = null
+
     /** Прокручиваемые поля и результаты проверки. */
     private val body =
         screen.column().apply { setPadding(screen.dp(20), 0, screen.dp(20), screen.dp(10)) }
@@ -93,6 +98,10 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
             background = screen.shape()
         }
 
+    /** Показать отложенные изменения отдельно от текущего назначения и последнего ответа. */
+    private val preview =
+        body.add(screen.label("", 13, Sky), top = 9).apply { visibility = View.GONE }
+
     /** Последний фактический ответ с теми же условиями. */
     private val observed =
         body.run {
@@ -134,6 +143,11 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
                     )
             )
         host.watchText { check() }
+        val refresh = { if (dialog.isShowing) check() }
+        screen.refreshInspector = refresh
+        dialog.setOnDismissListener {
+            if (screen.refreshInspector === refresh) screen.refreshInspector = null
+        }
         check()
     }
 
@@ -174,6 +188,7 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
         estimate.visibility = View.VISIBLE
         reason.visibility = View.VISIBLE
         val state = Tunnel.state
+        if (state.running && snapshot.revision != screen.editing.revision) showPreview(site)
         if (app in snapshot.excludedApps) {
             showExcluded(state)
             return
@@ -200,6 +215,7 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
         output.setTextColor(Text)
         estimate.setTextColor(Mint)
         estimate.visibility = View.GONE
+        preview.visibility = View.GONE
         reason.visibility = View.GONE
         return edit
     }
@@ -213,21 +229,50 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
         observed.text = "Исключённые приложения не наблюдаются."
     }
 
-    /** Применить последние измерения и лимиты к тому же правилу, что использует активный VPN. */
-    private fun predict(route: ExitRoute, state: Status) =
-        plan.choose(
+    /** Выбирать выход повторно можно только в прогнозе для незапущенного плана. */
+    private fun SessionPlan.forecast(route: ExitRoute): RouteDecision =
+        choose(
             route,
-            if (state.running) state.checks.mapValues { it.value.milliseconds } else null,
-            state.selections[route.id],
-            if (state.running) state.capped else Vault.traffic(screen).closed(snapshot),
+            null,
+            null,
+            Vault.traffic(screen).closed(settings),
             System.currentTimeMillis() / 1000,
-            if (state.running) state.checks.mapValues { it.value.country } else null,
         )
+
+    /** Проверить тот же ввод по сохранённой ревизии без результатов проверок работающего сеанса. */
+    private fun showPreview(site: String?) {
+        val saved = screen.editing
+        val title = "После переподключения"
+        preview.visibility = View.VISIBLE
+        if (app in saved.excludedApps) {
+            preview.text = "$title · вне системного VPN"
+            return
+        }
+        val future =
+            deferred?.takeIf { it.settings.revision == saved.revision }
+                ?: SessionPlan(saved).also { deferred = it }
+        val group = future.index.match(app, site).group
+        val decision = future.forecast(future.routes.single { it.id == group.id })
+        val detail =
+            if (decision.alternatives.isEmpty())
+                future.describe(decision.selected) + "\n" + future.estimate(decision.selected)
+            else saved.target(group) + "\n" + decision.reason
+        preview.text = "$title · ${group.name}\n$detail"
+    }
 
     /** Объяснить выбор сервера, допустимые замены и оценку трафика. */
     private fun showForecast(match: RuleMatch, state: Status) {
         val route = plan.routes.single { it.id == match.group.id }
-        val decision = predict(route, state)
+        val decision =
+            if (state.running) state.decisionFor(snapshot, route.id) else plan.forecast(route)
+        val prefix = if (state.running) "СЕЙЧАС" else "ПРОГНОЗ"
+        category.text = "$prefix  /  ${match.group.name}"
+        if (decision == null || decision.pending) {
+            output.text = "Проверка…"
+            reason.text = "Ждём подтверждения выхода."
+            estimate.visibility = View.GONE
+            return
+        }
         val id = decision.selected
         val multi = !state.running && decision.alternatives.isNotEmpty()
         val profile = snapshot.connections.find { it.id == id }
@@ -236,7 +281,6 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
                 ?.takeIf { it.available }
                 ?.country
                 ?.let { Status(countryCode = it).countryWithFlag }
-        category.text = "ПРОГНОЗ  /  " + match.group.name
         output.text =
             when {
                 multi -> snapshot.target(match.group)
@@ -248,20 +292,30 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
         reason.text = buildString {
             if (country != null && profile != null)
                 appendLine(profile.name + " · " + profile.server.description)
-            append(match.reason() + " " + decision.reason)
+            append(match.reason() + " " + snapshot.stopReason(decision))
             if (decision.alternatives.isNotEmpty())
                 append(
                     "\nДругие выходы · " + decision.alternatives.joinToString { plan.describe(it) }
                 )
             if (!state.running) append("\nТуннель отключён. Это прогноз после подключения.")
         }
+        showEstimate(route, decision, multi, profile)
+    }
+
+    /** При неоднозначном выборе из разных типов серверов не обещать нулевой расход. */
+    private fun showEstimate(
+        route: ExitRoute,
+        decision: RouteDecision,
+        multi: Boolean,
+        profile: ConnectionRecord?,
+    ) {
         val mixed =
             multi && route.servers.map { plan.servers.getValue(it).isProxy }.distinct().size > 1
         estimate.setTextColor(if (mixed || profile?.server?.isProxy == true) Amber else Mint)
         estimate.text =
             if (mixed)
                 "Расход на файл 1 ГБ составит 0 или около 1 ГБ в зависимости от выбранного выхода."
-            else plan.estimate(id)
+            else plan.estimate(decision.selected)
     }
 
     /** Найти ответ, совпадающий со всеми указанными условиями. */

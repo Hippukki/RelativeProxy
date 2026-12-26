@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.DateFormat
+import java.time.LocalDate
 import java.util.Date
 
 /**
@@ -104,7 +105,16 @@ private fun Main.hero(
     val fallback = plan.groupsById[ExitRoute.DEFAULT]
     if (fallback != null) {
         info.isFocusable = true
-        info.setOnClickListener { if (warning) navigate(ROUTES_PAGE) else routeActions(fallback) }
+        info.setOnClickListener {
+            val stopped =
+                status.decisions.filterValues { it.selected == ExitRoute.BLOCK }.keys.singleOrNull()
+            val affected = plan.groupsById[stopped]
+            when {
+                !warning -> routeActions(fallback)
+                affected != null -> routeActions(affected)
+                else -> navigate(ROUTES_PAGE)
+            }
+        }
     }
     box.add(row(), top = 10).add(action, Auto)
     return counter
@@ -162,6 +172,9 @@ private fun Main.heroBackground(active: Boolean, warning: Boolean): GradientDraw
 /** Подписать общий маршрут только после подтверждения ядром. */
 private fun homeSummary(plan: SessionPlan, status: Status): String {
     if (!status.running) return "Обычная сеть устройства"
+    val stopped = status.decisions.values.singleOrNull { it.selected == ExitRoute.BLOCK }
+    if (stopped?.accountingUnavailable == true) return "Учёт недоступен · проверьте хранилище"
+    if (stopped?.limitedProfile != null) return plan.settings.stopReason(stopped)
     if (status.detail.isNotEmpty())
         return if (status.detail.length <= 82) status.detail else "Проверьте состояние маршрутов"
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"
@@ -214,12 +227,16 @@ private fun liveLabel(plan: SessionPlan, group: RouteGroup, status: Status): Rou
         val country = Status(countryCode = profile.country).country ?: intended.title
         return intended.copy(title = country, detail = profile.shortName())
     }
-    val output =
-        status.selections[group.id]
+    val decision =
+        status.decisionFor(settings, group.id)
             ?: return RouteLabel("Проверка…", "Ожидаем выход", R.drawable.ic_router, Sky)
+    val output = decision.selected
     if (output == ExitRoute.BLOCK) {
-        val limited = plan.routes.first { it.id == group.id }.servers.any { it in status.capped }
-        return interrupted(if (limited) "Лимит исчерпан" else "Нет серверов", limited)
+        return when {
+            decision.accountingUnavailable -> interrupted("Архив недоступен", true)
+            decision.limitedProfile != null -> interrupted("Лимит исчерпан", true)
+            else -> interrupted(decision.reason)
+        }
     }
 
     val measurement = status.checks[output]
@@ -268,7 +285,8 @@ private fun Main.routeActions(group: RouteGroup) {
     val status = Tunnel.state
     val plan = SessionPlan(applied)
     val current = plan.groupsById[group.id] ?: return
-    val output = status.selections[group.id]
+    val decision = status.decisionFor(plan.settings, group.id)
+    val output = decision?.selected
     val measurement = status.checks[output]
     val unavailable = output == ExitRoute.BLOCK || measurement?.available == false || current.paused
     val editable = data.allGroups.find { it.id == group.id }
@@ -277,8 +295,11 @@ private fun Main.routeActions(group: RouteGroup) {
     if (editable != null && (!applied.single || current.alwaysDirect))
         choices += "Изменить назначение" to { editGroup(editable) }
     if (unavailable) {
-        choices += "Лимиты и расход" to { navigate(TRAFFIC_PAGE) }
-        choices += "Подключения и подписки" to { navigate(PROFILES_PAGE) }
+        val limit = plan.settings.limits.find { it.profile == decision?.limitedProfile }
+        if (limit != null) {
+            val period = TrafficPeriod(limit, LocalDate.now(), plan.settings.revision)
+            choices += "Лимиты и расход" to { openPackage(period) }
+        } else choices += "Проверить подключения" to { navigate(PROFILES_PAGE) }
     }
     choices += "Все маршруты" to { navigate(ROUTES_PAGE) }
 
@@ -288,6 +309,8 @@ private fun Main.routeActions(group: RouteGroup) {
         appendLine(
             if (status.running && output != null) plan.describe(output) else applied.target(current)
         )
+        if (decision != null && output == ExitRoute.BLOCK)
+            appendLine(plan.settings.stopReason(decision))
         if (measurement != null) {
             val time = DateFormat.getDateTimeInstance().format(Date(measurement.time * 1000))
             if (measurement.available) {
