@@ -43,7 +43,12 @@ for i in {1..100}; do
     if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then break; fi
     sleep 2
 done
-adb shell wm size 720x1440
+# При жестовой навигации обе команды под пакетом входят в кадр 720 × 1440.
+if adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural; then
+    adb shell wm size 720x1440
+else
+    adb shell wm size 720x1488
+fi
 adb shell wm density 320
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
