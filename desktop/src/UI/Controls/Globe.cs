@@ -48,6 +48,26 @@ namespace RelativeProxy
                 Y = Math.Sin(phi);
                 Z = Math.Cos(phi) * Math.Cos(lambda);
             }
+
+            /// <summary>
+            /// Задать направление камеры или нормаль к плоскости маршрута.
+            /// </summary>
+            /// <param name="x">Восточная составляющая.</param>
+            /// <param name="y">Северная составляющая.</param>
+            /// <param name="z">Составляющая вдоль нулевого меридиана.</param>
+            public Point3(double x, double y, double z)
+            {
+                X = x;
+                Y = y;
+                Z = z;
+            }
+
+            /// <summary>
+            /// Найти проекцию на заданное направление.
+            /// </summary>
+            /// <param name="other">Второй вектор.</param>
+            /// <returns>Скалярное произведение.</returns>
+            public double Dot(Point3 other) => X * other.X + Y * other.Y + Z * other.Z;
         }
 
         /// <summary>
@@ -129,21 +149,39 @@ namespace RelativeProxy
             public readonly PointF End;
 
             /// <summary>
-            /// Прокси и VPN различаются цветом и стороной изгиба.
+            /// Прокси и VPN различаются цветом и высотой дуги.
             /// </summary>
             public readonly bool Proxy;
 
             /// <summary>
-            /// Связать две видимые точки.
+            /// Подъём вершины относительно середины хорды в плоскости экрана.
+            /// </summary>
+            readonly PointF lift;
+
+            /// <summary>
+            /// Связать две видимые точки и один раз вычислить проекцию подъёма.
             /// </summary>
             /// <param name="start">Исходная сеть.</param>
             /// <param name="end">Выход.</param>
             /// <param name="proxy">Признак прокси.</param>
-            public Link(PointF start, PointF end, bool proxy)
+            /// <param name="cosine">Косинус угла между странами на сфере.</param>
+            public Link(PointF start, PointF end, bool proxy, double cosine)
             {
                 Start = start;
                 End = end;
                 Proxy = proxy;
+                // Середина хорды внутри сферы. Сначала поднимаем её до поверхности, затем над ней.
+                double chord = Math.Sqrt(Math.Max(0, 2 - 2 * cosine));
+                double middle = Math.Sqrt(Math.Max(1e-12, (1 + cosine) / 2));
+                double height = Math.Min(1, .16 + .78 * chord) * (proxy ? .56 : .74);
+                double dx = end.X - start.X, dy = end.Y - start.Y;
+                double length = Math.Sqrt(dx * dx + dy * dy);
+                // Берём поперечную часть подъёма, чтобы дуга не заворачивала за дальнюю метку.
+                double distance = (start.X * dy - start.Y * dx) / length;
+                double rise = Math.Max(Math.Abs(distance) * ((1 + height) / middle - 1),
+                    length * (proxy ? .18 : .26));
+                double scale = (distance < 0 ? -rise : rise) / length;
+                lift = new PointF((float)(dy * scale), (float)(-dx * scale));
             }
 
             /// <summary>
@@ -151,7 +189,11 @@ namespace RelativeProxy
             /// </summary>
             /// <param name="t">Доля пути.</param>
             /// <returns>Точка в радиусах диска.</returns>
-            public PointF At(float t) => Arc(Start, End, t, Proxy);
+            public PointF At(float t)
+            {
+                float s = 1 - t, arc = 4 * t * s;
+                return new PointF(s * Start.X + t * End.X + arc * lift.X, s * Start.Y + t * End.Y + arc * lift.Y);
+            }
         }
 
         /// <summary>
@@ -280,7 +322,15 @@ namespace RelativeProxy
             }
             double yaw = points.Length == 0 ? .25 : Math.Atan2(x, z);
             double pitch = points.Length == 0 ? .43 : Math.Atan2(y, Math.Sqrt(x * x + z * z));
-            if (length > .94 * points.Length)
+            if (routes.Origin != null && points.Length >= 2 && points.Length <= 3)
+            {
+                if (SideView(points) is Point3 view)
+                {
+                    yaw = Math.Atan2(view.X, view.Z);
+                    pitch = Math.Atan2(view.Y, Math.Sqrt(view.X * view.X + view.Z * view.Z));
+                }
+            }
+            else if (length > .94 * points.Length)
                 pitch = Math.Max(-.6, Math.Min(.6, pitch));
             double east = Math.Sin(yaw), forward = Math.Cos(yaw);
             double north = Math.Sin(pitch), level = Math.Cos(pitch);
@@ -298,34 +348,39 @@ namespace RelativeProxy
             if (routes.Origin != null && pins[routes.Origin] is PointF start)
                 foreach (var exit in routes.Exits)
                     if (pins[exit.Country] is PointF end && start != end)
-                        links.Add(new Link(start, end, exit.Proxy));
+                        links.Add(new Link(start, end, exit.Proxy, points[0].Dot(countries[exit.Country])));
             return new Frame(pins.Values.Where(p => p.HasValue).Select(p => p.Value).ToArray(), links.Take(6).ToArray(),
                 land.Select(ProjectPoint).Where(p => p.HasValue).Select(p => p.Value).ToArray());
         }
 
         /// <summary>
-        /// Декоративная дуга между странами. Контрольная точка остаётся внутри диска.
+        /// Показать самую длинную дугу сбоку. Снижаем наклон, пока все страны видны перед горизонтом.
         /// </summary>
-        /// <param name="from">Первое положение на проекции.</param>
-        /// <param name="to">Второе положение на проекции.</param>
-        /// <param name="t">Доля пути от нуля до единицы.</param>
-        /// <param name="proxy">Сторона изгиба для прокси и VPN.</param>
-        /// <returns>Точка квадратичной кривой в радиусах сферы.</returns>
-        static PointF Arc(PointF from, PointF to, float t, bool proxy)
+        /// <param name="points">Исходная сеть и один или два разных выхода.</param>
+        /// <returns>Направление взгляда или отсутствие подходящего наклона.</returns>
+        static Point3? SideView(Point3[] points)
         {
-            float dx = to.X - from.X, dy = to.Y - from.Y;
-            float length = (float)Math.Sqrt(dx * dx + dy * dy);
-            if (length < .0001f)
-                return from;
-            float bend = Math.Min(.36f, Math.Max(.14f, length * .5f)) / length;
-            if (!proxy)
-                bend = -bend;
-            float cx = (from.X + to.X) / 2 + dy * bend;
-            float cy = (from.Y + to.Y) / 2 - dx * bend;
-            float scale = Math.Max(1f, (float)Math.Sqrt(cx * cx + cy * cy));
-            float s = 1 - t;
-            return new PointF(s * s * from.X + 2 * t * s * cx / scale + t * t * to.X,
-                s * s * from.Y + 2 * t * s * cy / scale + t * t * to.Y);
+            var a = points[0];
+            var b = points.Skip(1).OrderBy(a.Dot).First();
+            var middle = new Point3(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+            var normal = new Point3(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+            double distance = Math.Sqrt(middle.Dot(middle));
+            double width = Math.Sqrt(normal.Dot(normal));
+            if (width < 1e-8)
+                return null;
+
+            // Смотрим чуть южнее середины пути, чтобы вершина оказалась над глобусом.
+            double side = normal.Y > 0 ? -1 : 1;
+            for (int step = 12; step > 0; step--)
+            {
+                double offset = side * step * .11 * distance / width;
+                var view = new Point3(middle.X + offset * normal.X, middle.Y + offset * normal.Y,
+                    middle.Z + offset * normal.Z);
+                double margin = Math.Min(.19, .3 * distance) * Math.Sqrt(view.Dot(view));
+                if (points.All(p => p.Dot(view) >= margin))
+                    return view;
+            }
+            return null;
         }
     }
 }

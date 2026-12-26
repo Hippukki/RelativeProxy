@@ -53,7 +53,7 @@ namespace RelativeProxy
                 }
             using (var rim = new Pen(Color.FromArgb(active ? 125 : 60, Theme.Mint), Math.Max(1f, r * .009f)))
                 graphics.DrawEllipse(rim, box);
-            using (var pen = new Pen(Theme.Mint, Math.Max(1f, r * .012f)))
+            using (var pen = new Pen(Theme.Mint) { LineJoin = LineJoin.Round })
             {
                 var curve = new PointF[33];
                 foreach (var link in frame.Links)
@@ -61,13 +61,23 @@ namespace RelativeProxy
                     for (int j = 0; j < curve.Length; j++)
                         curve[j] = Pixel(box, link.At(j / 32f));
                     float opacity = Math.Min(Visibility(link.Start), Visibility(link.End));
-                    pen.Color = Color.FromArgb((int)(238 * opacity), link.Proxy ? Theme.Amber : Theme.Sky);
+                    var color = link.Proxy ? Theme.Amber : Theme.Sky;
+                    // Мягкий ореол и тонкий светлый центр входят в кэш карты.
+                    pen.Width = Math.Max(1f, r * .072f);
+                    pen.Color = Color.FromArgb((int)(12 * opacity), color);
+                    graphics.DrawLines(pen, curve);
+                    pen.Width = Math.Max(1f, r * .04f);
+                    pen.Color = Color.FromArgb((int)(30 * opacity), color);
+                    graphics.DrawLines(pen, curve);
+                    pen.Width = Math.Max(1f, r * .013f);
+                    pen.Color = Color.FromArgb((int)(245 * opacity), color);
                     graphics.DrawLines(pen, curve);
                 }
                 if (frame.Links.Length > 0)
                 {
                     var point = Pixel(box, frame.Links[0].Start);
                     float radius = r * .049f;
+                    pen.Width = Math.Max(1f, r * .01f);
                     pen.Color = Theme.Mint;
                     graphics.DrawEllipse(pen, point.X - radius, point.Y - radius, radius * 2, radius * 2);
                 }
@@ -90,7 +100,7 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Показать мягкий импульс для одного выхода или движение вдоль уже нарисованных дуг.
+        /// Подсветить все видимые метки и провести импульсы по активным дугам.
         /// </summary>
         /// <param name="graphics">Холст карточки.</param>
         /// <param name="box">Квадрат проекции.</param>
@@ -99,19 +109,16 @@ namespace RelativeProxy
         public static void Pulse(Graphics graphics, RectangleF box, Globe.Frame frame, float phase)
         {
             float r = box.Width / 2;
-            if (frame.Links.Length == 0)
-            {
-                float size = r * (.038f + .10f * phase);
-                using (var ring = new Pen(Theme.Mint, Math.Max(1, r * .014f)))
-                    foreach (var pin in frame.Pins)
-                    {
-                        var center = Pixel(box, pin);
-                        int alpha = (int)(177 * (1 - phase) * Visibility(pin));
-                        ring.Color = Color.FromArgb(alpha, Theme.Mint);
-                        graphics.DrawEllipse(ring, center.X - size, center.Y - size, 2 * size, 2 * size);
-                    }
-                return;
-            }
+            float size = r * (.038f + .10f * phase);
+            using (var ring = new Pen(Theme.Mint, Math.Max(1, r * .014f)))
+                foreach (var pin in frame.Pins)
+                {
+                    var center = Pixel(box, pin);
+                    int alpha = (int)(177 * (1 - phase) * Visibility(pin));
+                    ring.Color = Color.FromArgb(alpha, Theme.Mint);
+                    graphics.DrawEllipse(ring, center.X - size, center.Y - size, 2 * size, 2 * size);
+                }
+
             for (int i = 0; i < frame.Links.Length; i++)
             {
                 var link = frame.Links[i];

@@ -68,6 +68,11 @@ private fun checkGlobe(plan: SessionPlan) {
     val shared = globe.project(Globe.Routes("US", listOf(Globe.Exit("NL", false), exits.last())))
     check(shared.pins.size == 2 && shared.links.size == 2)
     check(shared.links[0].at(.5f) != shared.links[1].at(.5f))
+    val lower = shared.links.single { it.proxy }.at(.5f)
+    val upper = shared.links.single { !it.proxy }.at(.5f)
+    check(lower.x * lower.x + lower.y * lower.y > 1f)
+    check(upper.x * upper.x + upper.y * upper.y > lower.x * lower.x + lower.y * lower.y)
+    val nearby = globe.project(Globe.Routes("DE", exits.drop(1)))
     check(globe.project(Globe.Routes("NL", exits.drop(1))).links.isEmpty())
 
     val single = SessionPlan(plan.settings.copy(single = true, groups = emptyList()))
@@ -87,7 +92,7 @@ private fun checkGlobe(plan: SessionPlan) {
     check(distant.pins.size == 3 && distant.links.size == 2)
     val pacific = globe.project(Globe.Routes("US", listOf(Globe.Exit("JP", false))))
     check(pacific.links.size == 1)
-    for (frame in listOf(mixed, independent, shared, proxy, distant, pacific)) {
+    for (frame in listOf(mixed, independent, shared, proxy, distant, pacific, nearby)) {
         check(frame.land.size > 500 && frame.land.all { it.x * it.x + it.y * it.y <= 1.00001f })
         val disc = frame.fit(126f, 142f)
         fun inside(pin: Globe.Pin) =
@@ -95,10 +100,7 @@ private fun checkGlobe(plan: SessionPlan) {
         check(frame.pins.all(::inside))
         for (link in frame.links) {
             check(link.at(0f) == link.start && link.at(1f) == link.end)
-            for (step in 0..32) {
-                val point = link.at(step / 32f)
-                check(inside(point) && point.x * point.x + point.y * point.y <= 1.00001f)
-            }
+            for (step in 0..128) check(inside(link.at(step / 128f)))
         }
     }
 }

@@ -143,6 +143,12 @@ namespace RelativeProxy
             var shared = globe.Project(new Globe.Routes("US", new[] { ("NL", false), ("NL", true) }));
             Require(shared.Pins.Length == 2 && shared.Links.Length == 2 &&
                 shared.Links[0].At(.5f) != shared.Links[1].At(.5f), "Show both transports to one country");
+            var lower = shared.Links.Single(link => link.Proxy).At(.5f);
+            var upper = shared.Links.Single(link => !link.Proxy).At(.5f);
+            Require(lower.X * lower.X + lower.Y * lower.Y > 1 &&
+                upper.X * upper.X + upper.Y * upper.Y > lower.X * lower.X + lower.Y * lower.Y,
+                "Above the horizon the two transports must remain distinct");
+            var nearby = globe.Project(new Globe.Routes("DE", new[] { ("NL", true) }));
             var local = globe.Project(new Globe.Routes("NL", new[] { ("NL", true) }));
             Require(local.Pins.Length == 1 && local.Links.Length == 0, "No loop within one country");
             var distant = globe.Project(new Globe.Routes("AU", new[] { ("BR", true), ("DE", false) }));
@@ -150,7 +156,7 @@ namespace RelativeProxy
             var pacific = globe.Project(new Globe.Routes("US", new[] { ("JP", false) }));
             Require(pacific.Links.Length == 1, "Project across the date line");
             var area = new RectangleF(20, 0, 340, 192);
-            foreach (var frame in new[] { mixed, unknown, shared, proxy, distant, pacific })
+            foreach (var frame in new[] { mixed, unknown, shared, proxy, distant, pacific, nearby })
             {
                 var disk = frame.Fit(area);
                 bool Inside(PointF p) => area.Contains(disk.X + (1 + p.X) * disk.Width / 2,
@@ -160,12 +166,8 @@ namespace RelativeProxy
                 foreach (var link in frame.Links)
                 {
                     Require(link.At(0) == link.Start && link.At(1) == link.End, "Anchor both arc ends");
-                    for (int step = 0; step <= 32; step++)
-                    {
-                        var point = link.At(step / 32f);
-                        Require(Inside(point) && point.X * point.X + point.Y * point.Y <= 1.00001f,
-                            "Arc must remain inside both the globe and the card");
-                    }
+                    for (int step = 0; step <= 128; step++)
+                        Require(Inside(link.At(step / 128f)), "Arc and moving light must stay inside the card");
                 }
             }
         }
@@ -182,7 +184,7 @@ namespace RelativeProxy
             UpdateSession("READING", "de|34|192.0.2.41,DE");
             UpdateSession("READING", "fi|52|192.0.2.42,FI");
             UpdateSession("READING", "paid|71|203.0.113.8,NL");
-            UpdateSession("READING", "direct|12|198.51.100.12,DE");
+            UpdateSession("READING", "direct|12|198.51.100.12,US");
             foreach (var route in new[] { "video|de", "work|paid", "bank|direct", "default|direct" })
                 UpdateSession("ROUTE", route + "|Проверено");
             UpdateSession("ONLINE", "Выбранные подключения проверены.");

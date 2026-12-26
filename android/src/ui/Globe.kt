@@ -5,6 +5,7 @@ package app.relativeproxy
 
 import java.io.BufferedReader
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -31,35 +32,19 @@ internal class Globe(input: BufferedReader) {
         /** При приближении к горизонту глубина стремится к нулю вместе с яркостью. */
         val visibility: Float
             get() = minOf(1f, 4 * depth)
-
-        /** Точка декоративной дуги. Все три опорные точки остаются внутри диска. */
-        fun arc(to: Pin, t: Float, proxy: Boolean): Pin {
-            val dx = to.x - x
-            val dy = to.y - y
-            val length = hypot(dx, dy)
-            if (length < .0001f) return this
-            val bend = (length * .5f).coerceIn(.14f, .36f) / (if (proxy) length else -length)
-            val cx = (x + to.x) / 2 + dy * bend
-            val cy = (y + to.y) / 2 - dx * bend
-            val scale = maxOf(1f, hypot(cx, cy))
-            val s = 1 - t
-            return Pin(
-                s * s * x + 2 * t * s * cx / scale + t * t * to.x,
-                s * s * y + 2 * t * s * cy / scale + t * t * to.y,
-            )
-        }
     }
 
-    /** Координаты на единичной сфере по широте и долготе в градусах. */
-    private class Point3(lat: Double, lon: Double) {
-        /** Направление на восток. */
-        val x = cos(lat * PI / 180) * sin(lon * PI / 180)
+    /** Положение страны на сфере или направление камеры. */
+    private class Point3(val x: Double, val y: Double, val z: Double) {
+        /** Перевести широту и долготу в градусах в координаты на единичной сфере. */
+        constructor(lat: Double, lon: Double) : this(
+            cos(lat * PI / 180) * sin(lon * PI / 180),
+            sin(lat * PI / 180),
+            cos(lat * PI / 180) * cos(lon * PI / 180),
+        )
 
-        /** Направление на северный полюс. */
-        val y = sin(lat * PI / 180)
-
-        /** Направление на нулевой меридиан на экваторе. */
-        val z = cos(lat * PI / 180) * cos(lon * PI / 180)
+        /** Скалярное произведение для проверки видимости и длины хорды. */
+        fun dot(other: Point3) = x * other.x + y * other.y + z * other.z
     }
 
     /** Места подписей стран Natural Earth. */
@@ -86,10 +71,39 @@ internal class Globe(input: BufferedReader) {
     /** Исходная сеть не является выходом профиля. */
     data class Routes(val origin: String? = null, val exits: List<Exit> = emptyList())
 
-    /** Обе дуги начинаются у сети пользователя. Цвет и сторона изгиба зависят от транспорта. */
-    data class Link(val start: Pin, val end: Pin, val proxy: Boolean) {
-        /** Положение импульса на общей с линией траектории. */
-        fun at(t: Float) = start.arc(end, t, proxy)
+    /**
+     * Дуга от страны сети к выходу. Цвет и высота зависят от транспорта.
+     *
+     * @param cosine Косинус угла между странами на сфере.
+     */
+    class Link(val start: Pin, val end: Pin, val proxy: Boolean, cosine: Double) {
+        /** Подъём вершины относительно середины хорды в плоскости экрана. */
+        private val lift: Pin
+
+        init {
+            // Середина хорды внутри сферы. Сначала поднимаем её до поверхности, затем над ней.
+            val chord = sqrt(maxOf(0.0, 2 - 2 * cosine))
+            val middle = sqrt(maxOf(1e-12, (1 + cosine) / 2))
+            val height = minOf(1.0, .16 + .78 * chord) * (if (proxy) .56 else .74)
+            val dx = (end.x - start.x).toDouble()
+            val dy = (end.y - start.y).toDouble()
+            val length = hypot(dx, dy)
+            // Берём поперечную часть подъёма, чтобы дуга не заворачивала за дальнюю метку.
+            val distance = (start.x * dy - start.y * dx) / length
+            val rise = maxOf(
+                abs(distance) * ((1 + height) / middle - 1),
+                length * (if (proxy) .18 else .26),
+            )
+            val scale = (if (distance < 0) -rise else rise) / length
+            lift = Pin((dy * scale).toFloat(), (-dx * scale).toFloat())
+        }
+
+        /** Линия и импульс используют одну кривую с закреплёнными концами. */
+        fun at(t: Float): Pin {
+            val s = 1 - t
+            val arc = 4 * t * s
+            return Pin(s * start.x + t * end.x + arc * lift.x, s * start.y + t * end.y + arc * lift.y)
+        }
     }
 
     /** Положение Земли относительно отведённой ей области в пикселях. */
@@ -159,9 +173,14 @@ internal class Globe(input: BufferedReader) {
                 z = a.z
             }
         }
-        val yaw = if (points.isEmpty()) .25 else atan2(x, z)
+        var yaw = if (points.isEmpty()) .25 else atan2(x, z)
         var pitch = if (points.isEmpty()) .43 else atan2(y, hypot(x, z))
-        if (length > .94 * points.size) pitch = pitch.coerceIn(-.6, .6)
+        if (routes.origin != null && points.size in 2..3) {
+            sideView(points)?.let { view ->
+                yaw = atan2(view.x, view.z)
+                pitch = atan2(view.y, hypot(view.x, view.z))
+            }
+        } else if (length > .94 * points.size) pitch = pitch.coerceIn(-.6, .6)
         val east = sin(yaw)
         val forward = cos(yaw)
         val north = sin(pitch)
@@ -182,9 +201,37 @@ internal class Globe(input: BufferedReader) {
         if (start != null) {
             for (exit in routes.exits) {
                 val end = pins[exit.country] ?: continue
-                if (start != end) links += Link(start, end, exit.proxy)
+                if (start != end) {
+                    val cosine = points.first().dot(countries.getValue(exit.country))
+                    links += Link(start, end, exit.proxy, cosine)
+                }
             }
         }
         return Frame(pins.values.filterNotNull(), links.take(6), land.mapNotNull(::projectPoint))
+    }
+
+    /** Показать самую длинную дугу сбоку, сохраняя все страны перед горизонтом. */
+    private fun sideView(points: List<Point3>): Point3? {
+        val a = points.first()
+        val b = points.drop(1).minBy(a::dot)
+        val middle = Point3(a.x + b.x, a.y + b.y, a.z + b.z)
+        val normal = Point3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+        val distance = sqrt(middle.dot(middle))
+        val width = sqrt(normal.dot(normal))
+        if (width < 1e-8) return null
+
+        // Смотрим чуть южнее середины пути, чтобы вершина оказалась над глобусом.
+        val side = if (normal.y > 0) -1 else 1
+        for (step in 12 downTo 1) {
+            val offset = side * step * .11 * distance / width
+            val view = Point3(
+                middle.x + offset * normal.x,
+                middle.y + offset * normal.y,
+                middle.z + offset * normal.z,
+            )
+            val margin = minOf(.19, .3 * distance) * sqrt(view.dot(view))
+            if (points.all { it.dot(view) >= margin }) return view
+        }
+        return null
     }
 }

@@ -71,7 +71,7 @@ internal class GlobeLayer(val globe: Globe) {
         paint.alpha = if (active) 125 else 60
         paint.strokeWidth = maxOf(1f, r * .009f)
         canvas.drawCircle(0f, 0f, r, paint)
-        paint.strokeWidth = maxOf(1f, r * .012f)
+        paint.strokeJoin = Paint.Join.ROUND
         for (link in frame.links) {
             val path = Path()
             path.moveTo(link.start.x * r, link.start.y * r)
@@ -80,7 +80,16 @@ internal class GlobeLayer(val globe: Globe) {
                 path.lineTo(point.x * r, point.y * r)
             }
             paint.color = if (link.proxy) Amber else Sky
-            paint.alpha = (238 * minOf(link.start.visibility, link.end.visibility)).toInt()
+            val opacity = minOf(link.start.visibility, link.end.visibility)
+            // Мягкий ореол и тонкий светлый центр входят в кэш карты.
+            paint.strokeWidth = maxOf(1f, r * .072f)
+            paint.alpha = (12 * opacity).toInt()
+            canvas.drawPath(path, paint)
+            paint.strokeWidth = maxOf(1f, r * .04f)
+            paint.alpha = (30 * opacity).toInt()
+            canvas.drawPath(path, paint)
+            paint.strokeWidth = maxOf(1f, r * .013f)
+            paint.alpha = (245 * opacity).toInt()
             canvas.drawPath(path, paint)
         }
         frame.links.firstOrNull()?.start?.let {
@@ -158,7 +167,7 @@ internal class Orbit(
         invalidate()
     }
 
-    /** На каждом кадре двигается только световая точка или кольцо. */
+    /** На каждом кадре обновляются только кольца меток и световые точки на дугах. */
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
         val image = layer.background(width, height, routes)
@@ -178,16 +187,14 @@ internal class Orbit(
     /** Все импульсы уходят от одной метки. Если начало неизвестно, пульсируют только выходы. */
     private fun pulse(canvas: Canvas, r: Float, phase: Float) {
         val frame = layer.frame
-        if (frame.links.isEmpty()) {
-            paint.color = Mint
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = maxOf(1f, r * .014f)
-            for (pin in frame.pins) {
-                paint.alpha = (177 * (1 - phase) * pin.visibility).toInt()
-                canvas.drawCircle(pin.x * r, pin.y * r, r * (.038f + .10f * phase), paint)
-            }
-            return
+        paint.color = Mint
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = maxOf(1f, r * .014f)
+        for (pin in frame.pins) {
+            paint.alpha = (177 * (1 - phase) * pin.visibility).toInt()
+            canvas.drawCircle(pin.x * r, pin.y * r, r * (.038f + .10f * phase), paint)
         }
+
         paint.style = Paint.Style.FILL
         for ((i, link) in frame.links.withIndex()) {
             val t = (phase + i * .23f) % 1
