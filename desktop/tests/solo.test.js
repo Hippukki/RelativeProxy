@@ -642,3 +642,141 @@ test("The first Desktop projection releases standalone PAC even while the exit i
   assert.equal(client.rtc.current(), null);
   assert.ok((await client.api("mode", { mode: "solo" })).error);
 });
+
+/**
+ * Вернуть элементы редактора без доступа к настоящему профилю браузера.
+ * @returns {Object} Элементы, доступные панели и тесту.
+ */
+function panelControls() {
+  const elements = new Map();
+  /**
+   * Создать элемент при первом обращении и сохранить его обработчики.
+   * @param {string} id Идентификатор поля.
+   * @returns {Object} Состояние виджета.
+   */
+  function byId(id) {
+    if (!elements.has(id))
+      elements.set(id, {
+        parentElement: {},
+        dataset: {},
+        /** Подписки клавиатуры не участвуют в этом сценарии. */
+        addEventListener() {},
+        /** Принять атрибуты доступности редактора. */
+        setAttribute() {},
+        /** Список профилей управляется выбранным индексом. */
+        replaceChildren() {},
+        /** Принять строку доменного правила. */
+        append() {},
+      });
+    return elements.get(id);
+  }
+  const document = {
+    createElement: () => byId("node"),
+    querySelectorAll: () => [byId("profiles"), byId("defaultRoute")],
+  };
+  return { byId, document };
+}
+
+/**
+ * Открыть настоящую панель на том же обработчике, что и остальные проверки PAC.
+ * @param {Object} client Изолированная служба расширения.
+ * @returns {Promise<Object>} Поля, команды и разблокировка первого ответа о вкладке.
+ */
+async function delayedPanel(client) {
+  const { byId, document } = panelControls();
+  const shown = Promise.withResolvers();
+  const status = Promise.withResolvers();
+  const commands = [];
+  const runtime = {
+    getManifest: () => manifest,
+    /**
+     * Доставить команду через обработчик фонового процесса.
+     * @param {Object} message Сообщение панели.
+     * @returns {Promise<Object>} Общедоступное состояние.
+     */
+    async sendMessage(message) {
+      commands.push(message.command);
+      return client.api(message.command, message);
+    },
+  };
+  vm.runInNewContext(read("panel.js"), {
+    byId,
+    document,
+    Option: class {},
+    window: { scrollTo: () => {} },
+    chrome: { runtime, storage: { onChanged: event() } },
+    updateMode: () => {},
+    check: () => {
+      const first = commands.length === 1;
+      shown.resolve();
+      return first ? status.promise : Promise.resolve();
+    },
+  });
+  await shown.promise;
+  return { byId, commands, release: status.resolve };
+}
+
+test("A delayed status cannot discard a profile selection or send traffic to the old PAC", async () => {
+  const client = env();
+  await client.create();
+  await client.api("save", { index: -1, value: { ...profile, name: "Office", host: "office.test" } });
+  await client.api("choose", { index: 0 });
+  const panel = await delayedPanel(client);
+  const select = panel.byId("profiles");
+  assert.equal(select.disabled, false);
+  select.selectedIndex = 1;
+  const choosing = select.onchange();
+  assert.ok(panel.byId("toggle").disabled);
+  await panel.byId("toggle").onclick();
+  assert.equal(client.proxy.current(), null);
+  await choosing;
+  panel.release();
+  await panel.byId("toggle").onclick();
+  assert.deepEqual(panel.commands, ["info", "choose", "start"]);
+  const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+  assert.equal(resolve("", "outside.test"), "HTTPS office.test:8443");
+});
+
+test("Choosing direct by default during a status check keeps explicit proxy exceptions", async () => {
+  const client = env();
+  await client.create();
+  await client.api("domain", { name: "work.test", proxy: true });
+  const panel = await delayedPanel(client);
+  const rule = panel.byId("defaultRoute");
+  assert.equal(rule.disabled, false);
+  rule.value = "0";
+  await rule.onchange();
+  panel.release();
+  await panel.byId("toggle").onclick();
+  assert.deepEqual(panel.commands, ["info", "default", "start"]);
+  const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+  assert.equal(resolve("", "outside.test"), "DIRECT");
+  assert.equal(resolve("", "work.test"), "HTTPS proxy.test:8443");
+});
+
+test("Rejected and stale selections cannot silently start a different upstream", async () => {
+  const client = env();
+  await client.create();
+  const panel = await delayedPanel(client);
+  panel.release();
+  const select = panel.byId("profiles");
+  select.selectedIndex = 7;
+  await select.onchange();
+  assert.equal(select.selectedIndex, 0);
+  assert.equal(panel.byId("error").hidden, false);
+  // Сохранение из другого окна оставляет тот же индекс, но меняет сервер.
+  await client.api("save", { index: 0, value: { ...profile, host: "new.test" } });
+  await panel.byId("toggle").onclick();
+  assert.equal(client.proxy.current(), null);
+  assert.match(panel.byId("server").textContent, /new\.test/);
+  assert.match(panel.byId("error").textContent, /изменились/);
+  await client.api("domain", { name: "work.test", proxy: true });
+  await client.api("default", { proxy: false });
+  await panel.byId("toggle").onclick();
+  assert.equal(client.proxy.current(), null);
+  assert.equal(panel.byId("defaultRoute").value, "0");
+  await panel.byId("toggle").onclick();
+  const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+  assert.equal(resolve("", "work.test"), "HTTPS new.test:8443");
+  assert.equal(resolve("", "outside.test"), "DIRECT");
+});

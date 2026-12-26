@@ -79,7 +79,7 @@
     byId("profiles").replaceChildren(
       ...snapshot.profiles.map((item, index) => new Option(item.name, String(index))),
     );
-    byId("profiles").selectedIndex = snapshot.active;
+    restoreSelection();
     byId("server").textContent = record
       ? record.scheme.toUpperCase() +
         "  ·  " +
@@ -89,18 +89,34 @@
         (record.scheme === "http" ? "  ·  Вход без шифрования" : "")
       : "";
     byId("toggle").textContent = snapshot.enabled ? "Отключить" : "Подключить";
-    byId("toggle").disabled = !record;
     byId("toggle").dataset.active = String(snapshot.enabled);
-    byId("defaultRoute").value = snapshot.rules.defaultProxy ? "1" : "0";
     byId("count").textContent = snapshot.rules.items.length;
-    byId("rtc").value = snapshot.rtc;
-    byId("autoRegion").checked = snapshot.autoRegion;
     renderRules(snapshot.rules.items);
+    if (!record) editor(-1);
+  }
+
+  /** Вернуть поля к последнему подтверждённому выбору, сохранив ввод в редакторе профиля. */
+  function restoreSelection() {
+    if (state?.mode !== "solo") return;
+    byId("profiles").selectedIndex = state.active;
+    byId("defaultRoute").value = state.rules.defaultProxy ? "1" : "0";
+    byId("rtc").value = state.rtc;
+    byId("autoRegion").checked = state.autoRegion;
+  }
+
+  /**
+   * Исключить новые команды до подтверждения записи, включая переключение режима.
+   * @param {boolean} pending Ожидается ответ на изменение настроек.
+   */
+  function setWaiting(pending) {
+    waiting = pending;
+    byId("standalone").setAttribute("aria-busy", String(pending));
+    for (const id of ["desktop", "solo", "save", "cancel", "remove"]) byId(id).disabled = pending;
+    byId("toggle").disabled = pending || !state?.profiles?.[state.active];
     for (const control of document.querySelectorAll(
       "#routing input,#routing select,#routing button,#options select,#options input,#profiles,#edit,#add",
     ))
-      control.disabled = snapshot.enabled;
-    if (!record) editor(-1);
+      control.disabled = pending || Boolean(state?.enabled);
   }
 
   /**
@@ -137,26 +153,51 @@
    */
   async function action(command, params = {}) {
     if (waiting) return;
-    waiting = true;
-    byId("standalone").setAttribute("aria-busy", "true");
+    setWaiting(true);
     showError();
     try {
       const data = await chrome.runtime.sendMessage({ type: "solo", command, ...params });
       if (!data || data.error) {
+        if (data?.current) displayState(data.current);
+        else restoreSelection();
         showError(data?.error || "Проверьте расширение.");
         return;
       }
       if (["save", "remove"].includes(command)) editor(null);
       if (command === "domain") byId("domain").value = "";
       displayState(data);
-      await check();
     } catch {
+      restoreSelection();
       showError("Chrome не ответил. Откройте расширение ещё раз.");
+      return;
     } finally {
-      byId("standalone").setAttribute("aria-busy", "false");
-      waiting = false;
+      setWaiting(false);
     }
+    // Проверка вкладки независима от записи. Устаревший ответ отбросит check по номеру запроса.
+    await check();
   }
+
+  /**
+   * Включить только тот профиль и маршрут, которые подтверждены службой и видны пользователю.
+   * @returns {Promise<void>} Подтверждение переключения или пояснение о расхождении.
+   */
+  async function toggleConnection() {
+    if (waiting || state?.mode !== "solo") return;
+    if (state.enabled) return action("stop");
+    const profile = state.profiles[state.active];
+    const defaultProxy = state.rules.defaultProxy;
+    if (
+      !profile ||
+      byId("profiles").selectedIndex !== state.active ||
+      byId("defaultRoute").value !== (defaultProxy ? "1" : "0")
+    ) {
+      restoreSelection();
+      showError("Выбор не подтверждён. Проверьте профиль и маршрут ещё раз.");
+      return;
+    }
+    return action("start", { expected: { profile, defaultProxy } });
+  }
+
   byId("desktop").onclick = () => action("mode", { mode: "desktop" });
   byId("solo").onclick = async () => {
     if (state?.mode === "solo") return;
@@ -200,7 +241,7 @@
       byId("edit").focus();
     }
   });
-  byId("toggle").onclick = () => action(state.enabled ? "stop" : "start");
+  byId("toggle").onclick = toggleConnection;
   byId("defaultRoute").onchange = () => action("default", { proxy: byId("defaultRoute").value === "1" });
   byId("insert").onclick = () =>
     action("domain", { name: byId("domain").value, proxy: byId("target").value === "1" });
