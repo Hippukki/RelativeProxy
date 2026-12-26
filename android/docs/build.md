@@ -51,6 +51,7 @@ bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
 
 Программа распространяется по [GPL-3.0-or-later](../../LICENSE) с [дополнительными условиями](../../NOTICE.txt). В APK тексты помещаются в `assets/licenses/`.
 
+- **[V2Fly Domain List Community](https://github.com/v2fly/domain-list-community)** — MIT. Снимок, метаданные и [уведомление об авторских правах](../../shared/catalog/V2Fly-LICENSE.txt) включаются из `shared/catalog` в корень `assets`.
 - **[sing-box 1.14.10](https://github.com/SagerNet/sing-box/releases/tag/v1.14.10)** — GPL-3.0-or-later. В [licenses](../licenses/) находятся уведомление и архив исходников модуля с `go.mod`, `go.sum` и `cmd/internal/build_libbox`. Для самостоятельной сборки ядра предусмотрена цель `make lib_android` с Android NDK и Go.
 - **Нативная библиотека.** Из официального APK SFA под выбранную архитектуру извлекается `libbox.so`. Интерфейс SFA не включается в приложение.
 - **Привязки GoMobile.** Файл `libs/box.jar` получен из `classes.jar` архива [libbox.aar 1.14.10](https://github.com/singbox-android/libbox/releases/tag/1.14.10). SHA-256 AAR — `31151e3600f6a5844d50cde7b8e5c0b45a45aa0cb4592532898f23f76b0b2326`. Нативные библиотеки из этого архива не используются.
