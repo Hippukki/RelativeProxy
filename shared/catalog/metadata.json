@@ -1,0 +1,82 @@
+{
+  "services": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "windows": [],
+      "android": [
+        "com.google.android.youtube"
+      ],
+      "coverage": "Сайт, обложки и доставка видео. Общие адреса Google и вход в аккаунт могут использовать другие правила.",
+      "icon": "▶",
+      "source": "youtube"
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "windows": [
+        "twitch.exe"
+      ],
+      "android": [
+        "tv.twitch.android.app"
+      ],
+      "coverage": "Страницы, трансляции и чат. Внешние расширения каналов могут обращаться к другим сайтам.",
+      "icon": "◈",
+      "source": "twitch"
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "windows": [
+        "chatgpt.exe"
+      ],
+      "android": [
+        "com.openai.chatgpt"
+      ],
+      "coverage": "Общие адреса OpenAI для ChatGPT и Codex. Для разных выходов сохраните местные наборы или задайте исключения.",
+      "icon": "✦",
+      "source": "openai"
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "windows": [
+        "codex.exe"
+      ],
+      "android": [],
+      "coverage": "Общие адреса OpenAI для ChatGPT и Codex. Для разных выходов сохраните местные наборы или задайте исключения.",
+      "icon": "⌘",
+      "source": "openai"
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "windows": [
+        "discord.exe"
+      ],
+      "android": [
+        "com.discord"
+      ],
+      "coverage": "Сообщения и вложения. Для голоса требуется поддержка UDP, доступность голосовых серверов не подтверждена.",
+      "icon": "◉",
+      "source": "discord"
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "windows": [
+        "githubdesktop.exe"
+      ],
+      "android": [
+        "com.github.android"
+      ],
+      "coverage": "Включает npm. Выбор GitHub может изменить маршрут установки пакетов. Сторонние хранилища и Git по IP могут не распознаться.",
+      "icon": "◆",
+      "source": "github"
+    }
+  ],
+  "legacySha256": "972aa9ed9aee556667c9695df9fee6b619075f8bc7b02e7cf35e633fde1a4b9e",
+  "seed": "20261225104325",
+  "sha256": "520c6be19979c5ebea4818c31d80c5402e53a5f317b4833e70cd9fb59f702389",
+  "url": "https://github.com/v2fly/domain-list-community/releases/download/20261225104325/dlc.dat_plain.yml"
+}

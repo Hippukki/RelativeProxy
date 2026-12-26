@@ -15,3 +15,4 @@
 *.jar binary
 *.gz binary
 *.exe binary
+shared/catalog/dlc.dat_plain.yml binary
