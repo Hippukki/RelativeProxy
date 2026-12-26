@@ -6,7 +6,6 @@ package app.relativeproxy
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.Chronometer
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.DateFormat
@@ -83,24 +82,18 @@ private fun Main.hero(
     action: TextView,
 ): TextView? {
     val warning = status.detail.isNotEmpty()
-    val hero = body.add(FrameLayout(this), top = 5)
+    val hero = body.add(column(), top = 5)
     hero.background = heroBackground(status.running, warning)
     hero.clipToOutline = true
-    hero.addView(
-        Orbit(this, orbitArt).apply {
-            alpha =
-                when {
-                    largeText || !status.running -> .34f
-                    warning -> .45f
-                    else -> .76f
-                }
-        },
-        FrameLayout.LayoutParams(Full, Full),
-    )
-    val box = column()
-    box.setPadding(dp(16), dp(14), dp(13), dp(13))
-    hero.addView(box)
-    val counter = addSessionTime(box, status, warning)
+    hero.setPadding(dp(16), dp(14), dp(13), dp(13))
+    val counter = addSessionTime(hero, status, warning)
+    // Скорость занимает всю ширину. Для увеличенного текста оставляем всю карточку под подписи.
+    val content = hero.add(row())
+    val box = content.add(column(), 0, weight = 1f)
+    if (!largeText) {
+        val layer = globeLayer
+        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = .62f)
+    }
     box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
     val summary = homeSummary(plan, status)
     val info = box.add(label(summary, 13, if (warning) Amber else Soft), Auto, top = 5)

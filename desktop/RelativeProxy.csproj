@@ -23,7 +23,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <Compile Include="src/**/*.cs" />
     <EmbeddedResource Include="src/mark.png" LogicalName="RelativeProxy.mark.png" />
-    <EmbeddedResource Include="../shared/art/orbit.png" LogicalName="RelativeProxy.orbit.png" />
+    <EmbeddedResource Include="../shared/art/globe.txt" LogicalName="RelativeProxy.globe.txt" />
     <EmbeddedResource Include="../shared/catalog/metadata.json" LogicalName="RelativeProxy.metadata.json" />
     <EmbeddedResource Include="../shared/catalog/V2Fly-LICENSE.txt" LogicalName="RelativeProxy.V2Fly-LICENSE.txt" />
     <EmbeddedResource Include="../shared/catalog/dlc.dat_plain.yml" LogicalName="RelativeProxy.dlc.dat_plain.yml" />

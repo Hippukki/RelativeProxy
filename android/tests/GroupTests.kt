@@ -11,6 +11,7 @@ internal fun checkGroups() {
     val data = groupSample()
     val plan = SessionPlan(data)
     checkCatalog(data)
+    checkGlobe(plan)
     checkSeparateTwitch(releasePlan(data))
     checkProbeSchedule(data)
     checkRoutePriority(plan)
@@ -22,6 +23,51 @@ internal fun checkGroups() {
     checkCatalogConflicts(plan)
     checkTrackedConnections()
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** Смена групп и системного VPN не должна оставлять метки старых проверок и прямого выхода. */
+private fun checkGlobe(plan: SessionPlan) {
+    val globe = File("../../shared/art/globe.txt").bufferedReader().use { Globe(it) }
+    val selections =
+        mapOf(
+            "video" to RouteDecision("a", "Видео"),
+            "work" to RouteDecision("paid", "Работа"),
+            "bank" to RouteDecision(ExitRoute.DIRECT, "Банк"),
+        )
+    val checks =
+        mapOf(
+            "a" to ExitReading(34, country = "DE"),
+            "b" to ExitReading(52, country = "FI"),
+            "paid" to ExitReading(71, country = "NL"),
+            ExitRoute.DIRECT to ExitReading(12, country = "US"),
+        )
+    val active =
+        Status(running = true, revision = plan.settings.revision, decisions = selections, checks = checks)
+    check(globe.active(plan, active) == listOf("DE", "NL"))
+    check(globe.active(plan, active.copy(running = false)).isEmpty())
+    check(globe.active(plan, active.copy(revision = null)).isEmpty())
+    check(globe.active(plan, active.copy(capped = setOf("paid"))) == listOf("DE"))
+    check(globe.active(plan, active.copy(unavailable = setOf("a"))) == listOf("NL"))
+    val backup = active.copy(decisions = selections + ("video" to RouteDecision("b", "Резерв")))
+    check(globe.active(plan, backup) == listOf("FI", "NL"))
+    for (reading in listOf(ExitReading(), ExitReading(20, country = "ZZ"), ExitReading(25, country = "DE"))) {
+        val changed = active.copy(checks = checks + ("paid" to reading))
+        check(globe.active(plan, changed) == listOf("DE"))
+    }
+    var dots = 0
+    val pins =
+        globe.project(listOf("DE", "NL")) { x, y, depth ->
+            check(depth > 0 && x * x + y * y <= 1.00001f)
+            dots++
+        }
+    check(dots > 1000 && pins.size == 2 && pins[0].x > pins[1].x && pins[0].y > pins[1].y)
+    check(pins[0].arc(pins[1], 0f) == pins[0] && pins[0].arc(pins[1], 1f) == pins[1])
+    val world = globe.project(listOf("US", "JP")) { _, _, _ -> }
+    check(world.size == 2)
+    for (step in 0..32) {
+        val point = world[0].arc(world[1], step / 32f)
+        check(point.x * point.x + point.y * point.y <= 1.00001f)
+    }
 }
 
 /** Исключить перенос измерения на новый адрес или изменившуюся учётную запись с тем же ключом. */

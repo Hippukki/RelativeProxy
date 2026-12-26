@@ -2,10 +2,11 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace RelativeProxy
@@ -26,9 +27,24 @@ namespace RelativeProxy
         readonly Stopwatch uptime = new Stopwatch();
 
         /// <summary>
-        /// Иллюстрация прототипа с прозрачным фоном.
+        /// География из общей поставки Windows и Android.
         /// </summary>
-        readonly Bitmap orbit;
+        readonly Globe globe = new Globe();
+
+        /// <summary>
+        /// Перерисовывать только метки видимой карточки с подтверждённым выходом.
+        /// </summary>
+        readonly Timer animation = new Timer { Interval = 50 };
+
+        /// <summary>
+        /// Коды стран последнего сеанса в стабильном порядке.
+        /// </summary>
+        string[] countries = Array.Empty<string>();
+
+        /// <summary>
+        /// Координаты меток на кэшированном фоне.
+        /// </summary>
+        PointF[] pins = Array.Empty<PointF>();
 
         /// <summary>
         /// Фон текущего размера. Смена секунд не требует заново масштабировать иллюстрацию.
@@ -66,9 +82,60 @@ namespace RelativeProxy
             ResizeRedraw = true;
             BackColor = Theme.Ink;
             TabStop = false;
-            using (var stream = typeof(TunnelStatus).Assembly.GetManifestResourceStream("RelativeProxy.orbit.png"))
-            using (var source = Image.FromStream(stream))
-                orbit = new Bitmap(source);
+            animation.Tick += (sender, args) =>
+            {
+                if (Animating())
+                    Invalidate(Rectangle.Ceiling(GlobeBounds()));
+                else
+                    animation.Stop();
+            };
+        }
+
+        /// <summary>
+        /// Проверить видимость и системные настройки анимации.
+        /// </summary>
+        /// <returns>Разрешено ли движение в активном окне.</returns>
+        bool Animating()
+        {
+            var form = FindForm();
+            return countries.Length != 0 && Visible && form != null && form == Form.ActiveForm &&
+                form.WindowState != FormWindowState.Minimized && !GlobeBounds().IsEmpty &&
+                !SystemInformation.HighContrast && SystemInformation.IsMenuAnimationEnabled;
+        }
+
+        /// <summary>
+        /// Обновить карту только при изменении набора стран работающих серверов.
+        /// </summary>
+        /// <param name="active">Есть действующий сеанс.</param>
+        /// <param name="routes">Решения ядра по группам.</param>
+        /// <param name="readings">Результаты измерений.</param>
+        /// <param name="capped">Остановленные профили.</param>
+        public void SetExits(bool active, IEnumerable<RouteDecision> routes,
+            IReadOnlyDictionary<string, ExitReading> readings, ISet<string> capped)
+        {
+            var next = active ? globe.Active(routes, readings, capped) : Array.Empty<string>();
+            if (!countries.SequenceEqual(next))
+            {
+                countries = next;
+                backdrop?.Dispose();
+                backdrop = null;
+                Invalidate();
+            }
+            animation.Enabled = Animating();
+        }
+
+        /// <summary>
+        /// Оставить заголовку, пояснению и кнопке отдельное место даже в низком окне.
+        /// </summary>
+        /// <returns>Границы глобуса либо пустая область, когда для него нет места.</returns>
+        RectangleF GlobeBounds()
+        {
+            int right = Width - Inset - (Height < Px(145) ? Px(218) : 0);
+            int room = right - Inset - Math.Max(Px(280), Width / 2);
+            int side = Math.Min(Height * 90 / 100, room - Px(16));
+            if (side < Px(70))
+                return RectangleF.Empty;
+            return new RectangleF(right - (room + side) / 2f, (Height - side) / 2f, side, side);
         }
 
         /// <summary>
@@ -152,10 +219,15 @@ namespace RelativeProxy
             var graphics = args.Graphics;
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             PaintBehind(graphics, ClientRectangle);
+            var map = GlobeBounds();
+            if (animation.Enabled && !map.IsEmpty)
+                GlobePainter.Pulse(graphics, map, pins, uptime.ElapsedMilliseconds % 2800 / 2800f);
             bool compact = Height < Px(175);
             int marker = Px(compact ? 20 : 29);
             int available = Width - Inset * 2;
             int width = Math.Max(1, Math.Min(available, Math.Max(Px(385), Width * 56 / 100)));
+            if (!map.IsEmpty)
+                width = Math.Min(width, (int)map.Left - Inset - Px(6));
             bool horizontal = Height < Px(145);
             if (horizontal && Controls.Count > 0)
                 width = Math.Min(width, Controls[0].Left - Inset - Px(12));
@@ -213,36 +285,14 @@ namespace RelativeProxy
                 graphics.FillPath(fill, path);
                 var state = graphics.Save();
                 graphics.SetClip(path);
-                DrawOrbit(graphics, idle ? .38f : warning ? .62f : 1f);
+                pins = GlobePainter.Background(graphics, GlobeBounds(), globe, countries);
                 graphics.Restore(state);
                 graphics.DrawPath(border, path);
             }
         }
 
         /// <summary>
-        /// Сохранить пропорции планеты и контраст текста в узком окне.
-        /// </summary>
-        /// <param name="graphics">Холст фона.</param>
-        /// <param name="opacity">Непрозрачность иллюстрации.</param>
-        void DrawOrbit(Graphics graphics, float opacity)
-        {
-            int width = Math.Min(Width * 58 / 100, Height * orbit.Width / orbit.Height);
-            int height = width * orbit.Height / orbit.Width;
-            if (width < 1 || height < 1)
-                return;
-            if (Width < Px(610) || Height < Px(145))
-                opacity *= .47f;
-            var bounds = new Rectangle(Width - width, Height - height, width, height);
-            using (var attributes = new ImageAttributes())
-            {
-                attributes.SetColorMatrix(new ColorMatrix { Matrix33 = opacity });
-                graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                graphics.DrawImage(orbit, bounds, 0, 0, orbit.Width, orbit.Height, GraphicsUnit.Pixel, attributes);
-            }
-        }
-
-        /// <summary>
-        /// Освободить исходную иллюстрацию и кэш.
+        /// Остановить таймер и освободить фон.
         /// </summary>
         /// <param name="disposing">Истина при явном освобождении.</param>
         protected override void Dispose(bool disposing)
@@ -250,7 +300,7 @@ namespace RelativeProxy
             if (disposing)
             {
                 backdrop?.Dispose();
-                orbit?.Dispose();
+                animation.Dispose();
             }
             base.Dispose(disposing);
         }

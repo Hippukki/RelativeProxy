@@ -320,6 +320,9 @@ namespace RelativeProxy
             if (section != DesktopPage.Home || !force && !Visible)
                 return;
             banner.RefreshClock();
+            bool active = session != null && runningSettings != null && !isDisconnecting &&
+                (connection.Code == "ONLINE" || connection.Code == "PARTIAL" || connection.Code == "STARTING");
+            banner.SetExits(active, decisions.Values, checks, capped);
             overview.UpdateState(routesUnavailable ? null : runningSettings ?? settings, checks, decisions, capped,
                 pendingSettings, trafficUnavailable, session != null, force);
         }

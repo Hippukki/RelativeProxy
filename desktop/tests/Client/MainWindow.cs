@@ -109,6 +109,40 @@ namespace RelativeProxy
             .Single(card => card.AccessibleName.StartsWith(prefix + " ·", StringComparison.Ordinal)).AccessibleName;
 
         /// <summary>
+        /// Проверить фильтр подтверждений, ориентацию карты и дуги у линии перемены дат.
+        /// </summary>
+        void CheckGlobe()
+        {
+            var globe = new Globe();
+            var codes = globe.Active(decisions.Values, checks, capped);
+            Require(codes.SequenceEqual(new[] { "DE", "NL" }), "Exclude unselected probes");
+            var unavailable = new System.Collections.Generic.HashSet<string> { "de" };
+            Require(globe.Active(decisions.Values, checks, unavailable).SequenceEqual(new[] { "NL" }),
+                "Never substitute the direct IP for a capped profile");
+            var selected = new[] { decisions["work"], decisions["work"], new RouteDecision("fi", "test", pending: true) };
+            Require(globe.Active(selected, checks, capped).SequenceEqual(new[] { "NL" }), "Deduplicate and skip pending");
+            var offline = new System.Collections.Generic.Dictionary<string, ExitReading> { ["paid"] = new ExitReading() };
+            Require(globe.Active(selected, offline, capped).Length == 0, "Skip failed probes");
+
+            int dots = 0;
+            var pins = globe.Project(codes, (x, y, depth) =>
+            {
+                Require(depth > 0 && x * x + y * y <= 1.00001f, "Only the visible hemisphere");
+                dots++;
+            });
+            Require(dots > 1000 && pins.Length == 2 && pins[0].X > pins[1].X && pins[0].Y > pins[1].Y,
+                "Germany should project southeast of the Netherlands");
+            var world = globe.Project(new[] { "US", "JP" }, (x, y, depth) => { });
+            Require(world.Length == 2 && Globe.Arc(world[0], world[1], 0) == world[0] &&
+                Globe.Arc(world[0], world[1], 1) == world[1], "Anchor both arc ends");
+            for (int step = 0; step <= 32; step++)
+            {
+                var point = Globe.Arc(world[0], world[1], step / 32f);
+                Require(point.X * point.X + point.Y * point.Y <= 1.00001f, "Never draw outside the disc");
+            }
+        }
+
+        /// <summary>
         /// Проверить независимость групп при смене сервера, отказе и восстановлении.
         /// </summary>
         /// <param name="folder">Необязательный каталог для снимков с вымышленными данными.</param>
@@ -125,6 +159,7 @@ namespace RelativeProxy
                 UpdateSession("ROUTE", route + "|Проверено");
             UpdateSession("ONLINE", "Выбранные подключения проверены.");
             RefreshButtons();
+            CheckGlobe();
             CaptureFrame(folder, "online");
             if (overview.Width >= Px(660) && Height >= Px(585))
                 Require(overview.Controls.OfType<BudgetCard>().Single().Bottom <= overview.ClientSize.Height,
@@ -140,12 +175,16 @@ namespace RelativeProxy
             RefreshOverview(true);
             Require(Selected("Видео").Contains("Хельсинки") && Selected("Работа").Contains("Рабочий"),
                 "Only the affected group may change");
+            Require(new Globe().Active(decisions.Values, checks, capped).SequenceEqual(new[] { "FI", "NL" }),
+                "The globe follows the confirmed backup");
             CaptureFrame(folder, "backup");
             UpdateSession("ROUTE", "video|stopped|Все разрешённые серверы недоступны");
             UpdateSession("PARTIAL", "video");
             RefreshOverview(true);
             Require(connection.IsWarning && Selected("Видео").Contains("Остановлено") && Selected("Банк").Contains("Напрямую"),
                 "Partial failure leaves direct routes working");
+            Require(new Globe().Active(decisions.Values, checks, capped).SequenceEqual(new[] { "NL" }),
+                "Stopped groups and the direct exit are hidden");
             CaptureFrame(folder, "partial");
             if (folder != null && scale == 1f)
                 DialogScenes.Modal(this, folder, "recovery", overview.Controls.OfType<OverviewCard>().First().PerformClick);

@@ -83,11 +83,9 @@ class Main : Activity() {
     /** Текущая разбивка, общая для выбора периода и направления. */
     internal var trafficBreakdown = 0
 
-    /** Иллюстрация на время жизни окна, переиспользуемая при обновлениях сети. */
-    internal val orbitArt by lazy {
-        assets.open("orbit.png").use { stream ->
-            requireNotNull(android.graphics.BitmapFactory.decodeStream(stream))
-        }
+    /** Локальный атлас и один фон для всех обновлений обзора. */
+    internal val globeLayer by lazy {
+        assets.open("globe.txt").bufferedReader().use { GlobeLayer(Globe(it)) }
     }
 
     /** Выбранное направление для детализации. */
