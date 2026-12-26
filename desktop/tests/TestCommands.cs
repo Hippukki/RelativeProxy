@@ -30,9 +30,10 @@ internal partial class Runner
         ["--emit", var scheme, ..] => WriteLegacyConfig(scheme, args.Length > 2 ? args[2] : null),
         ["--probe", var scheme, var host, var port, ..] => RunProxyProbe(scheme, host, port),
         ["--local-trace", _, _, ..] => LocalTrace(args),
-        ["--catalog-frames"] => WriteBrowserFrames(false, true),
-        ["--browser-frames"] => WriteBrowserFrames(false),
-        ["--large-browser-frames"] => WriteBrowserFrames(true),
+        ["--catalog-frames"] => WriteBrowserFrames(BrowserSample(false, true)),
+        ["--category-frames"] => WriteBrowserFrames(BrowserCategories()),
+        ["--browser-frames"] => WriteBrowserFrames(BrowserSample(false)),
+        ["--large-browser-frames"] => WriteBrowserFrames(BrowserSample(true)),
         ["--region-frame"] => WritePacket(RegionWire.Frame(SampleRegion().PacketFor(TrafficPlan.All))),
         ["--scoped-frame"] => WritePacket(RegionWire.Frame(SampleRegion().PacketFor(TrafficPlan.Sample()))),
         _ => null
@@ -80,12 +81,11 @@ internal partial class Runner
     /// <summary>
     /// Передать сообщения для теста Native Messaging в Chrome.
     /// </summary>
-    /// <param name="large">Проверить разбиение большого сообщения на несколько кадров.</param>
+    /// <param name="packet">Сообщение для разбиения на кадры.</param>
     /// <returns>Ноль после успешной записи.</returns>
-    /// <param name="catalog">Включить типизированные условия V2Fly.</param>
-    static int WriteBrowserFrames(bool large, bool catalog = false)
+    static int WriteBrowserFrames(string packet)
     {
-        var message = new BrowserMessage(BrowserSample(large, catalog));
+        var message = new BrowserMessage(packet);
         var output = Console.OpenStandardOutput();
         foreach (var frame in message.Frames)
             output.Write(frame);

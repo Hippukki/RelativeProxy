@@ -26,6 +26,35 @@ internal partial class Runner
         if (large)
             for (int index = 0; index < 1850; index++)
                 settings.Groups[0].Items.Add(new RouteMember("domain", "catalog-" + index + ".large.example"));
+        return ProjectBrowser(settings);
+    }
+
+    /// <summary>
+    /// Три категории из стартового выпуска с более чем тысячей точных хостов.
+    /// </summary>
+    /// <returns>Пакет с одним подтверждённым регионом и прямым общим маршрутом.</returns>
+    static string BrowserCategories()
+    {
+        var settings = BusinessPlan();
+        var video = settings.Groups.Single(group => group.Id == "video");
+        settings.Groups.RemoveAll(group => group != video);
+        video.Items.Clear();
+        foreach (var id in new[] { "category-game-platforms-download", "category-stun", "category-public-tracker" })
+            video.Items.Add(new RouteMember("service", id));
+        settings.Catalog = null;
+        settings.Catalog = CatalogDirectory.Seed.Value.Pin(settings);
+        var plan = new SessionPlan(settings);
+        Check(plan.Index.Entries.Count() == 1119, "All conditions from the pinned release reach the projection");
+        return ProjectBrowser(settings);
+    }
+
+    /// <summary>
+    /// Соединяет действующие правила и тестовые показания выходов.
+    /// </summary>
+    /// <param name="settings">Настройки стенда.</param>
+    /// <returns>Сообщение Desktop для расширения.</returns>
+    static string ProjectBrowser(ClientSettings settings)
+    {
         var projection = new BrowserProjection(new SessionPlan(settings));
         var selected = new Dictionary<string, string>
         {

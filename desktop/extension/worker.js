@@ -216,12 +216,11 @@ function validateRegion(packet, scope) {
 function languageRule(geo, group, index) {
   const region = group.geo || geo;
   const condition = geo.multi ? { urlFilter: "|http" } : { regexFilter: "^https?://" };
-  if (group.only) {
-    // Более высокий приоритет отменяет наследуемую подмену для прямого или остановленного хоста.
-    const host = group.only.replaceAll(".", "\\.");
-    const exact = { regexFilter: "^https?://" + host + "\\.?(?:[:/]|$)" };
+  if (group.hosts) {
+    // Имена проверяет Chrome. Выражение проверяет лишь глубину, включая адреса с портом.
     delete condition.urlFilter;
-    Object.assign(condition, exact);
+    condition.requestDomains = group.hosts;
+    condition.regexFilter = "^https?://(?:[a-z0-9-]+\\.){" + (group.labels - 1) + "}[a-z0-9-]+\\.?(?:[:/]|$)";
   }
   if (group.include) condition.requestDomains = [group.include].flat();
   if (group.exclude.length) condition.excludedRequestDomains = group.exclude;
@@ -239,11 +238,11 @@ function languageRule(geo, group, index) {
     "media",
     "other",
   ];
-  if (group.only && !group.geo)
+  if (group.hosts && !group.geo)
     return { id: ruleId + index, priority: 2, action: { type: "allow" }, condition };
   return {
     id: ruleId + index,
-    priority: group.only ? 2 : 1,
+    priority: group.hosts ? 2 : 1,
     action: {
       type: "modifyHeaders",
       requestHeaders: [
@@ -263,8 +262,18 @@ function languageRule(geo, group, index) {
  * @param {?Object} geo Регион или null для удаления правил.
  * @returns {Promise<void>} Завершение обновления правил.
  */
-async function languageHeader(geo) {
-  const addRules = geo ? geo.groups.map((group, index) => languageRule(geo, group, index)) : [];
+// Проверяем оба лимита до регистрации скриптов, чтобы не применять часть таблицы.
+async function supportsRules(rules) {
+  const api = chrome.declarativeNetRequest;
+  if (rules.length > Math.min(5000, api.MAX_NUMBER_OF_SESSION_RULES ?? 5000)) return false;
+  const patterns = rules.map((rule) => rule.condition.regexFilter).filter(Boolean);
+  if (patterns.length > (api.MAX_NUMBER_OF_REGEX_RULES ?? 1000)) return false;
+  if (!api.isRegexSupported) return true;
+  const checks = await Promise.all([...new Set(patterns)].map((regex) => api.isRegexSupported({ regex })));
+  return checks.every((check) => check.isSupported);
+}
+
+async function languageHeader(addRules) {
   const api = chrome.declarativeNetRequest;
   const previous = api.getSessionRules ? await api.getSessionRules() : [];
   const removeRuleIds = [
@@ -299,11 +308,11 @@ function eligible(tab) {
  */
 function scripts(geo) {
   return geo.groups.flatMap((group, index) => {
-    if (group.only && !group.geo) return [];
+    if (group.hosts && !group.geo) return [];
     const region = group.geo || geo;
     const common = {
-      matches: group.only
-        ? ["*://" + group.only + "/*"]
+      matches: group.hosts
+        ? group.hosts.map((host) => "*://" + host + "/*")
         : group.include
           ? [group.include].flat().map((name) => "*://*." + name + "/*")
           : ["http://*/*", "https://*/*"],
@@ -452,7 +461,7 @@ async function register(geo) {
  * @returns {Promise<void>} Завершение удаления правил.
  */
 async function restore(version, force) {
-  const result = await Promise.allSettled([languageHeader(null), register(null)]);
+  const result = await Promise.allSettled([languageHeader([]), register(null)]);
   if (force || result[1].value || result[1].status === "rejected") pagesPatched = true;
   if (pagesPatched) await updateOpenTabs(null, version).catch(() => {});
   if (result.some((outcome) => outcome.status === "rejected")) throw new Error("Failed to restore");
@@ -465,7 +474,7 @@ async function restore(version, force) {
 function show(next) {
   status = next;
   const ok = next === "ready" || next === "proxy";
-  const error = ["error", "mismatch", "unavailable", "badLogin"].includes(next);
+  const error = ["error", "ruleLimit", "mismatch", "unavailable", "badLogin"].includes(next);
   chrome.action
     .setBadgeBackgroundColor({ color: ok ? "#37E3BE" : error ? "#FFBA75" : "#596980" })
     .catch(() => {});
@@ -491,10 +500,18 @@ function select(state, geo = null) {
     if (version !== generation) return;
     try {
       if (geo) {
+        const rules = geo.groups.map((group, index) => languageRule(geo, group, index));
+        const allowed = await supportsRules(rules);
+        if (version !== generation) return;
+        if (!allowed) {
+          await restore(version, true);
+          if (version === generation) show("ruleLimit");
+          return;
+        }
         pagesPatched = true;
         await register(geo);
         if (version !== generation) return;
-        await languageHeader(geo);
+        await languageHeader(rules);
         if (version !== generation) return;
         active = geo;
         show("ready");

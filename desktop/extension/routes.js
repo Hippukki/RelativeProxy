@@ -142,14 +142,18 @@ const desktopRoutes = (() => {
       processed.set(entry.name, node);
     }
 
-    // Chrome применяет requestDomains и к поддоменам. Для full нужны отдельные точные условия.
+    // requestDomains включает поддомены. В группе точных имён одна глубина и один выход.
+    // Проверка числа меток в URL отсекает все поддомены сразу для всей группы.
     const groups = new Map();
     for (const entry of exact.values()) {
       const parent = matched(processed, entry.name) || roots[0];
       if (parent.route === entry.route || (!parent.route.geo && !entry.route.geo)) continue;
       if (!parent.exactExclude) parent.exactExclude = [];
       parent.exactExclude.push(entry.name);
-      groups.set("full/" + entry.name, { only: entry.name, geo: entry.route.geo, exclude: [] });
+      const labels = entry.name.split(".").length;
+      const key = "full/" + labels + "/" + (entry.route.geo ? entry.position : "bypass");
+      if (!groups.has(key)) groups.set(key, { hosts: [], labels, geo: entry.route.geo, exclude: [] });
+      groups.get(key).hosts.push(entry.name);
     }
     for (const node of roots) {
       if (!node.route.geo) continue;
@@ -161,7 +165,6 @@ const desktopRoutes = (() => {
       group.exclude.push(...node.exclude);
       if (node.exactExclude) (group.exactExclude ??= []).push(...node.exactExclude);
     }
-    if (groups.size > 5000) throw Error("Too many Chrome rules");
     return [...groups.values()];
   }
 
@@ -280,7 +283,7 @@ const desktopRoutes = (() => {
     }[route.kind];
     const expected = route.name + " · " + type;
     const card = { site, reason, expected };
-    if (state === "error") return { ...card, status: "error" };
+    if (state === "error" || state === "ruleLimit") return { ...card, status: state };
     if (route.kind === "direct") return { ...card, status: "bypass" };
     if (route.kind === "blocked") return { ...card, status: "blocked" };
     if (!route.geo) return { ...card, status: route.status, exitCountry: route.country };
