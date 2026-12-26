@@ -153,7 +153,12 @@ namespace RelativeProxy
         {
             var strip = new RectangleF(Math.Min(edge, edge + span), 0, Math.Abs(span), height);
             using (var fade = new LinearGradientBrush(strip, color, Color.FromArgb(0, color), span > 0 ? 0f : 180f))
+            {
+                // На границе сглаживания GDI+ захватывает соседний пиксель. Продлеваем цвет фона и туда.
+                fade.WrapMode = WrapMode.TileFlipX;
+                strip.Inflate(2f, 1f);
                 graphics.FillRectangle(fade, strip);
+            }
         }
 
         /// <summary>

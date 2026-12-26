@@ -169,7 +169,7 @@ private fun Main.heroBackground(active: Boolean, warning: Boolean): GradientDraw
 }
 
 /** Подписать общий маршрут только после подтверждения ядром. */
-private fun homeSummary(plan: SessionPlan, status: Status): String {
+private fun Main.homeSummary(plan: SessionPlan, status: Status): String {
     if (!status.running) return "Обычная сеть устройства"
     val stopped = status.decisions.values.singleOrNull { it.selected == ExitRoute.BLOCK }
     if (stopped?.accountingUnavailable == true) return "Учёт недоступен · проверьте хранилище"
@@ -179,7 +179,9 @@ private fun homeSummary(plan: SessionPlan, status: Status): String {
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"
     val name = plan.settings.connections.find { it.id == output }?.name ?: plan.describe(output)
     val title = if (plan.settings.single) "Подключение" else "Остальной трафик"
-    return "$title · $name"
+    // В узкой колонке переносим назначение целиком, не оставляя разделитель в конце строки.
+    val stacked = !largeText && resources.configuration.screenWidthDp < 420
+    return if (stacked) "$title\n$name" else "$title · $name"
 }
 
 /**
