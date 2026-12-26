@@ -88,6 +88,7 @@ def check_limit(config):
         assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
         assert exchange(one) == b"out-paid"
         wait("CAPS paid")
+        wait("ROUTE work stopped ")
         assert not exchange(one) and not exchange(two)
         assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
         assert len(calls["out-paid"]) == 2
@@ -97,6 +98,7 @@ def check_limit(config):
         assert exchange(resumed) == b"out-paid"
         advance("storage-error")
         wait("CAPS paid")
+        wait("ROUTE work stopped ")
         assert not exchange(resumed)
         assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
         print("Archive error below limit: paid input closed without breaking other exits")

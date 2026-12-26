@@ -101,7 +101,7 @@ internal partial class Runner
         cancel.Cancel();
         try
         { await monitor; }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException error) when (error.CancellationToken == cancel.Token) { }
         return 0;
     }
 }
