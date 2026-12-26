@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+name: Capture overview samples
+on:
+  push:
+    branches: [ui/overview-globe]
+    paths:
+      - .github/workflows/overview-samples.yml
+      - android/tests/overview/**
+
+permissions:
+  contents: read
+
+jobs:
+  windows-samples:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Render WinForms with in-memory sample profiles
+        run: dotnet run --project desktop/tests/Client/ClientTests.csproj -c Release -- build/screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-overview
+          path: |
+            build/screens/online-100.png
+            build/screens/backup-100.png
+            build/screens/partial-100.png
+            build/screens/warning-100.png
+            build/screens/capped-100.png
+          if-no-files-found: error
+          retention-days: 1
+
+  android-sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Render the offline sample in a new Android emulator
+        run: bash android/tests/overview/capture.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-overview
+          path: overview.png
+          if-no-files-found: error
+          retention-days: 1
