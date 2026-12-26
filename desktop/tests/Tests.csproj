@@ -18,6 +18,7 @@
     <Compile Include="../src/Networking/Engine.cs" />
     <Compile Include="../src/Networking/ExitReading.cs" />
     <Compile Include="../src/Networking/ManagedRuntime.cs" />
+    <Compile Include="../src/Networking/RouteReport.cs" />
     <Compile Include="../src/Networking/WorkerFrame.cs" />
     <Compile Include="../src/Networking/WorkerSignals.cs" />
     <Compile Include="../src/Traffic/*.cs" />

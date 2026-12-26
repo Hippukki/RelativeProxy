@@ -36,7 +36,11 @@ namespace RelativeProxy
                 ["fi"] = new ExitReading(52, ExitInfo.Decode("192.0.2.42,FI")),
                 ["paid"] = new ExitReading(71, ExitInfo.Decode("203.0.113.8,NL"))
             };
-            var selected = new Dictionary<string, string> { ["video"] = "de", ["work"] = "paid" };
+            var selected = new Dictionary<string, RouteDecision>
+            {
+                ["video"] = new RouteDecision("de", "Выбран доступный сервер с низкой задержкой."),
+                ["work"] = new RouteDecision("paid", "Выбран разрешённый сервер.")
+            };
             TrafficStorage.Reset(new TrafficDay { Day = TrafficDates.Key(DateTime.Today) });
             using (var owner = new PreferencesWindow(true, false, value => { }))
             {
@@ -107,7 +111,8 @@ namespace RelativeProxy
         /// <param name="folder">Каталог снимков.</param>
         /// <param name="name">Название действия.</param>
         /// <param name="open">Открытие окна.</param>
-        public static void Modal(Form owner, string folder, string name, Action open)
+        /// <param name="inspect">Чтение полей перед закрытием, при необходимости.</param>
+        public static void Modal(Form owner, string folder, string name, Action open, Action<Form> inspect = null)
         {
             bool captured = false;
             owner.BeginInvoke(new Action(() =>
@@ -119,7 +124,9 @@ namespace RelativeProxy
                 {
                     dialog.Opacity = 0;
                     dialog.PerformLayout();
-                    Save(dialog, folder, name);
+                    inspect?.Invoke(dialog);
+                    if (folder != null)
+                        Save(dialog, folder, name);
                     captured = true;
                 }
                 finally { dialog.DialogResult = DialogResult.Cancel; }

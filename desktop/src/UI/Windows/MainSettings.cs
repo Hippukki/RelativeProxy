@@ -23,6 +23,11 @@ namespace RelativeProxy
         bool pendingSettings;
 
         /// <summary>
+        /// Текущий диалог получает подтверждения в том же потоке, что и обзор.
+        /// </summary>
+        RouteInspector inspector;
+
+        /// <summary>
         /// Следующее время проверки расписания в секундах Unix.
         /// </summary>
         long nextRefresh;
@@ -92,12 +97,12 @@ namespace RelativeProxy
         /// <summary>
         /// Открыть расход и лимиты.
         /// </summary>
-        /// <param name="id">Профиль выбранного пакета.</param>
-        void ShowTraffic(string id)
+        /// <param name="period">Профиль и границы выбранного пакета.</param>
+        void ShowTraffic(TrafficPeriod period)
         {
             Navigate(DesktopPage.Traffic);
             if (page is TrafficPage statistics)
-                statistics.ShowPeriod(id);
+                statistics.ShowPeriod(period);
         }
 
         /// <summary>
@@ -191,9 +196,9 @@ namespace RelativeProxy
                     return new ConnectionsPage(scale, OnSettingsSaved, () => Navigate(DesktopPage.Home),
                         ConnectLogin, connected ? SessionReadings() : null);
                 case DesktopPage.Routes:
-                    return new RoutesPage(scale, settings, connected, checks, exits, observed, OnSettingsSaved);
+                    return new RoutesPage(scale, settings, runningSettings, decisions, VerifyRoute, OnSettingsSaved);
                 case DesktopPage.Traffic:
-                    return new TrafficPage(scale, settings, connected, OnSettingsSaved);
+                    return new TrafficPage(scale, settings, runningSettings, OnSettingsSaved);
                 default:
                     return overview;
             }
@@ -213,15 +218,31 @@ namespace RelativeProxy
         /// <summary>
         /// Показать прогноз по действующим правилам и последнее наблюдение.
         /// </summary>
-        void Verify()
+        void Verify() => VerifyRoute(null);
+
+        /// <summary>
+        /// Для обеих команд использовать один действующий снимок. Сохранённое правило задаёт только пример ввода.
+        /// </summary>
+        /// <param name="sample">Группа редактора либо отсутствие начального условия для Ctrl+K.</param>
+        void VerifyRoute(RouteGroup sample)
         {
             if (routesUnavailable || settings == null)
                 return;
             try
             {
-                var match = RouteInspector.Show(this, runningSettings ?? settings, null, session != null, checks, exits, observed);
-                if (match != null)
-                    OpenGroup(match.Id);
+                using (var dialog = new RouteInspector(runningSettings ?? settings, sample, session != null,
+                    checks, decisions, observed, pendingSettings ? settings : null))
+                {
+                    inspector = dialog;
+                    try
+                    {
+                        if (dialog.ShowDialog(this) != DialogResult.OK)
+                            return;
+                    }
+                    finally { inspector = null; }
+                    if (dialog.Selected != null)
+                        OpenGroup(dialog.Selected.Id);
+                }
             }
             catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
         }
@@ -271,7 +292,7 @@ namespace RelativeProxy
             if (section != DesktopPage.Home || !force && !Visible)
                 return;
             banner.RefreshClock();
-            overview.UpdateState(routesUnavailable ? null : runningSettings ?? settings, checks, exits, capped,
+            overview.UpdateState(routesUnavailable ? null : runningSettings ?? settings, checks, decisions, capped,
                 pendingSettings, trafficUnavailable, session != null, force);
         }
 
@@ -363,8 +384,10 @@ namespace RelativeProxy
             saveLoginOnSuccess = false;
             try
             {
-                UserSettings.Save(runningSettings);
-                settings = runningSettings;
+                // Хранилище присваивает новую ревизию. Сетевой процесс продолжает присылать исходную.
+                var saved = runningSettings.Copy();
+                UserSettings.Save(saved);
+                settings = saved;
                 if (page != overview)
                     Navigate(section, true);
                 else

@@ -130,7 +130,10 @@ namespace RelativeProxy
                 Require(overview.Controls.OfType<BudgetCard>().Single().Bottom <= overview.ClientSize.Height,
                     "The first package must be readable below four routes at this height");
             if (scale == 1f)
+            {
                 CheckInteractions(folder);
+                CheckInspectionCommands(folder);
+            }
             Require(Selected("Видео").Contains("Франкфурт") && Selected("Работа").Contains("Рабочий"),
                 "Each group needs its own exit");
             UpdateSession("ROUTE", "video|fi|Основной сервер недоступен");
@@ -168,6 +171,62 @@ namespace RelativeProxy
             profile.Server = new ServerSpec("https", "paid.example", 443, "changed", "demo");
             Require(findReading(profile) == null, "Changed credentials invalidate measurements on the same host");
             Require(findReading(runningSettings.Active)?.Milliseconds == 71, "The running server remains measured");
+        }
+
+        /// <summary>
+        /// Сопоставить результаты клавиатурной команды и меню группы при отложенной смене прокси.
+        /// </summary>
+        /// <param name="folder">Каталог снимков либо отсутствие записи.</param>
+        void CheckInspectionCommands(string folder)
+        {
+            var next = runningSettings.Copy();
+            var work = next.Groups.Single(group => group.Id == "work");
+            work.Target = "direct";
+            work.Reference = null;
+            next.Revision = ClientSettings.NewId();
+            next.Limits.Single().Day = DateTime.Today.AddDays(-8).Day;
+            OnSettingsSaved(next);
+            var card = overview.Controls.OfType<BudgetCard>().Single();
+            card.PerformClick();
+            var chart = page.Controls.OfType<TrafficChart>().Single();
+            Require(chart.AccessibleName.Contains("2,4 ГБ"), "An edited cycle cannot change selected usage until reconnect");
+            Navigate(DesktopPage.Routes);
+            var rule = page.Controls.OfType<OverviewCard>().First(item => item.AccessibleName.StartsWith("Работа"));
+            var menu = rule.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Single(item => item.Text == "Проверить маршрут");
+            string row = InspectWork(folder, "from-rule", menu.PerformClick);
+            string hotkey = InspectWork(folder, "from-shortcut", () =>
+            {
+                var message = new Message();
+                ProcessCmdKey(ref message, Keys.Control | Keys.K);
+            });
+            Require(row == hotkey && row.Contains("СЕЙЧАС") && row.Contains("около 1 ГБ") &&
+                row.Contains("ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ") && row.Contains("0 ГБ"), "Both commands must separate live and saved usage");
+            Navigate(DesktopPage.Home);
+            settings = runningSettings.Copy();
+            pendingSettings = false;
+            RefreshButtons();
+        }
+
+        /// <summary>
+        /// Прочитать видимые карточки для одного домена в штатном инспекторе.
+        /// </summary>
+        /// <param name="folder">Необязательный каталог снимков.</param>
+        /// <param name="name">Название кадра.</param>
+        /// <param name="open">Действие открытия.</param>
+        /// <returns>Показанные заголовки и пояснения.</returns>
+        string InspectWork(string folder, string name, Action open)
+        {
+            string result = null;
+            DialogScenes.Modal(this, folder, name, open, form =>
+            {
+                var body = ((RouteInspector)form).Body;
+                var host = body.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<TextBox>())
+                    .Single(field => field.AccessibleName.StartsWith("Сайт"));
+                host.Text = "chatgpt.com";
+                result = string.Join(" / ", body.Controls.OfType<InfoCard>().Where(item => item.Visible)
+                    .Select(item => item.AccessibleName + " " + item.AccessibleDescription));
+            });
+            return result;
         }
 
         /// <summary>
@@ -269,7 +328,7 @@ namespace RelativeProxy
             runningSettings = null;
             isBusy = false;
             checks.Clear();
-            exits.Clear();
+            decisions.Clear();
             capped.Clear();
             SetStatus("OFF", "Отключено", "Действует обычная сеть.");
             RefreshButtons();
@@ -344,12 +403,21 @@ namespace RelativeProxy
             Require(final.Alerts.Count == 0, "No repeated warning at 100%");
             archive.Add(final);
             UpdateSession("CAPS", string.Join(",", meter.Blocked(today)));
-            UpdateSession("ROUTE", "work|stopped|Исчерпан лимит подключения");
+            UpdateSession("ROUTE", RouteReport.Encode("work", runningSettings.Revision,
+                new RouteDecision(ExitRoute.Block, "Исчерпан лимит подключения.", limitedProfile: "paid")));
             UpdateSession("PARTIAL", "work");
             RefreshOverview(true);
-            Require(budget.AccessibleName.Contains("Приостановлено") && exits["video"] == "de" &&
-                exits["bank"] == ExitRoute.Direct, "Only the paid group must close");
+            Require(budget.AccessibleName.Contains("Приостановлено") && decisions["video"].Selected == "de" &&
+                decisions["bank"].Selected == ExitRoute.Direct, "Only the paid group must close");
+            Require(banner.AccessibleDescription.Contains("Рабочий") && banner.AccessibleDescription.Contains("Новый период"),
+                "A cap identifies the package and renewal date");
             CaptureFrame(folder, "capped");
+            var unavailable = decisions["work"].WithAccounting(capped);
+            UpdateSession("ROUTE", RouteReport.Encode("work", runningSettings.Revision, unavailable));
+            UpdateSession("PARTIAL", "work");
+            RefreshOverview(true);
+            Require(Selected("Работа").Contains("Архив") && banner.AccessibleDescription.Contains("хранилище"),
+                "Accounting failure must not look like exhaustion");
         }
     }
 }

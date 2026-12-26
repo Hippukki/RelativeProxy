@@ -210,7 +210,7 @@ namespace RelativeProxy
         /// <returns>Подписи, включая источник конкретного профиля.</returns>
         string[] Targets()
         {
-            var choices = new List<string> { "Напрямую", "Активный профиль", "VPN · новая группа серверов" };
+            var choices = new List<string> { "Напрямую", "Активный профиль", "Новая группа серверов" };
             choices.AddRange(settings.Pools.Select(pool => "Группа серверов · " + pool.Name));
             choices.AddRange(eligible.Select(server => RouteText.Profile(settings, server)));
             return choices.ToArray();

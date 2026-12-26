@@ -14,6 +14,26 @@ namespace RelativeProxy
     internal static class RouteText
     {
         /// <summary>
+        /// Пояснить остановку именно по действующему тарифу. Ошибка учёта не означает исчерпания пакета.
+        /// </summary>
+        /// <param name="data">Снимок активной конфигурации.</param>
+        /// <param name="decision">Подтверждённое решение.</param>
+        /// <returns>Причина и дата возобновления, если она известна.</returns>
+        public static string StopReason(ClientSettings data, RouteDecision decision)
+        {
+            if (decision.LimitedProfile == null)
+                return decision.Reason;
+            var record = data.Connections.Find(item => item.Id == decision.LimitedProfile);
+            var limit = data.Limits.Find(item => item.Profile == decision.LimitedProfile);
+            if (record == null || limit == null)
+                return decision.Reason;
+            if (decision.AccountingUnavailable)
+                return record.Name + " · " + decision.Reason;
+            var date = TrafficDates.NextPeriod(DateTime.Today, limit.Day);
+            return record.Name + " · лимит исчерпан. Новый период с " + date.ToString("dd.MM.yyyy") + ".";
+        }
+
+        /// <summary>
         /// Выбрать пиктограмму по составу и назначению, не анализируя пользовательское имя.
         /// </summary>
         /// <param name="group">Группа сервисов.</param>

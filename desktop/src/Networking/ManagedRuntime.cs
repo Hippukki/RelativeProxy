@@ -56,6 +56,11 @@ namespace RelativeProxy
         readonly Dictionary<string, string> confirmed = new Dictionary<string, string>();
 
         /// <summary>
+        /// Уже показанные причины остановки. Причина может измениться без переключения селектора.
+        /// </summary>
+        readonly Dictionary<string, RouteDecision> stops = new Dictionary<string, RouteDecision>();
+
+        /// <summary>
         /// Последние успешные назначения для режима немедленной остановки.
         /// </summary>
         readonly Dictionary<string, string> lastWorking = new Dictionary<string, string>();
@@ -175,7 +180,8 @@ namespace RelativeProxy
                     if (cancel.IsCancellationRequested && !observer.IsCompleted)
                         await StopRoutes().ConfigureAwait(false);
                     events.Cancel();
-                    try { await observer.ConfigureAwait(false); }
+                    try
+                    { await observer.ConfigureAwait(false); }
                     catch (Exception) when (events.IsCancellationRequested) { }
                     FlushTraffic();
                     threshold.Dispose();
@@ -225,6 +231,7 @@ namespace RelativeProxy
         {
             bool? lastReady = null;
             var blocked = new HashSet<string>();
+            var unavailable = new HashSet<string>();
             long? lastFlush = null;
             while (!cancel.IsCancellationRequested)
             {
@@ -237,13 +244,14 @@ namespace RelativeProxy
                 }
 
                 long now = clock();
-                var capped = meter.Blocked(TrafficDates.Local(now), signals?.StorageFailed == true);
+                var failures = new HashSet<string>();
+                var capped = meter.Blocked(TrafficDates.Local(now), signals?.StorageFailed == true, failures);
                 bool Permitted(string id) => id == ExitRoute.Direct || !plan.Expired(id, now) && !capped.Contains(id);
 
                 // Закрыть общий выход до отправки событий, ожидания проб и выбора отдельных маршрутов.
                 bool revoked = await CloseDenied(Permitted, cancel).ConfigureAwait(false);
                 bool ready = signals?.RoutesReady ?? true;
-                bool limitsChanged = !capped.SetEquals(blocked);
+                bool limitsChanged = !capped.SetEquals(blocked) || !failures.SetEquals(unavailable);
                 bool changed = revoked || ready != lastReady || limitsChanged;
                 lastReady = ready;
                 if (changed || lastFlush != now)
@@ -254,6 +262,7 @@ namespace RelativeProxy
                 if (limitsChanged)
                 {
                     blocked = capped;
+                    unavailable = failures;
                     report("CAPS", string.Join(",", blocked));
                 }
                 FlushObservations();
@@ -261,7 +270,7 @@ namespace RelativeProxy
                 if (await CollectReadings(now).ConfigureAwait(false))
                     changed = true;
                 if (changed)
-                    await UpdateRoutes(now, blocked, ready, cancel).ConfigureAwait(false);
+                    await UpdateRoutes(now, blocked, unavailable, ready, cancel).ConfigureAwait(false);
                 var packet = regions?.Update(changed, now, confirmed, readings);
                 if (packet != null)
                     report("BROWSER", packet);
@@ -356,10 +365,12 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="now">Время проверки в секундах Unix.</param>
         /// <param name="blocked">Профили, остановленные ограничениями расхода.</param>
+        /// <param name="unavailable">Профили, заблокированные из-за недоступного архива.</param>
         /// <param name="ready">Windows направляет трафик в туннель.</param>
         /// <param name="cancel">Сигнал завершения сеанса.</param>
         /// <returns>Задача применения изменившихся маршрутов.</returns>
-        async Task UpdateRoutes(long now, ISet<string> blocked, bool ready, CancellationToken cancel)
+        async Task UpdateRoutes(long now, ISet<string> blocked, ISet<string> unavailable,
+            bool ready, CancellationToken cancel)
         {
             var latency = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Milliseconds);
             var countries = readings.ToDictionary(pair => pair.Key, pair => pair.Value.Exit?.Country);
@@ -368,9 +379,9 @@ namespace RelativeProxy
             foreach (var route in plan.Routes)
             {
                 lastWorking.TryGetValue(route.Id, out var previous);
-                var choice = plan.Choose(route, latency, previous, blocked, now, countries);
+                var choice = plan.Choose(route, latency, previous, blocked, now, countries).WithAccounting(unavailable);
                 await ApplyRoute(route, choice.Selected, cancel).ConfigureAwait(false);
-                PublishRoute(route.Id, choice, previous);
+                PublishRoute(route.Id, choice);
 
                 if (choice.Pending)
                     checking = true;
@@ -458,21 +469,31 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="group">Ключ селектора группы.</param>
         /// <param name="choice">Решение, применённое ядром.</param>
-        /// <param name="previous">Последний работавший выход.</param>
-        void PublishRoute(string group, RouteDecision choice, string previous)
+        void PublishRoute(string group, RouteDecision choice)
         {
             if (choice.Pending)
             {
+                stops.Remove(group);
                 if (confirmed.Remove(group))
                     report("PROBING", group);
                 return;
             }
-            if (confirmed.TryGetValue(group, out var shown) && shown == choice.Selected)
-                return;
+            if (choice.Selected == ExitRoute.Block)
+            {
+                if (stops.TryGetValue(group, out var previous) && previous.Reason == choice.Reason &&
+                    previous.LimitedProfile == choice.LimitedProfile && previous.AccountingUnavailable == choice.AccountingUnavailable)
+                    return;
+                stops[group] = choice;
+                lastMessage = null;
+            }
+            else
+            {
+                stops.Remove(group);
+                if (confirmed.TryGetValue(group, out var shown) && shown == choice.Selected)
+                    return;
+            }
             confirmed[group] = choice.Selected;
-            bool switched = previous != null && choice.Selected != ExitRoute.Block && previous != choice.Selected;
-            var reason = switched ? "Выход изменился. Открытая передача может прерваться. " + choice.Reason : choice.Reason;
-            report("ROUTE", group + "|" + choice.Selected + "|" + reason);
+            report("ROUTE", RouteReport.Encode(group, plan.Settings.Revision, choice));
         }
 
         /// <summary>

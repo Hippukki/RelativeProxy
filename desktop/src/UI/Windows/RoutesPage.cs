@@ -36,45 +36,42 @@ namespace RelativeProxy
         readonly Action<ClientSettings> saved;
 
         /// <summary>
-        /// Измерения текущего сеанса.
+        /// Сеанс, которому принадлежат подтверждённые решения. До подключения отсутствует.
         /// </summary>
-        readonly IReadOnlyDictionary<string, ExitReading> checks;
+        readonly ClientSettings active;
 
         /// <summary>
-        /// Текущий выбор ядра по группам.
+        /// Текущие решения контроллера по группам.
         /// </summary>
-        readonly IReadOnlyDictionary<string, string> exits;
+        readonly IReadOnlyDictionary<string, RouteDecision> decisions;
 
         /// <summary>
-        /// Список реальных ответов, доступный только до отключения.
+        /// Общая команда проверки из меню группы и главного окна.
         /// </summary>
-        readonly IReadOnlyList<RouteObservation> observed;
+        readonly Action<RouteGroup> verify;
 
         /// <summary>
-        /// Признак работающего туннеля.
+        /// Туннель уже использует свой снимок настроек.
         /// </summary>
-        readonly bool running;
+        bool running => active != null;
 
         /// <summary>
         /// Создать раздел управления маршрутами.
         /// </summary>
         /// <param name="scale">Масштаб интерфейса.</param>
         /// <param name="settings">Согласованный снимок настроек.</param>
-        /// <param name="running">Признак работы сетевой сессии.</param>
-        /// <param name="checks">Последние результаты проверок выходов.</param>
-        /// <param name="exits">Назначения, уже подтверждённые ядром.</param>
-        /// <param name="observed">События с ответами за текущий сеанс.</param>
+        /// <param name="active">Действующие настройки при работающем сеансе.</param>
+        /// <param name="decisions">Назначения, уже подтверждённые ядром.</param>
+        /// <param name="verify">Открыть проверку с примером из группы.</param>
         /// <param name="saved">Действие после сохранения новой версии.</param>
-        public RoutesPage(float scale, ClientSettings settings, bool running,
-            IReadOnlyDictionary<string, ExitReading> checks, IReadOnlyDictionary<string, string> exits,
-            IReadOnlyList<RouteObservation> observed, Action<ClientSettings> saved) : base(scale)
+        public RoutesPage(float scale, ClientSettings settings, ClientSettings active,
+            IReadOnlyDictionary<string, RouteDecision> decisions, Action<RouteGroup> verify, Action<ClientSettings> saved) : base(scale)
         {
             AddItem = () => Edit(null);
             data = settings;
-            this.checks = checks;
-            this.exits = exits;
-            this.observed = observed;
-            this.running = running;
+            this.active = active;
+            this.decisions = decisions;
+            this.verify = verify;
             this.saved = saved;
             Render();
         }
@@ -195,7 +192,7 @@ namespace RelativeProxy
         public void UpdateOutput(string id)
         {
             if (running && cards.TryGetValue(id, out var card))
-                card.SetCurrent(exits.TryGetValue(id, out string output) ? Current(output) : "Проверка…");
+                card.SetCurrent(decisions.TryGetValue(id, out var choice) ? Current(choice.Selected) : "Проверка…");
         }
 
         /// <summary>
@@ -209,7 +206,7 @@ namespace RelativeProxy
                 return "Напрямую";
             if (output == ExitRoute.Block)
                 return "Остановлено";
-            return data.Connections.Find(server => server.Id == output)?.Name ?? "Сервер изменился";
+            return active.Connections.Find(server => server.Id == output)?.Name ?? "Сервер изменился";
         }
 
         /// <summary>
@@ -222,7 +219,7 @@ namespace RelativeProxy
         {
             var menu = new ActionMenu(owner, ScaleFactor);
             menu.Command("Изменить", () => Edit(group));
-            menu.Command("Проверить маршрут", () => Verify(group));
+            menu.Command("Проверить маршрут", () => verify(group));
             menu.Items.Add(new ToolStripSeparator());
             menu.Command("Удалить", () =>
             {
@@ -271,17 +268,6 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="group">Пользовательская группа или общий маршрут.</param>
         void Edit(RouteGroup group) => GroupWindow.Show(FindForm(), data, group, Apply);
-
-        /// <summary>
-        /// Показать безопасный прогноз, не отправляя запрос на введённый адрес.
-        /// </summary>
-        /// <param name="group">Пользовательская группа или общий маршрут.</param>
-        public void Verify(RouteGroup group = null)
-        {
-            var match = RouteInspector.Show(FindForm(), data, group, running, checks, exits, observed);
-            if (match != null)
-                Edit(match);
-        }
 
         /// <summary>
         /// Проверить итоговую конфигурацию ядром до сохранения. Ошибка не меняет действующие правила.

@@ -26,9 +26,19 @@ namespace RelativeProxy
         readonly Action<ClientSettings> saved;
 
         /// <summary>
-        /// Признак действующей сессии с прежними ограничениями.
+        /// Снимок запущенной сессии с действующими ограничениями.
         /// </summary>
-        readonly bool running;
+        readonly ClientSettings active;
+
+        /// <summary>
+        /// До переподключения данные расчёта принадлежат сеансу. Редактор открывает сохранённый тариф.
+        /// </summary>
+        ClientSettings Applied => active ?? data;
+
+        /// <summary>
+        /// Границы выбранной карточки при переходе из сводки.
+        /// </summary>
+        TrafficPeriod opened;
 
         /// <summary>
         /// Выбранный период в списке календарных интервалов.
@@ -60,12 +70,12 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="scale">Масштаб интерфейса.</param>
         /// <param name="settings">Проверенный снимок настроек.</param>
-        /// <param name="running">Признак активной сессии.</param>
+        /// <param name="active">Действующие настройки сеанса либо отсутствие до подключения.</param>
         /// <param name="saved">Обновление состояния после записи.</param>
-        public TrafficPage(float scale, ClientSettings settings, bool running, Action<ClientSettings> saved) : base(scale)
+        public TrafficPage(float scale, ClientSettings settings, ClientSettings active, Action<ClientSettings> saved) : base(scale)
         {
             data = settings;
-            this.running = running;
+            this.active = active;
             this.saved = saved;
             Render();
         }
@@ -73,12 +83,13 @@ namespace RelativeProxy
         /// <summary>
         /// Открыть период конкретного пакета без изменения лимита или активного сервера.
         /// </summary>
-        /// <param name="id">Ключ подключения.</param>
-        public void ShowPeriod(string id)
+        /// <param name="period">Профиль и границы текущего пакета на сводке.</param>
+        public void ShowPeriod(TrafficPeriod period)
         {
+            opened = period;
             range = 2;
             direction = "proxy";
-            billing = profile = id;
+            billing = profile = period.Profile;
             Render();
         }
 
@@ -110,10 +121,12 @@ namespace RelativeProxy
             {
                 ClearPage();
                 var today = DateTime.Today;
-                var names = data.Connections.ToDictionary(server => server.Id, server => server.Name);
-                var budgets = data.Limits.Where(limit => names.ContainsKey(limit.Profile)).ToArray();
+                if (opened != null && opened.End != today)
+                    opened = null;
+                var names = Applied.Connections.ToDictionary(server => server.Id, server => server.Name);
+                var budgets = Applied.Limits.Where(limit => names.ContainsKey(limit.Profile)).ToArray();
                 var start = SelectPeriod(today, budgets, names);
-                var days = TrafficStorage.Archive.Read(start, today);
+                var days = TrafficStorage.Archive.Read(start, opened?.End ?? today);
                 var rows = days.SelectMany(day => day.Rows).ToArray();
 
                 Row(DirectionTab(rows, "proxy", "Прокси", Theme.Amber),
@@ -157,9 +170,11 @@ namespace RelativeProxy
             int position = Math.Max(0, Array.FindIndex(budgets, limit => limit.Profile == billing));
             var selected = budgets.Length == 0 ? null : budgets[position];
             billing = selected?.Profile;
-            string period = selected == null ? "Месяц" : "Период с " + TrafficDates.Period(today, selected.Day).ToString("dd.MM");
+            var start = opened?.Start ?? TrafficDates.Period(today, selected?.Day ?? 1);
+            string period = selected == null ? "Месяц" : "Период с " + start.ToString("dd.MM");
             Segments(new[] { "Сегодня", "7 дней", period }, range, index =>
             {
+                opened = null;
                 range = index;
                 Render();
             });
@@ -173,12 +188,13 @@ namespace RelativeProxy
                 var picker = Choice("Расчётный период профиля", profileNames, position);
                 picker.SelectionChangeCommitted += (sender, args) =>
                 {
+                    opened = null;
                     billing = budgets[picker.SelectedIndex].Profile;
                     profile = null;
                     BeginInvoke(new Action(Render));
                 };
             }
-            return TrafficDates.Period(today, selected?.Day ?? 1);
+            return start;
         }
 
         /// <summary>
@@ -219,7 +235,7 @@ namespace RelativeProxy
             var ids = rows.Select(row => row.Profile).Distinct().Take(2).ToArray();
             if (ids.Length != 1)
                 return null;
-            var server = data.Connections.Find(item => item.Id == ids[0]);
+            var server = Applied.Connections.Find(item => item.Id == ids[0]);
             return server == null ? null : server.Name + " · " + server.Server.Description;
         }
 
@@ -261,13 +277,15 @@ namespace RelativeProxy
                 return;
             }
             var labels = new[] { "По группам", "По сервисам", "По приложениям" };
-            var selectors = new Func<TrafficRow, string>[] { row => row.Label, row => row.Service, row => row.App };
             Segments(labels, breakdown, index =>
             {
                 breakdown = index;
                 Render();
             });
-            Details(selected, selectors[breakdown]);
+            if (breakdown == 0)
+                ShowBreakdown(TrafficGroups.Split(selected, Applied.AllGroups));
+            else
+                Details(selected, row => breakdown == 1 ? row.Service : row.App);
         }
 
         /// <summary>
@@ -279,17 +297,31 @@ namespace RelativeProxy
         {
             var seeds = TrafficStorage.Archive.Seed(budgets, today).ToDictionary(seed => seed.Profile);
             var limits = budgets.ToDictionary(limit => limit.Profile);
-            var proxies = data.Connections.Where(server => server.Server.IsProxy).ToArray();
+            var proxies = data.Connections.Where(server => server.Server.IsProxy)
+                .OrderByDescending(server => server.Id == profile).ToArray();
             foreach (var proxy in proxies)
             {
                 limits.TryGetValue(proxy.Id, out var limit);
                 string title = limit == null ? "Задать лимит" : "Лимит · " + TrafficDates.Format(limit.Bytes);
                 string description = limit == null ? "Предупреждение и остановка" : Summary(limit, seeds[proxy.Id]);
-                Entry(proxy.Name + "  ·  " + title, description, Glyph.Chart, Theme.Amber, () => EditLimit(proxy, limit));
+                var editable = data.Limits.Find(item => item.Profile == proxy.Id);
+                if (active != null && LimitChanged(limit, editable))
+                    description += " · Изменения после переподключения";
+                Entry(proxy.Name + "  ·  " + title, description, Glyph.Chart, Theme.Amber, () => EditLimit(proxy, editable));
             }
             if (proxies.Length == 0)
                 Note("Добавьте HTTP/HTTPS-профиль, чтобы настроить предупреждение или остановку.");
         }
+
+        /// <summary>
+        /// Отличить отложенную правку тарифа от несвязанного изменения настроек.
+        /// </summary>
+        /// <param name="current">Применённый лимит.</param>
+        /// <param name="saved">Сохранённый лимит.</param>
+        /// <returns>Лимит добавлен, изменён или снят.</returns>
+        static bool LimitChanged(TrafficLimit current, TrafficLimit saved) =>
+            current?.Bytes != saved?.Bytes || current?.Day != saved?.Day ||
+            current?.Warn != saved?.Warn || current?.Stop != saved?.Stop;
 
         /// <summary>
         /// Независимо сгруппировать одни и те же строки, не прибавляя суммы к общему объёму.
@@ -304,10 +336,23 @@ namespace RelativeProxy
                 Note("Нет данных для разбивки.", Theme.Hint);
                 return;
             }
-            var totals = selected.GroupBy(row => key(row) ?? "Без разбивки").OrderByDescending(group => group.Sum(row => row.Total));
-            foreach (var group in totals)
-                Note(group.Key + "   ·   " + TrafficDates.Format(group.Sum(row => row.Total)) +
-                    "    ↓ " + TrafficDates.Format(group.Sum(row => row.Down)) + "    ↑ " + TrafficDates.Format(group.Sum(row => row.Up)));
+            var totals = selected.GroupBy(row => key(row) ?? "Без разбивки");
+            ShowBreakdown(totals.Select(group => (group.Key, group.AsEnumerable())));
+        }
+
+        /// <summary>
+        /// Вывести уже разделённые группы без повторной группировки по подписи.
+        /// </summary>
+        /// <param name="totals">Подписи и относящиеся к ним строки.</param>
+        void ShowBreakdown(IEnumerable<(string Label, IEnumerable<TrafficRow> Rows)> totals)
+        {
+            foreach (var group in totals.OrderByDescending(item => item.Rows.Sum(row => row.Total)))
+            {
+                string amount = TrafficDates.Format(group.Rows.Sum(row => row.Total));
+                string down = TrafficDates.Format(group.Rows.Sum(row => row.Down));
+                string up = TrafficDates.Format(group.Rows.Sum(row => row.Up));
+                Note(group.Label + "   ·   " + amount + "    ↓ " + down + "    ↑ " + up);
+            }
         }
 
         /// <summary>
@@ -365,12 +410,14 @@ namespace RelativeProxy
                     "При исчерпании остановятся все передачи этого профиля." : "Только предупреждение. Прокси продолжит работу.");
                 next.Limits.Add(limit);
             }
-            if (running)
+            if (active != null)
                 effect += "\nИзменение лимита вступит в силу после переподключения.";
             if (!Prompt.Ask(form, "Применить лимит?", effect, "Сохранить"))
                 return false;
 
             UserSettings.Save(next);
+            if (active == null)
+                opened = null;
             data = next;
             saved(next);
             return true;

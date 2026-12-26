@@ -25,7 +25,7 @@ namespace RelativeProxy
         /// <summary>
         /// Подтверждённое сетевым процессом назначение каждой группы.
         /// </summary>
-        readonly Dictionary<string, string> exits = new Dictionary<string, string>();
+        readonly Dictionary<string, RouteDecision> decisions = new Dictionary<string, RouteDecision>();
 
         /// <summary>
         /// Краткоживущие записи фактических ответов. Очищаются при смене сеанса.
@@ -113,7 +113,8 @@ namespace RelativeProxy
                     AddObservations(message);
                     break;
                 case "PROBING":
-                    exits.Remove(message);
+                    decisions.Remove(message);
+                    inspector?.RefreshDecision(message);
                     (page as RoutesPage)?.UpdateOutput(message);
                     if (message == ExitRoute.Default && connection.Code == "ONLINE")
                         SetStatus("ONLINE", "Подключено", "Проверка общего маршрута…");
@@ -178,14 +179,15 @@ namespace RelativeProxy
         /// <param name="message">Ключ группы, новый выход и причина решения.</param>
         void UpdateRoute(string message)
         {
-            var fields = message.Split('|');
-            if (fields.Length != 3)
+            if (runningSettings == null ||
+                !RouteReport.TryRead(message, runningSettings.Revision, out var groupId, out var decision))
                 return;
-            var groupId = fields[0];
-            var chosen = fields[1];
+            var chosen = decision.Selected;
             bool stopped = chosen == ExitRoute.Block;
-            exits.TryGetValue(groupId, out var previous);
-            exits[groupId] = chosen;
+            decisions.TryGetValue(groupId, out var previousDecision);
+            var previous = previousDecision?.Selected;
+            decisions[groupId] = decision;
+            inspector?.RefreshDecision(groupId);
             (page as RoutesPage)?.UpdateOutput(groupId);
             if (groupId == ExitRoute.Default && connection.Code == "ONLINE")
                 SetStatus("ONLINE", "Подключено", SessionSummary("Общий маршрут проверяется"));
@@ -195,8 +197,10 @@ namespace RelativeProxy
             var group = runningSettings.AllGroups.FirstOrDefault(item => item.Id == groupId);
             if (group == null || previous == null && !stopped)
                 return;
-            var transition = ExitName(previous) + " → " + ExitName(chosen);
-            journal.RouteChanged(group.Name + " · " + transition + ". " + fields[2], stopped);
+            string transition = previous == chosen ? ExitName(chosen) : ExitName(previous) + " → " + ExitName(chosen);
+            string interruption = !stopped && previous != null && previous != ExitRoute.Block
+                ? " Выход изменился. Открытая передача может прерваться." : "";
+            journal.RouteChanged(group.Name + " · " + transition + ". " + decision.Reason + interruption, stopped);
         }
 
         /// <summary>
@@ -216,6 +220,26 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Назвать остановленное направление и дать следующее действие по подтверждённой причине.
+        /// </summary>
+        /// <param name="failed">Группы с отказом в данном цикле.</param>
+        /// <returns>Краткая подсказка для карточки сеанса.</returns>
+        string FailureSummary(ISet<string> failed)
+        {
+            var groups = runningSettings.AllGroups.Where(group => failed.Contains(group.Id)).ToArray();
+            if (groups.Length == 1 && decisions.TryGetValue(groups[0].Id, out var decision) &&
+                decision.Selected == ExitRoute.Block)
+            {
+                if (decision.AccountingUnavailable)
+                    return groups[0].Name + " · проверьте хранилище и переподключитесь.";
+                if (decision.LimitedProfile != null)
+                    return RouteText.StopReason(runningSettings, decision);
+                return groups[0].Name + " · " + decision.Reason;
+            }
+            return string.Join(", ", groups.Select(group => group.Name)) + " · Откройте группу для проверки.";
+        }
+
+        /// <summary>
         /// Сопоставить этапы подключения, сбои и восстановление с заголовком окна и журналом.
         /// </summary>
         /// <param name="kind">Код сообщения.</param>
@@ -226,9 +250,7 @@ namespace RelativeProxy
             {
                 case "PARTIAL":
                     var failed = new HashSet<string>(message.Split(','));
-                    var names = runningSettings.AllGroups.Where(group => failed.Contains(group.Id)).Select(group => group.Name);
-                    SetStatus(kind, "Часть маршрутов недоступна", string.Join(", ", names) +
-                        " · Откройте «Маршруты», чтобы проверить выход.");
+                    SetStatus(kind, "Часть маршрутов недоступна", FailureSummary(failed));
                     break;
                 case "STAGE":
                     journal.Add(EventId.WorkerConnected);
@@ -304,10 +326,10 @@ namespace RelativeProxy
         /// <returns>Подпись текущего сеанса.</returns>
         string SessionSummary(string fallback)
         {
-            if (runningSettings == null || !exits.TryGetValue(ExitRoute.Default, out string output))
+            if (runningSettings == null || !decisions.TryGetValue(ExitRoute.Default, out var decision))
                 return fallback;
             string label = runningSettings.Single ? "Подключение" : "Остальной трафик";
-            return label + " · " + ExitName(output);
+            return label + " · " + ExitName(decision.Selected);
         }
 
         /// <summary>
@@ -319,9 +341,10 @@ namespace RelativeProxy
             observed.Clear();
             foreach (var group in runningSettings.AllGroups)
             {
-                exits[group.Id] = ExitRoute.Block;
+                decisions[group.Id] = new RouteDecision(ExitRoute.Block, "Сетевой модуль остановлен. Переподключитесь.");
                 (page as RoutesPage)?.UpdateOutput(group.Id);
             }
+            inspector?.RefreshDecision();
             RefreshOverview(true);
         }
 
@@ -502,7 +525,7 @@ namespace RelativeProxy
         void ClearSessionReadings()
         {
             checks.Clear();
-            exits.Clear();
+            decisions.Clear();
             observed.Clear();
             capped.Clear();
         }
@@ -513,6 +536,7 @@ namespace RelativeProxy
         void EndConnection()
         {
             session = null;
+            inspector?.Close();
             region.SetTunnel(false);
             runningSettings = null;
             saveLoginOnSuccess = false;

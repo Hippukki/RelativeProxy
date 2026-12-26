@@ -23,7 +23,7 @@ namespace RelativeProxy
         /// <summary>
         /// Переход к деталям расхода.
         /// </summary>
-        readonly Action<string> traffic;
+        readonly Action<TrafficPeriod> traffic;
 
         /// <summary>
         /// Переход к добавлению подключения.
@@ -73,7 +73,12 @@ namespace RelativeProxy
         /// <summary>
         /// Подтверждённое назначение каждой группы.
         /// </summary>
-        IReadOnlyDictionary<string, string> exits;
+        IReadOnlyDictionary<string, RouteDecision> decisions;
+
+        /// <summary>
+        /// Дата последнего расчёта показанных пакетов.
+        /// </summary>
+        DateTime summaryDate;
 
         /// <summary>
         /// Признак активной сессии.
@@ -103,7 +108,7 @@ namespace RelativeProxy
         /// <param name="traffic">Открыть расход и лимиты.</param>
         /// <param name="profiles">Открыть подключения.</param>
         /// <param name="configure">Открыть все правила.</param>
-        public OverviewPage(float scale, Action<string> edit, Action<string> traffic, Action profiles, Action configure) : base(scale)
+        public OverviewPage(float scale, Action<string> edit, Action<TrafficPeriod> traffic, Action profiles, Action configure) : base(scale)
         {
             this.edit = edit;
             this.traffic = traffic;
@@ -123,7 +128,7 @@ namespace RelativeProxy
         /// <param name="connected">Признак запущенного сетевого процесса.</param>
         /// <param name="force">Обновить сразу, без ожидания таймера.</param>
         public void UpdateState(ClientSettings snapshot, IReadOnlyDictionary<string, ExitReading> readings,
-            IReadOnlyDictionary<string, string> selected, ISet<string> capped, bool deferred, bool unavailable,
+            IReadOnlyDictionary<string, RouteDecision> selected, ISet<string> capped, bool deferred, bool unavailable,
             bool connected, bool force)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -132,7 +137,7 @@ namespace RelativeProxy
                 return;
             nextRefresh = now + (connected ? 1 : 15);
             checks = readings;
-            exits = selected;
+            decisions = selected;
             data = snapshot;
             pending = deferred;
             running = connected;
@@ -143,7 +148,7 @@ namespace RelativeProxy
                 return;
             UpdateBudgets(capped);
             foreach (var route in plan.Routes)
-                UpdateGroup(route, capped);
+                UpdateGroup(route);
         }
 
         /// <summary>
@@ -153,6 +158,7 @@ namespace RelativeProxy
         void UpdateBudgets(ISet<string> capped)
         {
             var today = DateTime.Today;
+            summaryDate = today;
             usage = new TrafficOverview(today);
             var limits = data.Limits.Where(limit => budgets.ContainsKey(limit.Profile)).ToArray();
             var seeds = TrafficStorage.Archive.Seed(limits, today, usage);
@@ -251,7 +257,10 @@ namespace RelativeProxy
             {
                 var profile = plan.FindProfile(limit.Profile);
                 if (profile != null)
-                    budgets.Add(limit.Profile, Append(new BudgetCard(ScaleFactor, profile.Name, () => traffic(profile.Id)), 108, 12));
+                {
+                    var card = new BudgetCard(ScaleFactor, profile.Name, () => traffic(new TrafficPeriod(limit, summaryDate)));
+                    budgets.Add(limit.Profile, Append(card, 108, 12));
+                }
             }
         }
 
@@ -263,8 +272,13 @@ namespace RelativeProxy
             if (routes.Count == 0)
                 return;
             int rowHeight = Height < Px(325) ? 55 : Height < Px(415) ? 58 : Height < Px(480) ? 65 : 73;
-            foreach (var row in routes.Values)
-                row.FitRow(rowHeight);
+            int stride = Width < Px(465) ? 124 : Width < Px(660) ? 91 : rowHeight;
+            bool compactDefault = budgets.Count > 0 && Px(routes.Count * stride + 160) > Height;
+            foreach (var row in routes)
+            {
+                bool shorten = compactDefault && row.Key == ExitRoute.Default;
+                row.Value.FitRow(shorten ? 55 : rowHeight, shorten);
+            }
             foreach (var budget in budgets.Values)
                 budget.FitPanel(Height < Px(480));
         }
@@ -273,13 +287,12 @@ namespace RelativeProxy
         /// Показать фактическое назначение и расход группы, сохранив строку при сбое.
         /// </summary>
         /// <param name="route">Подготовленный маршрут.</param>
-        /// <param name="capped">Профили, закрытые по лимиту.</param>
-        void UpdateGroup(ExitRoute route, ISet<string> capped)
+        void UpdateGroup(ExitRoute route)
         {
             var group = plan.Groups[route.Id];
             var items = group.Id == ExitRoute.Default ? "Без отдельных правил" : RouteText.Items(catalog, group);
             var total = unreadable ? null : usage.Total(group.Id);
-            var target = DescribeOutput(group, route, capped);
+            var target = DescribeOutput(group);
             routes[group.Id].Set(group.Name, items, target, total.HasValue ? TrafficDates.Format(total) : "—");
         }
 
@@ -287,19 +300,20 @@ namespace RelativeProxy
         /// Отделить приостановку и отказ от обычной проверки сервера.
         /// </summary>
         /// <param name="group">Действующая группа.</param>
-        /// <param name="route">Возможные выходы.</param>
-        /// <param name="capped">Профили, закрытые по лимиту.</param>
         /// <returns>Данные одной строки на момент обновления.</returns>
-        RouteLabel DescribeOutput(RouteGroup group, ExitRoute route, ISet<string> capped)
+        RouteLabel DescribeOutput(RouteGroup group)
         {
-            exits.TryGetValue(group.Id, out var output);
-            if (group.Paused || running && output == ExitRoute.Block)
+            decisions.TryGetValue(group.Id, out var decision);
+            string output = decision?.Selected;
+            if (group.Paused)
+                return RouteLabel.Problem("Остановлено", "Выберите замену");
+            if (running && output == ExitRoute.Block)
             {
-                bool limited = route.Servers.Any(capped.Contains);
-                string reason = group.Paused ? "Выберите замену" : "Проверьте серверы";
-                if (limited)
-                    reason = unreadable ? "Архив недоступен" : "Лимит исчерпан";
-                return RouteLabel.Problem("Остановлено", reason, limited);
+                if (decision.AccountingUnavailable)
+                    return RouteLabel.Problem("Остановлено", "Архив недоступен", true);
+                if (decision.LimitedProfile != null)
+                    return RouteLabel.Problem("Остановлено", "Лимит исчерпан", true);
+                return RouteLabel.Problem("Остановлено", decision.Reason);
             }
 
             var profile = running ? plan.FindProfile(output) : PlannedProfile(group);
@@ -387,22 +401,7 @@ namespace RelativeProxy
                     var content = group.Items.Count > 0 ? RouteText.Items(catalog, group) : "Без отдельных правил";
                     body.Info(RouteText.Target(data, group), content, Theme.Sky, Glyph.Routes);
                     body.Note("Сегодня · " + TrafficDates.Format(unreadable ? null : usage.Total(group.Id)), Theme.Soft);
-                    if (running && exits.TryGetValue(group.Id, out var exit))
-                    {
-                        body.Note(plan.Describe(exit), exit == ExitRoute.Block ? Theme.Amber : Theme.Mint, 16, true);
-                        if (checks.TryGetValue(exit, out var reading))
-                        {
-                            var strip = body.Append(new ConnectionStrip(body.ScaleFactor), 88);
-                            strip.Reset(true);
-                            strip.SetExit(reading.Exit);
-                            if (reading.Available)
-                                strip.SetLatency(reading.Milliseconds.ToString(CultureInfo.InvariantCulture));
-                            body.Note((reading.Available ? "Проверено " : "Выход не ответил ") +
-                                DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("G"));
-                        }
-                        else if (exit == ExitRoute.Block)
-                            RecoveryActions(dialog, group);
-                    }
+                    var affected = AddLiveDetails(dialog, group);
                     body.Info("", RouteText.Failure(data, group), Theme.Sky);
                     if (pending)
                         body.Note("Карточка относится к текущему сеансу. Редактор откроет сохранённые настройки.", Theme.Amber);
@@ -411,25 +410,75 @@ namespace RelativeProxy
                         edit(group.Id);
                     else if (result == DialogResult.Retry)
                         profiles();
-                    else if (result == DialogResult.Yes)
-                        traffic(null);
+                    else if (result == DialogResult.Yes && affected != null)
+                        traffic(new TrafficPeriod(affected, summaryDate));
                 }
             }
             catch (Exception ex) { Prompt.Tell(FindForm(), "Маршрут", Session.SafeMessage(ex), Notice.Caution); }
         }
 
         /// <summary>
-        /// Предложить проверку соединений и расхода без автоматического изменения правил.
+        /// Сопоставить причину с измерением одной и той же группы в открытой карточке.
+        /// </summary>
+        /// <param name="dialog">Диалог текущей группы.</param>
+        /// <param name="group">Действующее правило.</param>
+        /// <returns>Конкретный закрытый пакет или отсутствие привязки к лимиту.</returns>
+        TrafficLimit AddLiveDetails(EditorWindow dialog, RouteGroup group)
+        {
+            if (!running)
+                return null;
+            var body = dialog.Body;
+            if (!decisions.TryGetValue(group.Id, out var decision))
+            {
+                body.Note("Ждём подтверждения выхода.", Theme.Soft);
+                return null;
+            }
+
+            string exit = decision.Selected;
+            bool stopped = exit == ExitRoute.Block;
+            body.Note(plan.Describe(exit), stopped ? Theme.Amber : Theme.Mint, 16, true);
+            if (stopped)
+            {
+                var affected = data.Limits.Find(limit => limit.Profile == decision.LimitedProfile);
+                RecoveryActions(dialog, decision, affected);
+                return affected;
+            }
+            if (checks.TryGetValue(exit, out var reading))
+                AddReading(body, reading);
+            return null;
+        }
+
+        /// <summary>
+        /// Вывести адрес, задержку и время пробы одного выхода.
+        /// </summary>
+        /// <param name="body">Контейнер карточки.</param>
+        /// <param name="reading">Данные измерения.</param>
+        static void AddReading(PageColumn body, ExitReading reading)
+        {
+            var strip = body.Append(new ConnectionStrip(body.ScaleFactor), 88);
+            strip.Reset(true);
+            strip.SetExit(reading.Exit);
+            if (reading.Available)
+                strip.SetLatency(reading.Milliseconds.ToString(CultureInfo.InvariantCulture));
+            body.Note((reading.Available ? "Проверено " : "Выход не ответил ") +
+                DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("G"));
+        }
+
+        /// <summary>
+        /// Предложить переход к конкретному пакету либо проверке серверов.
         /// </summary>
         /// <param name="dialog">Окно сведений.</param>
-        /// <param name="group">Группа, для которой остановлена передача.</param>
-        void RecoveryActions(EditorWindow dialog, RouteGroup group)
+        /// <param name="decision">Подтверждённая причина остановки.</param>
+        /// <param name="affected">Действующий лимит профиля или отсутствие при обычном отказе.</param>
+        void RecoveryActions(EditorWindow dialog, RouteDecision decision, TrafficLimit affected)
         {
             var body = dialog.Body;
-            body.Note(group.Paused ? "Выберите замену или снимите приостановку в настройках." :
-                "Проверьте серверы, страну и лимиты. После восстановления откройте соединение заново.", Theme.Amber);
-            body.Row(body.Button("Подключения", () => dialog.DialogResult = DialogResult.Retry, Surface.Secondary, Glyph.Server),
-                body.Button("Расход и лимиты", () => dialog.DialogResult = DialogResult.Yes, Surface.Secondary, Glyph.Chart));
+            body.Note(RouteText.StopReason(data, decision), Theme.Amber);
+            if (affected != null)
+                body.Row(body.Button("Расход и лимиты", () => dialog.DialogResult = DialogResult.Yes, Surface.Secondary, Glyph.Chart));
+            else
+                body.Row(body.Button("Проверить подключения", () => dialog.DialogResult = DialogResult.Retry,
+                    Surface.Secondary, Glyph.Server));
         }
     }
 }

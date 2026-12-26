@@ -41,6 +41,8 @@ internal partial class Runner
     {
         CheckLimitInput();
         CheckOverview();
+        CheckGroupHistory();
+        CheckPeriodSelection();
         CheckTemporaryLogin();
         var date = new DateTime(2028, 2, 29);
         CheckTrafficDates(date);
@@ -53,6 +55,61 @@ internal partial class Runner
         CheckTrafficStorage(plan, date, paid, video);
         CheckConcurrentTraffic(paid, video, date);
         MeasureTrafficAllocations(paid, video, date);
+    }
+
+    /// <summary>
+    /// Переименование, повторное имя и два выхода не должны объединять разные назначения или дробить одно.
+    /// </summary>
+    static void CheckGroupHistory()
+    {
+        var groups = new[] { new RouteGroup { Id = "video", Name = "Медиа" }, new RouteGroup { Id = "new", Name = "Видео" } };
+        var rows = new[]
+        {
+            new TrafficRow { Group = "video", Label = "Видео", Profile = "a", Down = 1_000_000_000 },
+            new TrafficRow { Group = "video", Label = "Медиа", Profile = "b", Down = 2_000_000_000 },
+            new TrafficRow { Group = "new", Label = "Видео", Profile = "a", Down = 500_000_000 },
+            new TrafficRow { Group = "old1", Label = "Видео", Profile = "b", Down = 10 },
+            new TrafficRow { Group = "old2", Label = "Видео", Profile = "a", Down = 20 }
+        };
+        var totals = TrafficGroups.Split(rows, groups)
+            .ToDictionary(item => item.Label, item => item.Rows.Sum(row => row.Total));
+        Check(totals["Медиа"] == 3_000_000_000 && totals["Видео"] == 500_000_000, "Use current names and stable IDs");
+        Check(totals.Count == 4 && totals.Values.Sum() == rows.Sum(row => row.Total), "Keep removed groups distinct");
+        groups[1].Name = "Медиа";
+        var sameName = TrafficGroups.Split(rows, groups).ToArray();
+        Check(sameName.Select(item => item.Label).Distinct().Count() == 4, "Distinguish equal active and retired labels");
+    }
+
+    /// <summary>
+    /// Границы выбранного пакета остаются прежними до применения нового тарифа.
+    /// </summary>
+    static void CheckPeriodSelection()
+    {
+        var today = new DateTime(2026, 12, 20);
+        var archive = new TrafficArchive(day => null, (day, bytes) => { });
+        var limits = new[]
+        {
+            new TrafficLimit { Profile = "other", Day = 12, Bytes = 10_000_000_000 },
+            new TrafficLimit { Profile = "paid", Day = 5, Bytes = 10_000_000_000 }
+        };
+        foreach (int day in new[] { 10, 18 })
+            archive.Add(new TrafficDay
+            {
+                Day = 20261200 + day,
+                Rows =
+                {
+                    new TrafficRow { Direction = "proxy", Profile = "paid", Group = "work", Down = day == 10 ? 1_000_000_000 : 2_000_000_000 },
+                    new TrafficRow { Direction = "proxy", Profile = "other", Group = "mail", Down = 5 }
+                }
+            });
+        var opened = new TrafficPeriod(limits[1], today);
+        Check(archive.Seed(limits, today)[1].Used == 3_000_000_000, "Card uses the applied period");
+        limits[1].Day = 15;
+        var rows = archive.Read(opened.Start, opened.End).SelectMany(day => day.Rows);
+        Check(rows.Where(row => row.Profile == opened.Profile).Sum(row => row.Total) == 3_000_000_000, "Keep clicked period and proxy");
+        Check(archive.Seed(limits, today)[1].Used == 2_000_000_000, "New billing cycle after reconnect");
+        Check(TrafficDates.NextPeriod(new DateTime(2028, 2, 29), 31) == new DateTime(2028, 3, 31), "Day 31 after leap February");
+        Check(TrafficDates.NextPeriod(today, 5) == new DateTime(2027, 1, 5), "New year");
     }
 
     /// <summary>
@@ -184,6 +241,10 @@ internal partial class Runner
         var checkStorage = Load();
         writeFailed = true;
         var unavailable = checkStorage.Prepare(data.Limits, date);
+        var failures = new HashSet<string>();
+        var fresh = new TrafficMeter(plan, new[] { new TrafficSeed { Profile = "paid", Period = 20280229 } }, date);
+        Check(fresh.Blocked(date, true, failures).Contains("paid") && failures.SetEquals(new[] { "paid" }),
+            "Storage failure below limit must keep the actual stop reason");
         Check(unavailable.Single().Unavailable && new TrafficMeter(plan, unavailable, date).Blocked(date).Contains("paid"),
             "A read-only archive cannot open a protected budget");
         writeFailed = false;
