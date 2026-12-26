@@ -46,6 +46,8 @@ private fun checkGlobe(plan: SessionPlan) {
     check(globe.active(plan, active) == listOf("DE", "NL"))
     check(globe.active(plan, active.copy(running = false)).isEmpty())
     check(globe.active(plan, active.copy(revision = null)).isEmpty())
+    val pending = selections + ("video" to RouteDecision("a", "Проверка", pending = true))
+    check(globe.active(plan, active.copy(decisions = pending)) == listOf("NL"))
     check(globe.active(plan, active.copy(capped = setOf("paid"))) == listOf("DE"))
     check(globe.active(plan, active.copy(unavailable = setOf("a"))) == listOf("NL"))
     val backup = active.copy(decisions = selections + ("video" to RouteDecision("b", "Резерв")))
@@ -62,6 +64,8 @@ private fun checkGlobe(plan: SessionPlan) {
         }
     check(dots > 1000 && pins.size == 2 && pins[0].x > pins[1].x && pins[0].y > pins[1].y)
     check(pins[0].arc(pins[1], 0f) == pins[0] && pins[0].arc(pins[1], 1f) == pins[1])
+    val visible = globe.project(listOf("DE", "NL", "NZ")) { _, _, _ -> }
+    check(visible.size == 2)
     val world = globe.project(listOf("US", "JP")) { _, _, _ -> }
     check(world.size == 2)
     for (step in 0..32) {

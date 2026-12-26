@@ -132,6 +132,8 @@ namespace RelativeProxy
             });
             Require(dots > 1000 && pins.Length == 2 && pins[0].X > pins[1].X && pins[0].Y > pins[1].Y,
                 "Germany should project southeast of the Netherlands");
+            var visible = globe.Project(new[] { "DE", "NL", "NZ" }, (x, y, depth) => { });
+            Require(visible.Length == 2, "Hide the marker behind the globe");
             var world = globe.Project(new[] { "US", "JP" }, (x, y, depth) => { });
             Require(world.Length == 2 && Globe.Arc(world[0], world[1], 0) == world[0] &&
                 Globe.Arc(world[0], world[1], 1) == world[1], "Anchor both arc ends");
