@@ -291,6 +291,15 @@ internal partial class Runner
     static void CheckProbeSchedule()
     {
         var settings = BusinessPlan();
+        var single = settings.Copy();
+        single.Groups.Clear();
+        single.Single = true;
+        single.ActiveId = "paid";
+        var once = new ProbeSchedule(new SessionPlan(single));
+        Check(!once.TakeOrigin(false) && once.TakeOrigin(true) && !once.TakeOrigin(true),
+            "At most one country request after a server is confirmed");
+        Check(!new ProbeSchedule(new SessionPlan(settings)).TakeOrigin(true),
+            "Reuse normal direct probes whenever available");
         for (int index = 0; index < 512; index++)
         {
             string key = "alternative-" + index;

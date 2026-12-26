@@ -86,6 +86,11 @@ namespace RelativeProxy
         readonly Dictionary<string, Task<ExitReading>> running = new Dictionary<string, Task<ExitReading>>();
 
         /// <summary>
+        /// Разовая проверка страны не попадает в задержки, прогноз, журнал и выбор сервера.
+        /// </summary>
+        Task<string> origin;
+
+        /// <summary>
         /// Последний опубликованный код состояния сеанса.
         /// </summary>
         string lastState;
@@ -275,7 +280,14 @@ namespace RelativeProxy
                 if (packet != null)
                     report("BROWSER", packet);
 
-                await StartProbes(now, Permitted, cancel).ConfigureAwait(false);
+                if (origin != null && origin.IsCompleted)
+                {
+                    string country = await origin.ConfigureAwait(false);
+                    origin = null;
+                    if (ready && country != null)
+                        report("ORIGIN", country);
+                }
+                await StartProbes(now, Permitted, ready, cancel).ConfigureAwait(false);
                 if (await threshold.WaitAsync(250, cancel).ConfigureAwait(false))
                     lastFlush = null;
             }
@@ -342,15 +354,37 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Получить только код страны через выделенный вход без повтора при ошибке.
+        /// </summary>
+        /// <param name="cancel">Остановка сеанса.</param>
+        /// <returns>Подтверждённая страна сети или отсутствие результата.</returns>
+        async Task<string> ReadOrigin(CancellationToken cancel)
+        {
+            try
+            {
+                var response = await measure(TunnelConfig.OriginProbe, cancel).ConfigureAwait(false);
+                return response.Available ? response.Exit?.Country : null;
+            }
+            catch (Exception)
+            {
+                // Отказ иллюстрации не должен прервать подключение.
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Занять свободные места первичными и повторными проверками разрешённых серверов.
         /// </summary>
         /// <param name="now">Время проверки в секундах Unix.</param>
         /// <param name="permitted">Проверка срока действия и доступного лимита.</param>
+        /// <param name="ready">Системные маршруты подтверждены.</param>
         /// <param name="cancel">Сигнал завершения сеанса.</param>
         /// <returns>Задача запуска измерений без ожидания их результатов.</returns>
-        async Task StartProbes(long now, Func<string, bool> permitted, CancellationToken cancel)
+        async Task StartProbes(long now, Func<string, bool> permitted, bool ready, CancellationToken cancel)
         {
-            int capacity = Concurrency - running.Count;
+            if (ready && running.Count < Concurrency && schedule.TakeOrigin(confirmed.Values.Any(plan.Servers.ContainsKey)))
+                origin = ReadOrigin(cancel);
+            int capacity = Concurrency - running.Count - (origin == null ? 0 : 1);
             foreach (var id in schedule.Take(now, capacity, lastWorking.Values, permitted, running.ContainsKey))
             {
                 string tag = ExitRoute.SelectionTag(id);

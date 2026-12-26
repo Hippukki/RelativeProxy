@@ -109,6 +109,94 @@ namespace RelativeProxy
             .Single(card => card.AccessibleName.StartsWith(prefix + " ·", StringComparison.Ordinal)).AccessibleName;
 
         /// <summary>
+        /// Проверить фильтр подтверждений, ориентацию карты и дуги у линии перемены дат.
+        /// </summary>
+        void CheckGlobe()
+        {
+            var globe = new Globe();
+            var data = new System.Collections.Generic.Dictionary<string, ExitReading>(checks)
+            {
+                [ExitRoute.Direct] = new ExitReading(18, ExitInfo.Decode("198.51.100.15,US"))
+            };
+            var routes = globe.Active(runningSettings, decisions.Values, data, capped, null);
+            Require(routes.Origin == "US" && routes.Exits.SequenceEqual(new[] { ("DE", false), ("NL", true) }),
+                "Separate the direct network, VPN, proxy and unselected probes");
+            var unavailable = new System.Collections.Generic.HashSet<string> { "de" };
+            var proxy = globe.Project(globe.Active(runningSettings, decisions.Values, data, unavailable, null));
+            Require(proxy.Pins.Length == 2 && proxy.Links.Single().Proxy, "One arc to the available proxy");
+            var selected = new[] { decisions["work"], decisions["work"], new RouteDecision("fi", "test", pending: true) };
+            Require(globe.Active(runningSettings, selected, data, capped, null).Exits.Length == 1,
+                "Deduplicate and skip pending");
+            var offline = new System.Collections.Generic.Dictionary<string, ExitReading> { ["paid"] = new ExitReading() };
+            Require(globe.Active(runningSettings, selected, offline, capped, "US").Exits.Length == 0,
+                "Skip failed probes");
+
+            var mixed = globe.Project(routes);
+            Require(mixed.Links.Length == 2 && mixed.Links[0].Start == mixed.Links[1].Start &&
+                mixed.Links[0].End != mixed.Links[1].End, "Both arcs must start at the network");
+            data.Remove(ExitRoute.Direct);
+            var unknown = globe.Project(globe.Active(runningSettings, decisions.Values, data, capped, null));
+            Require(unknown.Pins.Length == 2 && unknown.Links.Length == 0, "Never connect one server to another");
+            Require(globe.Active(runningSettings, selected, data, capped, "ES").Origin == "ES",
+                "The single country check does not create a direct route");
+            Require(globe.Active(runningSettings, selected, data, capped, "ZZ").Origin == null, "Unknown network");
+            var shared = globe.Project(new Globe.Routes("US", new[] { ("NL", false), ("NL", true) }));
+            Require(shared.Pins.Length == 2 && shared.Links.Length == 2 &&
+                shared.Links[0].At(.5f) != shared.Links[1].At(.5f), "Show both transports to one country");
+            var lower = shared.Links.Single(link => link.Proxy).At(.5f);
+            var upper = shared.Links.Single(link => !link.Proxy).At(.5f);
+            Require(lower.X * lower.X + lower.Y * lower.Y < 1 &&
+                upper.X * upper.X + upper.Y * upper.Y > lower.X * lower.X + lower.Y * lower.Y &&
+                shared.Links.Single(link => !link.Proxy).Points.Any(p => p.X * p.X + p.Y * p.Y > 1),
+                "One route over the surface and one above the horizon");
+            var split = globe.Project(new Globe.Routes("ES", new[] { ("US", true), ("TR", false) }));
+            var west = split.Links.Single(link => link.Proxy);
+            var east = split.Links.Single(link => !link.Proxy);
+            Require(west.Start == east.Start && west.End.X < west.Start.X && east.End.X > east.Start.X,
+                "Two independent directions from the same origin");
+            Require(west.End.Y < west.Start.Y && west.At(.75f).Y < west.At(.25f).Y &&
+                split.Links.All(link => link.Points.Any(p => p.X * p.X + p.Y * p.Y > 1)),
+                "Tilted globe with off-centre arcs");
+            var side = split.Fit(new RectangleF(0, 0, 420, 192));
+            Require(side.Width > 420 && side.Height < side.Width && side.Left + side.Width / 2 < 210,
+                "Wide off-centre view of the Earth");
+            var nearby = globe.Project(new Globe.Routes("DE", new[] { ("NL", true) }));
+            var local = globe.Project(new Globe.Routes("NL", new[] { ("NL", true) }));
+            Require(local.Pins.Length == 1 && local.Links.Length == 0, "No loop within one country");
+            var distant = globe.Project(new Globe.Routes("AU", new[] { ("BR", true), ("DE", false) }));
+            Require(distant.Pins.Length == 3 && distant.Links.Length == 2, "Keep distant destinations in view");
+            var pacific = globe.Project(new Globe.Routes("US", new[] { ("JP", false) }));
+            Require(pacific.Links.Length == 1, "Project across the date line");
+            foreach (var frame in new[] { mixed, unknown, shared, split, proxy, distant, pacific, nearby })
+            {
+                Require(frame.Land.Length > 500 && frame.Land.All(p => p.X * p.X + p.Y * p.Y <= 1.00001f),
+                    "Visible hemisphere");
+                foreach (var area in new[] { new RectangleF(20, 0, 420, 192), new RectangleF(5, 0, 196, 121),
+                    new RectangleF(0, 0, 126, 142), new RectangleF(0, 0, 94, 170) })
+                {
+                    var disk = frame.Fit(area);
+                    bool Inside(PointF p) => area.Contains(disk.X + (1 + p.X) * disk.Width / 2,
+                        disk.Y + (1 + p.Y) * disk.Height / 2);
+                    Require(frame.Pins.All(Inside), "Marker margins");
+                    foreach (var link in frame.Links)
+                    {
+                        Require(link.At(0) == link.Start && link.At(1) == link.End, "Anchor both arc ends");
+                        Require(link.Points.All(Inside), "Keep the whole curve inside the card");
+                        var lengths = Enumerable.Range(1, 64).Select(i =>
+                        {
+                            var a = link.At((i - 1) / 64f);
+                            var b = link.At(i / 64f);
+                            return Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                        }).ToArray();
+                        Require(lengths.Min() > .95 * lengths.Max(), "Even speed through the bend");
+                        for (int step = 0; step <= 128; step++)
+                            Require(Inside(link.At(step / 128f)), "Moving light inside the card");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Проверить независимость групп при смене сервера, отказе и восстановлении.
         /// </summary>
         /// <param name="folder">Необязательный каталог для снимков с вымышленными данными.</param>
@@ -120,11 +208,12 @@ namespace RelativeProxy
             UpdateSession("READING", "de|34|192.0.2.41,DE");
             UpdateSession("READING", "fi|52|192.0.2.42,FI");
             UpdateSession("READING", "paid|71|203.0.113.8,NL");
-            UpdateSession("READING", "direct|12|198.51.100.12,DE");
+            UpdateSession("READING", "direct|12|198.51.100.12,US");
             foreach (var route in new[] { "video|de", "work|paid", "bank|direct", "default|direct" })
                 UpdateSession("ROUTE", route + "|Проверено");
             UpdateSession("ONLINE", "Выбранные подключения проверены.");
             RefreshButtons();
+            CheckGlobe();
             CaptureFrame(folder, "online");
             if (overview.Width >= Px(660) && Height >= Px(585))
                 Require(overview.Controls.OfType<BudgetCard>().Single().Bottom <= overview.ClientSize.Height,
@@ -140,12 +229,18 @@ namespace RelativeProxy
             RefreshOverview(true);
             Require(Selected("Видео").Contains("Хельсинки") && Selected("Работа").Contains("Рабочий"),
                 "Only the affected group may change");
+            Require(new Globe().Active(runningSettings, decisions.Values, checks, capped, null).Exits
+                .Select(exit => exit.Country).SequenceEqual(new[] { "FI", "NL" }),
+                "The globe follows the confirmed backup");
             CaptureFrame(folder, "backup");
             UpdateSession("ROUTE", "video|stopped|Все разрешённые серверы недоступны");
             UpdateSession("PARTIAL", "video");
             RefreshOverview(true);
             Require(connection.IsWarning && Selected("Видео").Contains("Остановлено") && Selected("Банк").Contains("Напрямую"),
                 "Partial failure leaves direct routes working");
+            Require(new Globe().Active(runningSettings, decisions.Values, checks, capped, null).Exits
+                .Select(exit => exit.Country).SequenceEqual(new[] { "NL" }),
+                "Stopped groups and the direct exit are hidden");
             CaptureFrame(folder, "partial");
             if (folder != null && scale == 1f)
                 DialogScenes.Modal(this, folder, "recovery", overview.Controls.OfType<OverviewCard>().First().PerformClick);

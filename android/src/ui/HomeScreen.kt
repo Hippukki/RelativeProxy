@@ -6,7 +6,6 @@ package app.relativeproxy
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.widget.Chronometer
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.text.DateFormat
@@ -83,24 +82,22 @@ private fun Main.hero(
     action: TextView,
 ): TextView? {
     val warning = status.detail.isNotEmpty()
-    val hero = body.add(FrameLayout(this), top = 5)
+    val hero = body.add(column(), top = 5)
     hero.background = heroBackground(status.running, warning)
     hero.clipToOutline = true
-    hero.addView(
-        Orbit(this, orbitArt).apply {
-            alpha =
-                when {
-                    largeText || !status.running -> .34f
-                    warning -> .45f
-                    else -> .76f
-                }
-        },
-        FrameLayout.LayoutParams(Full, Full),
-    )
-    val box = column()
-    box.setPadding(dp(16), dp(14), dp(13), dp(13))
-    hero.addView(box)
-    val counter = addSessionTime(box, status, warning)
+    hero.setPadding(dp(16), dp(14), if (largeText) dp(13) else 0, 0)
+    val counter = addSessionTime(hero, status, warning)
+    if (!largeText) counter?.setPadding(0, 0, dp(13), 0)
+    // Скорость занимает всю ширину. Для увеличенного текста оставляем всю карточку под подписи.
+    val content = hero.add(row())
+    val box = content.add(column(), 0, weight = 1f)
+    box.setPadding(0, 0, 0, dp(13))
+    if (!largeText) {
+        val layer = globeLayer
+        // На узком экране оставляем место заголовку и кнопке с учётом системного шрифта.
+        val wide = resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1f
+        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = if (wide) .86f else .62f)
+    }
     box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
     val summary = homeSummary(plan, status)
     val info = box.add(label(summary, 13, if (warning) Amber else Soft), Auto, top = 5)
@@ -172,7 +169,7 @@ private fun Main.heroBackground(active: Boolean, warning: Boolean): GradientDraw
 }
 
 /** Подписать общий маршрут только после подтверждения ядром. */
-private fun homeSummary(plan: SessionPlan, status: Status): String {
+private fun Main.homeSummary(plan: SessionPlan, status: Status): String {
     if (!status.running) return "Обычная сеть устройства"
     val stopped = status.decisions.values.singleOrNull { it.selected == ExitRoute.BLOCK }
     if (stopped?.accountingUnavailable == true) return "Учёт недоступен · проверьте хранилище"
@@ -182,7 +179,9 @@ private fun homeSummary(plan: SessionPlan, status: Status): String {
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"
     val name = plan.settings.connections.find { it.id == output }?.name ?: plan.describe(output)
     val title = if (plan.settings.single) "Подключение" else "Остальной трафик"
-    return "$title · $name"
+    // В узкой колонке переносим назначение целиком, не оставляя разделитель в конце строки.
+    val stacked = !largeText && resources.configuration.screenWidthDp < 420
+    return if (stacked) "$title\n$name" else "$title · $name"
 }
 
 /**

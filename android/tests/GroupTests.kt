@@ -4,6 +4,7 @@
 package app.relativeproxy
 
 import java.io.File
+import kotlin.math.hypot
 import org.json.JSONArray
 
 /** Проверить единый набор сценариев маршрутизации, включая банк и ручной приоритет. */
@@ -11,6 +12,7 @@ internal fun checkGroups() {
     val data = groupSample()
     val plan = SessionPlan(data)
     checkCatalog(data)
+    checkGlobe(plan)
     checkSeparateTwitch(releasePlan(data))
     checkProbeSchedule(data)
     checkRoutePriority(plan)
@@ -22,6 +24,100 @@ internal fun checkGroups() {
     checkCatalogConflicts(plan)
     checkTrackedConnections()
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** Смена групп и системного VPN не должна оставлять метки старых проверок и прямого выхода. */
+private fun checkGlobe(plan: SessionPlan) {
+    val globe = File("../../shared/art/globe.txt").bufferedReader().use { Globe(it) }
+    val selections =
+        mapOf(
+            "video" to RouteDecision("a", "Видео"),
+            "work" to RouteDecision("paid", "Работа"),
+            "bank" to RouteDecision(ExitRoute.DIRECT, "Банк"),
+        )
+    val checks =
+        mapOf(
+            "a" to ExitReading(34, country = "DE"),
+            "b" to ExitReading(52, country = "FI"),
+            "paid" to ExitReading(71, country = "NL"),
+            ExitRoute.DIRECT to ExitReading(12, country = "US"),
+        )
+    val active =
+        Status(running = true, revision = plan.settings.revision, decisions = selections, checks = checks)
+    val routes = globe.active(plan, active)
+    val exits = listOf(Globe.Exit("DE", false), Globe.Exit("NL", true))
+    check(routes == Globe.Routes("US", exits))
+    check(globe.active(plan, active.copy(running = false)) == Globe.Routes())
+    check(globe.active(plan, active.copy(revision = null)) == Globe.Routes())
+    val pending = selections + ("video" to RouteDecision("a", "Проверка", pending = true))
+    check(globe.active(plan, active.copy(decisions = pending)).exits == exits.drop(1))
+    check(globe.active(plan, active.copy(capped = setOf("paid"))).exits == exits.take(1))
+    check(globe.active(plan, active.copy(unavailable = setOf("a"))).exits == exits.drop(1))
+    val backup = active.copy(decisions = selections + ("video" to RouteDecision("b", "Резерв")))
+    check(globe.active(plan, backup).exits.map { it.country } == listOf("FI", "NL"))
+    for (reading in listOf(ExitReading(), ExitReading(20, country = "ZZ"))) {
+        val changed = active.copy(checks = checks + ("paid" to reading))
+        check(globe.active(plan, changed).exits == exits.take(1))
+    }
+
+    val mixed = globe.project(routes)
+    check(mixed.links.size == 2 && mixed.links[0].start == mixed.links[1].start)
+    check(mixed.links[0].end != mixed.links[1].end && mixed.pins.size == 3)
+    val unknown = active.copy(checks = checks - ExitRoute.DIRECT)
+    val independent = globe.project(globe.active(plan, unknown))
+    check(independent.pins.size == 2 && independent.links.isEmpty())
+    val shared = globe.project(Globe.Routes("US", listOf(Globe.Exit("NL", false), exits.last())))
+    check(shared.pins.size == 2 && shared.links.size == 2)
+    check(shared.links[0].at(.5f) != shared.links[1].at(.5f))
+    val lower = shared.links.single { it.proxy }.at(.5f)
+    val upper = shared.links.single { !it.proxy }.at(.5f)
+    check(hypot(lower.x, lower.y) < 1f && hypot(upper.x, upper.y) > hypot(lower.x, lower.y))
+    check(shared.links.single { !it.proxy }.points.any { hypot(it.x, it.y) > 1f })
+    val split = globe.project(Globe.Routes("ES", listOf(Globe.Exit("US", true), Globe.Exit("TR", false))))
+    val west = split.links.single { it.proxy }
+    val east = split.links.single { !it.proxy }
+    check(west.start == east.start && west.end.x < west.start.x && east.end.x > east.start.x)
+    check(west.end.y < west.start.y && west.at(.75f).y < west.at(.25f).y)
+    check(split.links.all { link -> link.points.any { hypot(it.x, it.y) > 1f } })
+    val side = split.fit(420f, 192f)
+    check(side.rx > 210f && side.ry < side.rx && side.x < 210f)
+    val nearby = globe.project(Globe.Routes("DE", exits.drop(1)))
+    check(globe.project(Globe.Routes("NL", exits.drop(1))).links.isEmpty())
+
+    val single = SessionPlan(plan.settings.copy(single = true, groups = emptyList()))
+    val one = unknown.copy(
+        decisions = mapOf(ExitRoute.DEFAULT to selections.getValue("work")),
+        originCountry = "ES",
+    )
+    val proxy = globe.project(globe.active(single, one))
+    check(proxy.links.single().proxy && proxy.pins.size == 2)
+    check(globe.active(single, one.copy(originCountry = "ZZ")).origin == null)
+    val schedule = ProbeSchedule(single)
+    check(!schedule.takeOrigin(false) && schedule.takeOrigin(true))
+    schedule.clear()
+    check(!schedule.takeOrigin(true) && !ProbeSchedule(plan).takeOrigin(true))
+
+    val distant = globe.project(Globe.Routes("AU", listOf(Globe.Exit("BR", true), exits.first())))
+    check(distant.pins.size == 3 && distant.links.size == 2)
+    val pacific = globe.project(Globe.Routes("US", listOf(Globe.Exit("JP", false))))
+    check(pacific.links.size == 1)
+    for (frame in listOf(mixed, independent, shared, split, proxy, distant, pacific, nearby)) {
+        check(frame.land.size > 500 && frame.land.all { it.x * it.x + it.y * it.y <= 1.00001f })
+        for ((width, height) in listOf(126f to 142f, 94f to 170f, 420f to 192f, 196f to 121f)) {
+            val disc = frame.fit(width, height)
+            fun inside(pin: Globe.Pin) =
+                disc.x + pin.x * disc.rx in 0f..width && disc.y + pin.y * disc.ry in 0f..height
+            check(frame.pins.all(::inside))
+            for (link in frame.links) {
+                check(link.at(0f) == link.start && link.at(1f) == link.end)
+                check(link.points.all(::inside))
+                val steps = (0..64).map { link.at(it / 64f) }
+                val lengths = steps.zipWithNext { a, b -> hypot(a.x - b.x, a.y - b.y) }
+                check(lengths.min() > .95f * lengths.max())
+                for (step in 0..128) check(inside(link.at(step / 128f)))
+            }
+        }
+    }
 }
 
 /** Исключить перенос измерения на новый адрес или изменившуюся учётную запись с тем же ключом. */

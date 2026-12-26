@@ -8,7 +8,7 @@ Relative Proxy позволяет одновременно использова�
 
 <p align="center">
   <a href="desktop/docs/desktop.png"><img src="desktop/docs/desktop.png" width="55%" alt="Windows. Выходы групп, задержка и остаток пакета"></a>
-  <a href="android/docs/android.png"><img src="android/docs/android.png" width="18%" alt="Android. Профили и серверы подписки"></a>
+  <a href="android/docs/overview.png"><img src="android/docs/overview.png" width="18%" alt="Android. Обзор VPN, прокси и прямого выхода"></a>
   <a href="desktop/extension/docs/desktop-route.png"><img src="desktop/extension/docs/desktop-route.png" width="24%" alt="Chrome. Маршрут и регион текущего сайта"></a>
 </p>
 
@@ -75,7 +75,8 @@ Relative Proxy позволяет одновременно использова�
 - Перед первым подключением Windows прочтите [инструкцию по восстановлению сети](desktop/README.md#восстановление-сети). Фильтры действуют на весь компьютер и могут прервать удалённый доступ.
 - В Android [прямой маршрут и исключение из VPN](android/README.md#прямой-выход-и-исключения-android) действуют по-разному. При системной блокировке соединений вне VPN исключённое приложение может остаться без сети.
 - Windows и Android проверяют [выпуски V2Fly](https://github.com/v2fly/domain-list-community/releases) через GitHub. Оба клиента загружают один и тот же публичный файл независимо от выбранных сервисов. GitHub видит IP выхода. Проверку можно отключить в «Маршрутах».
-- Для DNS и проверки выходов используются сервисы Cloudflare. При включённой настройке региона для Chrome сервис GeoJS видит IP соответствующего выхода. [Подробнее о разрешениях Chrome](desktop/extension/README.md#разрешения-и-данные).
+- Для DNS и проверки выходов используются сервисы Cloudflare. Если все правила запрещают прямой выход, для [глобуса](docs/routes.md#что-показывает-глобус) клиент выполняет одну отдельную прямую HTTPS-проверку за сеанс. Cloudflare видит внешний IP сети.
+- При включённой настройке региона для Chrome сервис GeoJS видит IP соответствующего выхода. [Подробнее о разрешениях Chrome](desktop/extension/README.md#разрешения-и-данные).
 - Ссылка подписки даёт доступ к серверам поставщика. Храните её как пароль. Не публикуйте QR-коды, профили и полные журналы. В журналах могут быть домены и IP.
 
 ## Ограничения и совместимость

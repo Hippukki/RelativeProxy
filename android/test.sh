@@ -10,6 +10,7 @@ cd .cache
 
 kotlinc/bin/kotlinc \
     "$root"/src/model/*.kt \
+    "$root/src/ui/Globe.kt" \
     "$root/src/vpn/Status.kt" \
     "$root/src/vpn/ExitReading.kt" \
     "$root/src/pairing/PairClient.kt" \

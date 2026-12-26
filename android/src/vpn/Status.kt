@@ -19,6 +19,7 @@ import java.util.Locale
  * @property checks Последнее измерение по каждому выходу.
  * @property capped Профили, фактически закрытые ограничителем.
  * @property unavailable Профили, для которых остановка вызвана ошибкой учёта.
+ * @property originCountry Код страны разовой проверки для глобуса без прямого маршрута.
  * @property lockdown Состояние блокировки соединений вне VPN или отсутствие подтверждения.
  * @property inactiveExclusions Имена пакетов, не найденных при создании VPN.
  */
@@ -36,6 +37,7 @@ internal data class Status(
     val unavailable: Set<String> = emptySet(),
     val lockdown: Boolean? = null,
     val inactiveExclusions: Set<String> = emptySet(),
+    val originCountry: String? = null,
 ) {
     /**
      * Подпись недоступного пакета в списке серверов. Сбой хранилища не означает нулевой остаток.
