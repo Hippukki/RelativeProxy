@@ -4,7 +4,10 @@
 
 [Первое подключение](#первое-подключение) · [Перенос с ПК](#перенос-с-пк) · [Исключения VPN](#прямой-выход-и-исключения-android) · [Сборка](docs/build.md) · [Как это работает](../docs/architecture-map.md#android)
 
-<img src="docs/android.png" width="320" alt="Личные подключения, серверы подписки и избранное">
+<p align="center">
+  <a href="docs/overview.png"><img src="docs/overview.png" width="39%" alt="Обзор с двумя дугами к VPN и прокси, прямым выходом и остатком пакета"></a>
+  <a href="docs/android.png"><img src="docs/android.png" width="39%" alt="Личные подключения, серверы подписки и избранное"></a>
+</p>
 
 ## Первое подключение
 

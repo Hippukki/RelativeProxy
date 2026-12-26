@@ -8,7 +8,7 @@ Relative Proxy позволяет одновременно использова�
 
 <p align="center">
   <a href="desktop/docs/desktop.png"><img src="desktop/docs/desktop.png" width="55%" alt="Windows. Выходы групп, задержка и остаток пакета"></a>
-  <a href="android/docs/android.png"><img src="android/docs/android.png" width="18%" alt="Android. Профили и серверы подписки"></a>
+  <a href="android/docs/overview.png"><img src="android/docs/overview.png" width="18%" alt="Android. Обзор VPN, прокси и прямого выхода"></a>
   <a href="desktop/extension/docs/desktop-route.png"><img src="desktop/extension/docs/desktop-route.png" width="24%" alt="Chrome. Маршрут и регион текущего сайта"></a>
 </p>
 
