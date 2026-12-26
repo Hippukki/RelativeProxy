@@ -73,7 +73,7 @@ internal fun Main.sampleSettings(): ClientSettings {
                     ),
                     RouteGroup(
                         "Банк",
-                        listOf(RouteMember("domain", "bank.example")),
+                        listOf(RouteMember("android", "example.bank")),
                         "demo-bank",
                         "direct",
                         alwaysDirect = true,
@@ -120,6 +120,7 @@ internal fun sampleStatus(settings: ClientSettings) = Status(
 
 /** Сохранить только представление примера после измерения и отрисовки его контролов. */
 internal fun Main.captureSample() {
+    check(Tunnel.state.running && Tunnel.state.confirmedExits == 3)
     val view = window.decorView
     view.postDelayed({
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
