@@ -14,6 +14,25 @@ namespace RelativeProxy
     internal static class RouteReview
     {
         /// <summary>
+        /// Краткий прогноз остаётся на экране подтверждения. Подробности открываются без сохранения.
+        /// </summary>
+        /// <param name="form">Окно подтверждения.</param>
+        /// <param name="impact">Сравнение исходного и предлагаемого планов.</param>
+        static void DescribeCatalog(EditorWindow form, CatalogImpact impact)
+        {
+            if (impact.Details.Count == 0)
+                return;
+            var body = form.Body;
+            var details = body.Button("Все изменения", () =>
+                CatalogWindow.Details(form, string.Join("\n", impact.Details), "Изменения каталога"), Surface.Link);
+            body.Section("Каталог · +" + impact.Added + "  −" + impact.Removed, details);
+            if (impact.Risks > 0)
+                body.Note("Проверьте смену выхода · " + impact.Risks, Theme.Amber, 15, true);
+            foreach (var example in impact.Summary)
+                body.Note(example, Theme.Text);
+        }
+
+        /// <summary>
         /// Перенести условие только после явного выбора одной из сторон.
         /// </summary>
         /// <param name="owner">Родительское окно.</param>
@@ -68,15 +87,7 @@ namespace RelativeProxy
                 }
                 if (before.Single && !next.Single)
                     body.Note("Режим одного подключения сменится работой по правилам.", Theme.Amber);
-                var impact = CatalogImpact.Compare(before, next).ToArray();
-                if (impact.Length > 0)
-                {
-                    int risks = impact.Count(line => line.Contains("⚠"));
-                    if (risks != 0)
-                        body.Note("Проверьте смену выхода или потерю покрытия · " + risks, Theme.Amber, 15, true);
-                    body.Note("Состав и направления · прогноз по группам", Theme.Text, 15, true);
-                    CatalogWindow.ListChanges(body, string.Join("\n", impact), 202);
-                }
+                DescribeCatalog(form, CatalogImpact.Compare(before, next));
                 foreach (var group in ChangedGroups(before, next, preferred, editedProfile))
                     DescribeGroup(body, group, plan, catalog);
                 var remaining = new HashSet<string>(next.Groups.Select(group => group.Id));

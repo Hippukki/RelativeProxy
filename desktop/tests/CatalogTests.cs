@@ -155,8 +155,9 @@ internal partial class Runner
         var update = store.Directory.Propose(data);
         candidate.Catalog = update.Build();
         CheckPartialUpdate(store, partial);
+        CheckBrowserFallback(data, candidate);
         Check(update.Notes.Count == 4 && store.Notice(data) != null, "Removed and unsupported keep A");
-        Check(CatalogImpact.Compare(data, candidate).Any(line => line.Contains("old.delivery.test") &&
+        Check(CatalogImpact.Compare(data, candidate).Details.Any(line => line.Contains("old.delivery.test") &&
             line.Contains("платный прокси") && line.Contains("потеря покрытия")), "Explain paid fallback");
         store.Configure(dismiss: TagB);
         Check(store.Notice(data) == null && new SessionPlan(data).Index.Match(null, "old.delivery.test").Group.Id == "video",
@@ -168,6 +169,69 @@ internal partial class Runner
         CheckCatalogRollback(data, candidate);
         CheckConflictingServices(store.Directory);
         CheckCacheRecovery(folder, store, sourceB, now + 90000);
+    }
+
+    /// <summary>
+    /// Сопоставляет предупреждение с инспектором, родительским доменом и безусловным исключением.
+    /// </summary>
+    /// <param name="first">Выпуск A.</param>
+    /// <param name="second">Выпуск B без прежнего хоста.</param>
+    static void CheckBrowserFallback(ClientSettings first, ClientSettings second)
+    {
+        var before = first.Copy();
+        before.Rest = RouteGroup.Default(false);
+        var work = before.Groups.Single(group => group.Id == "work");
+        work.Items.Add(new RouteMember("windows", "chrome.exe"));
+        var after = before.Copy();
+        after.Catalog = second.Catalog;
+        var impact = CatalogImpact.Compare(before, after);
+        Check(impact.Summary.Any(line => line.Contains("chrome.exe") && line.Contains("платный прокси")) &&
+            impact.Summary.Any(line => line.Contains("old.delivery.test") && line.Contains("напрямую")),
+            "The same address can use the paid browser or the direct fallback");
+        Check(impact.Details.Any(line => line.Contains("Всегда напрямую")) &&
+            !impact.Summary.Any(line => line.Contains("bank.exe")), "Bank does not inherit the browser fallback");
+
+        CheckBrowserPolicy(before, true);
+        CheckBrowserPolicy(after, false);
+        after.Groups.Single(group => group.Id == "exception").Items.Add(new RouteMember("domain", "delivery.test"));
+        var covered = CatalogImpact.Compare(before, after);
+        Check(covered.Details.Any(line => line.Contains("old.delivery.test") && line.Contains("Исключение") &&
+            !line.Contains("потеря покрытия")), "A matching parent has priority over the application");
+    }
+
+    /// <summary>
+    /// Проверяет реальную проекцию браузера и приоритет правил ядра для одного и того же снимка.
+    /// </summary>
+    /// <param name="data">Снимок для проверки.</param>
+    /// <param name="listed">Хост ещё входит в сервис.</param>
+    static void CheckBrowserPolicy(ClientSettings data, bool listed)
+    {
+        const string host = "old.delivery.test";
+        var plan = new SessionPlan(data);
+        Check(plan.Index.Match("chrome.exe", host).Group.Id == (listed ? "video" : "work"), "Inspector for Chrome");
+        Check(plan.Index.Match("other.exe", host).Group.Id == (listed ? "video" : ExitRoute.Default), "Other process");
+        Check(plan.Index.Match("bank.exe", host).Group.AlwaysDirect, "Always direct overrides both releases");
+
+        using var config = JsonDocument.Parse(TunnelConfig.Managed(plan.Servers, plan.Routes, new EnginePorts()));
+        var route = config.RootElement.GetProperty("route");
+        var rules = route.GetProperty("rules").EnumerateArray().Where(rule =>
+            rule.GetProperty("action").GetString() == "route").ToArray();
+        int browser = Array.FindIndex(rules, rule => rule.TryGetProperty("process_path_regex", out var names) &&
+            names.EnumerateArray().Any(name => name.GetString() == RouteEntry.ProcessPattern("chrome.exe")));
+        int domain = Array.FindIndex(rules, rule => rule.TryGetProperty("domain_suffix", out var names) &&
+            names.EnumerateArray().Any(name => name.GetString() == host));
+        Check(browser >= 0 && rules[browser].GetProperty("outbound").GetString() == "via-work" &&
+            route.GetProperty("final").GetString() == "via-default", "The engine retains the paid process and default selectors");
+        Check(listed ? domain >= 0 && domain < browser && rules[domain].GetProperty("outbound").GetString() == "via-video" :
+            domain < 0, "The service wins only while the host is covered");
+
+        using var packet = JsonDocument.Parse(ProjectBrowser(data));
+        var projection = packet.RootElement.GetProperty("browser");
+        var entry = projection.GetProperty("domains").EnumerateArray().SingleOrDefault(rule => rule[0].GetString() == host);
+        int target = entry.ValueKind == JsonValueKind.Undefined ? 0 : entry[1].GetInt32();
+        Check(projection.GetProperty("basis").GetString() == "app" &&
+            projection.GetProperty("routes")[target].GetProperty("kind").GetString() == (listed ? "vpn" : "proxy"),
+            "Desktop sends the same transition to Chrome");
     }
 
     /// <summary>
@@ -185,7 +249,7 @@ internal partial class Runner
             "A partial-only change is announced on repeated inspection");
         var draft = data.Copy();
         draft.Catalog = update.Build(includePartial: true);
-        Check(CatalogImpact.Compare(data, draft).Any(line => line.Contains(host)), "Show the supported delta");
+        Check(CatalogImpact.Compare(data, draft).Details.Any(line => line.Contains(host)), "Show the supported delta");
         Check(running.Index.Match(null, host).Group.Id == ExitRoute.Default &&
             new SessionPlan(draft).Index.Match(null, host).Group.Id == "video", "Consent does not mutate A");
         draft.Revision = ClientSettings.NewId();

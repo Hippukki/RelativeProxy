@@ -153,9 +153,10 @@ private fun checkTransaction(folder: File, store: CatalogStore, sample: ClientSe
     val update = store.directory.propose(data)
     val candidate = data.copy(catalog = update.build())
     checkPartialUpdate(store, pinned)
+    checkBrowserFallback(data, candidate)
     check(update.notes.size == 4 && store.notice(data) != null)
     check(
-        CatalogImpact.compare(data, candidate).any {
+        CatalogImpact.compare(data, candidate).details.any {
             "old.delivery.test" in it && "платный прокси" in it && "потеря покрытия" in it
         }
     )
@@ -276,10 +277,83 @@ private fun checkPartialUpdate(store: CatalogStore, data: ClientSettings) {
     check(update.hasPartial && !update.hasComplete && update.build() == data.catalog)
     check(store.notice(data)?.contains("частичным") == true && store.notice(data) == update.notice)
     val draft = data.copy(revision = newId(), catalog = update.build(includePartial = true))
-    check(CatalogImpact.compare(data, draft).any { host in it })
+    check(CatalogImpact.compare(data, draft).details.any { host in it })
     check(running.index.match(null, host).group.id == ExitRoute.DEFAULT)
     check(SessionPlan(draft).index.match(null, host).group.id == "video")
     check(
         store.notice(draft) == null && store.directory.propose(draft).build(true) == draft.catalog
     )
+}
+
+/** Потеря адреса даёт разные результаты для браузера, банка и остальных пакетов. */
+private fun checkBrowserFallback(first: ClientSettings, second: ClientSettings) {
+    val browser = "com.android.chrome"
+    val groups =
+        first.groups.map { group ->
+            if (group.id == "work")
+                group.copy(items = group.items + RouteMember("android", browser))
+            else group
+        }
+    val before = first.copy(groups = groups, rest = RouteGroup.rest(false))
+    val after = before.copy(catalog = second.catalog)
+    val impact = CatalogImpact.compare(before, after)
+    check(impact.summary.any { browser in it && "платный прокси" in it })
+    check(impact.summary.any { "old.delivery.test" in it && "напрямую" in it })
+    check(
+        impact.details.any { "Всегда напрямую" in it } &&
+            impact.summary.none { "example.bank" in it }
+    )
+    checkBrowserPolicy(before, browser, true)
+    checkBrowserPolicy(after, browser, false)
+
+    val excluded =
+        CatalogImpact.compare(
+            before.copy(excludedApps = listOf(browser)),
+            after.copy(excludedApps = listOf(browser)),
+        )
+    check(excluded.details.none { browser in it })
+    val covered =
+        after.copy(
+            groups =
+                after.groups.map { group ->
+                    if (group.id == "exception")
+                        group.copy(items = group.items + RouteMember("domain", "delivery.test"))
+                    else group
+                }
+        )
+    check(
+        CatalogImpact.compare(before, covered).details.any {
+            "old.delivery.test" in it && "Исключение" in it && "потеря покрытия" !in it
+        }
+    )
+}
+
+/** Генерируем конфигурацию ядра из того же плана, которым пользуется инспектор. */
+private fun checkBrowserPolicy(data: ClientSettings, browser: String, listed: Boolean) {
+    val host = "old.delivery.test"
+    val plan = SessionPlan(data)
+    check(plan.index.match(browser, host).group.id == if (listed) "video" else "work")
+    check(
+        plan.index.match("other.app", host).group.id == if (listed) "video" else ExitRoute.DEFAULT
+    )
+    check(plan.index.match("example.bank", host).group.alwaysDirect)
+    val route =
+        JSONObject(managedConfig(plan.servers, plan.routes, ProbePort())).getJSONObject("route")
+    val array = route.getJSONArray("rules")
+    val rules =
+        List(array.length()) { array.getJSONObject(it) }
+            .filter { it.optString("action") == "route" }
+    val app =
+        rules.indexOfFirst {
+            it.optJSONArray("package_name")?.strings(4096)?.contains(browser) == true
+        }
+    val domain =
+        rules.indexOfFirst {
+            it.optJSONArray("domain_suffix")?.strings(4096)?.contains(host) == true
+        }
+    check(
+        rules[app].getString("outbound") == "via-work" && route.getString("final") == "via-default"
+    )
+    if (listed) check(domain in 0 until app && rules[domain].getString("outbound") == "via-video")
+    else check(domain < 0)
 }

@@ -79,15 +79,12 @@ internal class RuleIndex(groups: List<RouteGroup>, catalog: ServiceCatalog) {
         return null
     }
 
-    /** Для суффикса проверяем наследуемый маршрут отдельно от точного хоста на вершине. */
-    fun owner(item: RouteMember): RouteGroup {
-        val match =
-            when (item.kind) {
-                "full" -> site(item.name, exact = true)
-                "domain",
-                "tld" -> site(item.name, exact = false)
-                else -> index[item.key]
-            }
-        return match?.group ?: rest
-    }
+    /** Без доменного совпадения для выбора группы требуется знать приложение. */
+    fun conditionGroup(item: RouteMember): RouteGroup? =
+        when (item.kind) {
+            "full" -> site(item.name, exact = true)?.group
+            "domain",
+            "tld" -> site(item.name, exact = false)?.group
+            else -> index[item.key]?.group ?: rest
+        }
 }

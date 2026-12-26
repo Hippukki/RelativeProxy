@@ -119,14 +119,14 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Определяет обычное назначение условия, включая наследуемые поддомены и программы другой платформы.
+        /// Находит владельца условия до выбора программы. Для суффикса проверяется наследуемый маршрут.
         /// </summary>
         /// <param name="item">Типизированное условие.</param>
-        /// <returns>Результат с учётом ручных исключений и общего маршрута.</returns>
-        public RouteGroup Owner(RouteMember item)
+        /// <returns>Группа или отсутствие доменного совпадения, когда требуется знать программу.</returns>
+        public RouteGroup ConditionGroup(RouteMember item)
         {
             if (item.Kind == "full" || item.Kind == "domain" || item.Kind == "tld")
-                return Site(item.Name, item.Kind == "full")?.Group ?? Rest;
+                return Site(item.Name, item.Kind == "full")?.Group;
             return index.TryGetValue(item.Key, out var program) ? program.Group : Rest;
         }
 

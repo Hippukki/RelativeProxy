@@ -304,7 +304,10 @@ private fun checkCatalogConflicts(plan: SessionPlan) {
         "new.example" in
             requireNotNull(
                 ServiceCatalog.read(data.catalog).importLocal(ServiceCatalog.read(other))
-            ) && CatalogImpact.compare(data, data.copy(catalog = other)).any { "new.example" in it }
+            ) &&
+            CatalogImpact.compare(data, data.copy(catalog = other)).details.any {
+                "new.example" in it
+            }
     )
     check(SessionPlan(data.copy(catalog = other)).index.match(null, "new.example").group == video)
     check(plan.index.match(null, "new.example").group.id == "default")

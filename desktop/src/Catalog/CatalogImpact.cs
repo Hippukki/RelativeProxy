@@ -7,57 +7,133 @@ using System.Linq;
 namespace RelativeProxy
 {
     /// <summary>
-    /// Итог сравнения после разрешения конфликтов. Один индекс определяет прогноз добавлений и потерь.
+    /// Сводка рисков и полный состав изменений после разрешения конфликтов.
     /// </summary>
-    internal static class CatalogImpact
+    internal sealed class CatalogImpact
     {
         /// <summary>
-        /// Перечисляет изменения используемых условий и их новые назначения.
+        /// Условия и назначения без сокращений для отдельного просмотра.
+        /// </summary>
+        public readonly List<string> Details = new List<string>();
+
+        /// <summary>
+        /// Примеры с потерей покрытия, переходом на платный, прямой или недоступный выход.
+        /// </summary>
+        public readonly List<string> Summary = new List<string>();
+
+        /// <summary>
+        /// Число изменённых условий, требующих внимания.
+        /// </summary>
+        public int Risks => warnings.Count;
+
+        /// <summary>
+        /// Риски группируются только в сводке. В подробностях остаётся каждое условие.
+        /// </summary>
+        readonly List<(string Name, string Direction)> warnings = new List<(string, string)>();
+
+        /// <summary>
+        /// Сколько условий появится в наборах.
+        /// </summary>
+        public int Added { get; private set; }
+
+        /// <summary>
+        /// Сколько условий будет исключено.
+        /// </summary>
+        public int Removed { get; private set; }
+
+        /// <summary>
+        /// Строит сводку и полный список из одной пары снимков.
         /// </summary>
         /// <param name="before">Настройки перед изменением.</param>
-        /// <param name="after">Подтверждаемый черновик.</param>
-        /// <returns>Строки для просмотра пользователем.</returns>
-        public static IEnumerable<string> Compare(ClientSettings before, ClientSettings after)
+        /// <param name="after">Проверяемый черновик.</param>
+        /// <returns>Последствия принятия изменений.</returns>
+        public static CatalogImpact Compare(ClientSettings before, ClientSettings after)
         {
+            var impact = new CatalogImpact();
             if (before.Catalog == after.Catalog)
-                yield break;
-            var old = ServiceCatalog.Read(before.Catalog);
-            var proposed = ServiceCatalog.Read(after.Catalog);
-            var original = ForGroups(before);
-            var updated = ForGroups(after);
-            var fromLabels = Targets(original);
-            var toLabels = Targets(updated);
-            string Change(RouteMember item)
-            {
-                var from = original.Index.Owner(item);
-                var to = updated.Index.Owner(item);
-                var destination = toLabels[to.Id];
-                bool lost = to == updated.Index.Rest && from != original.Index.Rest;
-                bool warn = lost || from.Id != to.Id && destination.Risk;
-                return (warn ? "⚠ " : "") + item.Kind + ":" + item.Name + "   " +
-                    fromLabels[from.Id].Text + " → " + destination.Text + (lost ? " · потеря покрытия" : "");
-            }
+                return impact;
 
-            var previous = Assignments(before, old);
-            var next = Assignments(after, proposed);
+            var original = new CatalogDestinations(before);
+            var updated = new CatalogDestinations(after);
+            var previous = Assignments(before, ServiceCatalog.Read(before.Catalog));
+            var next = Assignments(after, ServiceCatalog.Read(after.Catalog));
             foreach (var id in previous.Keys.Union(next.Keys))
             {
                 previous.TryGetValue(id, out var first);
                 next.TryGetValue(id, out var last);
-                if (first?.Release == last?.Release && first?.Coverage == last?.Coverage &&
-                    first != null && last != null && first.Members.Select(item => item.Key).SequenceEqual(last.Members.Select(item => item.Key)))
-                    continue;
                 var from = Keys(first);
                 var to = Keys(last);
-                yield return (last ?? first).Name + " · " + (first?.Release ?? "локально") + " → " +
-                    (last == null ? "снято" : last.Release ?? "локально");
+                var removed = from.Keys.Except(to.Keys).ToArray();
+                var added = to.Keys.Except(from.Keys).ToArray();
+                if (removed.Length + added.Length == 0 && first?.Coverage == last?.Coverage && first?.Release == last?.Release)
+                    continue;
+
+                impact.Details.Add((last ?? first).Name + " · " + (first?.Release ?? "локально") +
+                    " → " + (last == null ? "снято" : last.Release ?? "локально"));
                 if (last != null)
-                    yield return last.Coverage;
-                foreach (var key in from.Keys.Except(to.Keys))
-                    yield return "− " + Change(from[key]);
-                foreach (var key in to.Keys.Except(from.Keys))
-                    yield return "+ " + Change(to[key]);
+                    impact.Details.Add(last.Coverage);
+                foreach (var key in removed)
+                    impact.Record(from[key], false, original, updated);
+                foreach (var key in added)
+                    impact.Record(to[key], true, original, updated);
             }
+            impact.Summarize(original, updated);
+            return impact;
+        }
+
+        /// <summary>
+        /// Показывает переход для одного условия, сохраняя различие полного хоста и суффикса.
+        /// </summary>
+        /// <param name="item">Условие набора.</param>
+        /// <param name="added">Признак добавления.</param>
+        /// <param name="original">Прежние назначения.</param>
+        /// <param name="updated">Новые назначения.</param>
+        void Record(RouteMember item, bool added, CatalogDestinations original, CatalogDestinations updated)
+        {
+            if (added)
+                Added++;
+            else
+                Removed++;
+            var from = original.Resolve(item);
+            var to = updated.Resolve(item);
+            bool lost = to.Id == null && from.Id != null;
+            bool warning = lost || from.Id != to.Id && to.Risk;
+            string direction = from.Text + " → " + to.Text + (lost ? " · потеря покрытия" : "");
+            Details.Add((added ? "+ " : "− ") + (warning ? "⚠ " : "") + item.Kind + ":" + item.Name + "   " + direction);
+            if (warning)
+                warnings.Add((item.Name, direction));
+        }
+
+        /// <summary>
+        /// Объединяет совпадающие направления и показывает возможные выходы приложений один раз.
+        /// </summary>
+        /// <param name="original">Прежние назначения.</param>
+        /// <param name="updated">Новые назначения.</param>
+        void Summarize(CatalogDestinations original, CatalogDestinations updated)
+        {
+            if (Details.Count == 0)
+                return;
+            foreach (var group in warnings.GroupBy(item => item.Direction).Take(2))
+            {
+                string hosts = string.Join(", ", group.Take(2).Select(item => item.Name));
+                if (group.Count() > 2)
+                    hosts += " и ещё " + (group.Count() - 2);
+                Summary.Add(hosts + "\n" + group.Key);
+            }
+            if (updated.DependsOnApp)
+            {
+                const string title = "После изменения · по правилу приложения";
+                Summary.Add(title + "\n" + string.Join("\n", updated.Programs(true)));
+                Details.Add(title);
+                Details.AddRange(updated.Programs(false));
+            }
+            if (original.DependsOnApp)
+            {
+                Details.Add("До изменения · по правилу приложения");
+                Details.AddRange(original.Programs(false));
+            }
+            if (original.HasDirectOverride || updated.HasDirectOverride)
+                Details.Add("«Всегда напрямую» для программы важнее доменных условий.");
         }
 
         /// <summary>
@@ -76,50 +152,5 @@ namespace RelativeProxy
         /// <returns>Условия одного сервиса.</returns>
         static Dictionary<string, RouteMember> Keys(ServiceDefinition service) =>
             service?.Members.ToDictionary(item => item.Key) ?? new Dictionary<string, RouteMember>();
-
-        /// <summary>
-        /// Сравнение отложенных групп в режиме одного подключения использует те же ограничения выходов.
-        /// </summary>
-        /// <param name="data">Снимок настроек.</param>
-        /// <returns>План при включённых группах.</returns>
-        static SessionPlan ForGroups(ClientSettings data)
-        {
-            if (!data.Single)
-                return new SessionPlan(data);
-            var draft = data.Copy();
-            draft.Single = false;
-            return new SessionPlan(draft);
-        }
-
-        /// <summary>
-        /// Вычисляет подписи один раз на группу с учётом закрепления и разрешённого резерва.
-        /// </summary>
-        /// <param name="plan">План с проверенными выходами.</param>
-        /// <returns>Описание и признак риска изменения направления.</returns>
-        static Dictionary<string, (string Text, bool Risk)> Targets(SessionPlan plan)
-        {
-            var labels = new Dictionary<string, (string, bool)>();
-            foreach (var route in plan.Routes)
-            {
-                var group = plan.Groups[route.Id];
-                string title = route.Id == ExitRoute.Default ? "Остальной трафик" : group.Name;
-                bool paid = route.Servers.Any(id => plan.Servers[id].IsProxy);
-                string direction;
-                if (route.DirectOnly)
-                    direction = "напрямую";
-                else if (route.Servers.Length == 0)
-                    direction = "остановлено";
-                else
-                {
-                    direction = plan.PoolFor(group)?.Name ?? plan.FindProfile(route.Servers[0]).Name;
-                    if (paid)
-                        direction += " · платный прокси";
-                    if (route.AllowDirect)
-                        direction += " · при отказе напрямую";
-                }
-                labels.Add(group.Id, (title + " · " + direction, route.AllowDirect || paid || route.Servers.Length == 0));
-            }
-            return labels;
-        }
     }
 }

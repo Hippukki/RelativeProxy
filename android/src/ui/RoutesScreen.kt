@@ -193,13 +193,12 @@ internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
         )
         return
     }
-    confirm(
-        "Перед применением",
-        routeChanges(before, plan, catalog, focus),
-        if (Tunnel.state.running) "Сохранить на следующий запуск" else "Применить",
-    ) {
-        validateAndSaveRoutes(before, plan)
-    }
+    val impact = CatalogImpact.compare(before, draft)
+    val message = routeChanges(before, plan, catalog, focus)
+    val action = if (Tunnel.state.running) "Сохранить на следующий запуск" else "Применить"
+    val accept = { validateAndSaveRoutes(before, plan) }
+    if (impact.details.isEmpty()) confirm("Перед применением", message, action, accept)
+    else confirmCatalog(impact, message, action, accept)
 }
 
 /** Предложить только конфликтующие группы и повторить проверку после явного выбора. */
@@ -248,16 +247,8 @@ private fun Main.routeChanges(
 ): String = buildString {
     val draft = plan.settings
     append(exclusionChanges(before, draft))
-    val impact = CatalogImpact.compare(before, draft)
-    if (impact.isNotEmpty()) {
-        val risks = impact.count { "⚠" in it }
-        if (risks != 0) appendLine("⚠ Смена выхода или потеря покрытия · $risks")
-        if (before.single && draft.single)
-            appendLine("Одно подключение · группы пока не действуют.")
-        appendLine("Состав и направления · прогноз по группам")
-        appendLine(impact.joinToString("\n"))
-        appendLine()
-    }
+    if (before.single && draft.single && before.catalog != draft.catalog)
+        appendLine("Одно подключение · группы пока не действуют.")
     if (before.single && !draft.single) append("Возврат к работе по правилам.\n\n")
     val routes = plan.routes.associateBy { it.id }
     for (group in draft.changedGroups(before, focus)) {

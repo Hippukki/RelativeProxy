@@ -256,7 +256,7 @@ internal partial class Runner
         var other = data.Copy();
         other.Catalog = other.Catalog.Replace("\"version\": 1", "\"version\": 2")
             .Replace("youtube-nocookie.com", "new.example");
-        Check(CatalogImpact.Compare(data, other).Any(line => line.Contains("new.example")) &&
+        Check(CatalogImpact.Compare(data, other).Details.Any(line => line.Contains("new.example")) &&
             ServiceCatalog.Read(data.Catalog).Import(ServiceCatalog.Read(other.Catalog)).Contains("new.example"),
             "Catalog changes identified before save");
         Check(plan.Index.Match(null, "new.example").Group.Id == "default" &&

@@ -80,7 +80,8 @@ namespace RelativeProxy
         static void CaptureUpdate(Form owner, ClientSettings example, string folder)
         {
             var current = example.Copy();
-            current.Rest = RouteGroup.Default(true);
+            current.Rest = RouteGroup.Default(false);
+            current.Groups.Single(group => group.Id == "work").Items.Add(new RouteMember("windows", "chrome.exe"));
             using (var stream = typeof(DialogScenes).Assembly.GetManifestResourceStream("v2fly-a.yml"))
             using (var memory = new MemoryStream())
             {
@@ -93,9 +94,19 @@ namespace RelativeProxy
             next.Catalog = CatalogDirectory.Seed.Value.Propose(current).Build();
             Modal(owner, folder, "catalog-review", () => RouteReview.Confirm(owner, current, next, null, true), dialog =>
             {
-                var preview = ((EditorWindow)dialog).Body.Controls.OfType<TextBox>().Single();
-                if (!preview.Text.Contains("old.delivery.test") || !preview.Text.Contains("платный прокси"))
-                    throw new InvalidOperationException("The paid fallback must be visible before acceptance");
+                var controls = ((EditorWindow)dialog).Body.Controls;
+                var summary = string.Join("\n", controls.OfType<Label>().Select(label => label.Text));
+                if (!summary.Contains("old.delivery.test") || !summary.Contains("chrome.exe") ||
+                    !summary.Contains("платный прокси") || !summary.Contains("напрямую"))
+                    throw new InvalidOperationException("Both application and fallback routes must be visible");
+                var details = controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<AppButton>())
+                    .Single(button => button.AccessibleName == "Все изменения");
+                Modal(dialog, folder, "catalog-details", details.PerformClick, list =>
+                {
+                    var text = ((EditorWindow)list).Body.Controls.OfType<TextBox>().Single().Text;
+                    if (!text.Contains("old.delivery.test") || !text.Contains("chrome.exe") || !text.Contains("Twitch"))
+                        throw new InvalidOperationException("Full changes must remain accessible");
+                });
             });
         }
 

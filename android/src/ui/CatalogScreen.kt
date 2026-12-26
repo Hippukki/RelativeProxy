@@ -3,7 +3,9 @@
 
 package app.relativeproxy
 
+import android.app.AlertDialog
 import android.content.Intent
+import android.widget.ScrollView
 import java.text.DateFormat
 import java.util.Date
 
@@ -167,4 +169,33 @@ internal fun Main.compareRelease(index: CatalogDirectory) {
         append("Правила сохранятся до подтверждения. Пересечения потребуют выбора.")
     }
     menu("Назначения · ${index.release.tag}", actions, message)
+}
+
+/** Сводка и полный список используют один и тот же уже проверенный черновик. */
+internal fun Main.confirmCatalog(
+    impact: CatalogImpact,
+    message: String,
+    action: String,
+    accept: () -> Unit,
+) {
+    val content = column()
+    content.setPadding(dp(18), 0, dp(18), dp(12))
+    if (impact.risks > 0)
+        content.add(label("Проверьте смену выхода · ${impact.risks}", 15, Amber, true), top = 6)
+    for (example in impact.summary) content.add(label(example, 14, Text), top = 10)
+    content.item(
+        "Все изменения",
+        "Добавлено · ${impact.added}    Удалено · ${impact.removed}",
+        accent = true,
+    ) {
+        info("Изменения каталога", impact.details.joinToString("\n"))
+    }
+    content.add(label(message.trim(), 14, Soft), top = 14)
+    secureDialog(
+        AlertDialog.Builder(this)
+            .setTitle("Перед применением")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton(action) { _, _ -> accept() }
+    )
 }

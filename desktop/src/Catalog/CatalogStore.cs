@@ -95,8 +95,14 @@ namespace RelativeProxy
             if (known != null && known.Item1 == data.Revision && known.Item2 == snapshot.Release.Tag)
                 return known.Item3;
             string message;
-            try { message = snapshot.Propose(data).Notice; }
-            catch (DisplayError) { message = "Проверьте ограничения выбранных наборов."; }
+            try
+            {
+                message = snapshot.Propose(data).Notice;
+            }
+            catch (DisplayError)
+            {
+                message = "Проверьте ограничения выбранных наборов.";
+            }
             reviewed = Tuple.Create(data.Revision, snapshot.Release.Tag, message);
             return message;
         }

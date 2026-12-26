@@ -275,9 +275,10 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="owner">Окно редактора.</param>
         /// <param name="text">Полный состав набора.</param>
-        public static void Details(Form owner, string text)
+        /// <param name="title">Заголовок состава или списка изменений.</param>
+        public static void Details(Form owner, string text, string title = "Состав набора")
         {
-            using (var dialog = new EditorWindow("Состав набора", "Закрыть", 615, 640))
+            using (var dialog = new EditorWindow(title, "Закрыть", 615, 640))
             {
                 ListChanges(dialog.Body, text, 420);
                 dialog.ShowDialog(owner);
