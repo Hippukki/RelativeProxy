@@ -43,8 +43,25 @@ internal class TestQuota : AutoCloseable {
     /** Управление настоящими селекторами работающего libbox. */
     val control = EngineControl(receive = ::observe)
 
-    /** Проверка работы ограничителя с заданной задержкой доступного сервера. */
-    private val controller = ManagedRuntime(plan, ProbePort(), control, meter) { ExitReading(15) }
+    /**
+     * Управляемые часы позволяют дождаться следующей пробы без реальной смены времени устройства.
+     */
+    private var now = System.currentTimeMillis() / 1000
+
+    /** Доступность основного сервера для двух независимых групп. */
+    @Volatile private var primary = true
+
+    /** B отвечает при отказе A. В строгом режиме автоматический переход на B запрещён. */
+    private val controller =
+        ManagedRuntime(plan, ProbePort(), control, meter) { tag ->
+            val delay =
+                when (tag) {
+                    "cap-a" -> if (primary) 42 else 0
+                    "cap-b" -> if (primary) 0 else 15
+                    else -> 20
+                }
+            ExitReading(delay)
+        }
 
     /** Собрать тестовые правила без доступа к настройкам приложения. */
     private fun budgetSettings(): ClientSettings {
@@ -53,18 +70,38 @@ internal class TestQuota : AutoCloseable {
             activeId = "paid",
             connections =
                 listOf(
+                    ConnectionRecord("A", ServerSpec("hysteria2", "a.example", 443, "demo"), "a"),
+                    ConnectionRecord("B", ServerSpec("hysteria2", "b.example", 443, "demo"), "b"),
                     ConnectionRecord(
                         "Прокси",
                         ServerSpec("https", "proxy.example", 443, "demo", "demo"),
                         "paid",
                         slot = 1,
-                    )
+                    ),
                 ),
+            pools = listOf(ServerPool("VPN", listOf("a", "b"), "pool")),
             rest = RouteGroup.rest(false),
             groups =
                 listOf(
                     RouteGroup("Работа", listOf(RouteMember("domain", "work.test")), "work"),
                     RouteGroup("Ещё", listOf(RouteMember("domain", "other.test")), "shared"),
+                    RouteGroup(
+                        "Видео",
+                        listOf(RouteMember("domain", "googlevideo.com")),
+                        "video",
+                        "pool",
+                        "pool",
+                        failure = "immediate",
+                    ),
+                    RouteGroup(
+                        "С резервом",
+                        listOf(RouteMember("domain", "fallback.test")),
+                        "reserve",
+                        "profile",
+                        "a",
+                        failure = "backup",
+                        backup = "paid",
+                    ),
                 ),
             limits = listOf(limit),
         )
@@ -94,16 +131,56 @@ internal class TestQuota : AutoCloseable {
         check(received.await(6, TimeUnit.SECONDS))
     }
 
-    /** Дождаться применения разрешённого выхода после старта или смены периода. */
-    fun awaitPaid(nextMonth: Boolean = false) {
-        val day = if (nextMonth) today.plusMonths(1) else today
+    /** Подождать применения всех нужных решений без подмены фактического состояния ядра. */
+    private fun awaitState(day: LocalDate, ready: (Status) -> Boolean): Status {
         val deadline = SystemClock.elapsedRealtime() + 6000
         while (SystemClock.elapsedRealtime() < deadline) {
-            val current = controller.tick(day)
-            if (current.selections["work"] == "paid") return
+            val current = controller.tick(day, now)
+            if (ready(current)) return current
             Thread.sleep(50)
         }
-        error("Paid selector did not become available")
+        error("Selectors did not reach the expected state")
+    }
+
+    /** Проверить открытие оплачиваемых правил после запуска и в новом периоде. */
+    fun awaitPaid(nextMonth: Boolean = false) {
+        val day = if (nextMonth) today.plusMonths(1) else today
+        awaitState(day) { state ->
+            val selected = state.selections
+            selected["work"] == "paid" &&
+                selected["shared"] == "paid" &&
+                selected["video"] == "a" &&
+                selected["reserve"] == "a"
+        }
+    }
+
+    /** Потеря A останавливает строгую группу, но включает явно разрешённый резерв у другой. */
+    fun failPrimary() {
+        primary = false
+        now += 60
+        val current =
+            awaitState(today) {
+                it.checks["b"]?.available == true &&
+                    it.selections["video"] == ExitRoute.BLOCK &&
+                    it.selections["reserve"] == "paid"
+            }
+        check(current.decisionFor(plan.settings, "video")?.selected == ExitRoute.BLOCK)
+        check(current.selections["work"] == "paid")
+    }
+
+    /**
+     * У обеих групп восстанавливается VPN, все потребители исчерпанного прокси остаются закрыты.
+     */
+    fun recoverPrimary() {
+        primary = true
+        now += 60
+        val current =
+            awaitState(today) { it.selections["video"] == "a" && it.selections["reserve"] == "a" }
+        check(current.capped == setOf("paid"))
+        check(
+            current.selections["work"] == ExitRoute.BLOCK &&
+                current.selections["shared"] == ExitRoute.BLOCK
+        )
     }
 
     /** Получить единственное предупреждение после нескольких передач. */
@@ -115,7 +192,10 @@ internal class TestQuota : AutoCloseable {
     /** Применить стоп только к общему платному выходу. */
     fun awaitLimit() {
         check(capped.await(6, TimeUnit.SECONDS))
-        check(controller.tick(today).capped == setOf("paid"))
+        val current = controller.tick(today, now)
+        check(current.capped == setOf("paid"))
+        check(current.decisionFor(plan.settings, "reserve")?.limitedProfile == "paid")
+        check(current.decisionFor(plan.settings, "video")?.limitedProfile == null)
     }
 
     /** Проверить закрытие в статистике и последний подтверждённый выход рабочего домена. */

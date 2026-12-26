@@ -49,6 +49,19 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Определить следующее возобновление пакета по дню тарифа, включая 29–31-е в коротких месяцах.
+        /// </summary>
+        /// <param name="today">Текущая местная дата.</param>
+        /// <param name="day">Настроенный день начала периода.</param>
+        /// <returns>Первый день следующего расчётного месяца.</returns>
+        public static DateTime NextPeriod(DateTime today, int day)
+        {
+            var start = Period(today, day);
+            var nextMonth = new DateTime(start.Year, start.Month, 1).AddMonths(1);
+            return nextMonth.AddDays(Math.Min(day, DateTime.DaysInMonth(nextMonth.Year, nextMonth.Month)) - 1);
+        }
+
+        /// <summary>
         /// Показать объём в десятичных единицах тарифа, оставляя отсутствие данных явным.
         /// </summary>
         /// <param name="bytes">Объём в байтах.</param>

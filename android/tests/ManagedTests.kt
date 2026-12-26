@@ -7,7 +7,7 @@ import java.io.File
 import org.json.JSONObject
 
 /** Сформировать тестовые маршруты для общего сетевого стенда с Desktop и эмулятора. */
-internal fun testConfig(bankRule: Boolean = false): String {
+internal fun testConfig(bankRule: Boolean = false, withBackup: Boolean = false): String {
     val servers =
         mapOf(
             "a" to
@@ -58,6 +58,10 @@ internal fun testConfig(bankRule: Boolean = false): String {
             ExitRoute("exception", emptyList(), true, listOf("direct.media.test")),
         )
     val port = ProbePort()
+    if (withBackup) {
+        val backup = ExitRoute("reserve", listOf("a", "paid"), domains = listOf("fallback.test"))
+        return managedConfig(servers, routes + backup, port)
+    }
     if (bankRule) {
         val bank =
             ExitRoute(

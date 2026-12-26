@@ -15,10 +15,13 @@ from split_loopback import TESTS, connect, fake_ip
 
 
 @contextmanager
-def controller(api):
+def controller(api, *, recovery=False):
     """Запустить контроллер с реальным API. Ввод управляет только результатом измерения."""
+    command = ["dotnet", str(TESTS), "--business-control", str(api["listen_port"])]
+    if recovery:
+        command.append("recovery")
     child = subprocess.Popen(
-        ["dotnet", str(TESTS), "--business-control", str(api["listen_port"])],
+        command,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"
     )
     lines = Queue()
@@ -85,6 +88,7 @@ def check_limit(config):
         assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
         assert exchange(one) == b"out-paid"
         wait("CAPS paid")
+        wait("ROUTE work stopped ")
         assert not exchange(one) and not exchange(two)
         assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
         assert len(calls["out-paid"]) == 2
@@ -94,16 +98,61 @@ def check_limit(config):
         assert exchange(resumed) == b"out-paid"
         advance("storage-error")
         wait("CAPS paid")
+        wait("ROUTE work stopped ")
         assert not exchange(resumed)
         assert exchange(video) == b"out-a" and exchange(direct) == b"direct"
         print("Archive error below limit: paid input closed without breaking other exits")
         print("Budget 80% -> 100%: both paid streams closed, other exits alive, next cycle reopened")
 
 
+def check_backup_recovery():
+    """Сохранить остановку «Видео» и вернуть отдельный маршрут с закрытого резерва на A."""
+    request = ["dotnet", str(TESTS), "--business-config", "recovery"]
+    config = json.loads(subprocess.check_output(request))
+    api = config["services"][0]
+    with ExitStack() as stack:
+        port, calls = stack.enter_context(local_exits(config, api))
+        set_delay, wait = stack.enter_context(controller(api, recovery=True))
+
+        def flow(domain):
+            """Открыть новое соединение, исключив повторное использование прежнего выхода."""
+            return stack.enter_context(connect(port, fake_ip(port, domain) + ":443"))
+
+        direct = flow("files.youtube.com")
+        video = flow("r1.googlevideo.com")
+        work = flow("chatgpt.com")
+        assert exchange(video) == b"out-a"
+        assert exchange(flow("fallback.test")) == b"out-a"
+        assert exchange(direct) == b"direct"
+        assert exchange(work) == b"out-paid"
+        set_delay("a 0")
+        wait("ROUTE video stopped ")
+        wait("ROUTE reserve paid ")
+        assert not exchange(video)
+        assert not calls["out-b"]
+        assert calls["out-paid"] == [b"chatgpt.com:443"]
+        backup = flow("fallback.test")
+        for sock in (work, backup, work, backup):
+            assert exchange(sock) == b"out-paid"
+        wait("CAPS paid")
+        wait("ROUTE reserve stopped ")
+        assert not exchange(backup) and not exchange(work)
+        assert exchange(direct) == b"direct"
+        set_delay("a 42")
+        wait("ROUTE video a ")
+        wait("ROUTE reserve a ")
+        assert exchange(flow("irc-ws.chat.twitch.tv")) == b"out-a"
+        assert exchange(flow("fallback.test")) == b"out-a"
+        assert exchange(direct) == b"direct"
+        assert calls["out-paid"] == [b"chatgpt.com:443", b"fallback.test:443"]
+        print("Strict video held, authorised backup capped, both resumed on A, direct uninterrupted")
+
+
 def main():
     """Проверить выбор, смену, остановку и восстановление для «Видео» и «Работы»."""
     config = json.loads(subprocess.check_output(["dotnet", str(TESTS), "--business-config"]))
     check_limit(json.loads(json.dumps(config)))
+    check_backup_recovery()
     api = config["services"][0]
     with ExitStack() as stack:
         port, calls = stack.enter_context(local_exits(config, api))

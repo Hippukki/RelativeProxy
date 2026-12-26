@@ -14,6 +14,8 @@ internal fun checkGroups() {
     checkProbeSchedule(data)
     checkRoutePriority(plan)
     checkExitRecovery(plan)
+    checkCapRecovery(data)
+    checkConfirmedStop(data)
     checkPinnedCountry(data)
     checkReplacedServers(data)
     checkCatalogConflicts(plan)
@@ -183,6 +185,66 @@ private fun checkExitRecovery(plan: SessionPlan) {
     latency["paid"] = 0
     check(plan.choose(paid, latency, "paid", emptySet(), 0).selected == "stopped")
     check(plan.choose(stream, latency, "b", emptySet(), 0).selected == "a")
+}
+
+/** Сохранить остановку платного выхода при восстановлении основного VPN и независимость банка. */
+private fun checkCapRecovery(data: ClientSettings) {
+    val video = data.groups.first().copy(failure = "backup", backup = "paid")
+    val draft = data.copy(groups = listOf(video) + data.groups.drop(1))
+    val plan = SessionPlan(draft)
+    val blocked = setOf("paid")
+    val latency = mutableMapOf("a" to 0, "b" to 0)
+    val stopped = plan.choose(plan.routes.first(), latency, "paid", blocked, 0)
+    check(stopped.selected == ExitRoute.BLOCK && stopped.limitedProfile == "paid")
+    check(stopped.withAccounting(blocked).accountingUnavailable && !stopped.accountingUnavailable)
+    latency["a"] = 42
+    check(plan.choose(plan.routes.first(), latency, "paid", blocked, 0).selected == "a")
+    check(plan.choose(plan.routes[1], latency, "paid", blocked, 0).selected == ExitRoute.BLOCK)
+    check(
+        plan.choose(plan.routes[2], latency, ExitRoute.DIRECT, blocked, 0).selected ==
+            ExitRoute.DIRECT
+    )
+    val direct =
+        SessionPlan(data.copy(groups = listOf(video.copy(failure = "direct", backup = null))))
+    val failed = mapOf("a" to 0, "b" to 0, "paid" to 8)
+    for (policy in listOf(plan, direct)) {
+        check(
+            policy.choose(policy.routes.first(), failed, "a", setOf("a"), 0).selected ==
+                ExitRoute.BLOCK
+        )
+    }
+}
+
+/**
+ * Проверка действующего маршрута должна показывать решение контроллера и ждать его при смене
+ * ревизии.
+ */
+private fun checkConfirmedStop(data: ClientSettings) {
+    val strict =
+        data.copy(
+            groups = listOf(data.groups.first().copy(failure = "immediate")) + data.groups.drop(1)
+        )
+    val plan = SessionPlan(strict)
+    val route = plan.routes.first()
+    for (delay in listOf(42, 0, 42)) {
+        val readings = mapOf("a" to delay, "b" to 12, "paid" to 9)
+        val choice = plan.choose(route, readings, "a", emptySet(), 0)
+        val state =
+            Status(
+                running = true,
+                decisions = mapOf(route.id to choice),
+                revision = strict.revision,
+            )
+        check(choice.selected == if (delay == 0) ExitRoute.BLOCK else "a")
+        check(state.decisionFor(strict, route.id) == choice)
+        check(state.copy(decisions = emptyMap()).decisionFor(strict, route.id) == null)
+        check(state.decisionFor(strict.copy(revision = "other"), route.id) == null)
+        check(plan.choose(plan.routes[1], readings, "paid", emptySet(), 0).selected == "paid")
+        check(
+            plan.choose(plan.routes[2], readings, ExitRoute.DIRECT, emptySet(), 0).selected ==
+                ExitRoute.DIRECT
+        )
+    }
 }
 
 /** Не принимать сервер с отличающейся фактической страной выхода. */

@@ -36,7 +36,7 @@ internal class ManagedRuntime(
     private val selected = mutableMapOf<String, String>()
 
     /** Только завершённые решения, без временной блокировки на время первой пробы. */
-    private val confirmed = mutableMapOf<String, String>()
+    private val confirmed = mutableMapOf<String, RouteDecision>()
 
     /** Последние рабочие назначения для ручного выбора и немедленной остановки. */
     private val lastWorking = mutableMapOf<String, String>()
@@ -65,7 +65,7 @@ internal class ManagedRuntime(
             return
         }
         val chosen = decision.selected
-        val old = confirmed.put(id, chosen)
+        val old = confirmed.put(id, decision)?.selected
         val stopped = chosen == ExitRoute.BLOCK
         if (old == chosen || old == null && !stopped) return
         val origin = old?.let(plan::describe) ?: "Первичная проверка"
@@ -99,28 +99,24 @@ internal class ManagedRuntime(
      * Закрыть запрещённые выходы до обработки результатов проб и применения новых назначений.
      *
      * @param today Местная дата для начала нового расчётного периода.
+     * @param now Время решения и планирования следующих проверок в секундах Unix.
      * @return Состояние после подтверждения маршрутов ядром.
      */
-    fun tick(today: LocalDate = LocalDate.now()): Status {
-        val now = System.currentTimeMillis() / 1000
-        val capped = blockedProfiles(today)
+    fun tick(
+        today: LocalDate = LocalDate.now(),
+        now: Long = System.currentTimeMillis() / 1000,
+    ): Status {
+        val unavailable = mutableSetOf<String>()
+        val capped = traffic.blocked(today, accountingUnavailable, unavailable)
         /** Ограничить проверки действующими профилями с доступным остатком. */
         fun permitted(id: String) =
             id == ExitRoute.DIRECT || !plan.expired(id, now) && id !in capped
 
         closeDenied(::permitted)
         collectReadings(now)
-        val state = updateRoutes(now, capped)
+        val state = updateRoutes(now, capped, unavailable)
         startProbes(now, ::permitted)
         return state
-    }
-
-    /** Применить стоп-лимиты и при невозможности сохранить расход. */
-    private fun blockedProfiles(today: LocalDate): Set<String> {
-        val capped = traffic.blocked(today).toMutableSet()
-        if (accountingUnavailable)
-            plan.settings.limits.filter { it.stop }.mapTo(capped) { it.profile }
-        return capped
     }
 
     /** Отозвать разрешение сразу у всех групп и отменить пробы закрытых выходов. */
@@ -156,7 +152,7 @@ internal class ManagedRuntime(
     }
 
     /** Применить назначения по одному снимку задержек и подтверждённых стран. */
-    private fun updateRoutes(now: Long, capped: Set<String>): Status {
+    private fun updateRoutes(now: Long, capped: Set<String>, unavailable: Set<String>): Status {
         val latency = readings.mapValues { it.value.milliseconds }
         val countries = readings.mapValues { it.value.country }
         var checking = false
@@ -164,7 +160,9 @@ internal class ManagedRuntime(
         val direct = readings[ExitRoute.DIRECT]
         for (route in plan.routes) {
             val decision =
-                plan.choose(route, latency, lastWorking[route.id], capped, now, countries)
+                plan
+                    .choose(route, latency, lastWorking[route.id], capped, now, countries)
+                    .withAccounting(unavailable)
             val chosen = decision.selected
             val name = plan.groupsById.getValue(route.id).name
             applyRoute(route, chosen)
@@ -176,7 +174,7 @@ internal class ManagedRuntime(
                 chosen == ExitRoute.DIRECT && direct?.available == false -> failed += name
             }
         }
-        return status(failed, checking, capped)
+        return status(failed, checking, capped, unavailable)
     }
 
     /** Запомнить смену выхода только после ответа ядра. */
@@ -188,7 +186,12 @@ internal class ManagedRuntime(
     }
 
     /** Показать общий IP только при совпадении выходов. Отказ важнее первичной проверки. */
-    private fun status(failed: List<String>, checking: Boolean, capped: Set<String>): Status {
+    private fun status(
+        failed: List<String>,
+        checking: Boolean,
+        capped: Set<String>,
+        unavailable: Set<String>,
+    ): Status {
         val current = readings[selected.values.distinct().singleOrNull()]
         val title =
             when {
@@ -204,9 +207,11 @@ internal class ManagedRuntime(
             delay = if (current?.available == true) "${current.milliseconds} мс" else "—",
             detail =
                 if (failed.isEmpty()) "" else failed.joinToString() + " · нет доступного выхода",
-            selections = confirmed.toMap(),
+            decisions = confirmed.toMap(),
+            revision = plan.settings.revision,
             checks = readings.toMap(),
             capped = capped,
+            unavailable = unavailable,
         )
     }
 

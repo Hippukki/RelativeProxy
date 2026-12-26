@@ -236,7 +236,7 @@ class TestVpn : VpnService() {
                 crashReportSource = "test"
             }
         )
-        val config = JSONObject(testConfig())
+        val config = JSONObject(testConfig(withBackup = true))
         Libbox.checkConfig(config.toString())
         Libbox.checkConfig(testConfig(true))
         val xhttp = JSONObject(config.toString())
@@ -252,8 +252,6 @@ class TestVpn : VpnService() {
     /** Отказ и восстановление платного сервера и смена VPN при работающем прямом соединении. */
     private fun checkIsolation(quota: TestQuota) {
         val control = quota.control
-        for (id in listOf("a", "b")) control.select("cap-$id", "out-$id")
-        control.select("via-video", "cap-a")
         quota.awaitPaid()
         check(runCatching { control.select("via-video", "cap-paid") }.isFailure)
         val connections = mutableListOf<Socket>()
@@ -266,24 +264,37 @@ class TestVpn : VpnService() {
             other.expect("out-paid")
             video.expect("out-a")
             direct.expect("direct")
-            work.expect("out-paid")
+            flow("fallback.test").use { it.expect("out-a") }
+            quota.failPrimary()
+            video.expect(null)
+            val backup = flow("fallback.test").also { connections.add(it) }
+            backup.expect("out-paid")
             other.expect("out-paid")
             quota.awaitWarning()
             work.expect("out-paid")
             quota.awaitLimit()
             work.expect(null)
             other.expect(null)
+            backup.expect(null)
             quota.awaitClosed()
-
-            video.expect("out-a")
             direct.expect("direct")
-            control.select("via-video", "cap-b")
-            video.expect(null)
+            quota.recoverPrimary()
+            flow("fallback.test").use { it.expect("out-a") }
+            flow("r2.googlevideo.com").use { recovered ->
+                recovered.expect("out-a")
+                control.select("cap-b", "out-b")
+                control.select("via-video", "cap-b")
+                recovered.expect(null)
+            }
             flow("irc-ws.chat.twitch.tv").use { it.expect("out-b") }
+            control.select("via-video", "cap-a")
             quota.awaitPaid(nextMonth = true)
             flow("work.test").use { it.expect("out-paid") }
             direct.expect("direct")
-            Log.i("RPCheck", "TUN + FakeIP, per-flow bytes, quota stop, switches and recovery")
+            Log.i(
+                "RPCheck",
+                "TUN + FakeIP, strict stop, capped backup recovery, shared budget and direct isolation",
+            )
         } finally {
             connections.forEach { it.close() }
         }

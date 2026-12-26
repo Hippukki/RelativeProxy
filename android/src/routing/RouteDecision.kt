@@ -10,13 +10,35 @@ package app.relativeproxy
  * @property reason Пояснение выбора.
  * @property alternatives Остальные разрешённые доступные серверы.
  * @property pending Признак ожидания первой проверки перед выбором резерва.
+ * @property limitedProfile Ключ профиля, из-за которого остановлена передача.
+ * @property accountingUnavailable Остановка из-за недоступного архива.
  */
 internal data class RouteDecision(
     val selected: String,
     val reason: String,
     val alternatives: List<String> = emptyList(),
     val pending: Boolean = false,
-)
+    val limitedProfile: String? = null,
+    val accountingUnavailable: Boolean = false,
+) {
+    /** Уточнить причину остановки по тому же снимку учёта, который использовал контроллер. */
+    fun withAccounting(unavailable: Set<String>): RouteDecision =
+        if (limitedProfile in unavailable)
+            copy(
+                reason =
+                    "Учёт недоступен. Проверьте свободное место и доступ к архиву, затем переподключите VPN.",
+                accountingUnavailable = true,
+            )
+        else this
+}
+
+/** Указать конкретный пакет, не подменяя исчерпание обычным отказом сервера. */
+private fun limitReached(profile: String) =
+    RouteDecision(
+        ExitRoute.BLOCK,
+        "Исчерпан лимит подключения. Резерв по отказу не применяется.",
+        limitedProfile = profile,
+    )
 
 /**
  * Разрешить выход по состоянию группы, при отсутствии измерений вернуть прогноз.
@@ -58,11 +80,10 @@ internal fun SessionPlan.choose(
     fun live(id: String) = latency == null || (latency[id] ?: 0) > 0 && matches(id)
     val backup = group.backup.takeIf { group.failure == "backup" }
     val primary = route.servers.filterNot { it == backup }
-    if (previous in blocked || primary.isNotEmpty() && primary.all { it in blocked })
-        return RouteDecision(
-            ExitRoute.BLOCK,
-            "Исчерпан лимит подключения. Резерв по отказу не применяется.",
-        )
+    // Лимит основного выхода не разрешает обход через резерв. Закрытый резерв
+    // не препятствует возврату на подтверждённый основной выход.
+    if (previous != null && previous != backup && previous in blocked) return limitReached(previous)
+    if (primary.isNotEmpty() && primary.all { it in blocked }) return limitReached(primary.first())
     val permitted = primary.filter { it !in blocked && !expired(it, now) }
     val available = permitted.filter(::live).sortedBy { latency?.get(it) ?: 0 }
     val strict = group.failure == "immediate" && previous in primary
@@ -75,7 +96,8 @@ internal fun SessionPlan.choose(
             ExitRoute.BLOCK,
             "Закреплённая страна не подтверждена. Проверьте выход или измените закрепление.",
         )
-    if (backup != null && backup in route.servers && backup !in blocked && !expired(backup, now)) {
+    if (backup != null && backup in route.servers && backup in blocked) return limitReached(backup)
+    if (backup != null && backup in route.servers && !expired(backup, now)) {
         if (live(backup))
             return RouteDecision(
                 backup,

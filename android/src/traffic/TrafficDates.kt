@@ -18,6 +18,12 @@ internal object TrafficDates {
         return month.atDay(minOf(day, month.lengthOfMonth()))
     }
 
+    /** Определить дату возобновления по дню тарифа даже после короткого месяца. */
+    fun nextPeriod(today: LocalDate, day: Int): LocalDate {
+        val next = YearMonth.from(period(today, day)).plusMonths(1)
+        return next.atDay(minOf(day, next.lengthOfMonth()))
+    }
+
     /** Не подменять отсутствие измерений нулём. */
     fun format(bytes: Long?): String {
         if (bytes == null) return "Нет данных"

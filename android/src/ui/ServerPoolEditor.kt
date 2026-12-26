@@ -43,6 +43,9 @@ internal class ServerPoolEditor(
     /** Состав набора с пояснением для отозванных профилей. */
     private val names = content.add(screen.label("", 14, Soft), top = 8)
 
+    /** Типы отмеченных серверов и риск расхода платного пакета до подтверждения. */
+    private val composition = content.add(screen.label("", 13, Soft), top = 4)
+
     init {
         content.add(
             screen.link("Выбрать серверы", R.drawable.ic_box) { chooseServers() },
@@ -77,8 +80,33 @@ internal class ServerPoolEditor(
         refresh()
     }
 
+    /** Не обещать платный маршрут, когда закрепление исключило все прокси. */
+    private fun describeSelection() {
+        val candidates = members.mapNotNull(available::get)
+        val proxies = candidates.filter { it.server.isProxy }
+        val title =
+            when {
+                candidates.isEmpty() -> "Серверы не выбраны"
+                proxies.isEmpty() -> "VPN"
+                proxies.size == candidates.size -> "Прокси"
+                else -> "VPN и прокси"
+            }
+        val paid =
+            proxies.any {
+                (pin == null || it.id == pin) && (country == null || country == it.country)
+            }
+        composition.setTextColor(if (paid) Amber else Soft)
+        composition.text =
+            when {
+                !paid -> title
+                pin != null -> "$title · закреплённый прокси расходует пакет"
+                else -> "$title · автовыбор может расходовать пакет"
+            }
+    }
+
     /** Отразить текущее ограничение и доступные названия. */
     private fun refresh() {
+        describeSelection()
         names.text =
             members
                 .joinToString { available[it]?.name ?: "Недоступен" }

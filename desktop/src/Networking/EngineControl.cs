@@ -98,10 +98,18 @@ namespace RelativeProxy
         /// <returns>Задача, завершающаяся после подтверждения ядром.</returns>
         public async Task Select(string group, string outbound, CancellationToken cancel)
         {
-            using (var call = client.SelectOutboundAsync(
-                new SelectOutboundRequest { GroupTag = group, OutboundTag = outbound },
-                Headers(), DateTime.UtcNow.AddSeconds(4), cancel))
-                await call.ResponseAsync.ConfigureAwait(false);
+            try
+            {
+                using (var call = client.SelectOutboundAsync(
+                    new SelectOutboundRequest { GroupTag = group, OutboundTag = outbound },
+                    Headers(), DateTime.UtcNow.AddSeconds(4), cancel))
+                    await call.ResponseAsync.ConfigureAwait(false);
+            }
+            catch (RpcException error) when (error.StatusCode == StatusCode.Cancelled && cancel.IsCancellationRequested)
+            {
+                // Отменённый вызов не подтверждает переключение. Ошибки ядра и тайм-ауты уходят вызывающему коду.
+                throw new OperationCanceledException("Переключение выхода отменено.", error, cancel);
+            }
         }
 
         /// <summary>

@@ -17,6 +17,8 @@ internal partial class Runner
     static int? RunCommand(string[] args) => args switch
     {
         ["--business-config"] => WriteManaged(BusinessPlan()),
+        ["--business-config", "recovery"] => WriteManaged(RecoveryPlan()),
+        ["--business-control", var port, "recovery"] => BusinessControl(int.Parse(port), true).GetAwaiter().GetResult(),
         ["--site-config"] => WriteManaged(SitePlan()),
         ["--business-control", var port] => BusinessControl(int.Parse(port)).GetAwaiter().GetResult(),
         ["--probe-config"] => WritePacket(TunnelConfig.Test(DemoServers()["b"], new EnginePorts())),

@@ -48,14 +48,21 @@ namespace RelativeProxy
         int rowHeight = 73;
 
         /// <summary>
+        /// Общий маршрут в низком окне занимает две строки вместе с задержкой и расходом.
+        /// </summary>
+        bool condensed;
+
+        /// <summary>
         /// Подобрать высоту под доступное окно, сохраняя перенос колонок на узких экранах.
         /// </summary>
         /// <param name="units">Высота горизонтальной строки при масштабе 100%.</param>
-        public void FitRow(int units)
+        /// <param name="shortDefault">Объединить подписи общего маршрута в узком окне.</param>
+        public void FitRow(int units, bool shortDefault = false)
         {
-            if (rowHeight == units)
+            if (rowHeight == units && condensed == shortDefault)
                 return;
             rowHeight = units;
+            condensed = shortDefault;
             if (Margin.Bottom > 0)
                 Margin = new Padding(0, 0, 0, Px(units < 73 ? 9 : 18));
             FitHeight();
@@ -136,6 +143,8 @@ namespace RelativeProxy
             int height = ExtraLine ? 91 : rowHeight;
             if (Stacked)
                 height = 124;
+            if (condensed)
+                height = rowHeight;
             if (Height != Px(height))
                 Height = Px(height);
         }
@@ -191,6 +200,11 @@ namespace RelativeProxy
         {
             if (heading == null || Width < Px(200))
                 return;
+            if (condensed && Compact)
+            {
+                DrawDefault(graphics);
+                return;
+            }
             int center = ExtraLine ? Px(32) : Height / 2;
             if (Stacked)
                 center = Px(28);
@@ -212,6 +226,26 @@ namespace RelativeProxy
             if (!editing || !HasChildren)
                 Theme.Symbol(graphics, Glyph.Chevron, Width - Px(20), Height / 2f, Px(15), Theme.Hint);
             DrawMetrics(graphics, right, end, label);
+        }
+
+        /// <summary>
+        /// Сохранить название, выход, задержку и расход без отдельной строки «Без отдельных правил».
+        /// </summary>
+        /// <param name="graphics">Холст строки.</param>
+        void DrawDefault(Graphics graphics)
+        {
+            int center = Height / 2;
+            int edge = Width - Px(35);
+            int start = DrawMarker(graphics, Px(14), center);
+            Pair(graphics, heading, target.Title + " · " + target.Detail, start, edge - Px(98),
+                center, target.Warning ? target.Accent : Theme.Text, 14);
+            var area = new Rectangle(edge - Px(94), center - Px(21), Px(94), Px(20));
+            var alignment = Theme.Row | TextFormatFlags.Right;
+            Theme.Write(graphics, target.Latency, area, target.Milliseconds.HasValue ? Theme.Mint : Theme.Hint,
+                Px(13), false, alignment);
+            area.Offset(0, Px(21));
+            Theme.Write(graphics, amount, area, Theme.Soft, Px(13), false, alignment);
+            Theme.Symbol(graphics, Glyph.Chevron, Width - Px(20), center, Px(15), Theme.Hint);
         }
 
         /// <summary>

@@ -169,6 +169,42 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// В строгом режиме живой B не подменяет удерживаемую остановку, в том числе при повторном открытии.
+        /// </summary>
+        static void CheckConfirmedSelection()
+        {
+            var data = Example();
+            var video = data.Groups.Single(group => group.Id == "video");
+            video.Failure = "immediate";
+            var plan = new SessionPlan(data);
+            var route = plan.Routes.Single(item => item.Id == video.Id);
+            var decisions = new Dictionary<string, RouteDecision>();
+            var checks = new Dictionary<string, ExitReading> { ["fi"] = new ExitReading(18, null) };
+            foreach (int delay in new[] { 42, 0, 0, 42 })
+            {
+                checks["de"] = new ExitReading(delay, null);
+                var readings = checks.ToDictionary(item => item.Key, item => item.Value.Milliseconds);
+                var choice = plan.Choose(route, readings, "de", null, 0);
+                decisions[video.Id] = choice;
+                using (var form = new RouteInspector(data, video, true, checks, decisions, Array.Empty<RouteObservation>()))
+                {
+                    var shown = form.Body.Controls.OfType<InfoCard>().First();
+                    if (!shown.AccessibleDescription.Contains(choice.Reason) ||
+                        !shown.AccessibleName.Contains(plan.Describe(choice.Selected)))
+                        throw new InvalidOperationException("The inspector must show the exact applied decision");
+                    decisions.Clear();
+                    form.RefreshDecision(video.Id);
+                    if (!shown.AccessibleName.Contains("Проверка"))
+                        throw new InvalidOperationException("An open inspector must clear a revoked route");
+                }
+            }
+            decisions.Clear();
+            using (var form = new RouteInspector(data, video, true, checks, decisions, Array.Empty<RouteObservation>()))
+                if (!form.Body.Controls.OfType<InfoCard>().First().AccessibleName.Contains("Проверка"))
+                    throw new InvalidOperationException("No live selection before confirmation");
+        }
+
+        /// <summary>
         /// Проверить выбор группы и сброс предыдущего результата при изменениях в форме прогноза.
         /// </summary>
         static void CheckRouteInspector()
@@ -176,7 +212,7 @@ namespace RelativeProxy
             var data = Example();
             TrafficStorage.Reset(new TrafficDay { Day = TrafficDates.Key(DateTime.Today) });
             var checks = new Dictionary<string, ExitReading>();
-            var exits = new Dictionary<string, string>();
+            var exits = new Dictionary<string, RouteDecision>();
             using (var form = new RouteInspector(data, null, false, checks, exits, Array.Empty<RouteObservation>()))
             {
                 var fields = form.Body.Controls.OfType<Panel>().SelectMany(panel => panel.Controls.OfType<TextBox>());
@@ -260,6 +296,7 @@ namespace RelativeProxy
             CheckGroupEditor();
             CheckSubscriptionEditor();
             CheckRouteInspector();
+            CheckConfirmedSelection();
             string folder = args.Length == 1 ? Path.GetFullPath(args[0]) : null;
             if (folder != null)
                 Directory.CreateDirectory(folder);
@@ -310,6 +347,10 @@ namespace RelativeProxy
                 var list = editor.Controls.OfType<TickList>().Single();
                 var pin = editor.Controls.OfType<ComboBox>().Single();
                 int originalHeight = editor.Height;
+                list.SetItemChecked(2, true);
+                if (!editor.Controls.OfType<Label>().Any(label => label.Text.Contains("автовыбор может расходовать пакет")))
+                    throw new InvalidOperationException("A mixed set needs a warning before applying changes");
+                list.SetItemChecked(2, false);
                 list.SelectedIndex = 0;
                 if (list.Width != editor.ClientSize.Width || editor.Width != editor.Px(385))
                     throw new InvalidOperationException("Nested server selectors must fill the available width");

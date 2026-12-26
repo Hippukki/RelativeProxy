@@ -65,7 +65,9 @@ namespace RelativeProxy
                 if (!budgets.TryGetValue(limit.Profile, out var budget))
                     budgets.Add(limit.Profile, budget = new TrafficSeed
                     {
-                        Profile = limit.Profile, Period = TrafficDates.Key(TrafficDates.Period(today, limit.Day)), Unavailable = true
+                        Profile = limit.Profile,
+                        Period = TrafficDates.Key(TrafficDates.Period(today, limit.Day)),
+                        Unavailable = true
                     });
                 ClientSettings.Require(budget.Used >= 0);
                 TrafficDates.Date(budget.Period);
@@ -143,7 +145,8 @@ namespace RelativeProxy
         /// <param name="date">Местная календарная дата.</param>
         /// <returns>Ключи подключений с действующей остановкой.</returns>
         /// <param name="storageFailed">При сбое архива закрыть защищённые профили до переподключения.</param>
-        public HashSet<string> Blocked(DateTime date, bool storageFailed = false)
+        /// <param name="unavailable">Приёмник ключей, закрытых из-за ошибки учёта.</param>
+        public HashSet<string> Blocked(DateTime date, bool storageFailed = false, ISet<string> unavailable = null)
         {
             lock (sync)
             {
@@ -152,7 +155,12 @@ namespace RelativeProxy
                 {
                     var limit = limits[budget.Profile];
                     Evaluate(budget, limit, date, 0);
-                    if (limit.Stop && (storageFailed || budget.Unavailable || budget.Used >= limit.Bytes))
+                    if (!limit.Stop)
+                        continue;
+                    bool failed = storageFailed || budget.Unavailable;
+                    if (failed)
+                        unavailable?.Add(budget.Profile);
+                    if (failed || budget.Used >= limit.Bytes)
                         closed.Add(budget.Profile);
                 }
                 return closed;

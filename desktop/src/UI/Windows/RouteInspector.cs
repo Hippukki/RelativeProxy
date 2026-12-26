@@ -19,6 +19,16 @@ namespace RelativeProxy
         readonly SessionPlan plan;
 
         /// <summary>
+        /// Отдельные правила для справочного прогноза после переподключения.
+        /// </summary>
+        readonly SessionPlan nextPlan;
+
+        /// <summary>
+        /// Вывод отложенных изменений не заменяет состояние работающего сеанса.
+        /// </summary>
+        readonly InfoCard preview;
+
+        /// <summary>
         /// Признак действующего сеанса с измерениями.
         /// </summary>
         readonly bool running;
@@ -31,7 +41,7 @@ namespace RelativeProxy
         /// <summary>
         /// Подтверждённые ядром назначения групп.
         /// </summary>
-        readonly IReadOnlyDictionary<string, string> exits;
+        readonly IReadOnlyDictionary<string, RouteDecision> decisions;
 
         /// <summary>
         /// Недавние ответы до завершения текущего сеанса.
@@ -80,17 +90,20 @@ namespace RelativeProxy
         /// <param name="sample">Необязательная группа для предварительного заполнения.</param>
         /// <param name="running">Признак работы сетевой сессии.</param>
         /// <param name="checks">Последние результаты проверок выходов.</param>
-        /// <param name="exits">Назначения, уже подтверждённые ядром.</param>
+        /// <param name="decisions">Назначения, уже подтверждённые ядром.</param>
         /// <param name="observed">События с ответами за текущий сеанс.</param>
+        /// <param name="deferred">Сохранённые изменения, ожидающие следующего подключения.</param>
         internal RouteInspector(ClientSettings data, RouteGroup sample, bool running,
-            IReadOnlyDictionary<string, ExitReading> checks, IReadOnlyDictionary<string, string> exits,
-            IReadOnlyList<RouteObservation> observed)
+            IReadOnlyDictionary<string, ExitReading> checks, IReadOnlyDictionary<string, RouteDecision> decisions,
+            IReadOnlyList<RouteObservation> observed, ClientSettings deferred = null)
             : base("Проверить маршрут", "Изменить правило", 762, 624)
         {
             plan = new SessionPlan(data);
             this.running = running;
             this.checks = checks;
-            this.exits = exits;
+            this.decisions = decisions;
+            if (running && deferred != null)
+                nextPlan = new SessionPlan(deferred);
             this.observed = observed;
             var first = sample?.Items.FirstOrDefault();
             host = Body.Input("Сайт или адрес доставки", InitialDomain(first), 2048);
@@ -99,6 +112,8 @@ namespace RelativeProxy
             notes = Body.Note("Достаточно одного поля. Введённый сайт не открывается.", Theme.Soft, 13);
             forecast = Body.Info("", "", Theme.Mint, Glyph.Routes);
             estimate = Body.Info("", "", Theme.Sky, Glyph.Chart);
+            if (nextPlan != null)
+                preview = Body.Info("", "", Theme.Sky, Glyph.Routes);
             Body.Section("Последний ответ в сеансе", Body.Button("Обновить", Check, Surface.Link, Glyph.Pulse), 16);
             actual = Body.Note("Нет данных.", Theme.Soft, 13);
             Body.Note("Сайт не открывается. Оценка не учитывает служебный расход. Собственный DNS, скрытое имя сервера " +
@@ -129,22 +144,13 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Показать прогноз отдельно от последнего подтверждённого ответа.
+        /// Обновить открытую проверку после подтверждения или отзыва назначения выбранной группы.
         /// </summary>
-        /// <param name="owner">Родительское окно.</param>
-        /// <param name="data">Снимок настроек устройства.</param>
-        /// <param name="sample">Необязательная группа для предварительного заполнения.</param>
-        /// <param name="running">Признак работы сетевой сессии.</param>
-        /// <param name="checks">Последние результаты проверок выходов.</param>
-        /// <param name="exits">Назначения, уже подтверждённые ядром.</param>
-        /// <param name="observed">События с ответами за текущий сеанс.</param>
-        /// <returns>Группа, которую пользователь решил изменить, или отсутствие выбора.</returns>
-        public static RouteGroup Show(Form owner, ClientSettings data, RouteGroup sample, bool running,
-            IReadOnlyDictionary<string, ExitReading> checks, IReadOnlyDictionary<string, string> exits,
-            IReadOnlyList<RouteObservation> observed)
+        /// <param name="group">Ключ группы либо отсутствие при аварийной остановке всего сеанса.</param>
+        public void RefreshDecision(string group = null)
         {
-            using (var dialog = new RouteInspector(data, sample, running, checks, exits, observed))
-                return dialog.ShowDialog(owner) == DialogResult.OK ? dialog.Selected : null;
+            if (running && Selected != null && (group == null || Selected.Id == group))
+                Check();
         }
 
         /// <summary>
@@ -158,7 +164,8 @@ namespace RelativeProxy
                 return first.Name;
             if (first?.Kind != "service")
                 return "";
-            return ServiceCatalog.Read(plan.Settings.Catalog).Get(first.Name).Domains.FirstOrDefault() ?? "";
+            var catalog = ServiceCatalog.Read((nextPlan ?? plan).Settings.Catalog);
+            return catalog.Services.FirstOrDefault(service => service.Id == first.Name)?.Domains.FirstOrDefault() ?? "";
         }
 
         /// <summary>
@@ -169,6 +176,8 @@ namespace RelativeProxy
             Selected = null;
             Apply.Enabled = false;
             forecast.Visible = estimate.Visible = false;
+            if (preview != null)
+                preview.Visible = false;
             notes.ForeColor = Theme.Soft;
             actual.Text = "Нет подходящих наблюдений.";
             notes.Text = "Достаточно одного поля. Введённый сайт не открывается.";
@@ -180,6 +189,7 @@ namespace RelativeProxy
                     return;
                 var match = plan.Index.Match(process, domain);
                 ShowForecast(match);
+                ShowPreview(domain, process);
                 ShowObservation(domain, process);
                 Selected = match.Group;
                 Apply.Enabled = !plan.Settings.Single || Selected.AlwaysDirect;
@@ -200,22 +210,50 @@ namespace RelativeProxy
         {
             if (plan.Settings.Single && !Selected.AlwaysDirect)
                 return "Сейчас работает режим одного подключения.";
-            return running ? "Показан прогноз с учётом последней проверки выходов." :
+            return running ? "Показано решение текущего сеанса для новых соединений." :
                 "Туннель отключён. Это прогноз после подключения.";
         }
 
         /// <summary>
-        /// Выбрать выход тем же алгоритмом, что и при реальном подключении.
+        /// Повторный выбор допустим только для ещё не запущенного плана. Остановка не заменяет последний рабочий выход.
         /// </summary>
-        /// <param name="route">Маршрут победившего условия.</param>
-        /// <returns>Решение на основе последних проверок или доступных направлений до подключения.</returns>
+        /// <param name="route">Маршрут действующей группы.</param>
+        /// <returns>Подтверждённое решение, ожидание проверки либо автономный прогноз.</returns>
         RouteDecision Predict(ExitRoute route)
         {
-            exits.TryGetValue(route.Id, out var previous);
-            var latency = running ? checks.ToDictionary(pair => pair.Key, pair => pair.Value.Milliseconds) : null;
-            var countries = running ? checks.ToDictionary(pair => pair.Key, pair => pair.Value.Exit?.Country) : null;
-            var blocked = TrafficStorage.Closed(plan.Settings);
-            return plan.Choose(route, latency, previous, blocked, DateTimeOffset.UtcNow.ToUnixTimeSeconds(), countries);
+            if (!running)
+                return Forecast(plan, route);
+            if (decisions.TryGetValue(route.Id, out var decision))
+                return decision;
+            return new RouteDecision(ExitRoute.Block, "Ждём подтверждения выхода.", pending: true);
+        }
+
+        /// <summary>
+        /// Рассчитать прогноз без измерений и состояния другого сеанса.
+        /// </summary>
+        /// <param name="snapshot">Неактивная конфигурация.</param>
+        /// <param name="route">Маршрут выбранного правила.</param>
+        /// <returns>Разрешённый выход или запрет.</returns>
+        static RouteDecision Forecast(SessionPlan snapshot, ExitRoute route) =>
+            snapshot.Choose(route, null, null, TrafficStorage.Closed(snapshot.Settings), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+
+        /// <summary>
+        /// Сопоставить тот же ввод с отложенными настройками независимо от действующей группы.
+        /// </summary>
+        /// <param name="domain">Нормализованный домен или отсутствие.</param>
+        /// <param name="process">Имя приложения или отсутствие.</param>
+        void ShowPreview(string domain, string process)
+        {
+            if (nextPlan == null)
+                return;
+            var group = nextPlan.Index.Match(process, domain).Group;
+            var route = nextPlan.Routes.Single(item => item.Id == group.Id);
+            var choice = Forecast(nextPlan, route);
+            bool pool = group.Target == "pool" && choice.Alternatives.Length > 0;
+            string target = pool ? RouteText.Target(nextPlan.Settings, group) : nextPlan.Describe(choice.Selected);
+            string note = pool ? choice.Reason : nextPlan.Estimate(choice.Selected);
+            preview.Set(target, group.Name + " · " + note, Theme.Sky, Glyph.Routes, "ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ");
+            preview.Visible = true;
         }
 
         /// <summary>
@@ -227,12 +265,20 @@ namespace RelativeProxy
             var group = match.Group;
             var route = plan.Routes.Single(item => item.Id == group.Id);
             var choice = Predict(route);
+            string heading = (running ? "СЕЙЧАС" : "ПРОГНОЗ") + "  /  " + group.Name;
+            if (choice.Pending)
+            {
+                forecast.Set("Проверка…", choice.Reason, Theme.Sky, Glyph.Routes, heading);
+                forecast.Visible = true;
+                return;
+            }
             var id = choice.Selected;
             bool poolForecast = !running && group.Target == "pool" && choice.Alternatives.Length > 0;
             string output = poolForecast ? RouteText.Target(plan.Settings, group) : plan.Describe(id);
             string code = null;
             var server = plan.FindProfile(id);
-            string explanation = match.Reason() + " " + choice.Reason;
+            var reason = id == ExitRoute.Block ? RouteText.StopReason(plan.Settings, choice) : choice.Reason;
+            string explanation = match.Reason() + " " + reason;
             if (running && server != null && checks.TryGetValue(id, out var reading) && reading.Available && reading.Exit?.Country != null)
             {
                 code = reading.Exit.Country;
@@ -242,11 +288,13 @@ namespace RelativeProxy
             if (choice.Alternatives.Length > 0)
                 explanation += "\nДругие выходы · " + string.Join(", ", choice.Alternatives.Select(plan.Describe));
             var color = id == ExitRoute.Block ? Theme.Amber : Theme.Mint;
-            forecast.Set(output, explanation, color, Glyph.Routes, "ПРОГНОЗ  /  " + group.Name, code);
+            forecast.Set(output, explanation, color, Glyph.Routes, heading, code);
             bool mixed = poolForecast && route.Servers.Select(key => plan.Servers[key].IsProxy).Distinct().Count() > 1;
             string cost = mixed ? "Из пакета уйдёт 0 или около 1 ГБ в зависимости от выбранного выхода." : plan.Estimate(id);
             estimate.Set("", cost, mixed || server?.Server.IsProxy == true ? Theme.Amber : color, Glyph.Chart);
-            forecast.Visible = estimate.Visible = true;
+            // WinForms создаёт дескрипторы по мере показа. Сохраняем порядок даже при пустом вводе на старте.
+            forecast.Visible = true;
+            estimate.Visible = true;
         }
 
         /// <summary>

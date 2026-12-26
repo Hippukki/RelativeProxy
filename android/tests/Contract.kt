@@ -55,11 +55,16 @@ private fun checkCountry() {
     val partial =
         Status(
             running = true,
-            selections =
-                mapOf("video" to "a", "work" to "paid", "bank" to "direct", "default" to "direct"),
+            decisions =
+                mapOf("video" to "a", "work" to "paid", "bank" to "direct", "default" to "direct")
+                    .mapValues { RouteDecision(it.value, "Проверено") },
             checks = mapOf("direct" to ExitReading(23), "paid" to ExitReading()),
         )
     check(partial.confirmedExits == 1)
+    val exhausted = partial.copy(capped = setOf("paid"))
+    check(exhausted.restriction("paid") == "Лимит")
+    check(exhausted.copy(unavailable = setOf("paid")).restriction("paid") == "Сбой учёта")
+    check(exhausted.restriction("a") == null)
     check(partial.copy(checks = emptyMap()).confirmedExits == 0)
     check("включена" in partial.copy(lockdown = true).exclusionNotice())
     check("выключена" in partial.copy(lockdown = false).exclusionNotice())

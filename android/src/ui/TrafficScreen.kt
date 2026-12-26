@@ -31,10 +31,12 @@ internal fun TrafficSeed.summary(limit: TrafficLimit): String {
 internal fun Main.renderTraffic(body: LinearLayout) {
     val archive = Vault.traffic(this)
     val today = LocalDate.now()
-    val names = data.connections.associate { it.id to it.name }
-    val budgets = data.limits.filter { it.profile in names }
+    val snapshot = applied
+    openedPeriod = openedPeriod?.takeIf { it.current(snapshot, today) }
+    val names = snapshot.connections.associate { it.id to it.name }
+    val budgets = snapshot.limits.filter { it.profile in names }
     val from = selectTrafficPeriod(body, today, budgets, names)
-    val days = runCatching { archive.range(from, today) }.getOrNull()
+    val days = runCatching { archive.range(from, openedPeriod?.end ?: today) }.getOrNull()
     val selected =
         if (days == null) {
             body.notice("Не удалось прочитать историю. Проверьте доступ к хранилищу.", Rose)
@@ -62,10 +64,11 @@ private fun Main.selectTrafficPeriod(
 ): LocalDate {
     val billing = budgets.find { it.profile == billingProfile } ?: budgets.firstOrNull()
     billingProfile = billing?.profile
-    val start = TrafficDates.period(today, billing?.day ?: 1)
+    val start = openedPeriod?.start ?: TrafficDates.period(today, billing?.day ?: 1)
     val period =
         if (billing == null) "Месяц" else "С " + start.format(DateTimeFormatter.ofPattern("dd.MM"))
     body.segments(listOf("Сегодня", "7 дней", period), trafficRange) { choice ->
+        openedPeriod = null
         trafficRange = choice
         navigate(TRAFFIC_PAGE)
     }
@@ -77,6 +80,7 @@ private fun Main.selectTrafficPeriod(
                 budgets.map { limit ->
                     names.getValue(limit.profile) to
                         {
+                            openedPeriod = null
                             billingProfile = limit.profile
                             trafficProfile = null
                             navigate(TRAFFIC_PAGE)
@@ -111,7 +115,7 @@ private fun Main.showTraffic(
         return selected
     }
     val server = selected.map { it.key.profile }.distinct().singleOrNull()
-    val profile = data.connections.find { it.id == server }
+    val profile = applied.connections.find { it.id == server }
     val title =
         if (profile == null) sections.getValue(trafficDirection)
         else profile.name + " · " + profile.server.description
@@ -167,11 +171,11 @@ private fun Main.showBreakdown(body: LinearLayout, rows: List<TrafficRow>) {
         trafficBreakdown = choice
         navigate(TRAFFIC_PAGE)
     }
-    body.trafficDetails(rows) { key ->
-        when (trafficBreakdown) {
-            0 -> key.label
-            1 -> key.service
-            else -> key.app?.let { installed[it] ?: it }
+    if (trafficBreakdown == 0) {
+        body.trafficTotals(applied.trafficGroups(rows))
+    } else {
+        body.trafficDetails(rows) { key ->
+            if (trafficBreakdown == 1) key.service else key.app?.let { installed[it] ?: it }
         }
     }
 }
@@ -266,12 +270,12 @@ private fun LinearLayout.trafficDetails(selected: List<TrafficRow>, key: (Traffi
         note("Нет данных для разбивки.")
         return
     }
-    val totals =
-        selected
-            .groupBy { key(it.key) ?: "Без разбивки" }
-            .toList()
-            .sortedByDescending { (_, rows) -> rows.sumOf { it.total } }
-    for ((label, items) in totals) {
+    trafficTotals(selected.groupBy { key(it.key) ?: "Без разбивки" }.toList())
+}
+
+/** Не объединять повторно одноимённые группы после присвоения подписей. */
+private fun LinearLayout.trafficTotals(totals: List<Pair<String, List<TrafficRow>>>) {
+    for ((label, items) in totals.sortedByDescending { (_, rows) -> rows.sumOf { it.total } }) {
         val total = TrafficDates.format(items.sumOf { it.total })
         val received = TrafficDates.format(items.sumOf { it.down })
         val sent = TrafficDates.format(items.sumOf { it.up })
@@ -288,16 +292,26 @@ private fun Main.showBudgets(
     if (budgets.size > 1) body.section("Лимиты подключений")
     val seeds = usage.associateBy { it.profile }
     val limits = budgets.associateBy { it.profile }
-    val proxies = data.connections.filter { it.server.isProxy }
+    val proxies =
+        data.connections.filter { it.server.isProxy }.sortedByDescending { it.id == trafficProfile }
+    val unavailable = Tunnel.state.unavailable
     if (proxies.isEmpty()) body.note("Добавьте HTTP/HTTPS-профиль для настройки пакета.")
     for (proxy in proxies) {
         val limit = limits[proxy.id]
-        val caption = if (limit == null) "Задать лимит" else seeds.getValue(proxy.id).summary(limit)
-        val panel = body.card(12).listRow { editLimit(proxy, limit) }
+        val caption =
+            when {
+                limit == null -> "Задать лимит"
+                proxy.id in unavailable -> "Приостановлено · архив недоступен"
+                else -> seeds.getValue(proxy.id).summary(limit)
+            }
+        val editable = data.limits.find { it.profile == proxy.id }
+        val panel = body.card(12).listRow { editLimit(proxy, editable) }
         panel.tile(R.drawable.ic_stats, Amber)
         val labels = panel.add(column(), 0, left = 10, weight = 1f)
         labels.add(label(proxy.name, 14, Text, true))
         labels.add(label(caption, 12, Soft), top = 4)
+        if (editable != limit)
+            labels.add(label("Изменения после переподключения", 12, Amber), top = 4)
         panel.add(symbol(R.drawable.ic_chev, Hint), dp(14), dp(14), left = 5)
     }
 }

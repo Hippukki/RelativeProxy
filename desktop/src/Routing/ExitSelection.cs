@@ -36,8 +36,12 @@ namespace RelativeProxy
             bool Permitted(string id) => !Capped(id) && !Expired(id, now);
             string backup = group.Failure == "backup" ? group.Backup : null;
             var primary = route.Servers.Where(id => id != backup).ToArray();
-            if (Capped(previous) || primary.Length > 0 && primary.All(Capped))
-                return new RouteDecision(ExitRoute.Block, "Исчерпан лимит подключения. Резерв по отказу не применяется.");
+            // Лимит основного выхода не разрешает обход через резерв. Запрет резервного
+            // профиля остаётся в силе, но не мешает вернуться на проверенный основной.
+            if (previous != backup && Capped(previous))
+                return LimitReached(previous);
+            if (primary.Length > 0 && primary.All(Capped))
+                return LimitReached(primary[0]);
 
             string pinned = PoolFor(group)?.Country;
             bool Matches(string id) => pinned == null || countries == null ||
@@ -52,6 +56,8 @@ namespace RelativeProxy
 
             if (pinned != null && permitted.Any(id => !Matches(id)))
                 return new RouteDecision(ExitRoute.Block, "Закреплённая страна не подтверждена. Проверьте выход или измените закрепление.");
+            if (Capped(backup) && route.Servers.Contains(backup))
+                return LimitReached(backup);
             if (backup != null && route.Servers.Contains(backup) && Permitted(backup))
             {
                 if (Live(backup))
@@ -65,6 +71,15 @@ namespace RelativeProxy
                 return new RouteDecision(ExitRoute.Block, "Срок доступа истёк. Обновите подписку.");
             return new RouteDecision(ExitRoute.Block, "Нет доступных разрешённых серверов. Передача остановлена.");
         }
+
+        /// <summary>
+        /// Передать причину вместе с ключом пакета, чтобы интерфейс не искал его среди всех резервов.
+        /// </summary>
+        /// <param name="profile">Остановленный профиль.</param>
+        /// <returns>Запрет передачи до восстановления доступа.</returns>
+        static RouteDecision LimitReached(string profile) =>
+            new RouteDecision(ExitRoute.Block, "Исчерпан лимит подключения. Резерв по отказу не применяется.",
+                limitedProfile: profile);
 
         /// <summary>
         /// Сохранить работающий выход и дождаться первичных проб до перехода на резерв.

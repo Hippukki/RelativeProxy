@@ -49,6 +49,11 @@ namespace RelativeProxy
         ComboBox pin;
 
         /// <summary>
+        /// Состав отмеченных серверов и влияние закрепления на возможный расход пакета.
+        /// </summary>
+        Label composition;
+
+        /// <summary>
         /// Подготовить редактор с теми же доступными профилями, что и у маршрута.
         /// </summary>
         /// <param name="scale">Масштаб интерфейса.</param>
@@ -96,7 +101,9 @@ namespace RelativeProxy
                 var options = eligible.Select(server =>
                     new KeyValuePair<string, string>(server.Id, RouteText.Profile(settings, server)));
                 servers = new CheckPicker(this, "Разрешённые серверы · поиск", options, pool.Members, 120);
+                composition = Note("", Theme.Soft, 13);
                 pin = Choice("Выбор выхода", Array.Empty<string>(), -1);
+                pin.SelectionChangeCommitted += (sender, args) => DescribeSelection();
                 string selection = "";
                 if (pool.Pin != null)
                     selection = "server/" + pool.Pin;
@@ -137,6 +144,31 @@ namespace RelativeProxy
             pin.Items.Clear();
             pin.Items.AddRange(labels.ToArray());
             pin.SelectedIndex = pinKeys.IndexOf(previous);
+            DescribeSelection();
+        }
+
+        /// <summary>
+        /// Обновить предупреждение при изменении серверов или закрепления до сохранения группы.
+        /// </summary>
+        void DescribeSelection()
+        {
+            var selected = new HashSet<string>(servers.Values);
+            var members = eligible.Where(server => selected.Contains(server.Id)).ToList();
+            var key = pinKeys[pin.SelectedIndex];
+            bool proxy = members.Any(server => server.Server.IsProxy);
+            bool vpn = members.Any(server => !server.Server.IsProxy);
+            string label = members.Count == 0 ? "Серверы не выбраны" : "VPN";
+            if (proxy)
+                label = vpn ? "VPN и прокси" : "Прокси";
+
+            bool paid = members.Any(server => server.Server.IsProxy &&
+                (key.Length == 0 || key == "server/" + server.Id || server.Country != null && key == "country/" + server.Country));
+            composition.ForeColor = paid ? Theme.Amber : Theme.Soft;
+            if (paid)
+                label += key.StartsWith("server/", StringComparison.Ordinal)
+                    ? " · закреплённый прокси расходует пакет"
+                    : " · автовыбор может расходовать пакет";
+            composition.Text = label;
         }
 
         /// <summary>

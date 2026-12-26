@@ -40,29 +40,43 @@ internal partial class Runner
         foreach (var item in DemoServers())
             data.Connections.Add(new ConnectionRecord
             {
-                Id = item.Key, Server = item.Value, Country = item.Key == "a" ? "DE" : "FI", Name = item.Key
+                Id = item.Key,
+                Server = item.Value,
+                Country = item.Key == "a" ? "DE" : "FI",
+                Name = item.Key
             });
         data.Pools.Add(new ServerPool { Id = "europe", Name = "Европа", Members = { "a", "b" } });
         data.Groups.Add(new RouteGroup
         {
-            Id = "video", Name = "Видео", Target = "pool", Reference = "europe",
+            Id = "video",
+            Name = "Видео",
+            Target = "pool",
+            Reference = "europe",
             Items = { new RouteMember("service", "youtube"), new RouteMember("service", "twitch"),
                 new RouteMember("windows", "player.exe") }
         });
         data.Groups.Add(new RouteGroup
         {
-            Id = "work", Name = "Работа", Target = "profile", Reference = "paid",
+            Id = "work",
+            Name = "Работа",
+            Target = "profile",
+            Reference = "paid",
             Items = { new RouteMember("service", "chatgpt"), new RouteMember("service", "codex"),
                 new RouteMember("domain", "private.files.youtube.com") }
         });
         data.Groups.Add(new RouteGroup
         {
-            Id = "bank", Name = "Банк", Target = "direct", AlwaysDirect = true,
+            Id = "bank",
+            Name = "Банк",
+            Target = "direct",
+            AlwaysDirect = true,
             Items = { new RouteMember("windows", "bank.exe") }
         });
         data.Groups.Add(new RouteGroup
         {
-            Id = "exception", Name = "Исключение", Target = "direct",
+            Id = "exception",
+            Name = "Исключение",
+            Target = "direct",
             Items = { new RouteMember("domain", "files.youtube.com") }
         });
         Check(RuleIndex.Resolve(data, _ => null), "No conflicts for shared domains inside one group");
@@ -80,7 +94,9 @@ internal partial class Runner
         video.Items.RemoveAll(member => member.Kind == "service" && member.Name == "twitch");
         settings.Groups.Add(new RouteGroup
         {
-            Id = "live", Name = "Эфир", Target = "direct",
+            Id = "live",
+            Name = "Эфир",
+            Target = "direct",
             Items = { new RouteMember("service", "twitch") }
         });
         return settings;
@@ -177,11 +193,43 @@ internal partial class Runner
         var latency = new Dictionary<string, int> { ["a"] = 0, ["b"] = 0, ["paid"] = 8 };
         Check(fallback.Choose(fallbackVideo, latency, "b", null, 0).Selected == "paid", "Explicit paid backup");
         var capped = new HashSet<string> { "paid" };
-        Check(fallback.Choose(fallbackVideo, latency, "paid", capped, 0).Selected == "stopped", "Cap wins");
+        var stopped = fallback.Choose(fallbackVideo, latency, "paid", capped, 0);
+        Check(stopped.Selected == "stopped" && stopped.LimitedProfile == "paid", "Cap wins");
+        CheckCapRecovery(fallback, latency, capped);
         var direct = data.Copy();
         direct.Groups[0].Failure = "direct";
         var bypass = new SessionPlan(direct);
         Check(bypass.Choose(bypass.Routes[0], latency, "a", null, 0).Selected == "direct", "Explicit direct consent");
+        var closedPrimary = new HashSet<string> { "a" };
+        Check(bypass.Choose(bypass.Routes[0], latency, "a", closedPrimary, 0).Selected == ExitRoute.Block,
+            "Do not switch to direct on exhaustion of the primary");
+        Check(fallback.Choose(fallbackVideo, latency, "a", closedPrimary, 0).Selected == ExitRoute.Block,
+            "Do not charge a backup when the primary is capped");
+    }
+
+    /// <summary>
+    /// Вернуть видео на основной выход, не открывая закрытый профиль другим группам.
+    /// </summary>
+    /// <param name="plan">План с платным резервом.</param>
+    /// <param name="before">Результаты до восстановления.</param>
+    /// <param name="capped">Закрытый резерв.</param>
+    static void CheckCapRecovery(SessionPlan plan, Dictionary<string, int> before, HashSet<string> capped)
+    {
+        var video = plan.Routes.Single(route => route.Id == "video");
+        var work = plan.Routes.Single(route => route.Id == "work");
+        var bank = plan.Routes.Single(route => route.Id == "bank");
+        var readings = new Dictionary<string, int>(before) { ["a"] = 42 };
+        readings.Remove("paid");
+        Check(plan.Choose(video, readings, "paid", capped, 0).Selected == "a", "Capped backup permits primary recovery");
+        Check(plan.Choose(work, readings, "paid", capped, 0).Selected == ExitRoute.Block, "Shared paid exit stays closed");
+        Check(plan.Choose(bank, readings, ExitRoute.Direct, capped, 0).Selected == ExitRoute.Direct, "Independent direct route");
+        var stop = plan.Choose(video, before, "paid", capped, 0).WithAccounting(capped);
+        var revision = plan.Settings.Revision;
+        string message = RouteReport.Encode(video.Id, revision, stop);
+        Check(RouteReport.TryRead(message, revision, out string group, out var shown) && group == "video" &&
+            shown.AccountingUnavailable && shown.LimitedProfile == "paid" && shown.Reason == stop.Reason, "Storage failure round trip");
+        Check(!RouteReport.TryRead(message, "other", out _, out _), "No previous revision");
+        Check(RouteReport.TryRead("bank|direct|OK", revision, out _, out _), "Legacy reports still work");
     }
 
     /// <summary>
@@ -225,6 +273,13 @@ internal partial class Runner
         Check(strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Pending, "No false failure before first probe");
         pending["a"] = 0;
         Check(!strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Pending, "Failed attempt ends the pending stage");
+        pending["b"] = 15;
+        pending["paid"] = 10;
+        Check(strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Selected == ExitRoute.Block,
+            "Immediate stop holds even if B responds");
+        Check(strictPlan.Choose(strictPlan.Routes[1], pending, "paid", null, 0).Selected == "paid", "Work unaffected");
+        pending["a"] = 42;
+        Check(strictPlan.Choose(strictPlan.Routes[0], pending, "a", null, 0).Selected == "a", "Strict route resumes on A");
     }
 
     /// <summary>
@@ -276,7 +331,9 @@ internal partial class Runner
         }
         var connection = new Connection
         {
-            Inbound = "tun-in", Outbound = "out-b", Domain = "r1.googlevideo.com",
+            Inbound = "tun-in",
+            Outbound = "out-b",
+            Domain = "r1.googlevideo.com",
             ChainList = { "out-b", "cap-b", "via-video" },
             ProcessInfo = new ProcessInfo { ProcessPath = @"C:\Demo\Player.exe" }
         };

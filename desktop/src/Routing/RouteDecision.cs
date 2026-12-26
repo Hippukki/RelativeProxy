@@ -29,18 +29,47 @@ namespace RelativeProxy
         public readonly bool Pending;
 
         /// <summary>
+        /// Профиль, из-за которого остановлена передача. Другая недоступная альтернатива сюда не попадает.
+        /// </summary>
+        public readonly string LimitedProfile;
+
+        /// <summary>
+        /// Передача запрещена из-за ошибки учёта. Нельзя считать пакет израсходованным.
+        /// </summary>
+        public readonly bool AccountingUnavailable;
+
+        /// <summary>
+        /// Различить потерю учёта и исчерпание конкретного пакета в том же цикле контроллера.
+        /// </summary>
+        /// <param name="unavailable">Профили, для которых архив недоступен.</param>
+        /// <returns>Решение с уточнённой причиной без изменения выхода.</returns>
+        public RouteDecision WithAccounting(System.Collections.Generic.ISet<string> unavailable)
+        {
+            if (LimitedProfile == null || !unavailable.Contains(LimitedProfile))
+                return this;
+            return new RouteDecision(ExitRoute.Block,
+                "Учёт недоступен. Проверьте свободное место и доступ к архиву, затем переподключитесь.",
+                limitedProfile: LimitedProfile, accountingUnavailable: true);
+        }
+
+        /// <summary>
         /// Сохранить результат выбора для ядра и интерфейса.
         /// </summary>
         /// <param name="selected">Проверенный идентификатор назначения.</param>
         /// <param name="reason">Объяснение выбора для пользователя.</param>
         /// <param name="alternatives">Остальные доступные профили.</param>
         /// <param name="pending">Признак ожидания результата проверки.</param>
-        public RouteDecision(string selected, string reason, string[] alternatives = null, bool pending = false)
+        /// <param name="limitedProfile">Ключ профиля с обязательной остановкой.</param>
+        /// <param name="accountingUnavailable">Остановка из-за ошибки учёта.</param>
+        public RouteDecision(string selected, string reason, string[] alternatives = null, bool pending = false,
+            string limitedProfile = null, bool accountingUnavailable = false)
         {
             Selected = selected;
             Reason = reason;
             Alternatives = alternatives ?? System.Array.Empty<string>();
             Pending = pending;
+            LimitedProfile = limitedProfile;
+            AccountingUnavailable = accountingUnavailable;
         }
     }
 }
