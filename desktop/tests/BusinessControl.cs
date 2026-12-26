@@ -11,11 +11,33 @@ using System.Threading.Tasks;
 internal partial class Runner
 {
     /// <summary>
+    /// Совместить строгую группу и отдельный маршрут с явным платным резервом на одном VPN.
+    /// </summary>
+    /// <returns>Конфигурация тестового сеанса.</returns>
+    static ClientSettings RecoveryPlan()
+    {
+        var data = BusinessPlan();
+        data.Groups[0].Failure = "immediate";
+        data.Groups.Add(new RouteGroup
+        {
+            Id = "reserve",
+            Name = "С резервом",
+            Target = "profile",
+            Reference = "a",
+            Failure = "backup",
+            Backup = "paid",
+            Items = { new RouteMember("domain", "fallback.test") }
+        });
+        return data;
+    }
+
+    /// <summary>
     /// Принимать результаты измерений из сценария и применить решения тем же контроллером, что в Desktop.
     /// </summary>
     /// <param name="port">Локальный порт API тестового ядра.</param>
+    /// <param name="recovery">Проверить правила с немедленной остановкой и с платным резервом.</param>
     /// <returns>Код штатного завершения при закрытии сценария.</returns>
-    static async Task<int> BusinessControl(int port)
+    static async Task<int> BusinessControl(int port, bool recovery = false)
     {
         using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         using var api = new EngineControl(port, Console.ReadLine());
@@ -25,7 +47,7 @@ internal partial class Runner
         readings["cap-paid"] = 15;
         readings["direct"] = 10;
         long now = 100;
-        var data = BusinessPlan();
+        var data = recovery ? RecoveryPlan() : BusinessPlan();
         data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 60, Warn = 80 });
         var plan = new SessionPlan(data);
         void Report(string key, string value)
@@ -77,7 +99,8 @@ internal partial class Runner
             Interlocked.Add(ref now, 60);
         }
         cancel.Cancel();
-        try { await monitor; }
+        try
+        { await monitor; }
         catch (OperationCanceledException) { }
         return 0;
     }
