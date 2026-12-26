@@ -150,7 +150,8 @@ namespace RelativeProxy
                 return;
             lock (recent)
             {
-                bool connecting = item.Id == EventId.StartHttp || item.Id == EventId.StartHttps;
+                bool connecting = item.Id == EventId.StartHttp || item.Id == EventId.StartHttps ||
+                    item.Id == EventId.StartManaged;
                 if (connecting)
                 {
                     session = NewSession();
@@ -178,16 +179,29 @@ namespace RelativeProxy
         /// Привязать строку к сеансу и поставить её в очередь записи.
         /// </summary>
         /// <param name="record">Проверенная строка события.</param>
-        void Append(string record)
+        /// <param name="localDetail">Только для окна, исключается из файла и экспорта.</param>
+        void Append(string record, string localDetail = null)
         {
             if (disposed)
                 return;
             string line = record + " session=" + session;
             if (recent.Count >= DisplayCount)
                 recent.Dequeue();
-            recent.Enqueue(line);
+            recent.Enqueue(localDetail == null ? line : line + " | " + localDetail);
             revision++;
             file.Append(line);
+        }
+
+        /// <summary>
+        /// Показать названия группы и серверов локально без сохранения пользовательских подписей на диске.
+        /// </summary>
+        /// <param name="detail">Описание перехода и причины.</param>
+        /// <param name="stopped">Признак остановки маршрута.</param>
+        public void RouteChanged(string detail, bool stopped)
+        {
+            string eventName = stopped ? "WARNING event=GroupStopped" : "INFO event=GroupChanged";
+            lock (recent)
+                Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff'Z' ", CultureInfo.InvariantCulture) + eventName, detail);
         }
 
         /// <summary>

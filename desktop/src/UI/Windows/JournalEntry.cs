@@ -47,6 +47,14 @@ namespace RelativeProxy
             ["TestHttps"] = "Проверка HTTPS",
             ["StartHttp"] = "Подключение по HTTP",
             ["StartHttps"] = "Подключение по HTTPS",
+            ["StartManaged"] = "Подключение по правилам",
+            ["SubscriptionUpdated"] = "Список серверов обновлён",
+            ["SubscriptionFailed"] = "Проверьте подписку",
+            ["TrafficWarning"] = "Достигнут порог расхода",
+            ["TrafficStopped"] = "Профиль остановлен по лимиту",
+            ["TrafficUnavailable"] = "Статистика недоступна",
+            ["GroupChanged"] = "Выход маршрута изменён",
+            ["GroupStopped"] = "Маршрут остановлен",
             ["TestOk"] = "Прокси отвечает",
             ["UserDisconnect"] = "Отключение по запросу",
             ["WorkerConnected"] = "Сетевой процесс готов",
@@ -103,8 +111,9 @@ namespace RelativeProxy
         /// <param name="line">Строка из локального журнала.</param>
         public JournalEntry(string line)
         {
-            Raw = line;
-            var parts = line.Split(' ');
+            int split = line.IndexOf(" | ", StringComparison.Ordinal);
+            Raw = split < 0 ? line : line.Substring(0, split);
+            var parts = Raw.Split(' ');
             Time = parts[1].TrimEnd('Z');
             Level = parts[2];
             var fields = ParseFields(parts);
@@ -115,7 +124,7 @@ namespace RelativeProxy
             if (Field("code") != null)
                 Title += "  ·  " + Field("code");
 
-            Detail = Describe(name, Field);
+            Detail = split < 0 ? Describe(name, Field) : line.Substring(split + 3);
         }
 
         /// <summary>
@@ -126,14 +135,14 @@ namespace RelativeProxy
         static Dictionary<string, string> ParseFields(string[] parts)
         {
             var fields = new Dictionary<string, string>(StringComparer.Ordinal);
-            for (int i = 3; i < parts.Length; i++)
+            for (int fieldIndex = 3; fieldIndex < parts.Length; fieldIndex++)
             {
-                int separator = parts[i].IndexOf('=');
+                int separator = parts[fieldIndex].IndexOf('=');
                 if (separator <= 0)
                     continue;
-                string key = parts[i].Substring(0, separator);
+                string key = parts[fieldIndex].Substring(0, separator);
                 if (!fields.ContainsKey(key))
-                    fields.Add(key, parts[i].Substring(separator + 1));
+                    fields.Add(key, parts[fieldIndex].Substring(separator + 1));
             }
             return fields;
         }
@@ -149,6 +158,8 @@ namespace RelativeProxy
             var detail = new List<string>();
             if (name == "Traffic")
             {
+                if (field("vpnAttempts") != null)
+                    detail.Add("VPN " + field("vpnAttempts"));
                 detail.Add("Прокси " + field("proxyAttempts"));
                 detail.Add("Напрямую " + field("directAttempts"));
                 detail.Add("Со сбоями " + field("affectedFlows"));
@@ -160,7 +171,7 @@ namespace RelativeProxy
                     detail.Add(target);
                 string route = field("route");
                 if (route != null)
-                    detail.Add(route == "direct" ? "Напрямую" : route == "proxy" ? "Прокси" : "Блокировка");
+                    detail.Add(route == "direct" ? "Напрямую" : route == "proxy" ? "Прокси" : route == "vpn" ? "VPN" : "Блокировка");
                 if (field("network") != null)
                     detail.Add(field("network").ToUpperInvariant());
                 if (field("age") != null)

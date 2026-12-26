@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.Serialization;
+
+namespace RelativeProxy
+{
+    /// <summary>
+    /// Назначение сервисов с явным выбором при исчерпании доступных серверов.
+    /// </summary>
+    [DataContract]
+    internal sealed class RouteGroup
+    {
+        /// <summary>
+        /// Постоянный ключ назначения.
+        /// </summary>
+        [DataMember(Name = "id", IsRequired = true)]
+        public string Id { get; set; } = ClientSettings.NewId();
+
+        /// <summary>
+        /// Название группы в списке маршрутов.
+        /// </summary>
+        [DataMember(Name = "name", IsRequired = true)]
+        public string Name { get; set; }
+
+        /// <summary>
+        /// Состав группы сайтов, программ и сервисов.
+        /// </summary>
+        [DataMember(Name = "items", IsRequired = true)]
+        public List<RouteMember> Items { get; set; } = new List<RouteMember>();
+
+        /// <summary>
+        /// Тип основного назначения.
+        /// </summary>
+        [DataMember(Name = "target", IsRequired = true)]
+        public string Target { get; set; } = "active";
+
+        /// <summary>
+        /// Идентификатор конкретного подключения либо группы серверов.
+        /// </summary>
+        [DataMember(Name = "ref")]
+        public string Reference { get; set; }
+
+        /// <summary>
+        /// Действие при недоступности выбранного выхода.
+        /// </summary>
+        [DataMember(Name = "failure", IsRequired = true)]
+        public string Failure { get; set; } = "stop";
+
+        /// <summary>
+        /// Идентификатор профиля, явно разрешённого для резерва.
+        /// </summary>
+        [DataMember(Name = "backup")]
+        public string Backup { get; set; }
+
+        /// <summary>
+        /// Признак остановки назначенного трафика до выбора замены.
+        /// </summary>
+        [DataMember(Name = "paused")]
+        public bool Paused { get; set; }
+
+        /// <summary>
+        /// Признак безусловного прямого маршрута приложения.
+        /// </summary>
+        [DataMember(Name = "alwaysDirect")]
+        public bool AlwaysDirect { get; set; }
+
+        /// <summary>
+        /// Создать общее назначение без условий.
+        /// </summary>
+        /// <param name="proxy">Признак выбора активного профиля по умолчанию.</param>
+        /// <returns>Общий маршрут без списка элементов.</returns>
+        public static RouteGroup Default(bool proxy) => new RouteGroup
+        {
+            Id = ExitRoute.Default, Name = "Остальной трафик", Target = proxy ? "active" : "direct"
+        };
+
+        /// <summary>
+        /// Проверить политику, не подменяя отсутствующее подключение общим маршрутом.
+        /// </summary>
+        /// <param name="isDefault">Признак общего назначения без условий.</param>
+        public void Validate(bool isDefault)
+        {
+            ClientSettings.CheckId(Id);
+            ClientSettings.CheckLabel(Name, 80);
+            ClientSettings.Require((Id == ExitRoute.Default) == isDefault && Items != null &&
+                (isDefault ? Items.Count == 0 : Items.Count > 0));
+            foreach (var item in Items)
+                item.Validate();
+            ClientSettings.Require(Items.Select(member => member.Key).Distinct().Count() == Items.Count);
+            if (Target == "profile" || Target == "pool")
+                ClientSettings.CheckId(Reference);
+            else
+                ClientSettings.Require(Reference == null && (Target == "active" || Target == "direct"));
+            if (Failure == "backup")
+                ClientSettings.CheckId(Backup);
+            else
+                ClientSettings.Require(Backup == null && (Failure == "stop" || Failure == "direct" || Failure == "immediate"));
+            if (Target == "direct")
+                ClientSettings.Require(Failure == "stop");
+            if (AlwaysDirect)
+                ClientSettings.Require(!isDefault && Target == "direct" && !Paused &&
+                    Items.All(member => member.Kind == "windows" || member.Kind == "android"));
+        }
+
+        /// <summary>
+        /// Вернуть видимое имя без реквизитов подключения.
+        /// </summary>
+        /// <returns>Пользовательское название.</returns>
+        public override string ToString() => Name;
+    }
+}

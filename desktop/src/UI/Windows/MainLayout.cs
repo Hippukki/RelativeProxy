@@ -7,209 +7,257 @@ using System.Windows.Forms;
 
 namespace RelativeProxy
 {
-    /// <remarks>Компоновка выбирается по доступной ширине и высоте окна.</remarks>
+    /// <remarks>Боковое меню, заголовок и содержимое используют единый масштаб окна.</remarks>
     internal sealed partial class MainWindow
     {
         /// <summary>
-        /// Признак готовности элементов к размещению.
+        /// Разрешение компоновки после создания всех элементов.
         /// </summary>
         bool built;
 
         /// <summary>
-        /// Область выбора протокола.
+        /// Кнопки разделов в порядке сочетаний клавиш.
         /// </summary>
-        Rectangle schemeArea;
+        readonly AppButton[] navigation;
 
         /// <summary>
-        /// Область подписи профиля.
+        /// Быстрая проверка маршрута без открытия сайта.
         /// </summary>
-        Rectangle profileLabel;
+        readonly AppButton verify;
 
         /// <summary>
-        /// Границы секции параметров.
+        /// Основная команда списков подключений и маршрутов.
         /// </summary>
-        Rectangle section;
+        readonly AppButton create;
 
         /// <summary>
-        /// Область подсказки протокола.
+        /// Левая граница команд заголовка.
         /// </summary>
-        Rectangle protocolNote;
+        int headEnd;
 
         /// <summary>
-        /// Причина недоступности переключения протокола.
+        /// Постоянный обзор действующего сеанса.
         /// </summary>
-        string protocolTip = "";
+        readonly OverviewPage overview;
 
         /// <summary>
-        /// Левая граница содержимого в пикселях.
+        /// Видимая область выбранного раздела.
+        /// </summary>
+        PageColumn page;
+
+        /// <summary>
+        /// Выбранный раздел главного окна.
+        /// </summary>
+        DesktopPage section;
+
+        /// <summary>
+        /// Положение разделителя бокового меню в пикселях.
+        /// </summary>
+        int divider;
+
+        /// <summary>
+        /// Левая граница правой части окна.
         /// </summary>
         int contentLeft;
 
         /// <summary>
-        /// Правая граница содержимого в пикселях.
+        /// Добавить дополнительное действие в нижнюю часть бокового меню.
         /// </summary>
-        int contentRight;
-
-        /// <summary>
-        /// Вертикальная координата разделителя.
-        /// </summary>
-        int ruleY;
-
-        /// <summary>
-        /// Разместить панели и поля по размеру окна.
-        /// </summary>
-        /// <param name="e">Сведения об изменении компоновки.</param>
-        protected override void OnLayout(LayoutEventArgs e)
+        /// <param name="title">Заголовок элемента.</param>
+        /// <param name="action">Обработчик нажатия.</param>
+        /// <param name="icon">Графический символ.</param>
+        /// <param name="order">Позиция в порядке перехода клавишей Tab.</param>
+        /// <returns>Созданная кнопка.</returns>
+        AppButton SideButton(string title, Action action, Glyph icon, int order)
         {
-            base.OnLayout(e);
+            var button = ActionButton(title, action, Surface.Bare, icon, 13, false);
+            button.BackColor = Theme.Sidebar;
+            button.TabIndex = order;
+            button.TextAlign = ContentAlignment.MiddleLeft;
+            Hint(button, title);
+            return button;
+        }
+
+        /// <summary>
+        /// Создать кнопку перехода с подписью для программы экранного доступа.
+        /// </summary>
+        /// <param name="title">Заголовок элемента.</param>
+        /// <param name="target">Нужный раздел окна.</param>
+        /// <param name="icon">Графический символ.</param>
+        /// <returns>Кнопка раздела.</returns>
+        AppButton Nav(string title, DesktopPage target, Glyph icon)
+        {
+            int number = (int)target + 1;
+            var button = ActionButton(title, () => Navigate(target), Surface.Bare, icon, 14, false);
+            button.BackColor = Theme.Sidebar;
+            button.TabIndex = number;
+            button.TextAlign = ContentAlignment.MiddleLeft;
+            Hint(button, title + " · Ctrl+" + number);
+            return button;
+        }
+
+        /// <summary>
+        /// Обработать сочетания клавиш и передать системные команды родительскому окну.
+        /// </summary>
+        /// <param name="msg">Сообщение Windows.</param>
+        /// <param name="keys">Нажатая комбинация.</param>
+        /// <returns>Признак обработки команды.</returns>
+        protected override bool ProcessCmdKey(ref Message msg, Keys keys)
+        {
+            if ((keys & Keys.Modifiers) == Keys.Control && Enabled)
+            {
+                var code = keys & Keys.KeyCode;
+                if (code >= Keys.D1 && code <= Keys.D4)
+                {
+                    Navigate((DesktopPage)(code - Keys.D1));
+                    return true;
+                }
+                if (code == Keys.K)
+                {
+                    Verify();
+                    return true;
+                }
+                if (code == Keys.L)
+                {
+                    ShowJournal();
+                    return true;
+                }
+            }
+            return base.ProcessCmdKey(ref msg, keys);
+        }
+
+        /// <summary>
+        /// Разместить навигацию и закрепить действие подключения над прокручиваемым содержимым.
+        /// </summary>
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnLayout(LayoutEventArgs eventArgs)
+        {
+            base.OnLayout(eventArgs);
             if (!built || WindowState == FormWindowState.Minimized)
                 return;
-            int width = (int)Math.Round(ClientSize.Width / scale), height = (int)Math.Round(ClientSize.Height / scale);
-            if (width < 600 || height < 560)
-                return;
-            int margin = Math.Min(40, width / 25);
-            bool wide = width >= 1100;
-            int content = Math.Min(wide ? 1300 : 918, width - 2 * margin);
-            int start = (width - content) / 2;
-            contentLeft = Px(start);
-            contentRight = Px(start + content);
-            logs.SetBounds(WindowButtonLeft - Px(123), (Px(TitleHeight) - Px(38)) / 2, Px(114), Px(38));
+            int width = (int)Math.Round(ClientSize.Width / scale);
+            int height = (int)Math.Round(ClientSize.Height / scale);
+            bool collapse = width < 625 || width < 825 && height < 665;
+            int side = collapse ? 72 : width < 820 ? 181 : width < 1000 ? 195 : 216;
+            divider = Px(side);
+            LayoutNavigation(width, height, side);
+            LayoutVerifyButton(width);
+            LayoutContent(width, height, side);
+        }
 
-            int x, w, y, h, bottom;
-            if (wide)
+        /// <summary>
+        /// Разместить основное меню в свободном месте над нижними действиями.
+        /// </summary>
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        /// <param name="height">Высота окна в единицах интерфейса.</param>
+        /// <param name="side">Ширина левого меню.</param>
+        void LayoutNavigation(int width, int height, int side)
+        {
+            int inset = width < 820 ? 8 : 14;
+            foreach (var item in navigation)
+                item.IconOnly = side == 72;
+            foreach (var item in new[] { logs, chrome, transfer, preferences, guard })
+                item.IconOnly = side == 72;
+            int start = TitleHeight + (height > 700 ? 22 : 10);
+            int navWidth = side - 2 * inset;
+            int footer = height < 520 ? 36 : 58;
+            int footerTop = height - footer - (height < 520 ? 6 : 16);
+            guard.Bounds = Area(inset, footerTop, navWidth, footer);
+            int rowTop = footerTop - (height < 520 ? 12 : 22);
+            int secondary = height > 690 ? 41 : height < 520 ? 32 : 37;
+            foreach (var button in new[] { preferences, chrome, transfer, logs })
             {
-                int left = (int)(content * .402f);
-                h = Math.Min(484, (int)Math.Round((height - 60) * .668));
-                y = (height - h) / 2 + 30;
-                profiles.Bounds = Area(start, y - 56, left, 42);
-                routes.Bounds = Area(start + left + 32, y - 56, content - left - 32, 42);
-                x = start + left + 32;
-                w = content - left - 32;
-                int top = h * 49 / 100;
-                banner.Bounds = Area(start, y, left, top);
-                readings.Bounds = Area(start, y + top + 16, left, h - top - 16);
-                bottom = y + h + 25;
+                rowTop -= secondary;
+                button.Bounds = Area(inset, rowTop, navWidth, secondary - 3);
             }
-            else
-            {
-                int board = Math.Min(860, height - 60), center = (height - board + 60) / 2;
-                int nav = center - 60 + TitleHeight, col = (content - 16) / 2;
-                profiles.Bounds = Area(start, nav, col, 43);
-                routes.Bounds = Area(start + col + 16, nav, content - col - 16, 43);
-                float r = board / 752f;
-                x = start;
-                w = content;
-                y = center + (int)Math.Round(340 * r);
-                h = (int)Math.Round(334 * r);
-                int top = center + TitleHeight, stripY = center + (int)Math.Round(240 * r);
-                banner.Bounds = Area(x, top, w, stripY - top - (int)Math.Round(12 * r));
-                readings.Bounds = Area(x, stripY, w, (int)Math.Round(80 * r));
-                bottom = y + h + (int)Math.Round(18 * r);
-            }
-            LayoutFields(x, y, w, h);
-            ruleY = Px(bottom);
-            int foot = bottom + Math.Max(5, Math.Min(16, (height - bottom - 36) / 2));
-            guard.Bounds = Area(start - 6, foot, 214, 36);
-            chrome.Bounds = Area(start + (content - 152) / 2 + 10, foot, 152, 36);
-            restore.Bounds = Area(start + content - 174, foot, 180, 36);
-            Invalidate();
+
+            // Windows может ограничить даже минимальное окно рабочей областью удалённого экрана.
+            int preferredStep = height > 700 ? 52 : 46;
+            int step = Math.Min(preferredStep, (rowTop - start - 14) / navigation.Length);
+            for (int index = 0; index < navigation.Length; index++)
+                navigation[index].Bounds = Area(inset, start + index * step, navWidth, Math.Max(1, step - 6));
         }
 
         /// <summary>
-        /// Расположить поля подключения.
+        /// Свернуть подпись проверки маршрута, оставив доступную кнопку на узком экране.
         /// </summary>
-        /// <param name="x">Левый край секции.</param>
-        /// <param name="y">Верхний край секции.</param>
-        /// <param name="width">Ширина секции.</param>
-        /// <param name="h">Высота секции.</param>
-        void LayoutFields(int x, int y, int width, int h)
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        void LayoutVerifyButton(int width)
         {
-            int gap = 18, col = (width - gap) / 2, right = x + col + gap, end = x + width, portWidth = Math.Max(136, width / 4);
-            Func<int, int> row = offset => y + (int)Math.Round(h * offset / 334f);
-            int choiceHeight = Math.Min(48, Math.Max(36, row(44) - y));
-            int choiceX = end - 218, center = y + choiceHeight / 2;
-            bool note = protocolTip.Length != 0;
-            int titleY = center - (note ? 11 : 0);
-            section = Area(x, titleY - 13, 191, 26);
-            help.Bounds = Area(x + 194, titleY - 13, 30, 26);
-            protocolNote = Area(x + 1, center + 2, choiceX - x - 10, 20);
-            schemeArea = Area(choiceX, y, 218, choiceHeight);
-            http.Bounds = Area(choiceX + 5, y + 5, 91, choiceHeight - 10);
-            https.Bounds = Area(choiceX + 99, y + 5, 114, choiceHeight - 10);
-            int fieldHeight = Math.Min(55, row(129) - row(81));
-            int first = row(81), second = row(165);
-            host.Parent.Bounds = Area(x, first, width - portWidth - gap, fieldHeight);
-            port.Parent.Bounds = Area(end - portWidth, first, portWidth, fieldHeight);
-            user.Parent.Bounds = Area(x, second, col, fieldHeight);
-            secret.Bounds = Area(right, second, end - right, fieldHeight);
-
-            int optionHeight = Math.Min(40, row(263) - row(225)), optionY = row(244) - optionHeight / 2;
-            int editWidth = usingSavedLogin ? 110 : optionHeight;
-            int actionOffset = Math.Min(col - editWidth - optionHeight - 6, usingSavedLogin ? 150 : 192);
-            edit.Bounds = Area(x + actionOffset, optionY, editWidth, optionHeight);
-            forget.Bounds = Area(x + actionOffset + editWidth + 5, optionY, optionHeight, optionHeight);
-            profileLabel = Area(x, optionY, actionOffset - 4, optionHeight);
-            remember.Bounds = Area(x, optionY, saved != null ? actionOffset - 4 : col, optionHeight);
-            startup.Bounds = Area(right, optionY, end - right, optionHeight);
-            int buttonHeight = Math.Min(62, row(334) - row(280)), testWidth = width / 3;
-            test.Bounds = Area(x, y + h - buttonHeight, testWidth, buttonHeight);
-            connect.Bounds = Area(x + testWidth + gap, y + h - buttonHeight, width - testWidth - gap, buttonHeight);
+            bool add = page?.AddItem != null;
+            bool search = section == DesktopPage.Home || section == DesktopPage.Routes;
+            int top = (Px(TitleHeight) - Px(40)) / 2;
+            int right = WindowButtonLeft - Px(10);
+            int addWidth = Px(width < 755 ? 42 : 124);
+            create.IconOnly = width < 755;
+            create.SetBounds(right - addWidth, top, addWidth, Px(40));
+            if (add)
+                right = create.Left - Px(10);
+            verify.IconOnly = width < (add ? 970 : 830);
+            int buttonWidth = Px(verify.IconOnly ? 42 : 195);
+            verify.SetBounds(right - buttonWidth, top, buttonWidth, Px(40));
+            headEnd = search ? verify.Left : right;
         }
 
         /// <summary>
-        /// Нарисовать подпись над полем.
+        /// Оставить главное действие над списком, а для остальных разделов использовать всю высоту.
         /// </summary>
-        /// <param name="g">Контекст рисования.</param>
-        /// <param name="field">Поле ввода.</param>
-        /// <param name="text">Подпись.</param>
-        void FieldLabel(Graphics g, Control field, string text)
+        /// <param name="width">Ширина окна в единицах интерфейса.</param>
+        /// <param name="height">Высота окна в единицах интерфейса.</param>
+        /// <param name="side">Ширина левого меню.</param>
+        void LayoutContent(int width, int height, int side)
         {
-            int labelH = Px(ClientSize.Height < Px(680) ? 21 : 25);
-            Theme.Write(g, text, new Rectangle(field.Left + Px(2), field.Top - labelH - Px(1), field.Width - Px(4), labelH),
-                Theme.Soft, 14 * scale);
+            int margin = width < 820 ? 16 : width < 1000 ? 23 : 32;
+            int body = Math.Min(1120, width - side - 2 * margin);
+            int left = side + (width - side - body) / 2;
+            contentLeft = Px(left);
+            bool low = height < 665 && body >= 535;
+            bool spacious = height >= 780;
+            int top = TitleHeight + (spacious ? 13 : 7);
+            int bottom = height - (low ? 7 : 12);
+            int hero = low ? 111 : spacious ? 194 : 165;
+            banner.Bounds = Area(left, top, body, hero);
+            int actionWidth = needsRecovery ? 202 : 144;
+            int actionHeight = spacious ? 41 : 38;
+            int actionTop = low ? (hero - actionHeight) / 2 : hero - actionHeight - (spacious ? 21 : 12);
+            int actionLeft = low ? Px(body - actionWidth) - banner.Inset : banner.Inset;
+            connect.SetBounds(actionLeft, Px(actionTop), Px(actionWidth), Px(actionHeight));
+            int first = top + hero + (spacious ? 15 : 7);
+            int scrollSpace = Math.Min(Px(margin - 3), SystemInformation.VerticalScrollBarWidth + Px(2));
+            int pageWidth = body + (int)Math.Round(scrollSpace / scale);
+            overview.Bounds = Area(left, first, pageWidth, Math.Max(1, bottom - first));
+            overview.FitSummary();
+            if (page != null && page != overview)
+                page.Bounds = Area(left, top, pageWidth, Math.Max(1, bottom - top));
         }
 
         /// <summary>
-        /// Нарисовать заголовки и пояснения формы.
+        /// Нарисовать название приложения, заголовок раздела и разделители.
         /// </summary>
-        /// <param name="e">Контекст и область перерисовки.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Параметры события.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
+            base.OnPaint(eventArgs);
             if (!built)
                 return;
-            var g = e.Graphics;
-            int middle = Px(TitleHeight * .5f), logo = Px(30), titleX = Px(71);
-            Theme.Symbol(g, Glyph.Logo, Px(41), middle, logo, Theme.Text);
-            using (var face = Theme.Font(20 * scale, true))
-            {
-                var width = TextRenderer.MeasureText(g, "Relative Proxy", face, Size.Empty, Theme.Base | TextFormatFlags.SingleLine).Width;
-                TextRenderer.DrawText(g, "Relative Proxy", face, new Rectangle(titleX, middle - Px(20), width + Px(6), Px(40)),
-                    Theme.Text, Theme.Row);
-                int versionX = titleX + width + Px(12);
-                if (versionX + Px(60) < logs.Left)
-                    Theme.Write(g, "v" + typeof(MainWindow).Assembly.GetName().Version.ToString(3), new Rectangle(versionX, middle - Px(18), Px(60), Px(39)), Theme.Hint, 13 * scale);
-            }
-            Theme.Write(g, "Параметры прокси", section, Theme.Text,
-                Theme.FittedSize(g, "Параметры прокси", section.Width, 18 * scale, 16 * scale), true);
-            if (protocolTip.Length > 0)
-                Theme.Write(g, protocolTip, protocolNote, isBusy ? Theme.Hint : Theme.Soft,
-                    Theme.FittedSize(g, protocolTip, protocolNote.Width, 13 * scale, 11 * scale, false));
-            Theme.Rect(g, schemeArea, 12 * scale, Theme.Box, Theme.Stroke, scale);
-            FieldLabel(g, host.Parent, "Адрес сервера");
-            FieldLabel(g, port.Parent, "Порт");
-            FieldLabel(g, user.Parent, "Логин");
-            FieldLabel(g, secret, "Пароль");
-            Theme.Line(g, Theme.Raised, contentLeft, ruleY, contentRight, ruleY, Math.Max(1f, scale));
-            if (usingSavedLogin)
-            {
-                Theme.Symbol(g, Glyph.Lock, profileLabel.Left + Px(11), profileLabel.Top + profileLabel.Height / 2, Px(19), Theme.Mint);
-                var caption = profileLabel;
-                caption.X += Px(29);
-                caption.Width -= Px(29);
-                Theme.Write(g, "Вход сохранён", caption, Theme.Soft,
-                    Theme.FittedSize(g, "Вход сохранён", caption.Width, 14 * scale, 11 * scale, false));
-            }
+            var graphics = eventArgs.Graphics;
+            int middle = Px(TitleHeight * .5f);
+            using (var panel = new SolidBrush(Theme.Sidebar))
+                graphics.FillRectangle(panel, 1, 1, divider - 1, ClientSize.Height - 2);
+            Theme.Line(graphics, Theme.Stroke, divider, 0, divider, ClientSize.Height, Math.Max(1, scale));
+            Theme.Rect(graphics, Area(19, TitleHeight / 2 - 17, 34, 34), Px(9), Theme.Ink, Color.Transparent);
+            Theme.Symbol(graphics, Glyph.Logo, Px(36), middle, Px(23), Theme.Text);
+            var brand = new Rectangle(Px(61), 0, divider - Px(69), Px(TitleHeight));
+            if (brand.Width > Px(64))
+                Theme.Write(graphics, "Relative Proxy", brand, Theme.Text,
+                    Theme.FittedSize(graphics, "Relative Proxy", brand.Width, 17 * scale, 13 * scale), true);
+            var head = new Rectangle(contentLeft, 0, Math.Max(1, headEnd - contentLeft - Px(8)), Px(TitleHeight));
+            var title = navigation[(int)section].Text;
+            Theme.Write(graphics, title, head, Theme.Text, Theme.FittedSize(graphics, title, head.Width, 26 * scale, 15 * scale), true);
+            int lineY = guard.Top - Px(8);
+            Theme.Line(graphics, Theme.Stroke, Px(20), lineY, divider - Px(20), lineY, Math.Max(1, scale));
+            if (pendingSettings)
+                Theme.Circle(graphics, navigation[0].Right - Px(12), navigation[0].Top + Px(12), Px(4), Theme.Amber);
         }
     }
 }

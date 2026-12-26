@@ -3,11 +3,13 @@
 
 package app.relativeproxy
 
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities as Cap
 import android.net.NetworkRequest
+import android.net.VpnService
 import io.nekohasekai.libbox.*
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as Nic
@@ -15,9 +17,17 @@ import java.net.NetworkInterface as Nic
 /**
  * Адаптер сетевых функций Android для libbox.
  *
- * @property vpn Служба текущего туннеля.
+ * @property vpn Служба текущего туннеля или контекст приложения для проверки до запуска VPN.
+ * @property open Создание интерфейса с возвратом дескриптора TUN.
+ * @property changedNetwork Уведомление о смене или потере физической сети.
+ * @property stop Обработчик запроса ядра на остановку VPN.
  */
-internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandServerHandler {
+internal class Platform(
+    private val vpn: Context,
+    private val open: () -> Int,
+    private val changedNetwork: (Network?) -> Unit,
+    private val stop: () -> Unit,
+) : PlatformInterface, CommandServerHandler {
     /** Системная служба управления сетями. */
     private val cm = vpn.getSystemService(ConnectivityManager::class.java)
 
@@ -36,14 +46,14 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
      * @param options Параметры, предложенные ядром.
      * @return Дескриптор VPN.
      */
-    override fun openTun(options: TunOptions) = vpn.openInterface()
+    override fun openTun(options: TunOptions) = open()
 
     /**
      * Разрешить управление исходящими сокетами через Android.
      *
      * @return Истина для системного механизма исключения сокетов.
      */
-    override fun usePlatformAutoDetectInterfaceControl() = true
+    override fun usePlatformAutoDetectInterfaceControl() = vpn is VpnService
 
     /**
      * Исключить исходящий сокет ядра из VPN.
@@ -51,7 +61,7 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
      * @param fd Дескриптор сокета.
      */
     override fun autoDetectInterfaceControl(fd: Int) {
-        check(vpn.protect(fd))
+        if (vpn is VpnService) check(vpn.protect(fd))
     }
 
     /**
@@ -124,7 +134,7 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
             best?.metered ?: false,
             false,
         )
-        if (changed) vpn.networkChanged(network)
+        if (changed) changedNetwork(network)
     }
 
     /**
@@ -139,32 +149,33 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
                 /**
                  * Обновить выбор при появлении сети.
                  *
-                 * @param n Появившаяся сеть.
+                 * @param network Появившаяся сеть.
                  */
-                override fun onAvailable(n: Network) = update()
+                override fun onAvailable(network: Network) = update()
 
                 /**
                  * Обновить выбор при потере сети.
                  *
-                 * @param n Потерянная сеть.
+                 * @param network Потерянная сеть.
                  */
-                override fun onLost(n: Network) = update()
+                override fun onLost(network: Network) = update()
 
                 /**
                  * Пересмотреть выбор после изменения возможностей сети.
                  *
-                 * @param n Изменённая сеть.
-                 * @param c Новые возможности.
+                 * @param network Изменённая сеть.
+                 * @param capabilities Новые возможности.
                  */
-                override fun onCapabilitiesChanged(n: Network, c: Cap) = update()
+                override fun onCapabilitiesChanged(network: Network, capabilities: Cap) = update()
 
                 /**
                  * Обновить выбор после изменения параметров канала.
                  *
-                 * @param n Изменённая сеть.
-                 * @param p Новые параметры.
+                 * @param network Изменённая сеть.
+                 * @param properties Новые параметры.
                  */
-                override fun onLinkPropertiesChanged(n: Network, p: LinkProperties) = update()
+                override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
+                    update()
             }
         callback = cb
         cm.registerNetworkCallback(
@@ -217,7 +228,7 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
     }
 
     /** Передать службе команду остановки. */
-    override fun serviceStop() = vpn.disconnect()
+    override fun serviceStop() = stop()
 
     /**
      * Сообщить о состоянии системного прокси.
@@ -239,9 +250,9 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
     /**
      * Отбросить отладочное сообщение ядра.
      *
-     * @param s Исходный текст сообщения.
+     * @param message Исходный текст сообщения.
      */
-    override fun writeDebugMessage(s: String?) = Unit
+    override fun writeDebugMessage(message: String?) = Unit
 
     /** Игнорировать запрос тестового сбоя. */
     override fun triggerNativeCrash() = Unit
@@ -329,17 +340,17 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
     /**
      * Пропустить уведомление ядра.
      *
-     * @param n Предложенное уведомление.
+     * @param notification Предложенное уведомление.
      */
-    override fun sendNotification(n: Notification?) = Unit
+    override fun sendNotification(notification: Notification?) = Unit
 
     /**
      * Пропустить отмену уведомления ядра.
      *
-     * @param s Метка уведомления.
+     * @param tag Метка уведомления.
      * @param id Номер уведомления.
      */
-    override fun cancelNotification(s: String?, id: Int) = Unit
+    override fun cancelNotification(tag: String?, id: Int) = Unit
 
     /**
      * Отклонить проверку командной оболочки.
@@ -386,8 +397,8 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
      * @param cmd Команда.
      * @param args Аргументы.
      * @param dir Рабочий каталог.
-     * @param a Первый параметр терминала.
-     * @param b Второй параметр терминала.
+     * @param firstOption Первый параметр терминала.
+     * @param secondOption Второй параметр терминала.
      * @throws UnsupportedOperationException Клиент не открывает сеансы командной оболочки.
      */
     override fun openShellSession(
@@ -395,8 +406,8 @@ internal class Platform(private val vpn: Tunnel) : PlatformInterface, CommandSer
         cmd: String?,
         args: StringIterator?,
         dir: String?,
-        a: Int,
-        b: Int,
+        firstOption: Int,
+        secondOption: Int,
     ): ShellSession = throw UnsupportedOperationException()
 
     /**

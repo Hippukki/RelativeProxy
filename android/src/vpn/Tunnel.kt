@@ -10,6 +10,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -17,8 +18,8 @@ import android.net.VpnService
 import android.os.ParcelFileDescriptor
 import android.service.quicksettings.TileService
 import io.nekohasekai.libbox.*
-import java.net.InetAddress
-import java.net.InetSocketAddress
+import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
@@ -29,12 +30,20 @@ class Tunnel : VpnService() {
         /** Действие остановки VPN. */
         const val STOP = "app.relativeproxy.STOP"
 
+        /** Переход на экран подтверждения отключения из плитки и уведомления. */
+        const val REVIEW_STOP = "app.relativeproxy.REVIEW_STOP"
+
         /** Идентификатор канала уведомлений. */
         private const val CHANNEL = "vpn"
 
         /** Последнее опубликованное состояние VPN. */
         @Volatile
-        var state = Status()
+        internal var state = Status()
+            private set
+
+        /** Начало сеанса по монотонным часам Android в миллисекундах или ноль после остановки. */
+        @Volatile
+        internal var startedAt = 0L
             private set
 
         /** Источник показателей трафика текущего подключения. */
@@ -42,21 +51,58 @@ class Tunnel : VpnService() {
         internal var meter: Meter? = null
             private set
 
+        /** Наблюдавшиеся ответы доступны интерфейсу только до отключения. */
+        @Volatile
+        internal var tracker: ConnectionTracker? = null
+            private set
+
+        /** Снимок активного сеанса до явного переподключения. */
+        @Volatile
+        internal var snapshot: ClientSettings? = null
+            private set
+
+        /** Проверить конфигурацию без изменения работающего VPN. */
+        internal fun validatePlan(context: Context, plan: SessionPlan, ready: (Boolean) -> Unit) {
+            serial.execute {
+                val success =
+                    runCatching {
+                            BoxEnvironment.initialize(context.applicationContext)
+                            Libbox.checkConfig(
+                                managedConfig(plan.servers, plan.routes, ProbePort())
+                            )
+                        }
+                        .isSuccess
+                ready(success)
+            }
+        }
+
         /** Последовательный исполнитель операций VPN. */
         private val serial = Executors.newSingleThreadScheduledExecutor()
 
-        /** Признак завершённой настройки libbox. */
-        private var initialized = false
+        /** Проверить сервер в очереди службы, не допуская двух одновременных экземпляров libbox. */
+        internal fun test(context: Context, spec: ServerSpec, result: (ExitReading) -> Unit) =
+            serial.submit {
+                val reading =
+                    try {
+                        if (state.running) ExitReading()
+                        else BoxEnvironment.checkProfile(context.applicationContext, spec)
+                    } catch (_: Exception) {
+                        ExitReading()
+                    } catch (_: LinkageError) {
+                        ExitReading()
+                    }
+                result(reading)
+            }
 
-        /**
-         * Запустить службу или отправить ей команду остановки.
-         *
-         * @param context Контекст вызывающего компонента.
-         */
-        fun toggle(context: Context) {
-            val intent = Intent(context, Tunnel::class.java)
-            if (state.running) context.startService(intent.setAction(STOP))
-            else context.startForegroundService(intent)
+        /** Запросить подключение ровно один раз, не отменяя уже работающий VPN. */
+        fun start(context: Context) {
+            if (!state.running) context.startForegroundService(Intent(context, Tunnel::class.java))
+        }
+
+        /** Отправить подтверждённое отключение без риска случайно запустить VPN. */
+        fun stop(context: Context) {
+            if (state.running)
+                context.startService(Intent(context, Tunnel::class.java).setAction(STOP))
         }
     }
 
@@ -67,7 +113,10 @@ class Tunnel : VpnService() {
     private var server: CommandServer? = null
 
     /** Клиент подписки на статистику. */
-    private var stats: CommandClient? = null
+    private var stats: EngineControl? = null
+
+    /** Управление выходами текущей сессии. */
+    private var runtime: ManagedRuntime? = null
 
     /** Дескриптор открытого VPN-интерфейса. */
     private var tunnel: ParcelFileDescriptor? = null
@@ -75,17 +124,17 @@ class Tunnel : VpnService() {
     /** Запланированная проверка выхода. */
     private var monitor: ScheduledFuture<*>? = null
 
-    /** Адрес и порт для измерения задержки. */
-    private var target: InetSocketAddress? = null
+    /** Локальный счётчик активного сеанса, независимый от состояния окна. */
+    private var traffic: TrafficMeter? = null
 
-    /** Число успешных проверок выхода за сеанс. */
-    private var checksPassed = 0
-
-    /** Число сбоев проверки выхода за сеанс. */
-    private var checksFailed = 0
+    /** Один сигнал о недоступности дневного файла до восстановления записи. */
+    private var writeFailed = false
 
     /** Признак начатой остановки службы. */
     @Volatile private var closing = false
+
+    /** Неприменённые исключения из-за отсутствующих на устройстве приложений. */
+    @Volatile private var inactiveExclusions: Set<String> = emptySet()
 
     /** Физическая сеть для передачи трафика VPN. */
     @Volatile private var underlying: Network? = null
@@ -105,10 +154,10 @@ class Tunnel : VpnService() {
                 PendingIntent.FLAG_IMMUTABLE,
             )
         val stop =
-            PendingIntent.getService(
+            PendingIntent.getActivity(
                 this,
                 1,
-                Intent(this, Tunnel::class.java).setAction(STOP),
+                Intent(this, Main::class.java).setAction(REVIEW_STOP),
                 PendingIntent.FLAG_IMMUTABLE,
             )
         return Notification.Builder(this, CHANNEL)
@@ -116,6 +165,7 @@ class Tunnel : VpnService() {
             .setContentTitle("Relative Proxy")
             .setContentText(text)
             .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
             .setContentIntent(content)
             .setCategory(Notification.CATEGORY_SERVICE)
@@ -126,15 +176,30 @@ class Tunnel : VpnService() {
     /**
      * Обновить экран, уведомление и плитку VPN.
      *
-     * @param status Новое состояние сеанса.
+     * @param value Новое состояние сеанса до учёта системной блокировки.
      */
-    private fun publish(status: Status) {
-        if (closing && status.running) return
+    private fun publish(value: Status) {
+        if (closing && value.running) return
+        val status = systemState(value)
+        if (state == status) return
+        if (status.running != state.running)
+            startedAt = if (status.running) android.os.SystemClock.elapsedRealtime() else 0L
         state = status
         if (status.running)
             getSystemService(NotificationManager::class.java).notify(7, notification(status.title))
         TileService.requestListeningState(this, ComponentName(this, Quick::class.java))
     }
+
+    /**
+     * Запрашивать системную политику в активной службе, в том числе после её изменения в Android.
+     */
+    private fun systemState(status: Status): Status =
+        if (!status.running) status
+        else
+            status.copy(
+                lockdown = runCatching { isLockdownEnabled }.getOrNull(),
+                inactiveExclusions = inactiveExclusions,
+            )
 
     /**
      * Обработать команду запуска или остановки.
@@ -168,26 +233,28 @@ class Tunnel : VpnService() {
         var failureMessage = "Проверьте сохранённый профиль."
         try {
             val data = Vault.load(this)
-            val profile = requireNotNull(data.activeProfile)
+            snapshot = data
             phase = "permission"
             require(prepare(this) == null)
-            failureMessage = "Не удалось определить адрес сервера. Проверьте сеть и имя прокси."
-            phase = "resolve"
-            val ip =
-                InetAddress.getAllByName(profile.host).filter(::legalIp).minByOrNull {
-                    it.address.size
-                } ?: error("DNS")
-            target = InetSocketAddress(ip, profile.port)
-            val rules = data.effectiveRules
-            journal.routing(profile.scheme, rules, if (ip.address.size == 4) 4 else 6, profile.port)
-            phase = "engine"
             failureMessage = "Не удалось запустить сетевой модуль."
-            initializeEngine()
+            phase = "engine"
+            BoxEnvironment.initialize(this)
             if (closing) return
-            val configuration = config(profile, ip, rules)
+            val plan = SessionPlan(data)
+            val port = ProbePort()
+            val today = LocalDate.now()
+            val initial =
+                Vault.traffic(this)
+                    .prepare(data.limits.filter { it.profile in plan.servers }, today)
+            writeFailed = initial.any { it.unavailable }
+            val budget = TrafficMeter(plan, initial, today)
+            traffic = budget
+            val configuration = managedConfig(plan.servers, plan.routes, port)
+            failureMessage = "Ядро отклонило конфигурацию. Проверьте параметры подключений."
+            phase = "engine"
             Libbox.checkConfig(configuration)
             journal.info("ConfigChecked")
-            val handler = Platform(this)
+            val handler = Platform(this, ::openInterface, ::networkChanged, ::disconnect)
             platform = handler
             val box = Libbox.newCommandServer(handler, handler)
             server = box
@@ -200,57 +267,103 @@ class Tunnel : VpnService() {
             check(tunnel != null)
             if (closing) return
             journal.info("TunnelReady", "ms=${android.os.SystemClock.elapsedRealtime() - started}")
-            startTrafficMeter()
+            startTrafficMeter(plan, port, budget)
             publish(Status(true, "Проверка выхода…"))
             schedule(1)
-        } catch (e: Exception) {
-            journal.error("VpnStartFailed", e, "phase=$phase")
+        } catch (error: Exception) {
+            journal.error("VpnStartFailed", error, "phase=$phase")
             finishVpn(failureMessage)
-        } catch (e: LinkageError) {
-            journal.error("VpnStartFailed", e, "phase=$phase")
+        } catch (error: LinkageError) {
+            journal.error("VpnStartFailed", error, "phase=$phase")
             finishVpn("Сетевой модуль несовместим с этим устройством.")
         }
     }
 
-    /** Подготовить каталоги и однократно настроить libbox. */
-    private fun initializeEngine() {
-        if (initialized) return
-        // Каталог на месте файла отчёта не даёт libbox сохранить конфигурацию с паролем.
-        val reserved = java.io.File(filesDir, "configuration.json")
-        if (reserved.isFile) check(reserved.delete())
-        check(reserved.isDirectory || reserved.mkdir())
-        go.Seq.setContext(applicationContext)
-        Libbox.setup(
-            SetupOptions().apply {
-                basePath = filesDir.absolutePath
-                workingPath = cacheDir.absolutePath
-                tempPath = cacheDir.absolutePath
-                fixAndroidStack = true
-                logMaxLines = 256
-                crashReportSource = "engine"
-            }
-        )
-        initialized = true
+    /** Дождаться исходного снимка до открытия любого ограниченного выхода. */
+    private fun startTrafficMeter(plan: SessionPlan, port: ProbePort, budget: TrafficMeter) {
+        val ready = CountDownLatch(1)
+        val local = ConnectionTracker { flow, up, down ->
+            if (budget.add(flow, up, down, LocalDate.now()) && !closing) serial.execute { probe() }
+        }
+        tracker = local
+        val client =
+            EngineControl(
+                receive = { batch ->
+                    local.consume(batch)
+                    if (batch.reset) ready.countDown()
+                },
+                onFailure = {
+                    if (!closing)
+                        serial.execute {
+                            runtime?.stopMetered()
+                            journal.warning("MeterDisconnected")
+                            probe()
+                        }
+                },
+            )
+        stats = client
+        client.connect()
+        check(ready.await(8, TimeUnit.SECONDS))
+        meter = client.meter
+        runtime = ManagedRuntime(plan, port, client, budget)
     }
 
-    /** Подписаться на счётчики трафика и журнал ядра. */
-    private fun startTrafficMeter() {
-        runCatching {
-                val trafficMeter = Meter()
-                val client =
-                    Libbox.newCommandClient(
-                        trafficMeter,
-                        CommandClientOptions().apply {
-                            addCommand(Libbox.CommandStatus)
-                            addCommand(Libbox.CommandLog)
-                            statusInterval = 1_000_000_000L
-                        },
-                    )
-                stats = client
-                client.connect()
-                meter = trafficMeter
+    /**
+     * Сохранить только дневные суммы. Сеть и интерфейс не записывают данные независимо друг от
+     * друга.
+     */
+    private fun flushTraffic() {
+        val archive = Vault.traffic(this)
+        for (day in traffic?.drain().orEmpty()) {
+            try {
+                archive.add(day)
+            } catch (error: Exception) {
+                if (!writeFailed) journal.error("TrafficWriteFailed", error)
+                writeFailed = true
+                runtime?.stopMetered()
             }
-            .onFailure { journal.error("MeterStartFailed", it) }
+            for (mark in day.alerts) warn(mark.substringBefore('/'))
+        }
+    }
+
+    /**
+     * Показать системное предупреждение без адреса, реквизитов и названия профиля на
+     * заблокированном экране.
+     */
+    private fun warn(id: String) {
+        val limit = snapshot?.limits?.find { it.profile == id } ?: return
+        journal.warning("TrafficWarning", "code=" + limit.warn)
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                "traffic",
+                "Предупреждения о расходе",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            )
+        )
+        val action =
+            PendingIntent.getActivity(
+                this,
+                2,
+                Intent(this, Main::class.java).putExtra("showTraffic", true),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        runCatching {
+            manager.notify(
+                "traffic-" + id,
+                8,
+                Notification.Builder(this, "traffic")
+                    .setSmallIcon(R.drawable.mark)
+                    .setContentTitle("Relative Proxy · Трафик")
+                    .setContentText(
+                        "Израсходовано не менее " + limit.warn + "% пакета. Откройте «Трафик»."
+                    )
+                    .setContentIntent(action)
+                    .setAutoCancel(true)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .build(),
+            )
+        }
     }
 
     /**
@@ -277,6 +390,16 @@ class Tunnel : VpnService() {
                         PendingIntent.FLAG_IMMUTABLE,
                     )
                 )
+        val missing = mutableSetOf<String>()
+        for (excluded in snapshot?.excludedApps.orEmpty()) {
+            require(excluded != packageName)
+            try {
+                builder.addDisallowedApplication(excluded)
+            } catch (_: PackageManager.NameNotFoundException) {
+                missing.add(excluded)
+            }
+        }
+        inactiveExclusions = missing
         underlying?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
         val descriptor = builder.establish() ?: error("VPN")
         tunnel?.close()
@@ -307,6 +430,7 @@ class Tunnel : VpnService() {
                         "ethernet"
                     else -> "other"
                 }
+            runtime?.resetNetwork()
             if (network == null) journal.warning("NetworkLost")
             else journal.info("NetworkChanged", "type=$type")
             runCatching { setUnderlyingNetworks(network?.let { arrayOf(it) }) }
@@ -326,44 +450,53 @@ class Tunnel : VpnService() {
         if (!closing) monitor = serial.schedule({ probe() }, seconds, TimeUnit.SECONDS)
     }
 
-    /** Измерить задержку и обновить сведения о выходе. */
+    /**
+     * Сначала остановить направления с исчерпанным лимитом, затем обновить состояние и запись
+     * истории.
+     */
     private fun probe() {
         if (closing || tunnel == null) return
-        val started = android.os.SystemClock.elapsedRealtime()
-        val latency = measureProxyLatency(target)
-        if (latency == "—") journal.warning("LatencyUnavailable")
+        val active = runtime ?: return
         try {
-            val result = readExitStatus(latency)
-            if (closing) return
-            checksPassed++
-            journal.info(
-                "ProbeOk",
-                "ms=${android.os.SystemClock.elapsedRealtime() - started} " +
-                    "probesOk=$checksPassed probesFailed=$checksFailed next_ms=60000",
-            )
-            publish(result)
-            schedule(60)
-        } catch (e: Exception) {
-            if (closing) return
-            checksFailed++
-            journal.error(
-                "ProbeFailed",
-                e,
-                "ms=${android.os.SystemClock.elapsedRealtime() - started} " +
-                    "probesOk=$checksPassed probesFailed=$checksFailed next_ms=15000",
-            )
+            val previouslyFailed = writeFailed
+            val current = active.tick()
+            flushTraffic()
+            val enforced = if (!previouslyFailed && writeFailed) active.tick() else current
+            val next =
+                if (writeFailed)
+                    enforced.copy(
+                        detail =
+                            "Архив не прочитан или не записан. Проверьте свободное место и переподключитесь. Ограниченные выходы могут быть остановлены."
+                    )
+                else enforced
+            if (state.capped != next.capped && next.capped.isNotEmpty())
+                journal.warning("TrafficStopped")
+            val previous = state
+            publish(next)
+            if (state != previous) meter?.totals()
+            schedule(1)
+        } catch (error: Exception) {
+            journal.error("ControlFailed", error)
+            // Без управления выходами нельзя гарантировать остановку пакета. Дескриптор VPN
+            // остаётся у службы.
+            runCatching { server?.closeService() }
             publish(
                 Status(
                     true,
-                    "Выход не проверен",
-                    delay = latency,
-                    detail =
-                        "VPN активен. Проверьте сеть и данные прокси. Повторная проверка через 15 секунд.",
+                    "Сетевой модуль недоступен",
+                    detail = "Передача остановлена. Переподключите VPN.",
+                    revision = snapshot?.revision,
+                    decisions =
+                        snapshot?.allGroups.orEmpty().associate {
+                            it.id to
+                                RouteDecision(
+                                    ExitRoute.BLOCK,
+                                    "Сетевой модуль недоступен. Переподключите VPN.",
+                                )
+                        },
                 )
             )
-            schedule(15)
         }
-        meter?.totals()
     }
 
     /** Запросить однократное завершение VPN. */
@@ -381,8 +514,13 @@ class Tunnel : VpnService() {
     private fun finishVpn(message: String) {
         closing = true
         monitor?.cancel(false)
-        meter?.close()
-        runCatching { stats?.disconnect() }
+        runtime?.close()
+        if (runtime != null) Thread.sleep(300)
+        runtime = null
+        stats?.close()
+        flushTraffic()
+        runCatching { Vault.traffic(this).flush() }
+        traffic = null
         runCatching { server?.closeService() }
         runCatching { server?.close() }
         runCatching { platform?.release() }
@@ -392,7 +530,9 @@ class Tunnel : VpnService() {
         stats = null
         tunnel = null
         meter = null
-        journal.info("Stopped", "probesOk=$checksPassed probesFailed=$checksFailed")
+        tracker = null
+        snapshot = null
+        journal.info("Stopped")
         publish(Status(detail = message))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()

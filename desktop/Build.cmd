@@ -18,6 +18,10 @@ copy /y "bin\Release\net48\RelativeProxy.exe" "RelativeProxy.exe" >nul
 if errorlevel 1 goto failed
 copy /y "bin\Release\net48\RelativeProxy.exe.config" "RelativeProxy.exe.config" >nul
 if errorlevel 1 goto failed
+for /f "usebackq delims=" %%f in ("packaging\runtime-files.txt") do (
+    copy /y "bin\Release\net48\%%f" "%%f" >nul
+    if errorlevel 1 goto failed
+)
 echo Built RelativeProxy.exe and bridge\RelativeProxy.RegionHost.exe.
 pause
 exit /b 0

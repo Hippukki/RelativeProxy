@@ -102,11 +102,12 @@ namespace RelativeProxy
         /// <summary>
         /// Создать окно с собственными кнопками управления.
         /// </summary>
-        protected DesktopWindow() : base(760, 812, Theme.Scale(620, 644))
+        /// <param name="uiScale">Коэффициент масштаба или ноль для автоматического выбора по экрану.</param>
+        protected DesktopWindow(float uiScale) : base(1100, 796, uiScale > 0 ? uiScale : Theme.Scale(664, 560))
         {
             var area = Screen.PrimaryScreen.WorkingArea;
-            MinimumSize = new Size(Px(620), Px(644));
-            ClientSize = new Size(Math.Min(Px(760), area.Width - 16), Math.Min(Px(812), area.Height - 16));
+            MinimumSize = new Size(Px(664), Px(560));
+            ClientSize = new Size(Math.Min(Px(1100), area.Width - 16), Math.Min(Px(796), area.Height - 16));
             minimize = ButtonAt("", 0, 0, 40, 38, Hide, Surface.Bare, Glyph.Minimize);
             maximize = ButtonAt("", 0, 0, 40, 38, ToggleMaximize, Surface.Bare, Glyph.Maximize);
             fullScreen = ButtonAt("", 0, 0, 40, 38, ToggleFull, Surface.Bare, Glyph.Expand);
@@ -118,17 +119,17 @@ namespace RelativeProxy
             minimize.AccessibleName = "Свернуть в трей";
             close.AccessibleName = "Закрыть в трей";
             UpdateGlyphs();
-            Resize += (s, e) => { if (WindowState == FormWindowState.Minimized) Hide(); };
+            Resize += (sender, args) => { if (WindowState == FormWindowState.Minimized) Hide(); };
         }
 
         /// <summary>
         /// Назначить элементу доступное имя.
         /// </summary>
-        /// <param name="c">Элемент интерфейса.</param>
+        /// <param name="control">Элемент интерфейса.</param>
         /// <param name="label">Описание действия.</param>
-        protected virtual void Hint(Control c, string label)
+        protected virtual void Hint(Control control, string label)
         {
-            c.AccessibleName = label;
+            control.AccessibleName = label;
         }
 
         /// <summary>
@@ -157,17 +158,19 @@ namespace RelativeProxy
         /// <summary>
         /// Разместить системные кнопки в заголовке.
         /// </summary>
-        /// <param name="e">Сведения об изменении компоновки.</param>
-        protected override void OnLayout(LayoutEventArgs e)
+        /// <param name="eventArgs">Сведения об изменении компоновки.</param>
+        protected override void OnLayout(LayoutEventArgs eventArgs)
         {
-            base.OnLayout(e);
+            base.OnLayout(eventArgs);
             if (close == null)
                 return;
-            int end = ClientSize.Width - Px(16), y = (Px(TitleHeight) - Px(38)) / 2;
-            close.SetBounds(end - Px(40), y, Px(40), Px(38));
-            maximize.SetBounds(end - Px(82), y, Px(40), Px(38));
-            minimize.SetBounds(end - Px(124), y, Px(40), Px(38));
-            fullScreen.SetBounds(end - Px(182), y, Px(40), Px(38));
+            int end = ClientSize.Width - Px(16), buttonTop = (Px(TitleHeight) - Px(38)) / 2;
+            int width = ClientSize.Width < Px(608) ? 31 : 40;
+            int step = width + 2;
+            close.SetBounds(end - Px(width), buttonTop, Px(width), Px(38));
+            maximize.SetBounds(end - Px(step + width), buttonTop, Px(width), Px(38));
+            minimize.SetBounds(end - Px(2 * step + width), buttonTop, Px(width), Px(38));
+            fullScreen.SetBounds(end - Px(3 * step + width + 16), buttonTop, Px(width), Px(38));
         }
 
         /// <summary>
@@ -268,10 +271,10 @@ namespace RelativeProxy
         /// <summary>
         /// Вернуть размер окна при двойном щелчке по заголовку.
         /// </summary>
-        /// <param name="e">Координаты указателя и состояние кнопок.</param>
-        protected override void OnMouseDoubleClick(MouseEventArgs e)
+        /// <param name="eventArgs">Координаты указателя и состояние кнопок.</param>
+        protected override void OnMouseDoubleClick(MouseEventArgs eventArgs)
         {
-            if (e.Button == MouseButtons.Left && e.Y < Px(TitleHeight) && mode != DisplayMode.Normal)
+            if (eventArgs.Button == MouseButtons.Left && eventArgs.Y < Px(TitleHeight) && mode != DisplayMode.Normal)
             {
                 if (mode == DisplayMode.Full)
                     ToggleFull();
@@ -279,44 +282,44 @@ namespace RelativeProxy
                     ToggleMaximize();
                 return;
             }
-            base.OnMouseDoubleClick(e);
+            base.OnMouseDoubleClick(eventArgs);
         }
 
         /// <summary>
         /// Обработать смену монитора и определение границ для растягивания окна.
         /// </summary>
-        /// <param name="m">Сообщение Windows.</param>
-        protected override void WndProc(ref Message m)
+        /// <param name="message">Сообщение Windows.</param>
+        protected override void WndProc(ref Message message)
         {
             const int WM_NCHITTEST = 0x84, WM_NCLBUTTONDBLCLK = 0xA3, WM_DISPLAYCHANGE = 0x7e;
-            if (m.Msg == WM_NCLBUTTONDBLCLK && m.WParam == (IntPtr)2 && maximize != null)
+            if (message.Msg == WM_NCLBUTTONDBLCLK && message.WParam == (IntPtr)2 && maximize != null)
             {
                 ToggleMaximize();
-                m.Result = IntPtr.Zero;
+                message.Result = IntPtr.Zero;
                 return;
             }
-            base.WndProc(ref m);
+            base.WndProc(ref message);
             if (close == null)
                 return;
-            if (m.Msg == WM_DISPLAYCHANGE && WindowState == FormWindowState.Normal)
+            if (message.Msg == WM_DISPLAYCHANGE && WindowState == FormWindowState.Normal)
             {
                 if (mode == DisplayMode.Normal)
                     Bounds = VisibleBounds(Bounds);
                 else
                     SizeToMonitor();
             }
-            if (m.Msg != WM_NCHITTEST || mode != DisplayMode.Normal)
+            if (message.Msg != WM_NCHITTEST || mode != DisplayMode.Normal)
                 return;
-            HitTestBorder(ref m);
+            HitTestBorder(ref message);
         }
 
         /// <summary>
         /// Определить сторону окна для изменения размера мышью.
         /// </summary>
-        /// <param name="m">Сообщение Windows с координатами указателя и кодом области.</param>
-        void HitTestBorder(ref Message m)
+        /// <param name="message">Сообщение Windows с координатами указателя и кодом области.</param>
+        void HitTestBorder(ref Message message)
         {
-            var point = PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
+            var point = PointToClient(new Point(unchecked((int)message.LParam.ToInt64())));
             if (!ClientRectangle.Contains(point))
                 return;
             int margin = Px(7);
@@ -324,22 +327,22 @@ namespace RelativeProxy
             bool top = point.Y < margin, bottom = point.Y >= Height - margin;
             // Коды границ окна Windows от HTLEFT до HTBOTTOMRIGHT.
             if (top)
-                m.Result = (IntPtr)(left ? 13 : right ? 14 : 12);
+                message.Result = (IntPtr)(left ? 13 : right ? 14 : 12);
             else if (bottom)
-                m.Result = (IntPtr)(left ? 16 : right ? 17 : 15);
+                message.Result = (IntPtr)(left ? 16 : right ? 17 : 15);
             else if (left || right)
-                m.Result = (IntPtr)(left ? 10 : 11);
+                message.Result = (IntPtr)(left ? 10 : 11);
         }
 
         /// <summary>
         /// Нарисовать разделитель системных кнопок.
         /// </summary>
-        /// <param name="e">Контекст и область перерисовки.</param>
-        protected override void OnPaint(PaintEventArgs e)
+        /// <param name="eventArgs">Контекст и область перерисовки.</param>
+        protected override void OnPaint(PaintEventArgs eventArgs)
         {
-            base.OnPaint(e);
-            int x = minimize.Left - Px(9), y = Px(TitleHeight / 2f);
-            Theme.Line(e.Graphics, Theme.Stroke, x, y - Px(10), x, y + Px(10), Math.Max(1f, scale));
+            base.OnPaint(eventArgs);
+            int rightEdge = minimize.Left - Px(9), centerY = Px(TitleHeight / 2f);
+            Theme.Line(eventArgs.Graphics, Theme.Stroke, rightEdge, centerY - Px(10), rightEdge, centerY + Px(10), Math.Max(1f, scale));
         }
     }
 }

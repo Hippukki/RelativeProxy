@@ -12,11 +12,11 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Relative Proxy Desktop")]
-[assembly: AssemblyDescription("HTTP- и HTTPS-прокси для Windows с маршрутизацией по приложениям и сайтам")]
+[assembly: AssemblyDescription("Клиент прокси и VPN для Windows с маршрутизацией сервисов, приложений и сайтов")]
 [assembly: AssemblyProduct("Relative Proxy Desktop")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 Hippukki")]
-[assembly: AssemblyVersion("0.7.1.0")]
-[assembly: AssemblyFileVersion("0.7.1.0")]
+[assembly: AssemblyVersion("0.8.0.0")]
+[assembly: AssemblyFileVersion("0.8.0.0")]
 [assembly: TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName = ".NET Framework 4.8")]
 
 namespace RelativeProxy
@@ -60,17 +60,17 @@ namespace RelativeProxy
         {
             get
             {
-                using (var k = Registry.CurrentUser.OpenSubKey(AutoRun))
-                    return string.Equals(k?.GetValue(AutoKey) as string, AutoCommand, StringComparison.OrdinalIgnoreCase);
+                using (var registration = Registry.CurrentUser.OpenSubKey(AutoRun))
+                    return string.Equals(registration?.GetValue(AutoKey) as string, AutoCommand, StringComparison.OrdinalIgnoreCase);
             }
             set
             {
-                using (var k = Registry.CurrentUser.CreateSubKey(AutoRun))
+                using (var registration = Registry.CurrentUser.CreateSubKey(AutoRun))
                 {
                     if (value)
-                        k.SetValue(AutoKey, AutoCommand, RegistryValueKind.String);
+                        registration.SetValue(AutoKey, AutoCommand, RegistryValueKind.String);
                     else
-                        k.DeleteValue(AutoKey, false);
+                        registration.DeleteValue(AutoKey, false);
                 }
             }
         }
@@ -93,7 +93,8 @@ namespace RelativeProxy
         {
             if (!Admin())
                 return RunElevated("--recover");
-            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. Windows снова сможет подключаться к интернету напрямую.",
+            if (!Prompt.Ask(null, "Восстановить сеть?", "Relative Proxy снимет свои фильтры. " +
+                "Windows снова сможет подключаться к интернету напрямую.",
                 "Восстановить сеть"))
                 return 2;
             using (new Exclusive())
@@ -114,6 +115,7 @@ namespace RelativeProxy
         static int Main(string[] args)
         {
             bool worker = args.Length == 3 && args[0] == "--worker";
+            bool verifyPackage = args.Length == 1 && args[0] == "--verify-package";
             try
             {
                 if (Environment.OSVersion.Platform != PlatformID.Win32NT || Environment.OSVersion.Version.Major < 10 || IntPtr.Size != 8)
@@ -139,7 +141,8 @@ namespace RelativeProxy
                     case "--check-guard":
                         return CheckGuard();
                     case "--check":
-                        return CheckFiles();
+                    case "--verify-package":
+                        return CheckFiles(!verifyPackage);
                     case "--tray":
                         return RunDesktop(true);
                     case null:
@@ -150,7 +153,7 @@ namespace RelativeProxy
             }
             catch (Exception ex)
             {
-                if (!worker && !(ex is Win32Exception w && w.NativeErrorCode == 1223))
+                if (!worker && !verifyPackage && !(ex is Win32Exception windowsError && windowsError.NativeErrorCode == 1223))
                     Prompt.Tell(null, "Не удалось выполнить операцию", Session.SafeMessage(ex), Notice.Error);
                 return 1;
             }
@@ -193,24 +196,43 @@ namespace RelativeProxy
                 using (Engine.OpenVerified())
                     Guard.CheckSplit(sample, Engine.PathToExe);
             }
-            Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. Тестовые изменения отменены. Передача данных через TUN не проверялась.",
+            Prompt.Tell(null, "Правила приняты", "Windows приняла правила для обоих режимов. " +
+                "Тестовые изменения отменены. Передача данных через TUN не проверялась.",
                 Notice.Success);
             return 0;
         }
 
         /// <summary>
-        /// Проверить ядро и две конфигурации без открытия туннеля.
+        /// Проверить прежние конфигурации, каталог, мост и управляемую сессию без открытия туннеля.
         /// </summary>
+        /// <param name="notify">Показать результат пользователю при запуске через CheckFiles.cmd.</param>
         /// <returns>Ноль после успешной проверки.</returns>
-        static int CheckFiles()
+        static int CheckFiles(bool notify)
         {
             var profile = new Profile("https", "proxy.example", "8443", "test", "test");
             using (var engine = new Engine())
                 engine.Start(profile, IPAddress.Parse("192.0.2.17"), true);
             using (var engine = new Engine())
                 engine.Start(profile, IPAddress.Parse("192.0.2.17"), true, TrafficPlan.Sample());
-            Prompt.Tell(null, "Файлы проверены", "Ядро и конфигурация прошли проверку. Сетевые настройки не изменились. Туннель и блокировка проверяются при подключении.",
-                Notice.Success);
+            var settings = new ClientSettings { Rest = RouteGroup.Default(false) };
+            settings.Put(new ProfileSlot(1, "Проверка"), profile);
+            settings.Groups.Add(new RouteGroup
+            {
+                Name = "Сервисы",
+                Target = "active",
+                Items = { new RouteMember("service", "youtube"), new RouteMember("service", "twitch") }
+            });
+            settings.Catalog = CatalogDirectory.Seed.Value.Pin(settings);
+            var session = new SessionPlan(settings);
+            var ports = new EnginePorts();
+            using (var engine = new Engine())
+            using (var api = new EngineControl(ports.Api, ports.ApiSecret))
+                engine.Start(TunnelConfig.Managed(session.Servers, session.Routes, ports), true);
+            new BrowserProjection(session);
+            ChromeRegion.CheckFiles();
+            if (notify)
+                Prompt.Tell(null, "Файлы проверены", "Конфигурации ядра, каталог и мост Chrome доступны. " +
+                    "Сетевые настройки не менялись. Туннель и блокировка проверяются при подключении.", Notice.Success);
             return 0;
         }
 
@@ -234,8 +256,11 @@ namespace RelativeProxy
                     journal.Add(EventId.AppStart);
                     try
                     {
-                        using (var window = new MainWindow(minimized, wake, journal))
+                        using (var window = new MainWindow(minimized, wake, journal) { CheckCatalog = true })
+                        {
+                            window.StartDesktop();
                             Application.Run(window);
+                        }
                     }
                     catch (Exception ex)
                     {

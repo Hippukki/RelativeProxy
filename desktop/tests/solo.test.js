@@ -36,19 +36,19 @@ function event() {
   return {
     /**
      * Зарегистрировать тестовый обработчик.
-     * @param {Function} f Функция подписчика.
+     * @param {Function} listener Функция подписчика.
      */
-    addListener(f) {
-      listeners.add(f);
+    addListener(listener) {
+      listeners.add(listener);
     },
 
     /**
      * Вызвать подписчиков события.
-     * @param {...unknown} a Аргументы события.
+     * @param {...unknown} args Аргументы события.
      * @returns {Array} Результаты обработчиков.
      */
-    emit(...a) {
-      return [...listeners].map((f) => f(...a));
+    emit(...args) {
+      return [...listeners].map((listener) => listener(...args));
     },
   };
 }
@@ -68,16 +68,16 @@ function storage() {
      * @returns {Promise<Object>} Выбранные настройки.
      */
     async get(keys) {
-      return Object.fromEntries([keys].flat().map((k) => [k, state[k]]));
+      return Object.fromEntries([keys].flat().map((key) => [key, state[key]]));
     },
 
     /**
      * Запомнить копию настроек.
-     * @param {Object} o Изменяемые поля.
+     * @param {Object} changes Изменяемые поля.
      * @returns {Promise<void>} Завершение записи.
      */
-    async set(o) {
-      Object.assign(state, structuredClone(o));
+    async set(changes) {
+      Object.assign(state, structuredClone(changes));
     },
 
     /**
@@ -86,7 +86,7 @@ function storage() {
      * @returns {Promise<void>} Завершение удаления.
      */
     async remove(keys) {
-      for (const k of [keys].flat()) delete state[k];
+      for (const key of [keys].flat()) delete state[key];
     },
   };
 }
@@ -111,12 +111,12 @@ function setting() {
 
     /**
      * Установить настройку обычного профиля Chrome.
-     * @param {Object} s Область и значение.
+     * @param {Object} setting Область и значение.
      * @returns {Promise<void>} Завершение записи.
      */
-    async set(s) {
-      assert.equal(s.scope, "regular_only");
-      value = s.value;
+    async set(setting) {
+      assert.equal(setting.scope, "regular_only");
+      value = setting.value;
     },
 
     /**
@@ -131,26 +131,128 @@ function setting() {
 }
 
 /**
- * Создать изолированный браузер с хранилищем и сетевыми заглушками.
- * @returns {Object} Команды и наблюдаемое состояние браузера.
+ * Воспроизвести асинхронное завершение чтения и записи профиля в IndexedDB.
+ * @param {Map} data Хранилище тестового профиля.
+ * @returns {Object} Транзакция с отдельным уведомлением о завершении.
  */
-function env() {
-  const channel = { onDisconnect: event(), onMessage: event() };
-  const data = new Map(),
-    scripts = new Map(),
-    proxy = setting(),
-    rtc = setting(),
-    local = storage(),
-    session = storage();
-  let granted = false,
-    fetches = 0,
-    rules = [];
-  const chrome = {
+function transactionFor(data) {
+  const transaction = {
+    /**
+     * Открыть хранилище тестового профиля.
+     * @returns {Object} Методы доступа к записям.
+     */
+    objectStore() {
+      return {
+        /**
+         * Запомнить копию зашифрованного пакета.
+         * @param {Object} item Пакет с данными.
+         * @param {string} key Ключ профиля.
+         * @returns {Object} Тестовый запрос записи.
+         */
+        put(item, key) {
+          data.set(key, structuredClone(item));
+          queueMicrotask(() => transaction.oncomplete());
+          return {};
+        },
+
+        /**
+         * Прочитать пакет из тестовой базы.
+         * @param {string} key Ключ профиля.
+         * @returns {Object} Запрос с результатом.
+         */
+        get(key) {
+          queueMicrotask(() => transaction.oncomplete());
+          return { result: data.get(key) };
+        },
+      };
+    },
+  };
+  return transaction;
+}
+
+/**
+ * Открывать тестовую базу без доступа к профилю браузера.
+ * @param {Map} data Хранилище тестовых значений.
+ * @returns {Object} API подключения к IndexedDB.
+ */
+function testDatabase(data) {
+  return {
+    /**
+     * После создания обработчика сообщить об успешном подключении.
+     * @returns {Object} Запрос на открытие базы.
+     */
+    open() {
+      const request = {
+        result: {
+          /** Завершить тестовое соединение с базой. */
+          close() {},
+          transaction: () => transactionFor(data),
+        },
+      };
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    },
+  };
+}
+
+/**
+ * Реализовать управление регистрацией скриптов в изолированном наборе.
+ * @param {Map} scripts Действующие регистрации по идентификатору.
+ * @returns {Object} Тестовая реализация chrome.scripting.
+ */
+function standaloneScripting(scripts) {
+  return {
+    /**
+     * Выбрать зарегистрированные скрипты.
+     * @param {Object} filter Запрошенные идентификаторы.
+     * @returns {Promise<Object[]>} Активные регистрации.
+     */
+    async getRegisteredContentScripts({ ids }) {
+      return ids ? ids.map((id) => scripts.get(id)).filter(Boolean) : [...scripts.values()];
+    },
+
+    /**
+     * Снять тестовые регистрации.
+     * @param {Object} filter Идентификаторы скриптов.
+     * @returns {Promise<void>} Завершение операции.
+     */
+    async unregisterContentScripts({ ids }) {
+      ids.forEach((id) => scripts.delete(id));
+    },
+
+    /**
+     * Добавить скрипты в тестовый браузер.
+     * @param {Object[]} items Регистрации.
+     * @returns {Promise<void>} Завершение регистрации.
+     */
+    async registerContentScripts(items) {
+      items.forEach((script) => scripts.set(script.id, script));
+    },
+
+    /**
+     * Заменить настройки тестовых скриптов.
+     * @param {Object[]} items Новые регистрации.
+     * @returns {Promise<void>} Завершение обновления.
+     */
+    async updateContentScripts(items) {
+      items.forEach((script) => scripts.set(script.id, script));
+    },
+  };
+}
+
+/**
+ * Создать переключаемые разрешения и сохранять настройки, переданные в Chrome.
+ * @param {Object} state Состояние данного тестового окружения.
+ * @returns {Object} Подмена доступных расширению API.
+ */
+function standaloneChrome(state) {
+  const { channel, proxy, rtc, local, session, scripts } = state;
+  return {
     action: { async setBadgeText() {}, async setBadgeBackgroundColor() {} },
     runtime: {
       id: "test",
       getManifest: () => structuredClone(manifest),
-      getURL: (p) => origin + p,
+      getURL: (file) => origin + file,
       onMessage: event(),
       onStartup: event(),
       onInstalled: event(),
@@ -167,7 +269,7 @@ function env() {
        */
       async contains(opts) {
         assert.deepEqual([...opts.permissions], manifest.optional_permissions);
-        return granted;
+        return state.granted;
       },
     },
     proxy: { settings: proxy },
@@ -187,51 +289,23 @@ function env() {
     declarativeNetRequest: {
       /**
        * Обновить правила заголовков в памяти.
-       * @param {Object} r Изменения правил.
+       * @param {Object} changes Изменения правил.
        * @returns {Promise<void>} Завершение обновления.
        */
-      async updateSessionRules(r) {
-        rules = r.addRules;
+      async updateSessionRules(changes) {
+        state.rules = changes.addRules;
       },
     },
-    scripting: {
-      /**
-       * Выбрать зарегистрированные скрипты.
-       * @param {Object} filter Запрошенные идентификаторы.
-       * @returns {Promise<Object[]>} Активные регистрации.
-       */
-      async getRegisteredContentScripts({ ids }) {
-        return ids.map((id) => scripts.get(id)).filter(Boolean);
-      },
-
-      /**
-       * Снять тестовые регистрации.
-       * @param {Object} filter Идентификаторы скриптов.
-       * @returns {Promise<void>} Завершение операции.
-       */
-      async unregisterContentScripts({ ids }) {
-        ids.forEach((id) => scripts.delete(id));
-      },
-
-      /**
-       * Добавить скрипты в тестовый браузер.
-       * @param {Object[]} items Регистрации.
-       * @returns {Promise<void>} Завершение регистрации.
-       */
-      async registerContentScripts(items) {
-        items.forEach((s) => scripts.set(s.id, s));
-      },
-
-      /**
-       * Заменить настройки тестовых скриптов.
-       * @param {Object[]} items Новые регистрации.
-       * @returns {Promise<void>} Завершение обновления.
-       */
-      async updateContentScripts(items) {
-        items.forEach((s) => scripts.set(s.id, s));
-      },
-    },
+    scripting: standaloneScripting(scripts),
   };
+}
+
+/**
+ * Исполнить обработчик расширения с тестовым источником региона и локальными хранилищами.
+ * @param {Object} chrome Изолированные API браузера.
+ * @param {Object} state Счётчики и сохранённые пакеты.
+ */
+function runStandalone(chrome, state) {
   const ctx = vm.createContext({
     chrome,
     URL,
@@ -245,7 +319,7 @@ function env() {
      * @returns {Promise<Object>} Имитация ответа сервиса.
      */
     async fetch() {
-      fetches++;
+      state.fetches++;
       return {
         ok: true,
 
@@ -258,61 +332,7 @@ function env() {
         },
       };
     },
-    indexedDB: {
-      /**
-       * Открыть подмену IndexedDB.
-       * @returns {Object} Запрос открытия.
-       */
-      open() {
-        const req = {
-          result: {
-            /** Завершить тестовое соединение с базой. */
-            close() {},
-
-            /**
-             * Создать тестовую транзакцию.
-             * @returns {Object} Подмена транзакции.
-             */
-            transaction() {
-              const tx = {
-                /**
-                 * Открыть хранилище тестового профиля.
-                 * @returns {Object} Методы доступа к записям.
-                 */
-                objectStore() {
-                  return {
-                    /**
-                     * Записать копию зашифрованного пакета.
-                     * @param {Object} item Пакет.
-                     * @param {string} key Ключ записи.
-                     * @returns {Object} Запрос записи.
-                     */
-                    put(item, key) {
-                      data.set(key, structuredClone(item));
-                      queueMicrotask(() => tx.oncomplete());
-                      return {};
-                    },
-
-                    /**
-                     * Прочитать пакет из тестовой базы.
-                     * @param {string} key Ключ записи.
-                     * @returns {Object} Запрос с результатом.
-                     */
-                    get(key) {
-                      queueMicrotask(() => tx.oncomplete());
-                      return { result: data.get(key) };
-                    },
-                  };
-                },
-              };
-              return tx;
-            },
-          },
-        };
-        queueMicrotask(() => req.onsuccess());
-        return req;
-      },
-    },
+    indexedDB: testDatabase(state.data),
 
     /**
      * Загрузить локальные скрипты в контекст теста.
@@ -334,6 +354,27 @@ function env() {
     clearTimeout() {},
   });
   vm.runInContext(read("worker.js"), ctx);
+}
+
+/**
+ * Создать изолированный браузер с хранилищем и сетевыми заглушками.
+ * @returns {Object} Команды и наблюдаемое состояние браузера.
+ */
+function env() {
+  const state = {
+    channel: { onDisconnect: event(), onMessage: event() },
+    data: new Map(),
+    scripts: new Map(),
+    proxy: setting(),
+    rtc: setting(),
+    local: storage(),
+    session: storage(),
+    granted: false,
+    fetches: 0,
+    rules: [],
+  };
+  const chrome = standaloneChrome(state);
+  runStandalone(chrome, state);
 
   /**
    * Передать команду от окна расширения.
@@ -346,7 +387,7 @@ function env() {
       chrome.runtime.onMessage.emit(
         { type: "solo", command, ...args },
         { id: "test", url: origin + "popup.html" },
-        (v) => resolve(structuredClone(v)),
+        (value) => resolve(structuredClone(value)),
       );
     });
 
@@ -360,24 +401,25 @@ function env() {
     new Promise((resolve) => {
       chrome.webRequest.onAuthRequired.emit(
         { isProxy: true, requestId: id, challenger: { host: "proxy.test", port: 8443 }, ...extra },
-        (v) => resolve(structuredClone(v)),
+        (value) => resolve(structuredClone(value)),
       );
     });
+
   return {
     api,
-    proxy,
-    rtc,
-    channel,
     auth,
     chrome,
-    data,
-    local,
-    session,
-    scripts,
+    proxy: state.proxy,
+    rtc: state.rtc,
+    channel: state.channel,
+    data: state.data,
+    local: state.local,
+    session: state.session,
+    scripts: state.scripts,
 
     /** Выдать тестовому расширению дополнительные разрешения. */
     grant() {
-      granted = true;
+      state.granted = true;
       chrome.permissions.onAdded.emit({ permissions: manifest.optional_permissions });
     },
 
@@ -388,30 +430,31 @@ function env() {
     async create() {
       this.grant();
       assert.equal((await api("mode", { mode: "solo" })).mode, "solo");
-      const s = await api("save", { index: -1, value: profile });
-      assert.equal(s.profiles.length, 1);
-      return s;
+      const saved = await api("save", { index: -1, value: profile });
+      assert.equal(saved.profiles.length, 1);
+      return saved;
     },
 
     /** Число запросов региона. */
     get fetches() {
-      return fetches;
+      return state.fetches;
     },
 
     /** Активные правила заголовков. */
     get rules() {
-      return rules;
+      return state.rules;
     },
   };
 }
+
 test("Desktop is default. Explicit permission gate and no background lookup or proxy", async () => {
-  const e = env();
-  assert.equal((await e.api("info")).mode, "desktop");
-  assert.ok((await e.api("mode", { mode: "solo" })).error);
-  assert.equal(e.proxy.current(), null);
-  assert.equal(e.fetches, 0);
+  const client = env();
+  assert.equal((await client.api("info")).mode, "desktop");
+  assert.ok((await client.api("mode", { mode: "solo" })).error);
+  assert.equal(client.proxy.current(), null);
+  assert.equal(client.fetches, 0);
   let answered = false;
-  e.chrome.runtime.onMessage.emit(
+  client.chrome.runtime.onMessage.emit(
     { type: "solo", command: "save" },
     { id: "test", url: "https://site.test/" },
     () => (answered = true),
@@ -419,72 +462,72 @@ test("Desktop is default. Explicit permission gate and no background lookup or p
   assert.equal(answered, false);
 });
 test("Encrypted local profiles and exact PAC suffix priority without inline credentials", async () => {
-  const e = env(),
-    s = await e.create();
-  assert.equal(s.profiles[0].password, undefined);
-  assert.equal(s.profiles[0].username, undefined);
-  assert.equal(e.data.get("proxy").key.extractable, false);
-  assert.ok(!JSON.stringify([e.local.state, e.session.state]).includes(profile.password));
-  assert.ok((await e.api("save", { index: -1, value: profile })).error);
+  const client = env(),
+    saved = await client.create();
+  assert.equal(saved.profiles[0].password, undefined);
+  assert.equal(saved.profiles[0].username, undefined);
+  assert.equal(client.data.get("proxy").key.extractable, false);
+  assert.ok(!JSON.stringify([client.local.state, client.session.state]).includes(profile.password));
+  assert.ok((await client.api("save", { index: -1, value: profile })).error);
   assert.ok(
     (
-      await e.api("save", {
+      await client.api("save", {
         index: 0,
         value: { ...profile, host: "different.test", username: "", password: "" },
       })
     ).error,
   );
-  await e.api("domain", { name: "https://example.org/a", proxy: false });
-  await e.api("domain", { name: "*.x.example.org", proxy: true });
-  await e.api("domain", { name: "пример.рф", proxy: false });
-  assert.ok((await e.api("domain", { name: "bad host" })).error);
-  assert.equal((await e.api("start")).enabled, true);
-  const p = e.proxy.current().pacScript;
-  assert.ok(p.mandatory);
-  assert.ok(!p.data.includes(profile.username) && !p.data.includes(profile.password));
-  const resolve = vm.runInNewContext(p.data + ";FindProxyForURL");
+  await client.api("domain", { name: "https://example.org/a", proxy: false });
+  await client.api("domain", { name: "*.x.example.org", proxy: true });
+  await client.api("domain", { name: "пример.рф", proxy: false });
+  assert.ok((await client.api("domain", { name: "bad host" })).error);
+  assert.equal((await client.api("start")).enabled, true);
+  const pacScript = client.proxy.current().pacScript;
+  assert.ok(pacScript.mandatory);
+  assert.ok(!pacScript.data.includes(profile.username) && !pacScript.data.includes(profile.password));
+  const resolve = vm.runInNewContext(pacScript.data + ";FindProxyForURL");
   assert.equal(resolve("", "a.EXAMPLE.org."), "DIRECT");
   assert.equal(resolve("", "x.example.org"), "HTTPS proxy.test:8443");
   assert.equal(resolve("", "notexample.org"), "HTTPS proxy.test:8443");
   assert.equal(resolve("", "xn--e1afmkfd.xn--p1ai"), "DIRECT");
-  assert.ok((await e.api("remove", { index: 0 })).error);
-  assert.equal(e.fetches, 0);
-  assert.equal(e.rtc.current(), "disable_non_proxied_udp");
-  await e.api("mode", { mode: "desktop" });
-  assert.equal(e.proxy.current(), null);
-  assert.equal(e.rtc.current(), null);
+  assert.ok((await client.api("remove", { index: 0 })).error);
+  assert.equal(client.fetches, 0);
+  assert.equal(client.rtc.current(), "disable_non_proxied_udp");
+  await client.api("mode", { mode: "desktop" });
+  assert.equal(client.proxy.current(), null);
+  assert.equal(client.rtc.current(), null);
 });
 test("Only a matching authentication request for our current proxy gets a credential. Repeated 407 locks", async () => {
-  const e = env();
-  await e.create();
-  await e.api("start");
-  assert.deepEqual(await e.auth("a", { isProxy: false }), {});
-  assert.deepEqual(await e.auth("a", { incognito: true }), {});
-  assert.deepEqual(await e.auth("a", { challenger: { host: "other.org", port: 8443 } }), {});
-  assert.deepEqual(await e.auth("a"), {
+  const client = env();
+  await client.create();
+  await client.api("start");
+  assert.deepEqual(await client.auth("a", { isProxy: false }), {});
+  assert.deepEqual(await client.auth("a", { incognito: true }), {});
+  assert.deepEqual(await client.auth("a", { challenger: { host: "other.org", port: 8443 } }), {});
+  assert.deepEqual(await client.auth("a"), {
     authCredentials: { username: profile.username, password: profile.password },
   });
-  assert.deepEqual(await e.auth("a"), { cancel: true });
-  assert.deepEqual(await e.auth("b"), { cancel: true });
-  await e.api("stop");
-  assert.deepEqual(await e.auth("c"), {});
+  assert.deepEqual(await client.auth("a"), { cancel: true });
+  assert.deepEqual(await client.auth("b"), { cancel: true });
+  await client.api("stop");
+  assert.deepEqual(await client.auth("c"), {});
 });
 test("Opt-in region and direct site exceptions, WebRTC, release standalone proxy when Desktop starts", async () => {
-  const e = env();
-  await e.create();
-  await e.api("settings", { rtc: "block", autoRegion: true });
-  await e.api("domain", { name: "example.org", proxy: false });
-  await e.api("start");
-  await new Promise((r) => setImmediate(r));
-  assert.ok(e.scripts.has("block-rtc"));
-  assert.equal(e.fetches, 1);
-  assert.equal(e.rules[0].condition.excludedRequestDomains[0], "example.org");
-  e.channel.onMessage.emit({ state: "ready", ...valid });
-  assert.equal((await e.api("info")).mode, "desktop");
-  assert.equal(e.proxy.current(), null);
-  assert.equal(e.rtc.current(), null);
-  assert.ok(!e.scripts.has("block-rtc"));
-  assert.ok((await e.api("mode", { mode: "solo" })).error);
+  const client = env();
+  await client.create();
+  await client.api("settings", { rtc: "block", autoRegion: true });
+  await client.api("domain", { name: "example.org", proxy: false });
+  await client.api("start");
+  await new Promise((resume) => setImmediate(resume));
+  assert.ok(client.scripts.has("block-rtc"));
+  assert.equal(client.fetches, 1);
+  assert.equal(client.rules[0].condition.excludedRequestDomains[0], "example.org");
+  client.channel.onMessage.emit({ state: "ready", ...valid });
+  assert.equal((await client.api("info")).mode, "desktop");
+  assert.equal(client.proxy.current(), null);
+  assert.equal(client.rtc.current(), null);
+  assert.ok(!client.scripts.has("block-rtc"));
+  assert.ok((await client.api("mode", { mode: "solo" })).error);
 });
 
 test("Profile edits stay ordered and popup snapshots never expose login fields", async () => {
@@ -574,4 +617,166 @@ test("Replacing and removing a normalized domain preserves the standalone activa
   const empty = await client.api("domain", { name: "example.org", remove: true });
   assert.deepEqual(empty.rules.items, []);
   assert.ok((await client.api("start")).error);
+});
+
+test("The first Desktop projection releases standalone PAC even while the exit is being checked", async () => {
+  const client = env();
+  await client.create();
+  await client.api("start");
+  assert.ok(client.proxy.current());
+  client.channel.onMessage.emit({
+    state: "pending",
+    browser: {
+      version: 2,
+      basis: "default",
+      routes: [
+        { name: "Остальные", kind: "direct" },
+        { name: "Работа", kind: "proxy" },
+      ],
+      domains: [["work.test", 1, ""]],
+    },
+  });
+  const result = await client.api("info");
+  assert.equal(result.mode, "desktop");
+  assert.equal(client.proxy.current(), null);
+  assert.equal(client.rtc.current(), null);
+  assert.ok((await client.api("mode", { mode: "solo" })).error);
+});
+
+/**
+ * Вернуть элементы редактора без доступа к настоящему профилю браузера.
+ * @returns {Object} Элементы, доступные панели и тесту.
+ */
+function panelControls() {
+  const elements = new Map();
+  /**
+   * Создать элемент при первом обращении и сохранить его обработчики.
+   * @param {string} id Идентификатор поля.
+   * @returns {Object} Состояние виджета.
+   */
+  function byId(id) {
+    if (!elements.has(id))
+      elements.set(id, {
+        parentElement: {},
+        dataset: {},
+        /** Подписки клавиатуры не участвуют в этом сценарии. */
+        addEventListener() {},
+        /** Принять атрибуты доступности редактора. */
+        setAttribute() {},
+        /** Список профилей управляется выбранным индексом. */
+        replaceChildren() {},
+        /** Принять строку доменного правила. */
+        append() {},
+      });
+    return elements.get(id);
+  }
+  const document = {
+    createElement: () => byId("node"),
+    querySelectorAll: () => [byId("profiles"), byId("defaultRoute")],
+  };
+  return { byId, document };
+}
+
+/**
+ * Открыть настоящую панель на том же обработчике, что и остальные проверки PAC.
+ * @param {Object} client Изолированная служба расширения.
+ * @returns {Promise<Object>} Поля, команды и разблокировка первого ответа о вкладке.
+ */
+async function delayedPanel(client) {
+  const { byId, document } = panelControls();
+  const shown = Promise.withResolvers();
+  const status = Promise.withResolvers();
+  const commands = [];
+  const runtime = {
+    getManifest: () => manifest,
+    /**
+     * Доставить команду через обработчик фонового процесса.
+     * @param {Object} message Сообщение панели.
+     * @returns {Promise<Object>} Общедоступное состояние.
+     */
+    async sendMessage(message) {
+      commands.push(message.command);
+      return client.api(message.command, message);
+    },
+  };
+  vm.runInNewContext(read("panel.js"), {
+    byId,
+    document,
+    Option: class {},
+    window: { scrollTo: () => {} },
+    chrome: { runtime, storage: { onChanged: event() } },
+    updateMode: () => {},
+    check: () => {
+      const first = commands.length === 1;
+      shown.resolve();
+      return first ? status.promise : Promise.resolve();
+    },
+  });
+  await shown.promise;
+  return { byId, commands, release: status.resolve };
+}
+
+test("A delayed status cannot discard a profile selection or send traffic to the old PAC", async () => {
+  const client = env();
+  await client.create();
+  await client.api("save", { index: -1, value: { ...profile, name: "Office", host: "office.test" } });
+  await client.api("choose", { index: 0 });
+  const panel = await delayedPanel(client);
+  const select = panel.byId("profiles");
+  assert.equal(select.disabled, false);
+  select.selectedIndex = 1;
+  const choosing = select.onchange();
+  assert.ok(panel.byId("toggle").disabled);
+  await panel.byId("toggle").onclick();
+  assert.equal(client.proxy.current(), null);
+  await choosing;
+  panel.release();
+  await panel.byId("toggle").onclick();
+  assert.deepEqual(panel.commands, ["info", "choose", "start"]);
+  const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+  assert.equal(resolve("", "outside.test"), "HTTPS office.test:8443");
+});
+
+test("Choosing direct by default during a status check keeps explicit proxy exceptions", async () => {
+  const client = env();
+  await client.create();
+  await client.api("domain", { name: "work.test", proxy: true });
+  const panel = await delayedPanel(client);
+  const rule = panel.byId("defaultRoute");
+  assert.equal(rule.disabled, false);
+  rule.value = "0";
+  await rule.onchange();
+  panel.release();
+  await panel.byId("toggle").onclick();
+  assert.deepEqual(panel.commands, ["info", "default", "start"]);
+  const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+  assert.equal(resolve("", "outside.test"), "DIRECT");
+  assert.equal(resolve("", "work.test"), "HTTPS proxy.test:8443");
+});
+
+test("Rejected and stale selections cannot silently start a different upstream", async () => {
+  const client = env();
+  await client.create();
+  const panel = await delayedPanel(client);
+  panel.release();
+  const select = panel.byId("profiles");
+  select.selectedIndex = 7;
+  await select.onchange();
+  assert.equal(select.selectedIndex, 0);
+  assert.equal(panel.byId("error").hidden, false);
+  // Сохранение из другого окна оставляет тот же индекс, но меняет сервер.
+  await client.api("save", { index: 0, value: { ...profile, host: "new.test" } });
+  await panel.byId("toggle").onclick();
+  assert.equal(client.proxy.current(), null);
+  assert.match(panel.byId("server").textContent, /new\.test/);
+  assert.match(panel.byId("error").textContent, /изменились/);
+  await client.api("domain", { name: "work.test", proxy: true });
+  await client.api("default", { proxy: false });
+  await panel.byId("toggle").onclick();
+  assert.equal(client.proxy.current(), null);
+  assert.equal(panel.byId("defaultRoute").value, "0");
+  await panel.byId("toggle").onclick();
+  const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+  assert.equal(resolve("", "work.test"), "HTTPS new.test:8443");
+  assert.equal(resolve("", "outside.test"), "DIRECT");
 });

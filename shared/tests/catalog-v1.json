@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "services": [
+    {
+      "id": "youtube",
+      "name": "YouTube",
+      "domains": [
+        "youtube.com", "youtu.be", "youtube-nocookie.com", "googlevideo.com",
+        "ytimg.com", "youtubei.googleapis.com", "youtube.googleapis.com",
+        "yt3.ggpht.com", "yt4.ggpht.com", "yt3.googleusercontent.com"
+      ],
+      "windows": [],
+      "android": ["com.google.android.youtube"],
+      "coverage": "Сайт, обложки и доставка видео. Общие адреса Google и вход в аккаунт могут использовать другие правила."
+    },
+    {
+      "id": "twitch",
+      "name": "Twitch",
+      "domains": ["twitch.tv", "ttvnw.net", "jtvnw.net", "twitchcdn.net", "twitchsvc.net", "ext-twitch.tv"],
+      "windows": ["twitch.exe"],
+      "android": ["tv.twitch.android.app"],
+      "coverage": "Страницы, трансляции и чат. Внешние расширения каналов могут обращаться к другим сайтам."
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "domains": ["chatgpt.com", "chat.openai.com", "auth.openai.com", "auth0.openai.com", "oaistatic.com", "oaiusercontent.com"],
+      "windows": ["chatgpt.exe"],
+      "android": ["com.openai.chatgpt"],
+      "coverage": "Чаты и файлы. Часть адресов общая с Codex. Внешние способы входа могут использовать другие маршруты."
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "domains": ["chatgpt.com", "auth.openai.com", "api.openai.com", "codex.openai.com"],
+      "windows": ["codex.exe"],
+      "android": [],
+      "coverage": "Модели и авторизация. У ChatGPT и Codex есть общие адреса. Доступ к сторонним репозиториям определяется отдельно."
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "domains": ["discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media", "discordcdn.com"],
+      "windows": ["discord.exe"],
+      "android": ["com.discord"],
+      "coverage": "Сообщения и вложения. Для голоса требуется поддержка UDP, доступность голосовых серверов не подтверждена."
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "domains": ["github.com", "githubusercontent.com", "githubassets.com", "github-cloud.s3.amazonaws.com", "ghcr.io"],
+      "windows": ["githubdesktop.exe"],
+      "android": ["com.github.android"],
+      "coverage": "Основной сайт, API и файлы. Соединения Git по IP и сторонние хранилища могут не распознаться."
+    }
+  ]
+}

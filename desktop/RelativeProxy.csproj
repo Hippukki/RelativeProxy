@@ -2,6 +2,7 @@
 <!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
 
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="EngineApi.props" />
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <OutputType>WinExe</OutputType>
@@ -19,10 +20,16 @@
     <AppConfig>src/App.config</AppConfig>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <Compile Include="src/**/*.cs" />
     <EmbeddedResource Include="src/mark.png" LogicalName="RelativeProxy.mark.png" />
+    <EmbeddedResource Include="../shared/art/orbit.png" LogicalName="RelativeProxy.orbit.png" />
+    <EmbeddedResource Include="../shared/catalog/metadata.json" LogicalName="RelativeProxy.metadata.json" />
+    <EmbeddedResource Include="../shared/catalog/V2Fly-LICENSE.txt" LogicalName="RelativeProxy.V2Fly-LICENSE.txt" />
+    <EmbeddedResource Include="../shared/catalog/dlc.dat_plain.yml" LogicalName="RelativeProxy.dlc.dat_plain.yml" />
     <EmbeddedResource Include="extension/flags.png" LogicalName="RelativeProxy.flags.png" />
     <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Net.Http" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Security" />

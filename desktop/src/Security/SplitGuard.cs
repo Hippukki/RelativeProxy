@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
 
@@ -85,9 +86,9 @@ namespace RelativeProxy
         /// <summary>
         /// Разрешить сетевому ядру открывать исходящие соединения.
         /// </summary>
-        /// <param name="h">Дескриптор динамического сеанса.</param>
+        /// <param name="engineHandle">Дескриптор динамического сеанса.</param>
         /// <param name="path">Путь к проверенному ядру.</param>
-        static void EngineRules(IntPtr h, string path)
+        static void EngineRules(IntPtr engineHandle, string path)
         {
             IntPtr id;
             Check(FwpmGetAppIdFromFileName0(path, out id));
@@ -102,7 +103,7 @@ namespace RelativeProxy
                 int index = 13;
                 foreach (var layer in new[] { Connect4, Connect6 })
                     foreach (byte proto in new byte[] { 6, 17 })
-                        Add(h, CreateRule(index++, layer, "Split routing engine",
+                        Add(engineHandle, CreateRule(index++, layer, "Split routing engine",
                             MatchField(AppId, byteBlob, (ulong)id.ToInt64()), MatchField(Protocol, U8, proto)));
             }
             finally { FwpmFreeMemory0(ref id); }
@@ -117,11 +118,20 @@ namespace RelativeProxy
         /// <returns>Набор правил для раздельной маршрутизации.</returns>
         internal static GuardRule[] SplitPolicy(IPAddress ip, int port, ulong luid)
         {
-            var rules = new GuardRule[12];
-            Policy(ip, port).CopyTo(rules, 0);
-            TunnelRules(luid).CopyTo(rules, 10);
-            foreach (var r in rules)
-                r.Layer = r.Layer == Layer4 ? Connect4 : Connect6;
+            return ConnectPolicy(Policy(ip, port), luid);
+        }
+
+        /// <summary>
+        /// Перенести исходные ограничения и доступ к TUN на слой ALE.
+        /// </summary>
+        /// <param name="initial">Начальная политика блокировки.</param>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <returns>Набор правил ALE для IPv4 и IPv6.</returns>
+        internal static GuardRule[] ConnectPolicy(GuardRule[] initial, ulong luid)
+        {
+            var rules = initial.Concat(TunnelRules(luid)).ToArray();
+            foreach (var rule in rules)
+                rule.Layer = rule.Layer == Layer4 ? Connect4 : Connect6;
             return rules;
         }
 
@@ -135,20 +145,42 @@ namespace RelativeProxy
         /// <returns>Сеанс, закрытие которого снимает исключение для ядра.</returns>
         public static IDisposable AllowSplit(ulong luid, IPAddress ip, int port, string engine)
         {
-            var rules = SplitPolicy(ip, port, luid);
-            Transaction(h =>
+            return AllowEngineWithTunnel(Policy(ip, port), luid, engine);
+        }
+
+        /// <summary>
+        /// Разрешить физические TCP и UDP только проверенному ядру до закрытия сеанса.
+        /// </summary>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <param name="engine">Полный путь проверенного ядра.</param>
+        /// <returns>Динамический сеанс разрешений процесса ядра.</returns>
+        public static IDisposable AllowManaged(ulong luid, string engine) =>
+            AllowEngineWithTunnel(BasePolicy(), luid, engine);
+
+        /// <summary>
+        /// Заменить полный исходный набор и выдать временное разрешение процессу ядра.
+        /// </summary>
+        /// <param name="initial">Начальная политика блокировки.</param>
+        /// <param name="luid">Идентификатор интерфейса TUN.</param>
+        /// <param name="engine">Полный путь проверенного ядра.</param>
+        /// <returns>Дескриптор, закрытие которого снимает временные разрешения.</returns>
+        static IDisposable AllowEngineWithTunnel(GuardRule[] initial, ulong luid, string engine)
+        {
+            var rules = ConnectPolicy(initial, luid);
+            Transaction(engineHandle =>
             {
-                if (!HasLayer(h) || !HasFilter(h, 1, Block) || !HasFilter(h, 2, Block))
+                if (!HasLayer(engineHandle) || !HasFilter(engineHandle, 1, Block) || !HasFilter(engineHandle, 2, Block))
                     throw new DisplayError("Блокировка WFP недоступна.", EventId.WfpUnavailable);
-                for (int i = 1; i <= 10; i++)
+                foreach (var original in initial)
                 {
-                    if (!HasFilter(h, i))
+                    int ruleNumber = original.Number;
+                    if (!HasFilter(engineHandle, ruleNumber))
                         throw new DisplayError("Набор правил WFP изменился.", EventId.WfpUnavailable);
-                    var key = Key(i);
-                    Check(FwpmFilterDeleteByKey0(h, ref key));
+                    var key = Key(ruleNumber);
+                    Check(FwpmFilterDeleteByKey0(engineHandle, ref key));
                 }
-                foreach (var r in rules)
-                    Add(h, r);
+                foreach (var rule in rules)
+                    Add(engineHandle, rule);
             });
             return AllowEngine(engine);
         }
@@ -193,18 +225,29 @@ namespace RelativeProxy
         /// <param name="path">Полный путь к сетевому ядру.</param>
         public static void CheckSplit(ulong luid, string path)
         {
-            var h = Open();
+            CheckPolicy(SplitPolicy(IPAddress.Parse("192.0.2.17"), 8443, luid), path);
+            CheckPolicy(ConnectPolicy(BasePolicy(), luid), path);
+        }
+
+        /// <summary>
+        /// Проверить фильтры без изменения активной политики Windows.
+        /// </summary>
+        /// <param name="rules">Проверяемые фильтры.</param>
+        /// <param name="path">Путь к сетевому ядру.</param>
+        static void CheckPolicy(GuardRule[] rules, string path)
+        {
+            var engineHandle = Open();
             try
             {
-                Check(FwpmTransactionBegin0(h, 0));
+                Check(FwpmTransactionBegin0(engineHandle, 0));
                 try
                 {
-                    Install(h, SplitPolicy(IPAddress.Parse("192.0.2.17"), 8443, luid));
-                    EngineRules(h, path);
+                    Install(engineHandle, rules);
+                    EngineRules(engineHandle, path);
                 }
-                finally { Check(FwpmTransactionAbort0(h)); }
+                finally { Check(FwpmTransactionAbort0(engineHandle)); }
             }
-            finally { FwpmEngineClose0(h); }
+            finally { FwpmEngineClose0(engineHandle); }
         }
     }
 }

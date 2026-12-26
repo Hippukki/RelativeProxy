@@ -30,22 +30,38 @@ namespace RelativeProxy
         {
             var data = Obj("version", 1, "profiles", profiles.Select(pair =>
             {
-                var p = pair.Value ?? throw new InvalidDataException();
-                return Obj("name", pair.Key, "scheme", p.Scheme, "host", p.Host, "port", p.Port,
-                    "username", p.User, "password", p.Password);
+                var profile = pair.Value ?? throw new InvalidDataException();
+                return Obj("name", pair.Key, "scheme", profile.Scheme, "host", profile.Host, "port", profile.Port,
+                    "username", profile.User, "password", profile.Password);
             }).ToArray());
             if (rules != null)
             {
-                var items = rules.Items.Select(r =>
-                    Obj("kind", r.App ? "windows" : "domain", "name", r.Name, "proxy", r.Proxy));
+                var items = rules.Items.Select(entry =>
+                    Obj("kind", entry.App ? "windows" : "domain", "name", entry.Name, "proxy", entry.Proxy));
                 data["rules"] = Obj("defaultProxy", rules.DefaultProxy, "items", items.ToArray());
             }
 
-            var bytes = JsonData.Encode(data);
+            return CheckSize(JsonData.Encode(data));
+        }
+
+        /// <summary>
+        /// Сериализовать расширенный пакет в тех же пределах, что и совместимую передачу.
+        /// </summary>
+        /// <param name="bundle">Отфильтрованный и подтверждённый набор RP2.</param>
+        /// <returns>Данные для отправки внутри TLS.</returns>
+        public static byte[] Encode(TransferBundle bundle) => CheckSize(SettingsCodec.Write(bundle));
+
+        /// <summary>
+        /// Отклонить слишком большой пакет целиком, не обрезая правила или профили.
+        /// </summary>
+        /// <param name="bytes">Сериализованный пакет.</param>
+        /// <returns>Тот же массив при допустимом размере.</returns>
+        static byte[] CheckSize(byte[] bytes)
+        {
             if (bytes.Length <= MaxBytes)
                 return bytes;
             Array.Clear(bytes, 0, bytes.Length);
-            throw new InvalidDataException();
+            throw new DisplayError("Объём превышает 512 КиБ. Выберите меньше профилей и передайте их частями.");
         }
     }
 }

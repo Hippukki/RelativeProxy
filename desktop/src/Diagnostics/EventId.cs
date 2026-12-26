@@ -286,6 +286,30 @@ namespace RelativeProxy
         /// <summary>
         /// Прямой маршрут по умолчанию с отдельными правилами прокси.
         /// </summary>
-        RoutesSplitDirect
+        RoutesSplitDirect,
+        /// <summary>
+        /// Запуск сеанса с управляемыми выходами.
+        /// </summary>
+        StartManaged,
+        /// <summary>
+        /// Попытка обновления подписки не удалась.
+        /// </summary>
+        SubscriptionFailed,
+        /// <summary>
+        /// Список серверов обновлён.
+        /// </summary>
+        SubscriptionUpdated,
+        /// <summary>
+        /// Достигнут заданный порог предупреждения.
+        /// </summary>
+        TrafficWarning,
+        /// <summary>
+        /// Платное подключение остановлено.
+        /// </summary>
+        TrafficStopped,
+        /// <summary>
+        /// Не удалось получить или сохранить статистику устройства.
+        /// </summary>
+        TrafficUnavailable
     }
 }

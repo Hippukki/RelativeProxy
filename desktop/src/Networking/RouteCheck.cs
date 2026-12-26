@@ -48,6 +48,15 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Проверить маршрут Windows к внутреннему DNS и внешнему контрольному адресу без отправки пакетов.
+        /// </summary>
+        /// <param name="tunnel">Локальный ключ активного адаптера.</param>
+        /// <param name="route">Определение интерфейса для IPv4.</param>
+        /// <returns>Оба назначения используют ожидаемый TUN.</returns>
+        internal static bool UsesTunnel(ulong tunnel, Func<string, ulong> route) =>
+            tunnel != 0 && route(TunnelConfig.Dns) == tunnel && route(TunnelConfig.Resolver) == tunnel;
+
+        /// <summary>
         /// Проверить маршруты и доступность контрольных служб.
         /// </summary>
         /// <param name="tunnel">Идентификатор интерфейса TUN.</param>
@@ -70,7 +79,7 @@ namespace RelativeProxy
         {
             try
             {
-                if (tunnel == 0 || route(TunnelConfig.Dns) != tunnel || route(TunnelConfig.Resolver) != tunnel)
+                if (!UsesTunnel(tunnel, route))
                     return RouteResult.WaitingForRoutes;
                 if (!dns())
                     return RouteResult.Dns;

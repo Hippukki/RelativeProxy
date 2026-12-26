@@ -10,29 +10,63 @@
  */
 "use strict";
 
+if (typeof importScripts === "function") importScripts("routes.js");
+
+/** Пары регистраций в изолированном контексте и на самой странице. */
 const ids = ["region-position", "region-page"];
+
+/** Начало диапазона правил заголовков расширения. */
 const ruleId = 1201;
+
+/** Размер прежнего списка доменных исключений Desktop. */
 const maxDomains = 128;
-const allRuleIds = Array.from({ length: maxDomains + 1 }, (_, i) => ruleId + i);
+
+/** Все прежние номера для очистки оставшихся правил при запуске. */
+const allRuleIds = Array.from({ length: maxDomains + 1 }, (_, index) => ruleId + index);
 
 /**
  * Составить идентификатор скрипта для группы доменов.
  * @param {string} id Базовое имя.
- * @param {number} i Индекс группы.
+ * @param {number} index Индекс группы.
  * @returns {string} Идентификатор регистрации.
  */
-const scriptId = (id, i) => (i ? id + "-" + i : id);
-const allIds = allRuleIds.flatMap((_, i) => ids.map((id) => scriptId(id, i)));
+const scriptId = (id, index) => (index ? id + "-" + index : id);
+
+/** Допустимые имена пакетов при замене регистраций и очистке. */
+const managedScript = /^region-(?:position|page)(?:-[0-9]+)?$/;
+
+/** Зарегистрированное имя моста Windows. */
 const host = "com.relativeproxy.region";
+
+/** Системный таймер повторного подключения к мосту. */
 const retryName = "relative-region-reconnect";
-let port,
-  watchdog,
-  selected,
-  active,
-  status = "starting";
+
+/** Порт действующего сеанса Native Messaging. */
+let port;
+
+/** Таймер потери связи при отсутствии подтверждений Desktop. */
+let watchdog;
+
+/** Сериализованный снимок, уже переданный на применение. */
+let selected;
+
+/** Подтверждённый регион после установки скриптов и правил заголовков. */
+let active;
+
+/** Состояние, доступное окну расширения. */
+let status = "starting";
+
+/** Признак необходимости очистить ранее изменённые документы. */
 let pagesPatched = false;
-let generation = 0,
-  queue = Promise.resolve();
+
+/** Последняя проверенная таблица назначений Desktop. */
+let browserPolicy = null;
+
+/** Номер изменения для отмены устаревших асинхронных действий. */
+let generation = 0;
+
+/** Очередь последовательной регистрации и снятия правил Chrome. */
+let queue = Promise.resolve();
 
 /**
  * Проверить метки имени сервера или сайта.
@@ -83,10 +117,10 @@ function scopeFor({ defaultProxy, domains }) {
     if (names.has(name) || !validDnsName(name, true)) throw Error("Domain");
     names.add(name);
   }
-  const ordered = [...domains].sort((a, b) => a.name.length - b.name.length);
+  const ordered = [...domains].sort((left, right) => left.name.length - right.name.length);
   const groups = defaultProxy ? [{ include: null, exclude: [] }] : [];
   for (const { name, proxy } of ordered) {
-    const current = groups.find((g) => inGroup(g, name));
+    const current = groups.find((group) => inGroup(group, name));
     if (current && !proxy) current.exclude.push(name);
     if (!current && proxy) groups.push({ include: name, exclude: [] });
   }
@@ -109,7 +143,10 @@ const under = (name, root) => name === root || name.endsWith("." + root);
  * @returns {boolean} Признак применения региона.
  */
 function inGroup(group, name) {
-  return (!group.include || under(name, group.include)) && !group.exclude.some((x) => under(name, x));
+  return (
+    (!group.include || under(name, group.include)) &&
+    !group.exclude.some((exception) => under(name, exception))
+  );
 }
 
 /**
@@ -123,7 +160,7 @@ function usesRegion(geo, url) {
   try {
     const parsed = new URL(url);
     const name = parsed.hostname.toLowerCase().replace(/\.$/, "");
-    return /^https?:$/.test(parsed.protocol) && geo.groups.some((g) => inGroup(g, name));
+    return /^https?:$/.test(parsed.protocol) && geo.groups.some((group) => inGroup(group, name));
   } catch {
     return false;
   }
@@ -170,47 +207,82 @@ function validateRegion(packet, scope) {
 }
 
 /**
+ * Собрать одно правило заголовка для области данного выхода.
+ * @param {Object} geo Общая область действия и режим обработки нескольких выходов.
+ * @param {Object} group Включённые домены, исключения и регион группы при наличии.
+ * @param {number} index Номер группы в снимке.
+ * @returns {Object} Правило Chrome с областью запросов и языком выбранного выхода.
+ */
+function languageRule(geo, group, index) {
+  const region = group.geo || geo;
+  const condition = geo.multi ? { urlFilter: "|http" } : { regexFilter: "^https?://" };
+  if (group.hosts) {
+    // Имена проверяет Chrome. Выражение проверяет лишь глубину, включая адреса с портом.
+    delete condition.urlFilter;
+    condition.requestDomains = group.hosts;
+    condition.regexFilter = "^https?://(?:[a-z0-9-]+\\.){" + (group.labels - 1) + "}[a-z0-9-]+\\.?(?:[:/]|$)";
+  }
+  if (group.include) condition.requestDomains = [group.include].flat();
+  if (group.exclude.length) condition.excludedRequestDomains = group.exclude;
+  condition.resourceTypes = [
+    "main_frame",
+    "sub_frame",
+    "stylesheet",
+    "script",
+    "image",
+    "font",
+    "object",
+    "xmlhttprequest",
+    "ping",
+    "csp_report",
+    "media",
+    "other",
+  ];
+  if (group.hosts && !group.geo)
+    return { id: ruleId + index, priority: 2, action: { type: "allow" }, condition };
+  return {
+    id: ruleId + index,
+    priority: group.hosts ? 2 : 1,
+    action: {
+      type: "modifyHeaders",
+      requestHeaders: [
+        {
+          header: "Accept-Language",
+          operation: "set",
+          value: region.locale + "," + region.language + ";q=0.9",
+        },
+      ],
+    },
+    condition,
+  };
+}
+
+/**
  * Заменить правила заголовка Accept-Language.
  * @param {?Object} geo Регион или null для удаления правил.
  * @returns {Promise<void>} Завершение обновления правил.
  */
-function languageHeader(geo) {
-  const addRules = geo
-    ? geo.groups.map((g, i) => ({
-        id: ruleId + i,
-        priority: 1,
-        action: {
-          type: "modifyHeaders",
-          requestHeaders: [
-            {
-              header: "Accept-Language",
-              operation: "set",
-              value: geo.locale + "," + geo.language + ";q=0.9",
-            },
-          ],
-        },
-        condition: {
-          ...(g.include ? { requestDomains: [g.include] } : {}),
-          ...(g.exclude.length ? { excludedRequestDomains: g.exclude } : {}),
-          regexFilter: "^https?://",
-          resourceTypes: [
-            "main_frame",
-            "sub_frame",
-            "stylesheet",
-            "script",
-            "image",
-            "font",
-            "object",
-            "xmlhttprequest",
-            "ping",
-            "csp_report",
-            "media",
-            "other",
-          ],
-        },
-      }))
-    : [];
-  return chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: allRuleIds, addRules });
+// Проверяем оба лимита до регистрации скриптов, чтобы не применять часть таблицы.
+async function supportsRules(rules) {
+  const api = chrome.declarativeNetRequest;
+  if (rules.length > Math.min(5000, api.MAX_NUMBER_OF_SESSION_RULES ?? 5000)) return false;
+  const patterns = rules.map((rule) => rule.condition.regexFilter).filter(Boolean);
+  if (patterns.length > (api.MAX_NUMBER_OF_REGEX_RULES ?? 1000)) return false;
+  if (!api.isRegexSupported) return true;
+  const checks = await Promise.all([...new Set(patterns)].map((regex) => api.isRegexSupported({ regex })));
+  return checks.every((check) => check.isSupported);
+}
+
+async function languageHeader(addRules) {
+  const api = chrome.declarativeNetRequest;
+  const previous = api.getSessionRules ? await api.getSessionRules() : [];
+  const removeRuleIds = [
+    ...new Set([
+      ...allRuleIds,
+      ...previous.map((rule) => rule.id).filter((id) => id >= ruleId && id < ruleId + 5000),
+    ]),
+  ];
+  return api.updateSessionRules({ removeRuleIds, addRules });
 }
 
 /**
@@ -235,24 +307,32 @@ function eligible(tab) {
  * @returns {Object[]} Описания скриптов для двух контекстов страницы.
  */
 function scripts(geo) {
-  return geo.groups.flatMap((group, i) => {
+  return geo.groups.flatMap((group, index) => {
+    if (group.hosts && !group.geo) return [];
+    const region = group.geo || geo;
     const common = {
-      matches: group.include ? ["*://*." + group.include + "/*"] : ["http://*/*", "https://*/*"],
-      excludeMatches: group.exclude.map((name) => "*://*." + name + "/*"),
+      matches: group.hosts
+        ? group.hosts.map((host) => "*://" + host + "/*")
+        : group.include
+          ? [group.include].flat().map((name) => "*://*." + name + "/*")
+          : ["http://*/*", "https://*/*"],
+      excludeMatches: group.exclude
+        .map((name) => "*://*." + name + "/*")
+        .concat((group.exactExclude || []).map((name) => "*://" + name + "/*")),
       runAt: "document_start",
       allFrames: true,
       matchOriginAsFallback: true,
       persistAcrossSessions: false,
     };
     return [
-      { ...common, id: scriptId(ids[0], i), world: "ISOLATED", js: ["position.js"] },
+      { ...common, id: scriptId(ids[0], index), world: "ISOLATED", js: ["position.js"] },
       {
         ...common,
-        id: scriptId(ids[1], i),
+        id: scriptId(ids[1], index),
         world: "MAIN",
         js: [
-          "data/country/" + geo.country + ".js",
-          "data/zone/" + geo.zone.replaceAll("/", "~") + ".js",
+          "data/country/" + region.country + ".js",
+          "data/zone/" + region.zone.replaceAll("/", "~") + ".js",
           "page-region.js",
         ],
       },
@@ -297,12 +377,51 @@ async function updateTab(tab, geo, version) {
       ),
     );
   }
-  // При доменных правилах ждём навигации, чтобы не применить регион к прямому сайту.
+  if (geo?.multi && browserPolicy && version === generation) {
+    await applyDocuments(tab.id, browserPolicy, version);
+    return;
+  }
+  // Для старого формата с доменными правилами ждём навигации.
   if (geo && !geo.scoped) {
     for (const script of scripts(geo)) {
       if (version !== generation) return;
       await chrome.scripting.executeScript({
         target,
+        world: script.world,
+        files: script.js,
+        injectImmediately: true,
+      });
+    }
+  }
+}
+
+/**
+ * Применить настройки к уже открытым документам по их собственным адресам.
+ * Идентификатор документа исключает перенос региона на сменившуюся страницу.
+ * @param {number} tabId Обычная вкладка.
+ * @param {Object} policy Текущий набор правил браузера.
+ * @param {number} version Номер изменения настроек.
+ * @returns {Promise<void>} Завершение обновления доступных документов.
+ */
+async function applyDocuments(tabId, policy, version) {
+  const documents = await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    world: "ISOLATED",
+    injectImmediately: true,
+    func: () => location.origin,
+  });
+  const targets = new Map();
+  for (const { documentId, result } of documents || []) {
+    const region = desktopRoutes.resolve(policy, result)?.route.geo;
+    if (!documentId || !region) continue;
+    if (!targets.has(region)) targets.set(region, []);
+    targets.get(region).push(documentId);
+  }
+  for (const [region, documentIds] of targets) {
+    for (const script of scripts(region)) {
+      if (version !== generation) return;
+      await chrome.scripting.executeScript({
+        target: { tabId, documentIds },
         world: script.world,
         files: script.js,
         injectImmediately: true,
@@ -318,9 +437,15 @@ async function updateTab(tab, geo, version) {
  */
 async function register(geo) {
   const api = chrome.scripting;
-  const existing = await api.getRegisteredContentScripts({ ids: allIds });
+  const existing = (await api.getRegisteredContentScripts({})).filter((script) =>
+    managedScript.test(script.id),
+  );
   const wanted = geo ? scripts(geo) : [];
-  if (geo && existing.length === wanted.length && wanted.every((s) => existing.some((x) => x.id === s.id))) {
+  if (
+    geo &&
+    existing.length === wanted.length &&
+    wanted.every((script) => existing.some((registered) => registered.id === script.id))
+  ) {
     await api.updateContentScripts(wanted);
   } else {
     if (existing.length) await api.unregisterContentScripts({ ids: existing.map((item) => item.id) });
@@ -336,10 +461,10 @@ async function register(geo) {
  * @returns {Promise<void>} Завершение удаления правил.
  */
 async function restore(version, force) {
-  const result = await Promise.allSettled([languageHeader(null), register(null)]);
+  const result = await Promise.allSettled([languageHeader([]), register(null)]);
   if (force || result[1].value || result[1].status === "rejected") pagesPatched = true;
-  if (pagesPatched) updateOpenTabs(null, version).catch(() => {});
-  if (result.some((r) => r.status === "rejected")) throw new Error("Failed to restore");
+  if (pagesPatched) await updateOpenTabs(null, version).catch(() => {});
+  if (result.some((outcome) => outcome.status === "rejected")) throw new Error("Failed to restore");
 }
 
 /**
@@ -349,7 +474,7 @@ async function restore(version, force) {
 function show(next) {
   status = next;
   const ok = next === "ready" || next === "proxy";
-  const error = ["error", "mismatch", "unavailable", "badLogin"].includes(next);
+  const error = ["error", "ruleLimit", "mismatch", "unavailable", "badLogin"].includes(next);
   chrome.action
     .setBadgeBackgroundColor({ color: ok ? "#37E3BE" : error ? "#FFBA75" : "#596980" })
     .catch(() => {});
@@ -375,14 +500,22 @@ function select(state, geo = null) {
     if (version !== generation) return;
     try {
       if (geo) {
+        const rules = geo.groups.map((group, index) => languageRule(geo, group, index));
+        const allowed = await supportsRules(rules);
+        if (version !== generation) return;
+        if (!allowed) {
+          await restore(version, true);
+          if (version === generation) show("ruleLimit");
+          return;
+        }
         pagesPatched = true;
         await register(geo);
         if (version !== generation) return;
-        await languageHeader(geo);
+        await languageHeader(rules);
         if (version !== generation) return;
         active = geo;
         show("ready");
-        updateOpenTabs(geo, version).catch(() => {});
+        await updateOpenTabs(geo, version).catch(() => {});
       } else {
         await restore(version, false);
       }
@@ -397,18 +530,27 @@ function select(state, geo = null) {
   });
 }
 
+/** Последнее состояние Desktop для переходов между режимами. */
 let desktopState = ["starting", null];
+
+/** Расширение само управляет прокси с разрешения пользователя. */
 let standalone = false;
 
 /**
  * Сохранить состояние Desktop и разрешить конфликт режимов.
  * @param {string} next Состояние клиента.
  * @param {?Object} [geo] Данные региона.
+ * @param {?Object} [policy] Индекс маршрутов только для Chrome.
  */
-function desktopEvent(next, geo = null) {
+function desktopEvent(next, geo = null, policy = null) {
+  if (["unlinked", "desktop_off", "offline"].includes(next)) desktopRoutes.clear();
+  browserPolicy = policy;
   desktopState = [next, geo];
   if (!standalone) select(next, geo);
-  else if (isTunnel()) solo.desktopStarted();
+  else if (isTunnel()) {
+    select("pending");
+    solo.desktopStarted();
+  }
 }
 
 /**
@@ -419,9 +561,22 @@ const isTunnel = () => ["pending", "ready", "mismatch", "unavailable", "direct"]
 
 /**
  * Разобрать сообщение моста и сбросить недостоверный регион.
- * @param {Object} packet Снимок состояния Desktop.
+ * @param {Object} frame Сообщение или часть снимка состояния Desktop.
  */
-function receiveDesktopPacket(packet) {
+function receiveDesktopPacket(frame) {
+  let packet;
+  try {
+    packet = desktopRoutes.assemble(frame);
+    if (!packet) return;
+    if (packet.browser !== undefined) {
+      const policy = desktopRoutes.parse(packet.browser);
+      return desktopEvent(policy.state, policy.geo, policy);
+    }
+  } catch {
+    desktopRoutes.clear();
+    return desktopEvent(frame?.browser || frame?.batch || frame?.keep ? "unavailable" : "error");
+  }
+
   if (packet?.state === "ready" || packet?.state === "scoped") {
     try {
       desktopEvent("ready", validateRegion(packet, desktopScope(packet)));
@@ -479,8 +634,12 @@ function connect() {
  */
 function positionFor(url) {
   const secure = /^https:\/\/|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(url || "");
-  return active && secure && usesRegion(active, url)
-    ? { latitude: active.latitude, longitude: active.longitude, accuracy: active.accuracy }
+  if (!secure || !active) return null;
+  const region = active.multi
+    ? browserPolicy && desktopRoutes.resolve(browserPolicy, url)?.route.geo
+    : usesRegion(active, url) && active;
+  return region
+    ? { latitude: region.latitude, longitude: region.longitude, accuracy: region.accuracy }
     : null;
 }
 
@@ -499,9 +658,9 @@ function handleMessage(message, sender, reply) {
   }
   if (sender.url !== chrome.runtime.getURL("popup.html")) return;
   if (message?.type === "solo") {
-    solo.request(message).then(reply, (e) =>
+    solo.request(message).then(reply, (error) =>
       reply({
-        error: e?.userMessage || "Не удалось выполнить действие. Проверьте разрешения и повторите.",
+        error: error?.userMessage || "Не удалось выполнить действие. Проверьте разрешения и повторите.",
       }),
     );
     return true;
@@ -516,6 +675,7 @@ function handleMessage(message, sender, reply) {
  * @returns {Object} Состояние региона или признак прямого подключения.
  */
 function popupStatus(url) {
+  if (!standalone && browserPolicy) return desktopRoutes.describe(browserPolicy, url, status);
   if (active?.scoped && url && !usesRegion(active, url)) return { status: "bypass" };
   return { status, locale: active?.locale, zone: active?.zone, country: active?.country };
 }

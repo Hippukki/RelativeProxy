@@ -7,9 +7,6 @@ import android.content.Context
 import android.text.TextUtils
 import android.view.Gravity
 
-/** Цвет предупреждения в журнале. */
-private const val Amber = 0xffffbf6e.toInt()
-
 /** Цвет выделения уровня события. */
 internal val Severity.accent
     get() =
@@ -28,6 +25,13 @@ internal fun LogRow.title() =
     when (event) {
         "AppStart" -> "Клиент запущен"
         "Connecting" -> "Подключение"
+        "GroupStopped" -> "Маршрут остановлен"
+        "TrafficWarning" -> "Достигнут порог расхода"
+        "TrafficStopped" -> "Профиль остановлен по лимиту"
+        "TrafficWriteFailed" -> "Статистика недоступна"
+        "GroupChanged" -> "Выход маршрута изменён"
+        "SubscriptionFailed" -> "Проверьте подписку"
+        "SubscriptionUpdated" -> "Список серверов обновлён"
         "VpnStart" -> "Настройки VPN"
         "VpnStartFailed" -> "Ошибка подключения"
         "ConfigChecked" -> "Конфигурация проверена"
@@ -75,10 +79,14 @@ internal fun LogRow.title() =
  * @return Данные соединения, показатели проверки или идентификатор сеанса.
  */
 private fun LogRow.detail(): String {
+    localDetail?.let {
+        return it
+    }
     val endpoint = field("domain") ?: field("target")
     val route =
         when (field("route")) {
             "proxy" -> "Прокси"
+            "vpn" -> "VPN"
             "direct" -> "Напрямую"
             else -> null
         }
@@ -86,7 +94,8 @@ private fun LogRow.detail(): String {
         "AppStart" -> "Версия " + field("version") + "  ·  Android API " + field("api")
         "VpnStart" -> "Сайтов " + field("domains") + "  ·  Приложений " + field("apps")
         "Traffic" ->
-            "Прокси " +
+            field("vpnAttempts")?.let { "VPN " + it + "  ·  " }.orEmpty() +
+                "Прокси " +
                 field("proxyAttempts") +
                 "  ·  Напрямую " +
                 field("directAttempts") +

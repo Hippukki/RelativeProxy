@@ -2,6 +2,7 @@
 <!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
 
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../EngineApi.props" />
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
@@ -9,6 +10,57 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <Compile Include="../src/Subscriptions/*.cs" />
+    <Compile Include="../src/Networking/EngineControl.cs" />
+    <Compile Include="../src/Networking/ConnectionTracker.cs" />
+    <Compile Include="../src/Networking/TrafficFlow.cs" />
+    <Compile Include="../src/Networking/Engine.cs" />
+    <Compile Include="../src/Networking/ExitReading.cs" />
+    <Compile Include="../src/Networking/ManagedRuntime.cs" />
+    <Compile Include="../src/Networking/RouteReport.cs" />
+    <Compile Include="../src/Networking/WorkerFrame.cs" />
+    <Compile Include="../src/Networking/WorkerSignals.cs" />
+    <Compile Include="../src/Traffic/*.cs" />
+    <Compile Include="BusinessControl.cs" />
+    <Compile Include="../src/Networking/RouteObservation.cs" />
+    <Compile Include="../src/Networking/EnginePorts.cs" />
+    <Compile Include="../src/Routing/ManagedConfig.cs" />
+    <Compile Include="../src/Routing/ExitRoute.cs" />
+    <Compile Include="../src/Routing/SessionPlan.cs" />
+    <Compile Include="../src/Routing/ProbeSchedule.cs" />
+    <Compile Include="../src/Routing/RuleMatch.cs" />
+    <Compile Include="../src/Routing/RuleConflict.cs" />
+    <Compile Include="../src/Routing/RuleIndex.cs" />
+    <Compile Include="../src/Routing/ExitSelection.cs" />
+    <Compile Include="../src/Routing/RouteDecision.cs" />
+    <Compile Include="../src/Models/ServerSpec.cs" />
+    <Compile Include="../src/Models/ClientSettings.cs" />
+    <Compile Include="../src/Models/ConnectionRecord.cs" />
+    <Compile Include="../src/Models/ConnectionActions.cs" />
+    <Compile Include="../src/Models/SubscriptionRecord.cs" />
+    <Compile Include="../src/Models/ServerPool.cs" />
+    <Compile Include="../src/Models/RouteGroup.cs" />
+    <Compile Include="../src/Models/RouteMember.cs" />
+    <Compile Include="../src/Models/TrafficLimit.cs" />
+    <Compile Include="../src/Storage/SettingsCodec.cs" />
+    <Compile Include="../src/Storage/SettingsStore.cs" />
+    <Compile Include="SettingsTests.cs" />
+    <Compile Include="SettingsFixture.cs" />
+    <Compile Include="SubscriptionTests.cs" />
+    <EmbeddedResource Include="../../shared/tests/subscription.txt" LogicalName="subscription.txt" />
+    <EmbeddedResource Include="../../shared/tests/subscription.json" LogicalName="subscription.json" />
+    <EmbeddedResource Include="../../shared/tests/routes.json" LogicalName="routes.json" />
+    <EmbeddedResource Include="../../shared/tests/catalog-v1.json" LogicalName="catalog-v1.json" />
+    <EmbeddedResource Include="../../shared/tests/v2fly-a.yml" LogicalName="v2fly-a.yml" />
+    <EmbeddedResource Include="../../shared/tests/v2fly-b.yml" LogicalName="v2fly-b.yml" />
+    <Compile Include="CatalogTests.cs" />
+    <Compile Include="GroupTests.cs" />
+    <Compile Include="TrafficTests.cs" />
+    <EmbeddedResource Include="../../shared/catalog/metadata.json" LogicalName="RelativeProxy.metadata.json" />
+    <EmbeddedResource Include="../../shared/catalog/V2Fly-LICENSE.txt" LogicalName="RelativeProxy.V2Fly-LICENSE.txt" />
+    <EmbeddedResource Include="../../shared/catalog/dlc.dat_plain.yml" LogicalName="RelativeProxy.dlc.dat_plain.yml" />
+    <Compile Include="../src/Catalog/*.cs" />
     <Compile Include="../src/Routing/TrafficPlan.cs" />
     <Compile Include="../src/Routing/RouteEntry.cs" />
     <Compile Include="../src/Storage/TrafficPlanCodec.cs" />
@@ -23,6 +75,9 @@
     <Compile Include="../src/Pairing/PairServer.cs" />
     <Compile Include="../src/Pairing/PairNetwork.cs" />
     <Compile Include="../src/Pairing/TransferPacket.cs" />
+    <Compile Include="../src/Pairing/TransferBundle.cs" />
+    <Compile Include="../src/Pairing/TransferReference.cs" />
+    <Compile Include="../src/Pairing/TransferSelection.cs" />
     <Compile Include="PairTests.cs" />
     <Compile Include="../src/Models/Profile.cs" />
     <Compile Include="../src/Models/DnsName.cs" />
@@ -38,6 +93,7 @@
     <Compile Include="../src/Application/SessionStatus.cs" />
     <Compile Include="../src/Networking/SessionProtocol.cs" />
     <Compile Include="SessionTests.cs" />
+    <Compile Include="BrowserTests.cs" />
     <Compile Include="../src/Diagnostics/Diagnostic.cs" />
     <Compile Include="../src/Diagnostics/Journal.cs" />
     <Compile Include="../src/Diagnostics/EventId.cs" />
@@ -51,10 +107,14 @@
     <Compile Include="NetworkTraceTests.cs" />
     <Compile Include="../src/Chrome/Countries.cs" />
     <Compile Include="../src/Chrome/RegionData.cs" />
+    <Compile Include="../src/Chrome/Browser*.cs" />
     <Compile Include="../src/Chrome/RegionReply.cs" />
     <Compile Include="../src/Chrome/RegionWire.cs" />
     <Compile Include="../src/Models/ProfileSlot.cs" />
     <Compile Include="Routing.cs" />
+    <Compile Include="ManagedTests.cs" />
+    <Compile Include="ManagedControl.cs" />
+    <Compile Include="TestCommands.cs" />
     <Compile Include="Runner.cs" />
   </ItemGroup>
 </Project>

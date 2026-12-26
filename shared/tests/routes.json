@@ -1,0 +1,20 @@
+[
+  {"domain":"r1---sn-vgqskn76.googlevideo.com","group":"video"},
+  {"domain":"i.ytimg.com","group":"video"},
+  {"domain":"youtubei.googleapis.com","group":"video"},
+  {"domain":"mail.google.com","group":"default"},
+  {"domain":"notyoutube.com","group":"default"},
+  {"domain":"googlevideo.com.attacker.test","group":"default"},
+  {"domain":"files.youtube.com","group":"exception"},
+  {"domain":"private.files.youtube.com","group":"work"},
+  {"domain":"irc-ws.chat.twitch.tv","group":"video"},
+  {"domain":"video-weaver.test.ttvnw.net","group":"video"},
+  {"domain":"chatgpt.com","group":"work"},
+  {"domain":"files.oaiusercontent.com","group":"work"},
+  {"domain":"api.openai.com","group":"work"},
+  {"domain":"chatgpt.com","windows":"bank.exe","android":"example.bank","group":"bank"},
+  {"domain":"chatgpt.com","windows":"player.exe","android":"example.player","group":"work"},
+  {"domain":"other.test","windows":"player.exe","android":"example.player","group":"video"},
+  {"windows":"bank.exe","android":"example.bank","group":"bank"},
+  {"windows":"chrome.exe","android":"com.android.chrome","group":"default"}
+]

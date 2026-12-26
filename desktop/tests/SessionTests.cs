@@ -16,8 +16,38 @@ internal partial class Runner
     /// </summary>
     static void CheckSessionProtocol()
     {
+        CheckWorkerSignals();
         var originalProfile = Sample();
         var originalPlan = TrafficPlan.Sample();
+        CheckLegacyWorker(originalProfile, originalPlan);
+        CheckManagedWorker(originalProfile, originalPlan);
+        CheckWorkerReports();
+    }
+
+    /// <summary>
+    /// Не снимать защиту при отказе хранения и не передавать браузеру неподтверждённый регион.
+    /// </summary>
+    static void CheckWorkerSignals()
+    {
+        using var signalsPipe = new MemoryStream(new[] { SessionProtocol.BrowserOn, SessionProtocol.StorageFailure,
+            SessionProtocol.BrowserOff, SessionProtocol.Stop });
+        var signals = new WorkerSignals();
+        Check(SessionProtocol.ReadStop(signalsPipe, signals.SetBrowser, signals.StopMetered) == SessionProtocol.Stop &&
+            signals.StorageFailed && signals.BrowserConnection() == 0, "Storage failure cannot release the network guard");
+        signals.SetBrowser(true);
+        signals.RoutesReady = false;
+        Check(signals.BrowserConnection() == 0, "No regional overrides while the OS path is unconfirmed");
+        signals.RoutesReady = true;
+        Check(signals.BrowserConnection() > 0, "Browser interest resumes when routes recover");
+    }
+
+    /// <summary>
+    /// Передать прежние настройки и исключить чтение повреждённых пакетов.
+    /// </summary>
+    /// <param name="originalProfile">Тестовый профиль.</param>
+    /// <param name="originalPlan">Маршруты прежней версии.</param>
+    static void CheckLegacyWorker(Profile originalProfile, TrafficPlan originalPlan)
+    {
         using var pipe = new MemoryStream();
         SessionProtocol.WriteSettings(pipe, originalProfile, originalPlan);
         var settings = pipe.ToArray();
@@ -38,7 +68,54 @@ internal partial class Runner
         badPlan.Write(BitConverter.GetBytes(TrafficPlan.MaxBytes + 1));
         badPlan.Position = 0;
         Check(!SessionProtocol.TryReadSettings(badPlan, out _, out _), "Oversized plan");
+    }
 
+    /// <summary>
+    /// Передать только востребованные серверы и счётчики, не раскрывая ссылку подписки.
+    /// </summary>
+    /// <param name="originalProfile">Ручной профиль вне нового маршрута.</param>
+    /// <param name="originalPlan">Правила до выбора сервера подписки.</param>
+    static void CheckManagedWorker(Profile originalProfile, TrafficPlan originalPlan)
+    {
+        var source = new SubscriptionRecord { Name = "Источник", Url = "https://provider.test/hidden-token", Auto = true };
+        var snapshot = ClientSettings.Migrate(new[] { new ProfileSlot(2, "Офис") }, _ => originalProfile, 2, originalPlan);
+        var vpn = new ConnectionRecord { Name = "Финляндия", Source = source.Id, Server = DemoServers()["b"] };
+        snapshot.Subscriptions.Add(source);
+        snapshot.Connections.Add(vpn);
+        snapshot.ActiveId = vpn.Id;
+        using var v2 = new MemoryStream();
+        SessionProtocol.WriteSettings(v2, snapshot, new[] { new TrafficSeed { Profile = vpn.Id, Period = 20261201, Used = 8000000000 } });
+        v2.WriteByte(SessionProtocol.Stop);
+        var packet = v2.ToArray();
+        var text = Encoding.UTF8.GetString(packet);
+        Check(!text.Contains("hidden-token") && !text.Contains(originalProfile.Password),
+            "Worker never receives subscription URL or credentials of unused servers");
+        v2.Position = 0;
+        Check(SessionProtocol.TryReadSettings(v2, out _, out _, out var applied, out var budgets) &&
+            applied.Active.Server.Scheme == "hysteria2" && applied.Connections.Count == 1, "Managed settings through worker pipe");
+        Check(SessionProtocol.ReadStop(v2) == SessionProtocol.Stop, "Control after managed settings");
+        Check(budgets.Single().Used == 8000000000L, "64-bit budget independent of settings");
+        using var shortPacket = new MemoryStream(packet, 0, packet.Length - 2);
+        Check(!SessionProtocol.TryReadSettings(shortPacket, out _, out _, out _, out _), "Truncated managed frame");
+        var live = new SessionPlan(applied);
+        Check(live.Routes.Any(route => route.DirectOnly) && live.Routes.Any(route => route.Servers.Contains(vpn.Id)),
+            "Previous rules follow selected subscription server");
+        snapshot.Single = true;
+        var simple = new SessionPlan(snapshot);
+        Check(simple.Routes.Single().Servers.Single() == vpn.Id && snapshot.Groups.Count == 2,
+            "Single mode preserves saved groups");
+        snapshot.Subscriptions.Single().Expires = 10;
+        Check(simple.Expired(vpn.Id, 10), "Access expires at the boundary");
+        snapshot.ActiveId = "removed";
+        Check(new SessionPlan(snapshot).Routes.Single().Servers.Length == 0 &&
+            !new SessionPlan(snapshot).Routes.Single().AllowDirect, "Missing server never authorizes direct");
+    }
+
+    /// <summary>
+    /// Проверить получение событий и обнаружение обрыва до завершающей записи.
+    /// </summary>
+    static void CheckWorkerReports()
+    {
         using var reports = new MemoryStream(Encoding.UTF8.GetBytes("noise\nTRACE|a|b\nSTOPPED|готово\n"));
         var received = new List<string>();
         SessionProtocol.ReadReports(reports, (kind, message) => received.Add(kind + "/" + message));

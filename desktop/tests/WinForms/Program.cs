@@ -181,7 +181,7 @@ namespace RelativeProxy
         /// </summary>
         private static void CheckLimit()
         {
-            var rules = Enumerable.Range(0, TrafficPlan.Limit).Select(i => new RouteEntry(false, true, i + ".example"));
+            var rules = Enumerable.Range(0, TrafficPlan.Limit).Select(index => new RouteEntry(false, true, index + ".example"));
             using (var window = Open(new TrafficPlan(true, rules)))
             {
                 Add(window, "extra.example", "Напрямую");
@@ -205,10 +205,10 @@ namespace RelativeProxy
                 bool HasRed()
                 {
                     strip.DrawToBitmap(image, strip.ClientRectangle);
-                    for (int y = 0; y < image.Height; y += 2)
-                        for (int x = 0; x < image.Width; x += 2)
+                    for (int pixelY = 0; pixelY < image.Height; pixelY += 2)
+                        for (int pixelX = 0; pixelX < image.Width; pixelX += 2)
                         {
-                            var pixel = image.GetPixel(x, y);
+                            var pixel = image.GetPixel(pixelX, pixelY);
                             if (pixel.R > 160 && pixel.G < 80 && pixel.B < 80)
                                 return true;
                         }
@@ -245,7 +245,7 @@ namespace RelativeProxy
                     journal.Add(EventId.AppStart);
                     journal.Add(EventId.Degraded);
                     journal.Add(new Diagnostic(EventId.ProxyRejected, 407));
-                    for (int i = 0; i < 6; i++)
+                    for (int index = 0; index < 6; index++)
                         journal.Add(EventId.ProbeOk);
                     window.Show();
                     var buttons = window.Controls.OfType<Button>().ToArray();
@@ -253,14 +253,14 @@ namespace RelativeProxy
                     Check(next.Enabled, "Multiple pages of events");
                     next.PerformClick();
                     Check(!next.Enabled, "Last page of events");
-                    buttons.Single(b => b.Text.StartsWith("Ошибки")).PerformClick();
-                    Check(buttons.Count(b => b.Visible && (b.AccessibleName ?? "").Contains(" ERROR ")) == 1,
+                    buttons.Single(button => button.Text.StartsWith("Ошибки")).PerformClick();
+                    Check(buttons.Count(button => button.Visible && (button.AccessibleName ?? "").Contains(" ERROR ")) == 1,
                         "Journal filter selects errors");
                     journal.Add(new Diagnostic(EventId.ProxyRejected, 502));
-                    buttons.Single(b => b.Text.StartsWith("Ошибки")).PerformClick();
-                    Check(buttons.Count(b => b.Visible && (b.AccessibleName ?? "").Contains(" ERROR ")) == 2,
+                    buttons.Single(button => button.Text.StartsWith("Ошибки")).PerformClick();
+                    Check(buttons.Count(button => button.Visible && (button.AccessibleName ?? "").Contains(" ERROR ")) == 2,
                         "Changing filters preserves previous rows and includes new events once");
-                    Check(buttons.Where(b => b.Visible).All(b => window.ClientRectangle.Contains(b.Bounds)),
+                    Check(buttons.Where(button => button.Visible).All(button => window.ClientRectangle.Contains(button.Bounds)),
                         "Journal buttons fit the client area");
                 }
             }
@@ -271,16 +271,58 @@ namespace RelativeProxy
             }
         }
         /// <summary>
-        /// Проверить окно журнала и редактор с настройками в памяти.
+        /// Проверить защиту и атомарную замену тестового снимка в отдельной временной папке.
         /// </summary>
-        [STAThread]
-        public static void Main()
+        private static void CheckProtectedFile()
         {
+            string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RpData-" + Guid.NewGuid().ToString("N"));
+            string path = System.IO.Path.Combine(directory, "fixture.dpapi");
+            try
+            {
+                var store = new ProtectedFile(path);
+                var data = System.Text.Encoding.UTF8.GetBytes("private-test-value");
+                Check(store.Read() == null, "New protected file");
+                store.Write(data);
+                Check(store.Read().SequenceEqual(data) &&
+                    !System.Text.Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(path)).Contains("private-test-value"),
+                    "DPAPI round trip without plaintext");
+                var next = data.Reverse().ToArray();
+                store.Write(next);
+                Check(store.Read().SequenceEqual(next) && System.IO.Directory.GetFiles(directory).Length == 1,
+                    "Atomic replacement leaves one file");
+                System.IO.File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
+                bool rejected = false;
+                try { store.Read(); }
+                catch (System.Security.Cryptography.CryptographicException) { rejected = true; }
+                Check(rejected && System.IO.File.ReadAllBytes(path).Length == 3, "Corrupt file retained");
+            }
+            finally
+            {
+                if (System.IO.File.Exists(path))
+                    System.IO.File.Delete(path);
+                if (System.IO.Directory.Exists(directory))
+                    System.IO.Directory.Delete(directory);
+            }
+        }
+
+        /// <summary>
+        /// Проверить окно журнала, отдельный файл DPAPI и редактор с настройками в памяти.
+        /// </summary>
+        /// <param name="args">Параметры тестового режима или пустой массив.</param>
+        [STAThread]
+        public static void Main(string[] args)
+        {
+            if (args.Length == 2 && args[0] == "--managed-control")
+            {
+                ManagedControl.Run(int.Parse(args[1])).GetAwaiter().GetResult();
+                return;
+            }
             Application.EnableVisualStyles();
+            CheckProtectedFile();
             CheckConnectionStrip();
             CheckJournalWindow();
             CheckEditing();
-            var rules = Enumerable.Range(0, 6).Select(i => new RouteEntry(false, true, i + ".example"));
+            var rules = Enumerable.Range(0, 6).Select(index => new RouteEntry(false, true, index + ".example"));
             var plan = new TrafficPlan(true, rules);
             CheckPaging(plan);
             CheckReadOnly(plan);

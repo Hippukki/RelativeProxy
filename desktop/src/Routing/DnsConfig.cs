@@ -23,8 +23,7 @@ namespace RelativeProxy
             if (plan.UseDomainRules)
             {
                 var names = plan.DomainsByPriority.Select(rule => rule.Name).ToArray();
-                rules.Add(Obj("query_type", new[] { "A", "AAAA" }, "domain_suffix", names,
-                    "action", "route", "server", "listed", "rewrite_ttl", 1));
+                rules.Add(ListedNames(names));
             }
 
             // DNS не знает программу, которая использует ответ. Для прямого трафика сохраняем реальные адреса.
@@ -34,9 +33,38 @@ namespace RelativeProxy
             if (rules.Count == 0)
                 return Obj("servers", new[] { resolver }, "final", "remote");
 
-            var synthetic = Obj("type", "fakeip", "tag", "listed",
-                "inet4_range", "198.18.0.0/15", "inet6_range", "2001:2::/48");
-            return Obj("servers", new[] { resolver, synthetic }, "rules", rules.ToArray(), "final", "remote");
+            return Obj("servers", new[] { resolver, FakeIp() }, "rules", rules.ToArray(), "final", "remote");
+        }
+
+        /// <summary>
+        /// Выделить отдельное виртуальное адресное пространство для имён сайтов.
+        /// </summary>
+        /// <returns>Параметры виртуального DNS.</returns>
+        static JsonObject FakeIp() => Obj("type", "fakeip", "tag", "listed",
+            "inet4_range", "198.18.0.0/15", "inet6_range", "2001:2::/48");
+
+        /// <summary>
+        /// Сформировать правило виртуальных адресов для перечисленных доменов и их поддоменов.
+        /// </summary>
+        /// <param name="names">Список нормализованных значений для сопоставления.</param>
+        /// <param name="field">Полное имя либо суффикс с поддоменами.</param>
+        /// <returns>Правило для запросов A и AAAA.</returns>
+        static JsonObject ListedNames(string[] names, string field = "domain_suffix") => Obj("query_type", new[] { "A", "AAAA" },
+            field, names, "action", "route", "server", "listed", "rewrite_ttl", 1);
+
+        /// <summary>
+        /// Закрепить DNS за тем же выходом, что и трафик маршрута.
+        /// </summary>
+        /// <param name="tag">Метка в конфигурации ядра.</param>
+        /// <param name="outbound">Выход для запросов или прямое разрешение серверов при отсутствии значения.</param>
+        /// <returns>Настройки сервера DoH.</returns>
+        static JsonObject ResolverFor(string tag, string outbound = null)
+        {
+            var result = Obj("type", "https", "tag", tag, "server", Resolver, "server_port", 443,
+                "path", "/dns-query", "tls", Obj("enabled", true, "server_name", ResolverName));
+            if (outbound != null)
+                result.Add("detour", outbound);
+            return result;
         }
 
         /// <summary>

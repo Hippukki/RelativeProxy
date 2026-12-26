@@ -79,6 +79,16 @@ internal partial class Runner
     /// </summary>
     static void CheckHealth()
     {
+        CheckRouteReadiness();
+        CheckRecoveryTiming();
+        CheckProbeCancellation();
+    }
+
+    /// <summary>
+    /// Не отправлять пакеты до готовности маршрутов и различать этапы сетевого отказа.
+    /// </summary>
+    static void CheckRouteReadiness()
+    {
         const ulong tun = 0x100000026UL;
         int sent = 0;
         Func<bool> attempt = () =>
@@ -109,17 +119,24 @@ internal partial class Runner
         })
             == RouteResult.TlsHandshake, "TLS authentication failure");
         Check(RouteCheck.Evaluate(tun, _ => tun, attempt, attempt) == RouteResult.Ready && sent == 2, "Both probes completed");
-        var c = new ConnectionHealth();
-        Check(c.NextMs == 0 && c.Code == null, "No online state on creation");
-        Check(c.Record(RouteResult.WaitingForRoutes, 200) && c.Code == "STARTING" && c.NextMs == 700, "Wait for Windows");
-        Check(!c.Record(RouteResult.WaitingForRoutes, 700), "No repeated message");
-        Check(c.Record(RouteResult.Dns, 1400) && c.Code == "STARTING" && c.NextMs == 2400, "First DNS delay");
-        Check(c.Record(RouteResult.Tcp, 3000) && c.Code == "STARTING" && c.NextMs == 5000, "Second delay");
-        Check(c.Record(RouteResult.Ready, 10000) && c.Code == "ONLINE" && c.NextMs == 70000, "Recovery on startup");
-        Check(c.Message.Contains("RelativeProxy") && c.Message.Contains("1.1.1.1"), "Show confirmed probe route");
-        Check(!c.Record(RouteResult.Ready, 70000) && c.NextMs == 130000, "No duplicate online banner");
-        Check(c.Record(RouteResult.Dns, 130000) && c.Code == "DEGRADED" && c.NextMs == 145000, "Post-connect alert");
-        Check(c.Record(RouteResult.Ready, 145000) && c.Code == "ONLINE", "Post-connect recovery");
+    }
+
+    /// <summary>
+    /// Проверить паузы между повторами и выход из состояния частичной недоступности.
+    /// </summary>
+    static void CheckRecoveryTiming()
+    {
+        var health = new ConnectionHealth();
+        Check(health.NextMs == 0 && health.Code == null, "No online state on creation");
+        Check(health.Record(RouteResult.WaitingForRoutes, 200) && health.Code == "STARTING" && health.NextMs == 700, "Wait for Windows");
+        Check(!health.Record(RouteResult.WaitingForRoutes, 700), "No repeated message");
+        Check(health.Record(RouteResult.Dns, 1400) && health.Code == "STARTING" && health.NextMs == 2400, "First DNS delay");
+        Check(health.Record(RouteResult.Tcp, 3000) && health.Code == "STARTING" && health.NextMs == 5000, "Second delay");
+        Check(health.Record(RouteResult.Ready, 10000) && health.Code == "ONLINE" && health.NextMs == 70000, "Recovery on startup");
+        Check(health.Message.Contains("RelativeProxy") && health.Message.Contains("1.1.1.1"), "Show confirmed probe route");
+        Check(!health.Record(RouteResult.Ready, 70000) && health.NextMs == 130000, "No duplicate online banner");
+        Check(health.Record(RouteResult.Dns, 130000) && health.Code == "DEGRADED" && health.NextMs == 145000, "Post-connect alert");
+        Check(health.Record(RouteResult.Ready, 145000) && health.Code == "ONLINE", "Post-connect recovery");
         foreach (var error in new[] { RouteResult.WaitingForRoutes, RouteResult.Dns, RouteResult.Tcp, RouteResult.Tls })
         {
             var pending = new ConnectionHealth();
@@ -139,6 +156,13 @@ internal partial class Runner
         Check(fast.Code == "ONLINE", "No artificial delay");
         fast.Record(RouteResult.Tls, 1200);
         Check(fast.Code == "DEGRADED", "No warmup once connected");
+    }
+
+    /// <summary>
+    /// Прервать проверки DNS и TLS при отключении.
+    /// </summary>
+    static void CheckProbeCancellation()
+    {
         bool cancelled = false;
         try
         {
@@ -188,59 +212,91 @@ internal partial class Runner
         Directory.CreateDirectory(dir);
         try
         {
-            string target;
-            var unsafeText = "Proxy-Authorization: Basic token-example\r\nsecret-user:secret-password@proxy.test:8080/hello 198.51.100.15";
-            using (var log = new Journal(dir))
-            {
-                log.Add(EventId.AppStart);
-                log.Error(new DisplayError(unsafeText, EventId.ProxyRejected, 407));
-                log.Error(new IOException(unsafeText));
-                log.Error(new Exception(unsafeText));
-                log.Error(new System.ComponentModel.Win32Exception(1223, unsafeText));
-                log.Add(new Diagnostic(EventId.WfpError, 0x80320009));
-                log.Add(probe);
-                log.Add(new Diagnostic((EventId)99999));
-                var current = string.Join("\r\n", log.Entries());
-                Check(log.Entries().Length == 7, "Reject unknown event");
-                Check(current.Contains("ProxyRejected code=407") && current.Contains("WindowsError code=1223") &&
-                    current.Contains("WfpError code=0x80320009") && current.Contains("DnsFailed ms=6137 next_ms=1000"), "Error codes preserved");
-                target = log.FilePath;
-            }
-            var disk = File.ReadAllText(target);
-            Check(disk.Contains("AppStart") && disk.Contains("DnsFailed"), "Flushed to disk");
-            foreach (string secret in new[] { "Proxy-Authorization", "secret-user", "secret-password",
-                "token-example", "proxy.test", "hello", "198.51.100.15", "8080" })
-                Check(!disk.Contains(secret), "Sanitized journal");
-            using (var log = new Journal(dir, 600))
-            {
-                long cursor = 0;
-                log.Add(EventId.AppStart);
-                log.Entries(ref cursor);
-                for (int i = 0; i < 318; i++)
-                    log.Add(new Diagnostic(EventId.TcpFailed, 0, i, 15000));
-                var entries = log.Entries();
-                Check(entries.Length == 300 && entries.First().Contains("ms=18 "), "Last 300 only");
-                Check(log.Entries(ref cursor).SequenceEqual(entries), "Paused reader catches up after history rolls over");
-                Check(log.Entries(ref cursor).Length == 0, "Resume without duplicates");
-
-                // Экспорт ждёт все записи в очереди. Время ожидания в Dispose ограничено.
-                var export = log.ExportAsync(Path.Combine(dir, "rotation.log")).GetAwaiter().GetResult();
-                Check(File.ReadLines(export).Last() == entries.Last(), "Export includes the latest event after rotation");
-            }
-            var files = Directory.GetFiles(dir, "relative-proxy.*");
-            Check(files.Length == 2 && files.All(f => new FileInfo(f).Length <= 600), "Rolling files bounded");
-            Check(File.ReadAllText(target).Contains("ms=317 "), "Latest event in current file");
-            var unavailable = new Journal(target);
-            unavailable.Add(EventId.Online);
-            unavailable.Dispose();
-            Check(unavailable.Failed && unavailable.Entries().Single().Contains("Online"), "Non-fatal disk failure with in-memory view");
-            unavailable.Dispose();
-            var tail = File.ReadAllText(target);
-            using (var log = new Journal(dir))
-                log.Add(EventId.AppExit);
-            Check(File.ReadAllText(target).StartsWith(tail), "Append on subsequent runs");
+            string target = CheckJournalSanitization(dir, probe);
+            CheckJournalRotation(dir, target);
+            CheckJournalDiskError(dir, target);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>
+    /// Записать ошибки разных источников и исключить попадание реквизитов в файл.
+    /// </summary>
+    /// <param name="dir">Временный каталог журнала.</param>
+    /// <param name="probe">Проверенное диагностическое событие.</param>
+    /// <returns>Текущий файл для последующих проверок ротации.</returns>
+    static string CheckJournalSanitization(string dir, Diagnostic probe)
+    {
+        string target;
+        var unsafeText = "Proxy-Authorization: Basic token-example\r\nsecret-user:secret-password@proxy.test:8080/hello 198.51.100.15";
+        using (var log = new Journal(dir))
+        {
+            log.Add(EventId.AppStart);
+            log.Error(new DisplayError(unsafeText, EventId.ProxyRejected, 407));
+            log.Error(new IOException(unsafeText));
+            log.Error(new Exception(unsafeText));
+            log.Error(new System.ComponentModel.Win32Exception(1223, unsafeText));
+            log.Add(new Diagnostic(EventId.WfpError, 0x80320009));
+            log.Add(probe);
+            log.Add(new Diagnostic((EventId)99999));
+            var current = string.Join("\r\n", log.Entries());
+            Check(log.Entries().Length == 7, "Reject unknown event");
+            Check(current.Contains("ProxyRejected code=407") && current.Contains("WindowsError code=1223") &&
+                current.Contains("WfpError code=0x80320009") && current.Contains("DnsFailed ms=6137 next_ms=1000"), "Error codes preserved");
+            target = log.FilePath;
+        }
+        var disk = File.ReadAllText(target);
+        Check(disk.Contains("AppStart") && disk.Contains("DnsFailed"), "Flushed to disk");
+        foreach (string secret in new[] { "Proxy-Authorization", "secret-user", "secret-password",
+            "token-example", "proxy.test", "hello", "198.51.100.15", "8080" })
+            Check(!disk.Contains(secret), "Sanitized journal");
+        return target;
+    }
+
+    /// <summary>
+    /// Проверить ограничение памяти, продолжение чтения и полноту экспорта после ротации.
+    /// </summary>
+    /// <param name="dir">Временный каталог журнала.</param>
+    /// <param name="target">Путь к текущему файлу.</param>
+    static void CheckJournalRotation(string dir, string target)
+    {
+        using (var log = new Journal(dir, 600))
+        {
+            long cursor = 0;
+            log.Add(EventId.AppStart);
+            log.Entries(ref cursor);
+            for (int elapsed = 0; elapsed < 318; elapsed++)
+                log.Add(new Diagnostic(EventId.TcpFailed, 0, elapsed, 15000));
+            var entries = log.Entries();
+            Check(entries.Length == 300 && entries.First().Contains("ms=18 "), "Last 300 only");
+            Check(log.Entries(ref cursor).SequenceEqual(entries), "Paused reader catches up after history rolls over");
+            Check(log.Entries(ref cursor).Length == 0, "Resume without duplicates");
+
+            // Экспорт ждёт все записи в очереди. Время ожидания в Dispose ограничено.
+            var export = log.ExportAsync(Path.Combine(dir, "rotation.log")).GetAwaiter().GetResult();
+            Check(File.ReadLines(export).Last() == entries.Last(), "Export includes the latest event after rotation");
+        }
+        var files = Directory.GetFiles(dir, "relative-proxy.*");
+        Check(files.Length == 2 && files.All(file => new FileInfo(file).Length <= 600), "Rolling files bounded");
+        Check(File.ReadAllText(target).Contains("ms=317 "), "Latest event in current file");
+    }
+
+    /// <summary>
+    /// Убедиться, что отказ записи оставляет журнал в памяти и не обнуляет прежний файл.
+    /// </summary>
+    /// <param name="dir">Временный каталог журнала.</param>
+    /// <param name="target">Путь к текущему файлу.</param>
+    static void CheckJournalDiskError(string dir, string target)
+    {
+        var unavailable = new Journal(target);
+        unavailable.Add(EventId.Online);
+        unavailable.Dispose();
+        Check(unavailable.Failed && unavailable.Entries().Single().Contains("Online"), "Non-fatal disk failure with in-memory view");
+        unavailable.Dispose();
+        var tail = File.ReadAllText(target);
+        using (var log = new Journal(dir))
+            log.Add(EventId.AppExit);
+        Check(File.ReadAllText(target).StartsWith(tail), "Append on subsequent runs");
     }
 
     /// <summary>
@@ -266,13 +322,24 @@ internal partial class Runner
     {
         var result = SampleRegion();
         Check(result.Ready && result.Country == "NL" && result.Zone == "Europe/Amsterdam", "Valid region");
+        CheckRegionResponse(result);
+        CheckRegionLookup();
+        CheckRegionFrames(result);
+    }
+
+    /// <summary>
+    /// Проверить привязку к текущему адресу и допустимые значения региона.
+    /// </summary>
+    /// <param name="result">Проверенный ответ для Нидерландов.</param>
+    static void CheckRegionResponse(RegionData result)
+    {
         using (var doc = JsonDocument.Parse(result.Packet))
         {
-            var j = doc.RootElement;
-            Check(j.GetProperty("accuracy").GetInt32() == 20000, "GeoJS km converted to metres");
-            Check(j.GetProperty("longitude").GetDouble() == 4.895 && j.GetProperty("latitude").GetDouble() == 52.37,
+            var root = doc.RootElement;
+            Check(root.GetProperty("accuracy").GetInt32() == 20000, "GeoJS km converted to metres");
+            Check(root.GetProperty("longitude").GetDouble() == 4.895 && root.GetProperty("latitude").GetDouble() == 52.37,
                 "Decimal coordinates");
-            Check(j.GetProperty("state").GetString() == "ready" && j.EnumerateObject().Count() == 6 &&
+            Check(root.GetProperty("state").GetString() == "ready" && root.EnumerateObject().Count() == 6 &&
                 !result.Packet.Contains("ignored") && !result.Packet.Contains("203.0."), "Only six region fields, no address");
         }
         Check(SampleRegion(SampleJson.Replace("113.42", "113.43")) == RegionData.Mismatch, "IP mismatch");
@@ -293,6 +360,13 @@ internal partial class Runner
         Check(SampleRegion(SampleJson.PadRight(4097)) == RegionData.Failed, "Reject oversized response");
         Check(RegionData.Parse(null, ExitInfo.Decode("203.0.113.42,NL")) == RegionData.Failed, "Missing response");
         Check(RegionData.Parse(Encoding.UTF8.GetBytes(SampleJson), null) == RegionData.Failed, "Missing verified IP");
+    }
+
+    /// <summary>
+    /// Отклонить запрос без действующего туннеля и поддержать отмену проверки.
+    /// </summary>
+    static void CheckRegionLookup()
+    {
         Check(RegionData.Fetch(ExitInfo.Decode("203.0.113.42,NL"), 0, CancellationToken.None) == RegionData.Failed,
             "No request without a tunnel");
         bool cancelled = false;
@@ -302,6 +376,14 @@ internal partial class Runner
         }
         catch (OperationCanceledException) { cancelled = true; }
         Check(cancelled, "Abort region lookup on disconnect");
+    }
+
+    /// <summary>
+    /// Проверить ограничение размера, кодировку и порядок передачи кадров Native Messaging.
+    /// </summary>
+    /// <param name="result">Сведения о подтверждённом регионе.</param>
+    static void CheckRegionFrames(RegionData result)
+    {
         var first = RegionWire.Frame(result.Packet);
         var second = RegionWire.Frame(RegionWire.Offline);
         using (var stream = new MemoryStream(first.Concat(second).ToArray()))
@@ -318,7 +400,7 @@ internal partial class Runner
             {
                 RegionWire.Read(new MemoryStream(bytes));
             }
-            catch (Exception e) when (e is IOException || e is InvalidDataException || e is DecoderFallbackException)
+            catch (Exception error) when (error is IOException || error is InvalidDataException || error is DecoderFallbackException)
             {
                 refused = true;
             }
@@ -341,6 +423,18 @@ internal partial class Runner
     /// </summary>
     static void CheckReadings()
     {
+        var sample = CheckExitFormat();
+        CheckExitLookup(sample);
+        CheckReadingUpdates(sample);
+        CheckEmptyPing();
+    }
+
+    /// <summary>
+    /// Проверить код страны, адрес и разбор служебных сообщений.
+    /// </summary>
+    /// <returns>Вымышленный валидный ответ для следующих проверок.</returns>
+    static ExitInfo CheckExitFormat()
+    {
         const string address = "203.0.113.42";
         var sample = ExitInfo.Parse("fl=00\r\nip=" + address + "\r\ncolo=LHR\r\nloc=NL\r\nwarp=off\r\n");
         Check(sample.Address == address && sample.Country == "NL", "IP and loc, not the PoP");
@@ -362,6 +456,15 @@ internal partial class Runner
         foreach (string bad in new[]{null,"","203.0.113.42","203.0.113.42,DE,0","user@203.0.113.42,FR",
             "198.51.100.23\r\n|ONLINE,US",new string('x',60)})
             Check(ExitInfo.Decode(bad) == null, "Reject bad IPC");
+        return sample;
+    }
+
+    /// <summary>
+    /// Получать сведения о выходе только по подтверждённому маршруту.
+    /// </summary>
+    /// <param name="sample">Вымышленный ответ с IP и кодом страны.</param>
+    static void CheckExitLookup(ExitInfo sample)
+    {
         int calls = 0;
         var cancel = CancellationToken.None;
         Func<ExitInfo> fetch = () =>
@@ -372,7 +475,7 @@ internal partial class Runner
         Check(ExitLookup.ThroughTunnel(0, _ => 0, fetch, cancel) == null, "Zero LUID");
         Check(ExitLookup.ThroughTunnel(4, _ => 3, fetch, cancel) == null && calls == 0, "No trace before routes");
         Check(ExitLookup.ThroughTunnel(4, _ => calls == 0 ? 4UL : 5UL, fetch, cancel) == null && calls == 1, "Route changed");
-        Check(ExitLookup.ThroughTunnel(4, a => a == "1.1.1.1" ? 4UL : 3UL, fetch, cancel) == sample, "Route matched");
+        Check(ExitLookup.ThroughTunnel(4, address => address == "1.1.1.1" ? 4UL : 3UL, fetch, cancel) == sample, "Route matched");
         bool cancelled = false;
         try
         {
@@ -380,66 +483,91 @@ internal partial class Runner
         }
         catch (OperationCanceledException) { cancelled = true; }
         Check(cancelled && calls == 2, "Cancelled before lookup");
-        using (var stop = new CancellationTokenSource())
+    }
+
+    /// <summary>
+    /// Проверить первое и повторное измерения и отбрасывание устаревших результатов.
+    /// </summary>
+    /// <param name="sample">Вымышленный ответ с IP и кодом страны.</param>
+    static void CheckReadingUpdates(ExitInfo sample)
+    {
+        using var stop = new CancellationTokenSource();
+        int pings = 0, lookups = 0;
+        var messages = new System.Collections.Generic.List<string>();
+        Action<string, string> publish = (code, text) => messages.Add(code + "|" + text);
+        var metrics = new ConnectionReadings(18, _ =>
         {
-            int pings = 0, lookups = 0;
-            var msgs = new System.Collections.Generic.List<string>();
-            Action<string, string> publish = (code, text) => msgs.Add(code + "|" + text);
-            var metrics = new ConnectionReadings(18, _ =>
-            {
-                lookups++;
-                return sample;
-            }, _ =>
-            {
-                pings++;
-                return 67;
-            }, stop.Token);
-            metrics.Checked(false);
+            lookups++;
+            return sample;
+        }, _ =>
+        {
+            pings++;
+            return 67;
+        }, stop.Token);
+        metrics.Checked(false);
+        metrics.Publish(publish);
+        Check(messages.Count == 0 && pings == 0 && lookups == 0, "No stats while offline");
+        metrics.Checked(true);
+        Check(SpinWait.SpinUntil(() =>
+        {
             metrics.Publish(publish);
-            Check(msgs.Count == 0 && pings == 0 && lookups == 0, "No stats while offline");
-            metrics.Checked(true);
-            Check(SpinWait.SpinUntil(() =>
-            {
-                metrics.Publish(publish);
-                return msgs.Count == 2;
-            }, 4000), "Nonblocking first update");
-            Check(msgs.Contains("PING|18") && msgs.Contains("EXIT_IP|203.0.113.42,NL") &&
-                pings == 0 && lookups == 1, "Use original proxy socket timing");
+            return messages.Count == 2;
+        }, 4000), "Nonblocking first update");
+        Check(messages.Contains("PING|18") && messages.Contains("EXIT_IP|203.0.113.42,NL") &&
+            pings == 0 && lookups == 1, "Use original proxy socket timing");
+        metrics.Publish(publish);
+        Check(messages.Count == 2, "No repeated samples");
+        messages.Clear();
+        metrics.Checked(true);
+        Check(SpinWait.SpinUntil(() =>
+        {
             metrics.Publish(publish);
-            Check(msgs.Count == 2, "No repeated samples");
-            msgs.Clear();
-            metrics.Checked(true);
-            Check(SpinWait.SpinUntil(() =>
-            {
-                metrics.Publish(publish);
-                return msgs.Count == 2;
-            }, 4000), "Periodic update");
-            Check(msgs.Contains("PING|67") && pings == 1 && lookups == 2, "Refresh both");
-            msgs.Clear();
-            metrics.Checked(true);
-            metrics.Checked(false);
-            metrics.Publish(publish);
-            Check(msgs.Count == 0, "Stale results discarded");
-            var unavailable = new ConnectionReadings(0, _ => throw new IOException(), _ => throw new TimeoutException(), stop.Token);
-            unavailable.Checked(true);
-            Check(SpinWait.SpinUntil(() =>
-            {
-                unavailable.Publish(publish);
-                return msgs.Count == 2;
-            }, 4000), "Optional checks finite");
-            Check(msgs.Contains("EXIT_IP|-") && msgs.Contains("PING|-"), "Local lookup failure");
-            msgs.Clear();
-            metrics.Checked(true);
-            stop.Cancel();
-            metrics.Publish(publish);
-            Check(msgs.Count == 0, "Stop discards pending readings");
-        }
+            return messages.Count == 2;
+        }, 4000), "Periodic update");
+        Check(messages.Contains("PING|67") && pings == 1 && lookups == 2, "Refresh both");
+        messages.Clear();
+        metrics.Checked(true);
+        metrics.Checked(false);
+        metrics.Publish(publish);
+        Check(messages.Count == 0, "Stale results discarded");
+        CheckMissingReadings(stop.Token, publish, messages);
+        metrics.Checked(true);
+        stop.Cancel();
+        metrics.Publish(publish);
+        Check(messages.Count == 0, "Stop discards pending readings");
+    }
+
+    /// <summary>
+    /// Показать отсутствие измерений после ошибки или тайм-аута.
+    /// </summary>
+    /// <param name="cancel">Сигнал отключения.</param>
+    /// <param name="publish">Получатель событий измерения.</param>
+    /// <param name="messages">Список фактически опубликованных данных.</param>
+    static void CheckMissingReadings(CancellationToken cancel, Action<string, string> publish,
+        System.Collections.Generic.List<string> messages)
+    {
+        var unavailable = new ConnectionReadings(0, _ => throw new IOException(), _ => throw new TimeoutException(), cancel);
+        unavailable.Checked(true);
+        Check(SpinWait.SpinUntil(() =>
+        {
+            unavailable.Publish(publish);
+            return messages.Count == 2;
+        }, 4000), "Optional checks finite");
+        Check(messages.Contains("EXIT_IP|-") && messages.Contains("PING|-"), "Local lookup failure");
+        messages.Clear();
+    }
+
+    /// <summary>
+    /// Проверить, что измерение TCP-задержки не отправляет авторизацию или полезную нагрузку.
+    /// </summary>
+    static void CheckEmptyPing()
+    {
         using (var server = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
         {
             server.Start();
             using (var client = new System.Net.Sockets.TcpClient(System.Net.Sockets.AddressFamily.InterNetwork))
             {
-                int ms = ProxyTiming.Connect(client, IPAddress.Loopback, ((IPEndPoint)server.LocalEndpoint).Port, cancel);
+                int ms = ProxyTiming.Connect(client, IPAddress.Loopback, ((IPEndPoint)server.LocalEndpoint).Port, CancellationToken.None);
                 Check(ms >= 1 && ms < 5000, "Loopback TCP timing");
             }
             using (var socket = server.AcceptTcpClient())
@@ -485,53 +613,23 @@ internal partial class Runner
     /// <returns>Код завершения сценария.</returns>
     static int Main(string[] args)
     {
-        if (args.Length == 1 && args[0] == "--read-network-trace")
-            return ReadNetworkTrace();
-        if (args.Length > 0 && args[0] == "--emit")
-        {
-            var profile = Sample(args[1]);
-            var policy = args.Length < 3 ? TrafficPlan.All :
-                args[2] == "twitch" ? new TrafficPlan(true, new[] { new RouteEntry(false, false, "twitch.tv") }) :
-                args[2] == "twitch-explicit" ? new TrafficPlan(true, new[] {
-                    new RouteEntry(false, false, "twitch.tv"), new RouteEntry(false, true, "chatgpt.com") }) :
-                args[2] == "twitch-direct" ? new TrafficPlan(true, new[] {
-                    new RouteEntry(false, false, "twitch.tv"), new RouteEntry(false, false, "chatgpt.com"),
-                    new RouteEntry(false, true, "auth.openai.com") }) :
-                args[2] == "sites" ? new TrafficPlan(false, new[] { new RouteEntry(false, true, "пример.рф") }) :
-                args[2] == "apps" ? new TrafficPlan(true, new[] { new RouteEntry(true, false, "Video (x64)+.exe") }) :
-                TrafficPlan.Sample();
-            var buf = TunnelConfig.Build(profile, IPAddress.Parse("192.0.2.35"), policy);
-            Console.OpenStandardOutput().Write(buf, 0, buf.Length);
-            return 0;
-        }
-        if (args.Length > 0 && args[0] == "--probe")
-        {
-            try
-            {
-                Probe.CheckProxy(Sample(args[1], args[2], args[3]), IPAddress.Loopback);
-                return 0;
-            }
-            catch (DisplayError ex)
-            {
-                Console.WriteLine(ex.Diagnostic.Format(DateTime.UtcNow));
-                return 1;
-            }
-        }
-        if (args.Length >= 3 && args[0] == "--local-trace")
-            return LocalTrace(args);
-        if (args.Length == 1 && (args[0] == "--region-frame" || args[0] == "--scoped-frame"))
-        {
-            var plan = args[0] == "--scoped-frame" ? TrafficPlan.Sample() : TrafficPlan.All;
-            var frame = RegionWire.Frame(SampleRegion().PacketFor(plan));
-            Console.OpenStandardOutput().Write(frame, 0, frame.Length);
-            return 0;
-        }
+        var result = RunCommand(args);
+        if (result.HasValue)
+            return result.Value;
+
         CheckRouting();
+        CheckManaged();
+        CheckSettings();
+        CheckSubscriptions();
+        CheckGroups();
+        CheckTraffic();
         CheckRouteEditor();
         CheckRegion();
+        CheckBrowser();
         CheckReadings();
-        if (args.Length == 1 && args[0] == "--pair-local")
-            return LocalPair();
+        if (args.Length == 1 && (args[0] == "--pair-local" || args[0] == "--pair-local-v2"))
+            return LocalPair(args[0] == "--pair-local-v2");
+        CheckCatalog();
         CheckPair();
         CheckHealth();
         CheckSessionStatus();
@@ -558,11 +656,11 @@ internal partial class Runner
         {
             Check(Rejected(() => Sample(host: bad)), "Host " + bad);
         }
-        foreach (var f in new Action[]{()=>Sample("socks"),()=>Sample(port:"0"),()=>Sample(port:"65536"),
+        foreach (var attempt in new Action[]{()=>Sample("socks"),()=>Sample(port:"0"),()=>Sample(port:"65536"),
             ()=>Sample(port:"1.2"),()=>Sample(user:"a:b"),()=>Sample(password:""),()=>Sample(user:""),
             ()=>Sample(password:"a\rb"),()=>Sample(password:"a\0b")})
         {
-            Check(Rejected(f), "invalid profile");
+            Check(Rejected(attempt), "invalid profile");
         }
         Check(Sample(host: "[2001:db8::1]").Host == "2001:db8::1", "IPv6");
         Check(Sample(host: "PROxy.TeST").Host == "proxy.test", "DNS canonical");
@@ -582,28 +680,29 @@ internal partial class Runner
         var pw = "пример @ \" \\ 🚀 :  ";
         foreach (string scheme in new[] { "http", "https" })
         {
-            var p = Sample(scheme, password: pw);
-            var copy = Profile.Decode(p.Encode());
-            Check(p.User == copy.User && pw == copy.Password && p.Address == copy.Address, "Credential serialization");
-            using (var doc = JsonDocument.Parse(TunnelConfig.Build(p, IPAddress.Parse("192.0.2.35"))))
+            var profile = Sample(scheme, password: pw);
+            var copy = Profile.Decode(profile.Encode());
+            Check(profile.User == copy.User && pw == copy.Password && profile.Address == copy.Address, "Credential serialization");
+            using (var doc = JsonDocument.Parse(TunnelConfig.Build(profile, IPAddress.Parse("192.0.2.35"))))
             {
-                var j = doc.RootElement;
-                var inbound = j.GetProperty("inbounds")[0];
-                var outbound = j.GetProperty("outbounds")[0];
-                var rules = j.GetProperty("route").GetProperty("rules");
-                var dns = j.GetProperty("dns").GetProperty("servers")[0];
-                Check(j.GetProperty("outbounds").GetArrayLength() == 1 && outbound.GetProperty("type").GetString() == "http",
+                var root = doc.RootElement;
+                var inbound = root.GetProperty("inbounds")[0];
+                var outbound = root.GetProperty("outbounds")[0];
+                var rules = root.GetProperty("route").GetProperty("rules");
+                var dns = root.GetProperty("dns").GetProperty("servers")[0];
+                Check(root.GetProperty("outbounds").GetArrayLength() == 1 && outbound.GetProperty("type").GetString() == "http",
                     "No direct outbound");
                 Check(outbound.GetProperty("server").GetString() == "192.0.2.35", "Pinned IP");
-                Check(outbound.GetProperty("password").GetString() == pw && outbound.GetProperty("username").GetString() == "demo", "Escaping");
+                Check(outbound.GetProperty("password").GetString() == pw &&
+                    outbound.GetProperty("username").GetString() == "demo", "Escaping");
                 Check(outbound.TryGetProperty("tls", out var tls) == (scheme == "https"), "TLS policy");
                 if (scheme == "https")
-                    Check(tls.GetProperty("server_name").GetString() == p.Host && !tls.TryGetProperty("insecure", out _),
+                    Check(tls.GetProperty("server_name").GetString() == profile.Host && !tls.TryGetProperty("insecure", out _),
                         "Verify server");
                 Check(inbound.GetProperty("strict_route").GetBoolean() && inbound.GetProperty("auto_route").GetBoolean(),
                     "Strict route");
                 Check(inbound.GetProperty("address").GetArrayLength() == 2, "Dual stack");
-                Check(j.GetProperty("log").GetProperty("level").GetString() == "info", "No debug logging");
+                Check(root.GetProperty("log").GetProperty("level").GetString() == "info", "No debug logging");
                 Check(dns.GetProperty("type").GetString() == "https" && dns.GetProperty("detour").GetString() == "upstream",
                     "DoH via proxy");
                 Check(rules[0].GetProperty("action").GetString() == "hijack-dns" && rules[0].GetProperty("port").GetInt32() == 53,
@@ -611,13 +710,13 @@ internal partial class Runner
                 Check(rules[1].GetProperty("action").GetString() == "reject" && rules[1].GetProperty("network")[0].GetString() == "udp",
                     "UDP rejected");
                 Check(rules[1].GetProperty("no_drop").GetBoolean(), "Reject UDP even in a burst");
-                Check(j.GetProperty("dns").GetProperty("rules").EnumerateArray().All(rule =>
+                Check(root.GetProperty("dns").GetProperty("rules").EnumerateArray().All(rule =>
                     rule.GetProperty("inbound").GetString() == "tun-in" &&
                     rule.GetProperty("query_type").EnumerateArray().Select(value => value.GetString())
                         .SequenceEqual(new[] { "A", "AAAA" }) &&
                     !rule.TryGetProperty("domain_suffix", out _) && !rule.TryGetProperty("domain", out _)),
                     "Unscoped DNS rules are address-only and contain no built-in sites");
-                Check(j.GetProperty("route").GetProperty("final").GetString() == "upstream", "No fallback");
+                Check(root.GetProperty("route").GetProperty("final").GetString() == "upstream", "No fallback");
             }
         }
     }
@@ -631,20 +730,22 @@ internal partial class Runner
         {
             var ip = IPAddress.Parse(addr);
             var rules = Guard.Policy(ip, 3128);
-            Check(rules.Count(r => !r.Allow) == 2, "Two block rules");
-            Check(new[] { Guard.Layer4, Guard.Layer6 }.All(layer => rules.Any(r => !r.Allow && r.Layer == layer && r.Conditions.Length == 0)),
+            Check(rules.Count(rule => !rule.Allow) == 2, "Two block rules");
+            Check(new[] { Guard.Layer4, Guard.Layer6 }.All(layer =>
+                rules.Any(rule => !rule.Allow && rule.Layer == layer && rule.Conditions.Length == 0)),
                 "dual stack default deny");
-            Check(rules.Where(r => r.Allow).All(r => r.Conditions.Length > 0), "No broad permit");
-            var remote = rules.Single(r => r.Conditions.Any(c => c.Field == Guard.Peer));
-            Check(remote.Conditions.Single(c => c.Field == Guard.Protocol).Val.Bits == 6, "Proxy TCP only");
-            Check(remote.Conditions.Single(c => c.Field == Guard.RemotePort).Val.Bits == 3128, "Proxy port");
+            Check(rules.Where(rule => rule.Allow).All(rule => rule.Conditions.Length > 0), "No broad permit");
+            var remote = rules.Single(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer));
+            Check(remote.Conditions.Single(condition => condition.Field == Guard.Protocol).Val.Bits == 6, "Proxy TCP only");
+            Check(remote.Conditions.Single(condition => condition.Field == Guard.RemotePort).Val.Bits == 3128, "Proxy port");
             Check(ip.GetAddressBytes().Length == 4 ? remote.Conditions[0].Val.Bits == 0xc0000223 :
                 remote.Indirect.SequenceEqual(ip.GetAddressBytes()), "Proxy address encoding");
-            Check(rules.All(r => !r.Conditions.Any(c => c.Field == Guard.RemotePort && c.Val.Bits == 53)), "No direct DNS rule");
+            Check(rules.All(rule => !rule.Conditions.Any(condition =>
+                condition.Field == Guard.RemotePort && condition.Val.Bits == 53)), "No direct DNS rule");
             var tunnel = Guard.TunnelRules(0x100000123UL);
-            Check(tunnel.Length == 2 && tunnel.All(t => t.Conditions.Single().Field == Guard.LocalInterface &&
-                BitConverter.ToUInt64(t.Indirect, 0) == 0x100000123UL), "Permit tunnel LUID only");
-            Check(rules.Concat(tunnel).Select(r => r.Number).OrderBy(n => n).SequenceEqual(Enumerable.Range(1, 12)),
+            Check(tunnel.Length == 2 && tunnel.All(tunnelRule => tunnelRule.Conditions.Single().Field == Guard.LocalInterface &&
+                BitConverter.ToUInt64(tunnelRule.Indirect, 0) == 0x100000123UL), "Permit tunnel LUID only");
+            Check(rules.Concat(tunnel).Select(rule => rule.Number).OrderBy(number => number).SequenceEqual(Enumerable.Range(1, 12)),
                 "Recovery covers all filter IDs");
         }
     }

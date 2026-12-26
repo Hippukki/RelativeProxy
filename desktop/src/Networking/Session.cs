@@ -22,7 +22,7 @@ namespace RelativeProxy
     /// Координатор сеанса между главным окном и сетевым процессом.
     /// </summary>
     /// <remarks>Перед передачей профиля обе стороны сверяют идентификаторы процессов.</remarks>
-    internal sealed class Session
+    internal sealed partial class Session
     {
         /// <summary>
         /// Путь к исполняемому файлу клиента.
@@ -48,6 +48,11 @@ namespace RelativeProxy
         /// Признак запроса остановки до или после установки связи.
         /// </summary>
         bool stopRequested;
+
+        /// <summary>
+        /// Текущий запрос региона от подтверждённого расширения Chrome.
+        /// </summary>
+        bool browserRequested;
 
         /// <summary>
         /// Получить PID клиента канала.
@@ -93,6 +98,46 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Включить или отозвать запрос без передачи из браузера сайтов или команд маршрутизации.
+        /// </summary>
+        /// <param name="active">К локальному мосту подключено расширение.</param>
+        public void RequestBrowser(bool active)
+        {
+            lock (sync)
+            {
+                if (stopRequested || browserRequested == active)
+                    return;
+                browserRequested = active;
+                if (channel == null)
+                    return;
+                try
+                {
+                    channel.WriteByte(active ? SessionProtocol.BrowserOn : SessionProtocol.BrowserOff);
+                    channel.Flush();
+                }
+                catch (IOException) { }
+            }
+        }
+
+        /// <summary>
+        /// Передать сбой архива в процесс с сетевыми полномочиями, сохранив прочие направления.
+        /// </summary>
+        public void StopMetered()
+        {
+            lock (sync)
+            {
+                if (stopRequested || channel == null)
+                    return;
+                try
+                {
+                    channel.WriteByte(SessionProtocol.StorageFailure);
+                    channel.Flush();
+                }
+                catch (IOException) { }
+            }
+        }
+
+        /// <summary>
         /// Запросить однократное отключение туннеля.
         /// </summary>
         public void Disconnect()
@@ -119,6 +164,27 @@ namespace RelativeProxy
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         public void Run(Profile profile, TrafficPlan plan, Action<string, string> report)
         {
+            Run(pipe => SessionProtocol.WriteSettings(pipe, profile, plan), report);
+        }
+
+        /// <summary>
+        /// Запустить одну защищённую сессию для всех групп.
+        /// </summary>
+        /// <param name="settings">Применяемая конфигурация.</param>
+        /// <param name="budgets">Состояние пакетов на момент подключения.</param>
+        /// <param name="report">Получатель состояний и диагностики.</param>
+        public void Run(ClientSettings settings, TrafficSeed[] budgets, Action<string, string> report)
+        {
+            Run(pipe => SessionProtocol.WriteSettings(pipe, settings, budgets), report);
+        }
+
+        /// <summary>
+        /// Установить единственный проверенный канал, общий для обоих форматов настроек.
+        /// </summary>
+        /// <param name="send">Запись выбранного формата после проверки PID.</param>
+        /// <param name="report">Получатель состояний и диагностики.</param>
+        void Run(Action<Stream> send, Action<string, string> report)
+        {
             string token = Guid.NewGuid().ToString("N");
             var acl = new PipeSecurity();
             acl.SetAccessRuleProtection(true, false);
@@ -142,12 +208,17 @@ namespace RelativeProxy
                     uint peer;
                     if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out peer) || peer != worker.Id || worker.HasExited)
                         throw new DisplayError("Не удалось подтвердить процесс. Пароль не передан.", EventId.WorkerUnverified);
-                    SessionProtocol.WriteSettings(pipe, profile, plan);
+                    send(pipe);
                     lock (sync)
                     {
                         channel = pipe;
                         if (stopRequested)
                             SendStop(pipe);
+                        else if (browserRequested)
+                        {
+                            pipe.WriteByte(SessionProtocol.BrowserOn);
+                            pipe.Flush();
+                        }
                     }
                     try
                     {
@@ -180,14 +251,19 @@ namespace RelativeProxy
                 using (var parent = Process.GetProcessById(pid))
                     if (!string.Equals(parent.MainModule.FileName, Exe, StringComparison.OrdinalIgnoreCase))
                         return 4;
-                if (!SessionProtocol.TryReadSettings(pipe, out var profile, out var plan))
+                if (!SessionProtocol.TryReadSettings(pipe, out var profile, out var plan, out var settings, out var budgets))
                     return 5;
 
                 using (var output = new StreamWriter(pipe, new UTF8Encoding(false), 1024, true) { AutoFlush = true })
                 {
-                    Action<string, string> say = (code, msg) => output.WriteLine(code + "|" + msg);
-                    var stop = Task.Run(() => SessionProtocol.ReadStop(pipe));
-                    return RunWorker(profile, plan, stop, say);
+                    Action<string, string> say = (code, msg) =>
+                    {
+                        lock (output)
+                            output.WriteLine(code + "|" + msg);
+                    };
+                    var signals = new WorkerSignals();
+                    var stop = Task.Run(() => SessionProtocol.ReadStop(pipe, signals.SetBrowser, signals.StopMetered));
+                    return RunWorker(profile, plan, settings, budgets, stop, say, signals);
                 }
             }
         }
@@ -197,10 +273,14 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="profile">Профиль прокси.</param>
         /// <param name="plan">Правила маршрутизации.</param>
+        /// <param name="settings">Снимок для управляемого сеанса или отсутствие для старого профиля.</param>
+        /// <param name="budgets">Начальное состояние локальных лимитов.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         /// <returns>Ноль при штатной остановке, иначе код сбоя.</returns>
-        static int RunWorker(Profile profile, TrafficPlan plan, Task<int> stop, Action<string, string> report)
+        /// <param name="signals">Сигналы связи с браузером и доступности архива.</param>
+        static int RunWorker(Profile profile, TrafficPlan plan, ClientSettings settings, TrafficSeed[] budgets,
+            Task<int> stop, Action<string, string> report, WorkerSignals signals)
         {
             bool armed = false;
             try
@@ -212,15 +292,31 @@ namespace RelativeProxy
                         report("RECOVER", "Действует блокировка. Нажмите «Восстановить сеть».");
                         return 6;
                     }
-                    var ip = CheckConfiguration(profile, plan, report);
+                    var managed = settings == null ? null : new SessionPlan(settings);
+                    var ports = managed == null ? null : new EnginePorts();
+                    var ip = managed == null ? CheckConfiguration(profile, plan, report) : null;
+                    if (managed != null)
+                    {
+                        if (Engine.AdapterExists())
+                            throw new DisplayError("Адаптер RelativeProxy уже используется.", EventId.AdapterBusy);
+                        report("STAGE", "Проверяем настройки подключений…");
+                        using (var check = new Engine())
+                            check.Start(TunnelConfig.Managed(managed.Servers, managed.Routes, ports), true);
+                    }
                     if (stop.IsCompleted)
                     {
                         report("STOPPED", "Подключение отменено.");
                         return 0;
                     }
-                    Guard.Arm(ip, profile.Port);
+                    if (managed != null)
+                        Guard.ArmManaged();
+                    else
+                        Guard.Arm(ip, profile.Port);
                     armed = true;
-                    RunProtected(profile, ip, plan, stop, report);
+                    if (managed != null)
+                        RunManaged(managed, ports, budgets, stop, report, signals);
+                    else
+                        RunProtected(profile, ip, plan, stop, report);
                     if (stop.Result != SessionProtocol.Stop)
                         return 7;
                     Guard.Remove();
@@ -310,7 +406,8 @@ namespace RelativeProxy
                 }
                 catch { verified = false; }
                 if (verified != previous)
-                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. Проверьте службу BFE и восстановите сеть.");
+                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. " +
+                        "Проверьте службу BFE и восстановите сеть.");
                 previous = verified;
             }
             while (!stop.Wait(5000));
@@ -441,8 +538,8 @@ namespace RelativeProxy
         {
             if (ex is DisplayError)
                 return ex.Message;
-            if (ex is Win32Exception w)
-                return "Ошибка Windows " + w.NativeErrorCode + ".";
+            if (ex is Win32Exception windowsError)
+                return "Ошибка Windows " + windowsError.NativeErrorCode + ".";
             if (ex is UnauthorizedAccessException)
                 return "Windows отказала в доступе. Проверьте права.";
             return "Не удалось выполнить операцию (" + ex.GetType().Name + ").";

@@ -1,62 +1,60 @@
-# Сборка Relative Proxy для Android
+# Сборка Android
 
-[Руководство приложения](../README.md) · [Протокол обмена](transfer.md) · [Лицензия](../../LICENSE) · [Дополнительные условия](../../NOTICE.txt)
+[Руководство приложения](../README.md) · [Устройство клиентов](../../docs/architecture.md) · [Протокол обмена](transfer.md) · [Тестирование](../../docs/testing.md)
 
 ## Окружение
 
-Скрипты рассчитаны на Linux x86_64 или WSL2. Потребуются JDK 21 с `javac` и `keytool`, Bash, Python 3, `curl`, `unzip`, OpenSSL и доступ к репозиториям поставщиков.
+Сценарии рассчитаны на Linux x86_64 или WSL2. Установите JDK 21 с `javac` и `keytool`, Bash, Python 3, `curl`, `unzip`, OpenSSL и `sha256sum`. Сохраните структуру рабочей копии с каталогом `shared` и файлами `LICENSE` и `NOTICE.txt` в корне.
 
-Сборка использует Android SDK Platform 35, Build Tools 35, Kotlin 2.2.21 и D8 из R8 8.13.17. Учитывайте условия использования Android SDK. Скрипт `prepare.py` загружает зависимости в `.cache/`, проверяет SHA-256 и использует проверенные архивы при повторном запуске.
+Сборка использует Android SDK Platform 35, Build Tools 35, Kotlin 2.2.21 и D8 из R8 8.13.17. Учитывайте условия использования Android SDK. [prepare.py](../prepare.py) скачивает зависимости в `android/.cache` и проверяет SHA-256 как новых, так и ранее загруженных файлов.
 
 ## Сборка APK
 
-Откройте каталог с `AndroidManifest.xml` и выполните
+Из корня репозитория выполните одну или обе команды
 
 ~~~bash
-bash build.sh
+bash android/build.sh arm64-v8a
+bash android/build.sh x86_64
 ~~~
 
-По умолчанию создаётся `build/RelativeProxyAndroid-0.2.1-arm64-v8a.apk`. Для эмулятора x86_64 выполните `bash build.sh x86_64`. Сценарий подписывает APK, проверяет подпись через `apksigner` и выводит контрольную сумму.
+Если аргумент опущен, выбирается ARM64. В `android/build` появится `RelativeProxyAndroid-0.3.0-arm64-v8a.apk` или `RelativeProxyAndroid-0.3.0-x86_64.apk`. Сценарий упаковывает байт-код, нативную библиотеку для выбранной архитектуры и лицензии. Затем он выравнивает APK, подписывает его, проверяет подпись и выводит SHA-256.
 
-По умолчанию для разработки создаются локальный ключ и файл пароля в `.cache/`. Для своей подписи задайте абсолютные пути в переменных `RP_KEYSTORE` и `RP_PASSFILE`. Скрипт ожидает PKCS#12 с одним ключом. Храните ключ и пароль вне репозитория.
+Для компиляции без подписи можно использовать установленный SDK. Укажите `ANDROID_HOME` и выполните
 
-Обычные сборки в Actions используют временный ключ. Оба APK из [GitHub Releases](https://github.com/Hippukki/RelativeProxy/releases/latest) подписаны постоянным ключом. Для проверки выполните `apksigner verify --print-certs` с путём к APK и сравните SHA-256 сертификата с `40888050f10bac6489f0acdaab88fd2a4829f4c7b35b0987dd0c0414c5a0df2c`. Переход с тестового ключа требует удаления приложения, при котором сбрасываются локальные профили и настройки.
+~~~bash
+python3 android/prepare.py --tests-only
+export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
+~~~
+
+## Подпись и обновления
+
+По умолчанию [build.sh](../build.sh) создаёт локальный тестовый ключ и файл пароля в `android/.cache`. Для собственной подписи задайте абсолютные пути в переменных `RP_KEYSTORE` и `RP_PASSFILE`. Нужен PKCS#12 с одним ключом. Храните его и пароль вне репозитория.
+
+Для обновления приложения используйте тот же ключ. У сборок из обычных запусков Actions временная подпись. Переход на несовместимую подпись требует удаления установленного приложения вместе с его локальными профилями, правилами и историей. Сохраните данные для подключения заранее.
+
+Для APK из [GitHub Releases](https://github.com/Hippukki/RelativeProxy/releases) выполните `apksigner verify --print-certs` с путём к файлу. Сверьте SHA-256 сертификата с отпечатком из [проверки официального выпуска](../../.github/scripts/prepare-release.py).
+
+~~~text
+40888050f10bac6489f0acdaab88fd2a4829f4c7b35b0987dd0c0414c5a0df2c
+~~~
+
+Отпечаток сертификата и контрольная сумма самого APK — разные значения. Сумма файла опубликована в `SHA256SUMS.txt` соответствующего выпуска.
 
 ## Тесты
 
-После сборки выполните `bash test.sh`. Для тестов без сборки APK сначала выполните `python3 prepare.py --tests-only` из каталога `android`. Тесты JVM проверяют модель профилей, правила сетевого модуля, импорт, разделение уровней событий, исключение секретов и экспорт журнала. При наличии `sing-box` в `PATH` скрипт также проверяет конфигурации ядра. Используйте версию 1.14.10.
-
-Для проверки интерфейса без подписания APK запустите `python3 prepare.py --tests-only` с установленным SDK. Добавьте каталог Build Tools 35 с `aapt2` в `PATH` и выполните `bash compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"`. Этот же скрипт вызывается при обычной сборке APK.
-
-Для проверки совместимости с Desktop потребуется .NET SDK 10. Соберите `tests/Tests.csproj` из каталога Desktop. Затем из каталога Android передайте абсолютные пути к `Tests.dll` и тестовому QR-коду. Для общей структуры репозитория подойдёт команда
-
-~~~bash
-bash test.sh "$PWD/../desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/tests/test-qr.png"
-~~~
-
-В тесте используются демонстрационные профили, локальный сервер и временные сертификаты. Камеру, переход между мобильной сетью и Wi-Fi, поведение фонового сервиса и блокировку VPN проверяйте на целевых устройствах.
-
-## Исходники
-
-| Путь | Назначение |
-| --- | --- |
-| [src/diagnostics](../src/diagnostics/) | События клиента и libbox, ограничение размера файлов и экспорт |
-| [src/ui](../src/ui/) | `Main.kt` управляет навигацией, разрешениями и сохранением данных. Экраны и формы находятся в отдельных файлах |
-| [src/pairing/ImportCoordinator.kt](../src/pairing/ImportCoordinator.kt) | Получение пакета, отмена сеанса и подтверждение импорта |
-| `src/pairing/Scanner.kt`, `src/pairing/PairClient.kt` | Камера, распознавание QR-кода и получение пакета по TLS |
-| [src/model](../src/model/) | `Profile.kt` и `Rule.kt` проверяют данные. `Rules.kt` сопоставляет приложения, `BundleV1.kt` читает и объединяет пакеты |
-| [src/storage/Vault.kt](../src/storage/Vault.kt) | Шифрование и хранение локальных профилей и маршрутов |
-| `src/routing/Config.kt` | Конфигурация DNS и маршрутов для sing-box |
-| [src/vpn](../src/vpn/) | VpnService, выбор сетевого интерфейса, проверка выхода, определение приложения и плитка быстрых настроек |
-| `tests/Contract.kt` | Тесты модели и протокола обмена |
+- `bash android/test.sh` после подготовки зависимостей проверяет модель на JVM.
+- [Обмен с Desktop](../../docs/testing.md#android-и-обмен-с-desktop) использует проект .NET 10, тестовый QR и временные сертификаты.
+- [Тестовый APK](../tests/device/README.md) предназначен для пустого эмулятора x86_64. Он позволяет проверить Keystore, реальный TUN, остановку профиля по лимиту и импорт.
 
 ## Зависимости и лицензии
 
-Перед подписью `build.sh` помещает в `assets/licenses/` файлы `LICENSE` и `NOTICE.txt` из корня репозитория, а также уведомление sing-box и лицензии Kotlin и ZXing. Для сборки сохраните структуру репозитория.
+Программа распространяется по [GPL-3.0-or-later](../../LICENSE) с [дополнительными условиями](../../NOTICE.txt). В APK тексты помещаются в `assets/licenses/`.
 
-- **[sing-box 1.14.10](https://github.com/SagerNet/sing-box/releases/tag/v1.14.10)** распространяется по GPL-3.0-or-later. Текст лицензии находится в [LICENSE](../LICENSE). Уведомление и архив исходников модуля с `go.mod`, `go.sum` и `cmd/internal/build_libbox` находятся в [licenses](../licenses/). Для сборки ядра из исходников предусмотрена цель `make lib_android` с Android NDK и Go.
-- **Нативная библиотека.** Из официального APK SFA под выбранную архитектуру извлекается только `libbox.so`. Контрольные суммы APK зафиксированы в `prepare.py`. Интерфейс SFA в приложение не включён.
-- **Привязки GoMobile.** Файл `libs/box.jar` получен из `classes.jar` стороннего архива [libbox.aar 1.14.10](https://github.com/singbox-android/libbox/releases/tag/1.14.10). SHA-256 AAR — `31151e3600f6a5844d50cde7b8e5c0b45a45aa0cb4592532898f23f76b0b2326`. Нативные библиотеки из этого AAR не используются.
-- **ZXing Core 3.5.3, Kotlin Stdlib 2.2.21 и JetBrains Annotations 24.1.0** распространяются по Apache 2.0. Файлы лицензий включены в [licenses](../licenses/). Библиотека `org.json` для JVM используется в тестах.
+- **[V2Fly Domain List Community](https://github.com/v2fly/domain-list-community)** — MIT. Снимок, метаданные и [уведомление об авторских правах](../../shared/catalog/V2Fly-LICENSE.txt) включаются из `shared/catalog` в корень `assets`.
+- **[sing-box 1.14.10](https://github.com/SagerNet/sing-box/releases/tag/v1.14.10)** — GPL-3.0-or-later. В [licenses](../licenses/) находятся уведомление и архив исходников модуля с `go.mod`, `go.sum` и `cmd/internal/build_libbox`. Для самостоятельной сборки ядра предусмотрена цель `make lib_android` с Android NDK и Go.
+- **Нативная библиотека.** Из официального APK SFA под выбранную архитектуру извлекается `libbox.so`. Интерфейс SFA не включается в приложение.
+- **Привязки GoMobile.** Файл `libs/box.jar` получен из `classes.jar` архива [libbox.aar 1.14.10](https://github.com/singbox-android/libbox/releases/tag/1.14.10). SHA-256 AAR — `31151e3600f6a5844d50cde7b8e5c0b45a45aa0cb4592532898f23f76b0b2326`. Нативные библиотеки из этого архива не используются.
+- **ZXing Core 3.5.3, Kotlin Stdlib 2.2.21 и JetBrains Annotations 24.1.0** — Apache 2.0. Уведомления находятся в [licenses](../licenses/). Для тестов JVM используется `org.json`.
 
-При замене libbox обновляйте нативный модуль и Java-привязки вместе. Проверьте соответствие JNI-символов и обработку аварийных отчётов. Для версии 1.14.10 приложение занимает путь `configuration.json` каталогом, чтобы модуль не записал туда конфигурацию с паролем.
+Обновляйте нативный модуль и Java-привязки вместе. Проверяйте соответствие JNI-символов и обработку аварийных отчётов. Для libbox 1.14.10 приложение резервирует путь `configuration.json` каталогом, чтобы модуль не записал туда конфигурацию с паролем.

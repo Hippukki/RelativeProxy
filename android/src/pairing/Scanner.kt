@@ -101,10 +101,10 @@ class Scanner : Activity(), SurfaceHolder.Callback {
      *
      * @param holder Поверхность просмотра.
      * @param fmt Формат пикселей.
-     * @param w Ширина.
-     * @param h Высота.
+     * @param width Ширина.
+     * @param height Высота.
      */
-    override fun surfaceChanged(holder: SurfaceHolder, fmt: Int, w: Int, h: Int) = Unit
+    override fun surfaceChanged(holder: SurfaceHolder, fmt: Int, width: Int, height: Int) = Unit
 
     /**
      * Освободить камеру при уничтожении поверхности.
@@ -135,19 +135,19 @@ class Scanner : Activity(), SurfaceHolder.Callback {
                     Camera.getCameraInfo(it, info)
                     info.facing == Camera.CameraInfo.CAMERA_FACING_BACK
                 }
-            val c = Camera.open(id)
-            camera = c
+            val openedCamera = Camera.open(id)
+            camera = openedCamera
             val degrees =
                 (info.orientation + 360 - windowManager.defaultDisplay.rotation * 90) % 360
-            c.setDisplayOrientation(degrees)
-            val param = c.parameters
+            openedCamera.setDisplayOrientation(degrees)
+            val param = openedCamera.parameters
             val size =
                 param.supportedPreviewSizes.minBy { abs(it.width - 1280) + abs(it.height - 720) }
             param.setPreviewSize(size.width, size.height)
             param.previewFormat = ImageFormat.NV21
             if (Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE in param.supportedFocusModes)
                 param.focusMode = Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE
-            c.parameters = param
+            openedCamera.parameters = param
             val frame = preview.parent as FrameLayout
             frame.post {
                 val aspect =
@@ -157,10 +157,10 @@ class Scanner : Activity(), SurfaceHolder.Callback {
                 preview.layoutParams =
                     FrameLayout.LayoutParams(width, (width / aspect).toInt(), Gravity.CENTER)
             }
-            c.setPreviewDisplay(preview.holder)
-            c.setPreviewCallback { buffer, _ -> scanFrame(buffer, size) }
-            c.startPreview()
-        } catch (e: Exception) {
+            openedCamera.setPreviewDisplay(preview.holder)
+            openedCamera.setPreviewCallback { buffer, _ -> scanFrame(buffer, size) }
+            openedCamera.startPreview()
+        } catch (error: Exception) {
             release()
             Toast.makeText(
                     this,
@@ -182,7 +182,11 @@ class Scanner : Activity(), SurfaceHolder.Callback {
         if (buffer == null || worker.isShutdown || !reading.compareAndSet(false, true)) return
         worker.execute {
             val text = runCatching { decode(buffer, size) }.getOrNull()
-            if (text == null || !text.startsWith("RP1|") || text.length > 128) {
+            if (
+                text == null ||
+                    (!text.startsWith("RP1|") && !text.startsWith("RP2|")) ||
+                    text.length > 128
+            ) {
                 reading.set(false)
                 return@execute
             }

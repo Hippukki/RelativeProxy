@@ -1,0 +1,169 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. */
+
+:root {
+  color-scheme: dark;
+  font:
+    16px/1.5 "Segoe UI",
+    sans-serif;
+  background: #0c1320;
+  color: #f3f7ff;
+  --mint: #51e5c4;
+  --border: #2e4055;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  max-width: 1450px;
+  margin: 0 auto;
+  padding: clamp(16px, 3vw, 48px);
+}
+header,
+nav,
+footer,
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+header {
+  justify-content: space-between;
+  margin-bottom: 26px;
+}
+header strong {
+  font-size: 23px;
+}
+header span {
+  font-size: 14px;
+  color: #a6bad1;
+}
+button {
+  border: 1px solid var(--border);
+  background: #131e2e;
+  border-radius: 12px;
+  min-height: 44px;
+  padding: 10px 18px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+button:hover {
+  border-color: var(--mint);
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+button[aria-current="step"] {
+  background: #153f42;
+  border-color: #1d6e65;
+  color: var(--mint);
+}
+#next {
+  background: var(--mint);
+  color: #052c2c;
+  font-weight: 650;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr);
+  gap: clamp(20px, 3vw, 48px);
+  margin: 28px 0;
+}
+article {
+  padding-top: 12px;
+}
+h1 {
+  font-size: clamp(24px, 2.2vw, 34px);
+  line-height: 1.2;
+  margin: 16px 0;
+}
+p {
+  color: #cedbea;
+}
+#tip {
+  padding: 16px 0;
+  border-top: 1px solid var(--border);
+  color: #a7bcd1;
+  font-size: 14px;
+  margin-top: 24px;
+}
+#part {
+  color: var(--mint);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+figure {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+figure a {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+}
+img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+}
+figure[data-layout="pair"] a {
+  width: min(47%, 34vh);
+}
+figure[data-layout="browser"] a {
+  width: min(47%, 398px);
+}
+footer {
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+  color: #93a7c0;
+  font-size: 14px;
+  justify-content: space-between;
+}
+a {
+  color: var(--mint);
+}
+@media (max-width: 820px) {
+  main {
+    grid-template-columns: 1fr;
+    margin: 12px 0 24px;
+  }
+  header {
+    margin-bottom: 16px;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  button {
+    font-size: 14px;
+    padding: 8px 12px;
+  }
+  figure {
+    gap: 8px;
+  }
+  #tip {
+    margin: 12px 0;
+    padding: 12px 0 0;
+  }
+}
+@media (max-width: 520px) {
+  figure[data-layout] a {
+    width: 100%;
+  }
+}

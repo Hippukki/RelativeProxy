@@ -41,31 +41,8 @@ internal const val RESOLVER = "1.1.1.1"
  */
 fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
     require(legalIp(ip))
-    val upstream =
-        obj(
-            "type" to "http",
-            "tag" to "upstream",
-            "server" to ip.hostAddress!!,
-            "server_port" to profile.port,
-            "username" to profile.username,
-            "password" to profile.password,
-            "connect_timeout" to "12s",
-        )
-    if (profile.scheme == "https")
-        upstream.put("tls", obj("enabled" to true, "server_name" to profile.host))
-    val inbound =
-        obj(
-            "type" to "tun",
-            "tag" to "tun-in",
-            "mtu" to Tun.MTU,
-            "address" to
-                JSONArray(
-                    listOf("${Tun.IPV4}/${Tun.IPV4_PREFIX}", "${Tun.IPV6}/${Tun.IPV6_PREFIX}")
-                ),
-            "stack" to "gvisor",
-            "auto_route" to true,
-            "dns_mode" to "hijack",
-        )
+    val upstream = ServerSpec(profile).outbound("upstream", ip.hostAddress!!)
+    val inbound = tunInbound()
 
     val domainLevels =
         plan.items
@@ -79,38 +56,56 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
             "inbounds" to JSONArray().put(inbound),
             "outbounds" to JSONArray().put(upstream).put(direct),
             "log" to obj("level" to "info", "timestamp" to false),
-            "dns" to buildDns(domainLevels.flatten(), plan.defaultProxy && apps.all { it.proxy }),
+            "dns" to
+                buildDns(
+                    domainLevels.flatten().map { it.name },
+                    plan.defaultProxy && apps.all { it.proxy },
+                ),
             "route" to buildRoutes(plan.defaultProxy, domainLevels, apps),
         )
         .toString()
 }
 
+/** Сформировать один вход для системного VPN. */
+internal fun tunInbound() =
+    obj(
+        "type" to "tun",
+        "tag" to "tun-in",
+        "mtu" to Tun.MTU,
+        "address" to
+            JSONArray(listOf("${Tun.IPV4}/${Tun.IPV4_PREFIX}", "${Tun.IPV6}/${Tun.IPV6_PREFIX}")),
+        "stack" to "gvisor",
+        "auto_route" to true,
+        "dns_mode" to "hijack",
+    )
+
 /**
  * Настроить удалённый DNS и виртуальные адреса доменов.
  *
  * @param domains Домены в порядке приоритета.
+ * @param full Точные хосты без наследования поддоменами.
  * @param allAppsProxied Признак проксирования всех приложений вне доменных правил.
+ * @param via Метка выхода для удалённых запросов.
+ * @param deferToApp Отложить выбор выхода до определения владельца сокета.
  * @return Раздел DNS для ядра.
  */
-private fun buildDns(domains: List<Rule>, allAppsProxied: Boolean): JSONObject {
-    val remote =
-        obj(
-            "type" to "https",
-            "tag" to "remote",
-            "server" to RESOLVER,
-            "server_port" to 443,
-            "path" to "/dns-query",
-            "tls" to obj("enabled" to true, "server_name" to "cloudflare-dns.com"),
-            "detour" to "upstream",
-        )
+internal fun buildDns(
+    domains: List<String>,
+    allAppsProxied: Boolean,
+    via: String = "upstream",
+    deferToApp: Boolean = false,
+    full: List<String> = emptyList(),
+): JSONObject {
+    val remote = resolverFor("remote", via)
     val servers = JSONArray().put(remote)
     val dns = obj("servers" to servers, "final" to "remote")
     val rules = mutableListOf<JSONObject>()
     val addressTypes = JSONArray(listOf("A", "AAAA"))
-    if (domains.isNotEmpty()) {
+    for ((field, names) in listOf("domain" to full, "domain_suffix" to domains)) {
+        if (names.isEmpty()) continue
         rules.rule(
             "query_type" to addressTypes,
-            "domain_suffix" to JSONArray(domains.map { it.name }),
+            field to JSONArray(names),
             "action" to "route",
             "server" to "listed",
             "rewrite_ttl" to 1,
@@ -118,7 +113,15 @@ private fun buildDns(domains: List<Rule>, allAppsProxied: Boolean): JSONObject {
     }
 
     // DNS не знает приложение. Для прямого трафика сохраняем реальные адреса вне правил.
-    if (allAppsProxied) {
+    if (deferToApp) {
+        rules.rule(
+            "inbound" to "tun-in",
+            "query_type" to addressTypes,
+            "action" to "route",
+            "server" to "listed",
+            "rewrite_ttl" to 1,
+        )
+    } else if (allAppsProxied) {
         /**
          * Добавить правило для запросов A и AAAA из туннеля.
          *
@@ -152,6 +155,18 @@ private fun buildDns(domains: List<Rule>, allAppsProxied: Boolean): JSONObject {
     return dns
 }
 
+/** Прикрепить DoH к выходу маршрута. Начальное разрешение серверов независимо от подписок. */
+internal fun resolverFor(tag: String, via: String? = null) =
+    obj(
+            "type" to "https",
+            "tag" to tag,
+            "server" to RESOLVER,
+            "server_port" to 443,
+            "path" to "/dns-query",
+            "tls" to obj("enabled" to true, "server_name" to "cloudflare-dns.com"),
+        )
+        .apply { if (via != null) put("detour", via) }
+
 /**
  * Упорядочить системные, доменные и прикладные правила.
  *
@@ -173,14 +188,7 @@ private fun buildRoutes(
         routes.addAll(domainRules)
         routes.addSniffRules()
         for (domain in domainLevels.asSequence().flatten().filter { it.proxy }) {
-            routes.rule(
-                "network" to "tcp",
-                "port" to 443,
-                "protocol" to "tls",
-                "domain" to domain.name,
-                "action" to "route-options",
-                "override_address" to domain.name,
-            )
+            routes.restoreName(domain.name)
         }
         routes.addAll(domainRules)
     }
@@ -205,20 +213,33 @@ private fun buildRoutes(
  *
  * @param fields Поля условия и действия.
  */
-private fun MutableList<JSONObject>.rule(vararg fields: Pair<String, Any>) {
+internal fun MutableList<JSONObject>.rule(vararg fields: Pair<String, Any>) {
     add(obj(*fields))
 }
 
 /** Добавить перехват DNS и маршрут контрольного запроса. */
-private fun MutableList<JSONObject>.addSystemRules() {
+internal fun MutableList<JSONObject>.addSystemRules(pinProbe: Boolean = true) {
     rule("port" to 53, "network" to JSONArray(listOf("tcp", "udp")), "action" to "hijack-dns")
     rule("network" to "icmp", "action" to "reject")
+    if (!pinProbe) return
     rule(
         "network" to "tcp",
         "ip_cidr" to "$RESOLVER/32",
         "port" to 443,
         "action" to "route",
         "outbound" to "upstream",
+    )
+}
+
+/** Восстановить только точное имя из TLS для CONNECT по закешированному адресу. */
+internal fun MutableList<JSONObject>.restoreName(name: String) {
+    rule(
+        "network" to "tcp",
+        "port" to 443,
+        "protocol" to "tls",
+        "domain" to name,
+        "action" to "route-options",
+        "override_address" to name,
     )
 }
 
@@ -244,7 +265,7 @@ private fun routeRules(key: String, group: List<Rule>) =
     }
 
 /** Добавить определение домена по протоколу для адресов из кеша. */
-private fun MutableList<JSONObject>.addSniffRules() {
+internal fun MutableList<JSONObject>.addSniffRules() {
     val unknown = obj("domain_regex" to ".+", "invert" to true)
 
     /**

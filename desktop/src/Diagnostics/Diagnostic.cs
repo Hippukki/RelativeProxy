@@ -97,8 +97,8 @@ namespace RelativeProxy
                 return known.Diagnostic;
             if (ex is AggregateException)
                 ex = ex.GetBaseException();
-            if (ex is Win32Exception w)
-                return new Diagnostic(EventId.WindowsError, w.NativeErrorCode);
+            if (ex is Win32Exception windowsError)
+                return new Diagnostic(EventId.WindowsError, windowsError.NativeErrorCode);
             if (ex is UnauthorizedAccessException)
                 return new Diagnostic(EventId.AccessDenied);
             if (ex is IOException)
@@ -173,6 +173,8 @@ namespace RelativeProxy
                     case EventId.TestOk:
                     case EventId.StartHttp:
                     case EventId.StartHttps:
+                    case EventId.StartManaged:
+                    case EventId.SubscriptionUpdated:
                     case EventId.UserDisconnect:
                     case EventId.ElevationCancelled:
                     case EventId.WorkerConnected:
@@ -197,6 +199,10 @@ namespace RelativeProxy
                     case EventId.InvalidProfile:
                     case EventId.AlreadyRunning:
                     case EventId.SettingsUnavailable:
+                    case EventId.SubscriptionFailed:
+                    case EventId.TrafficWarning:
+                    case EventId.TrafficStopped:
+                    case EventId.TrafficUnavailable:
                         return "WARNING";
                     default:
                         return "ERROR";

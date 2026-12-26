@@ -9,23 +9,35 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import java.io.File
 import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.net.SocketAddress
+import java.net.ServerSocket
+import java.util.Base64
 import javax.imageio.ImageIO
+import kotlin.concurrent.thread
 import org.json.JSONObject
 
-/** Тестовый сокет обмена с Desktop на локальном компьютере. */
-private class LocalSocket : Socket() {
-    /**
-     * Перенаправить тестовый адрес эмулятора на локальный порт.
-     *
-     * @param endpoint Адрес из приглашения.
-     * @param timeout Время ожидания в миллисекундах.
-     */
-    override fun connect(endpoint: SocketAddress, timeout: Int) {
-        require((endpoint as InetSocketAddress).address.hostAddress == "10.0.2.2")
-        super.connect(InetSocketAddress("127.0.0.1", endpoint.port), timeout)
+/** Выход не должен зависнуть, когда вход присылает по байту чаще тайм-аута отдельного чтения. */
+private fun checkProbeDeadline() {
+    val port = ProbePort()
+    ServerSocket(port.port, 1, InetAddress.getByName("127.0.0.1")).use { listener ->
+        val trickle =
+            thread(isDaemon = true) {
+                runCatching {
+                    listener.accept().use { socket ->
+                        repeat(200) {
+                            socket.getOutputStream().write(65)
+                            Thread.sleep(25)
+                        }
+                    }
+                }
+            }
+        val started = System.nanoTime()
+        val reading = ExitReading.measure(port, "test", 300)
+        val elapsed = (System.nanoTime() - started) / 1_000_000
+        check(!reading.available && elapsed in 200..3500)
+        check(reading.ip == null && reading.country == null && reading.failure != null)
+        check(port.secret !in reading.toString())
+        trickle.join(1000)
+        check(!trickle.isAlive)
     }
 }
 
@@ -40,6 +52,23 @@ private fun checkCountry() {
         check(unknown.country == null && unknown.countryWithFlag == "—" && unknown.ip == status.ip)
     }
     check(Status().countryWithFlag == "—")
+    val partial =
+        Status(
+            running = true,
+            decisions =
+                mapOf("video" to "a", "work" to "paid", "bank" to "direct", "default" to "direct")
+                    .mapValues { RouteDecision(it.value, "Проверено") },
+            checks = mapOf("direct" to ExitReading(23), "paid" to ExitReading()),
+        )
+    check(partial.confirmedExits == 1)
+    val exhausted = partial.copy(capped = setOf("paid"))
+    check(exhausted.restriction("paid") == "Лимит")
+    check(exhausted.copy(unavailable = setOf("paid")).restriction("paid") == "Сбой учёта")
+    check(exhausted.restriction("a") == null)
+    check(partial.copy(checks = emptyMap()).confirmedExits == 0)
+    check("включена" in partial.copy(lockdown = true).exclusionNotice())
+    check("выключена" in partial.copy(lockdown = false).exclusionNotice())
+    check("Если" in partial.exclusionNotice())
 }
 
 /**
@@ -59,6 +88,22 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
      */
     fun routeFor(rules: Rules) = JSONObject(config(profile, endpoint, rules)).getJSONObject("route")
 
+    checkLegacyDns(profile, endpoint, plan)
+    checkRouteOrder(routeFor(plan))
+
+    check(
+        routeFor(plan.copy(items = plan.items.filter { it.kind == "domain" })).getString("final") ==
+            "direct"
+    )
+    val inactive = Rules(false, listOf(Rule("windows", "chrome.exe", true)))
+    check(routeFor(inactive).getString("final") == "direct")
+    val mapped = inactive.mapped(setOf("com.android.chrome"))
+    check(mapped.unresolvedCount == 0 && routeFor(mapped).getString("final") == "upstream")
+    check(mapped.mapped(setOf("com.android.chrome")) == mapped)
+}
+
+/** Проверить выбор DNS при прямом маршруте, исключениях и правилах отдельных приложений. */
+private fun checkLegacyDns(profile: Profile, endpoint: InetAddress, plan: Rules) {
     /**
      * Проверить отсутствие обратного сопоставления IP и получить правила DNS.
      *
@@ -90,7 +135,12 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
         JSONObject(config(profile, endpoint, plan)).getJSONObject("log").getString("level") ==
             "info"
     )
-    val route = routeFor(plan)
+}
+
+/**
+ * Проверить приоритет доменов до и после распознавания и выбор выхода для неизвестного процесса.
+ */
+private fun checkRouteOrder(route: JSONObject) {
     val raw = route.getJSONArray("rules")
     val rules = List(raw.length()) { raw.getJSONObject(it) }
     val suffixes = rules.filter { it.has("domain_suffix") && it.has("outbound") }
@@ -129,15 +179,6 @@ private fun checkRoutes(profile: Profile, plan: Rules) {
         }
     )
     check(route.getString("final") == "upstream")
-    check(
-        routeFor(plan.copy(items = plan.items.filter { it.kind == "domain" })).getString("final") ==
-            "direct"
-    )
-    val inactive = Rules(false, listOf(Rule("windows", "chrome.exe", true)))
-    check(routeFor(inactive).getString("final") == "direct")
-    val mapped = inactive.mapped(setOf("com.android.chrome"))
-    check(mapped.unresolvedCount == 0 && routeFor(mapped).getString("final") == "upstream")
-    check(mapped.mapped(setOf("com.android.chrome")) == mapped)
 }
 
 /**
@@ -204,34 +245,76 @@ private fun checkTransferredRoutes(profile: Profile, rules: Rules) {
 }
 
 /**
+ * Разрешить в приглашении только адрес, порт и два канонических 32-байтных значения. Случайные
+ * символы Base64 могут совпасть с частью логина, поэтому проверяется структура.
+ */
+internal fun checkInvitation(qr: String, protocol: String) {
+    val fields = qr.split('|')
+    check(fields.size == 5 && fields[0] == protocol && fields[1] == "10.0.2.2")
+    val port = fields[2].toInt()
+    check(port in 1024..65535 && port.toString() == fields[2])
+    for (field in fields.drop(3)) {
+        val bytes = Base64.getDecoder().decode(field)
+        check(bytes.size == 32 && Base64.getEncoder().encodeToString(bytes) == field)
+    }
+    check(fields[3] != fields[4])
+}
+
+/**
  * Выполнить проверки модели и обмена с Desktop.
  *
  * @param args Необязательные пути к тестовой сборке и изображению QR-кода.
  */
 fun main(args: Array<String>) {
+    checkManaged()
+    checkSubscriptions()
+    checkGroups()
+    checkTraffic()
+    checkProbeDeadline()
     checkJournal()
     checkCountry()
     val profile = Profile("Офис", "https", "proxy.example", 443, "demo", "t:est@ #123")
     checkEdits(profile)
-    val data =
-        BundleV1(
-            listOf(profile),
-            Rules(
-                false,
-                listOf(
-                    Rule("domain", "example.org", true),
-                    Rule("domain", "x.example.org", false),
-                    Rule("android", "com.android.chrome", true),
-                    Rule("android", "com.spotify.music", false),
-                ),
+    val data = legacySample(profile)
+    val rules = checkNotNull(data.rules)
+    checkRoutes(profile, rules)
+    checkLegacyMerge(profile, data, args.firstOrNull())
+    checkInvalidLegacyInput()
+    writeLegacyConfigs(profile, rules)
+    if (args.isEmpty()) {
+        println("Model OK")
+        return
+    }
+    checkDesktopQr(File(args[1]))
+    for (confirm in listOf(false, true)) checkLegacyTransfer(args[0], profile, confirm)
+    println("TLS, ticket, pin, version, denial, consent, single use, profiles and routing passed")
+    checkExtendedTransfer(args[0])
+}
+
+/** Подготовить настройки с вложенными доменами и двумя приложениями. */
+private fun legacySample(profile: Profile): BundleV1 {
+    return BundleV1(
+        listOf(profile),
+        Rules(
+            false,
+            listOf(
+                Rule("domain", "example.org", true),
+                Rule("domain", "x.example.org", false),
+                Rule("android", "com.android.chrome", true),
+                Rule("android", "com.spotify.music", false),
             ),
-        )
-    checkRoutes(profile, checkNotNull(data.rules))
+        ),
+    )
+}
+
+/** Проверить слияние, выбор активной ячейки и независимое удаление старых профилей. */
+private fun checkLegacyMerge(profile: Profile, data: BundleV1, desktop: String?) {
     check(BundleV1.read(data.json().toString()) == data)
     check(data.merge(data) == data)
     val office = profile.copy(name = "Work")
     val home = profile.copy(name = "Home")
     val three = data.copy(profiles = listOf(home, office, profile), active = 1)
+    checkSettings(three, desktop)
     check(three.removeProfile(0) == data.copy(profiles = listOf(office, profile)))
     check(three.removeProfile(1) == data.copy(profiles = listOf(home, profile)))
     check(three.removeProfile(2) == data.copy(profiles = listOf(home, office), active = 1))
@@ -242,8 +325,12 @@ fun main(args: Array<String>) {
         data.merge(BundleV1(listOf(profile.copy(host = "x.test")))).profiles.last().name ==
             "Офис (2)"
     )
+}
+
+/** Отклонить некорректные адреса, версии протокола и типы значений. */
+private fun checkInvalidLegacyInput() {
     check(domain("https://пример.рф/path") == "xn--e1afmkfd.xn--p1ai")
-    for (d in
+    for (invalidDomain in
         listOf(
             "127.0.0.1",
             "*.localhost",
@@ -251,7 +338,7 @@ fun main(args: Array<String>) {
             "bad .example",
             "a.example/path",
             "abc.",
-        )) check(runCatching { domain(d) }.isFailure)
+        )) check(runCatching { domain(invalidDomain) }.isFailure)
     check(runCatching { BundleV1.read("""{"version":2,"profiles":[]}""") }.isFailure)
     check(
         runCatching {
@@ -261,9 +348,13 @@ fun main(args: Array<String>) {
             }
             .isFailure
     )
-    for ((i, plan) in
+}
+
+/** Подготовить пять прежних конфигураций для реального сетевого стенда. */
+private fun writeLegacyConfigs(profile: Profile, rules: Rules) {
+    for ((index, plan) in
         listOf(
-                data.rules,
+                rules,
                 Rules(),
                 Rules(false, listOf(Rule("domain", "example.test", true))),
                 Rules(true, listOf(Rule("domain", "twitch.tv", false))),
@@ -273,75 +364,87 @@ fun main(args: Array<String>) {
                 ),
             )
             .withIndex()) {
-        File("config$i.json").writeText(config(profile, InetAddress.getByName("192.0.2.3"), plan))
+        File("config$index.json")
+            .writeText(config(profile, InetAddress.getByName("192.0.2.3"), plan))
     }
-    if (args.isEmpty()) {
-        println("Model OK")
-        return
-    }
-    val image = ImageIO.read(File(args[1]))
-    val src =
+}
+
+/** Распознать тестовое изображение QR, подготовленное Windows. */
+private fun checkDesktopQr(file: File) {
+    val image = ImageIO.read(file)
+    val pixels =
         RGBLuminanceSource(
             image.width,
             image.height,
             image.getRGB(0, 0, image.width, image.height, null, 0, image.width),
         )
-    val web = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(src))).text
+    val web = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(pixels))).text
     check(web == "RP1|192.168.1.40|54321|" + "a".repeat(44) + "|" + "b".repeat(44))
     println("Desktop QR decoded by ZXing for Java")
-    for (confirm in listOf(false, true)) {
-        val proc =
-            ProcessBuilder("dotnet", args[0], "--pair-local")
-                .redirectError(ProcessBuilder.Redirect.INHERIT)
-                .start()
-        try {
-            val pc = proc.inputStream.bufferedReader()
-            val qr = pc.readLine()
-            check("demo" !in qr && "proxy.example" !in qr)
-            for (bad in
-                listOf(
-                    qr.replace("10.0.2.2", "8.8.8.8"),
-                    qr.replace("RP1", "RP2"),
-                    qr.replace("10.0.2.2", "127.0.0.1"),
-                    qr.replace(qr.split('|')[3], "A".repeat(43) + "="),
-                    qr.replace(qr.split('|')[4], "B".repeat(43) + "="),
-                )) {
-                var prompted = false
-                check(
-                    runCatching {
-                            PairClient(LocalSocket()).use { it.receive(bad) { prompted = true } }
-                        }
-                        .isFailure && !prompted
-                )
-            }
-            val result = runCatching {
-                PairClient(LocalSocket()).use {
-                    it.receive(qr) { code ->
-                        check(code == pc.readLine())
-                        proc.outputStream.bufferedWriter().apply {
-                            write(if (confirm) code else "deny")
-                            newLine()
-                            flush()
-                        }
+}
+
+/** Проверить однократное соединение с Windows, отказ или согласие после сверки кода. */
+private fun checkLegacyTransfer(assembly: String, profile: Profile, confirm: Boolean) {
+    val proc =
+        ProcessBuilder("dotnet", assembly, "--pair-local")
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+    try {
+        val pc = proc.inputStream.bufferedReader()
+        val qr = pc.readLine()
+        checkInvalidInvitations(qr)
+        val result = runCatching {
+            PairClient(LocalSocket()).use {
+                it.receive(qr) { code ->
+                    check(code == pc.readLine())
+                    proc.outputStream.bufferedWriter().apply {
+                        write(if (confirm) code else "deny")
+                        newLine()
+                        flush()
                     }
                 }
             }
-            if (confirm) {
-                val got = result.getOrThrow()
-                check(got.profiles.size == 2 && got.profiles.first().password == profile.password)
-                val rules = got.rules!!.mapped(setOf("com.android.chrome"))
-                check(
-                    rules.items.size == 6 &&
-                        Rule("android", "com.android.chrome", true) in rules.items
-                )
-                check(rules.items.any { it.name == "player.exe" && it.kind == "windows" })
-                checkTransferredRoutes(got.profiles.first(), rules)
-                check(pc.readLine() == "built=1" && proc.waitFor() == 0)
-            } else check(result.isFailure && pc.readLine() == "built=0" && proc.waitFor() == 1)
-            check(runCatching { PairClient(LocalSocket()).use { it.receive(qr) {} } }.isFailure)
-        } finally {
-            proc.destroyForcibly()
         }
+        if (confirm) {
+            checkLegacyContents(result.getOrThrow(), profile)
+            check(pc.readLine() == "built=1" && proc.waitFor() == 0)
+        } else check(result.isFailure && pc.readLine() == "built=0" && proc.waitFor() == 1)
+        check(runCatching { PairClient(LocalSocket()).use { it.receive(qr) {} } }.isFailure)
+    } finally {
+        proc.destroyForcibly()
     }
-    println("TLS, ticket, pin, version, denial, consent, single use, profiles and routing passed")
 }
+
+/** Не открывать диалог подтверждения при чужом адресе, версии или реквизитах. */
+private fun checkInvalidInvitations(qr: String) {
+    checkInvitation(qr, "RP1")
+    check(runCatching { checkInvitation("$qr|demo", "RP1") }.isFailure)
+    check(runCatching { checkInvitation(qr.replace("10.0.2.2", "proxy.example"), "RP1") }.isFailure)
+    for (bad in
+        listOf(
+            qr.replace("10.0.2.2", "8.8.8.8"),
+            qr.replace("RP1", "RP2"),
+            qr.replace("10.0.2.2", "127.0.0.1"),
+            qr.replace(qr.split('|')[3], "A".repeat(43) + "="),
+            qr.replace(qr.split('|')[4], "B".repeat(43) + "="),
+        )) {
+        var prompted = false
+        check(
+            runCatching { PairClient(LocalSocket()).use { it.receive(bad) { prompted = true } } }
+                .isFailure && !prompted
+        )
+    }
+}
+
+/** Проверить профиль и сопоставление прежних правил с установленными приложениями. */
+private fun checkLegacyContents(got: BundleV1, profile: Profile) {
+    check(got.profiles.size == 2 && got.profiles.first().password == profile.password)
+    val rules = got.rules!!.mapped(setOf("com.android.chrome"))
+    check(rules.items.size == 6 && Rule("android", "com.android.chrome", true) in rules.items)
+    check(rules.items.any { it.name == "player.exe" && it.kind == "windows" })
+    checkTransferredRoutes(got.profiles.first(), rules)
+}
+
+/** Исходные условия ранее выпущенного клиента для проверки миграции. */
+internal fun testCatalog() =
+    ServiceCatalog.read(File("../../shared/tests/catalog-v1.json").readText())
