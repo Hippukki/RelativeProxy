@@ -94,6 +94,20 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Версия личного файла нужна принимающему устройству только вместе с его наборами.
+        /// </summary>
+        /// <param name="data">Снимок перед передачей.</param>
+        /// <returns>Используемые сервисы без истории и версий посторонних источников.</returns>
+        public static string ForTransfer(ClientSettings data)
+        {
+            var catalog = Read(data.Catalog);
+            var ids = Used(data);
+            var selected = catalog.Services.Where(service => ids.Contains(service.Id)).ToArray();
+            var origin = selected.Any(service => service.Source == null) ? catalog : new ServiceCatalog();
+            return origin.Pack(selected);
+        }
+
+        /// <summary>
         /// Идентификаторы сервисов, действительно используемых группами.
         /// </summary>
         /// <param name="data">Снимок настроек.</param>

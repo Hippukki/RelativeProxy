@@ -181,6 +181,11 @@ internal partial class Runner
         var video = plan.Routes.Single(route => route.Id == "video");
         var failures = new Dictionary<string, int> { ["a"] = 0, ["b"] = 0, ["paid"] = 5 };
         Check(plan.Choose(video, failures, null, null, 0).Selected == ExitRoute.Block, "Failure never falls through to paid");
+        var videoOnly = accepted.Copy();
+        videoOnly.Groups.RemoveAll(group => group.Id != "video");
+        var exported = ServiceCatalog.Read(ServiceCatalog.ForTransfer(videoOnly));
+        Check(exported.Version == 0 && exported.Get("youtube").Release == TagB,
+            "V2Fly-only transfers omit the unrelated local version");
         var transfer = new TransferBundle(accepted, Array.Empty<string>(), true, Array.Empty<string>(), false);
         Check(!transfer.Settings.Catalog.Contains("discord") && !transfer.Settings.Catalog.Contains("category-media") &&
             new SessionPlan(transfer.Settings).Index.Match(null, "only.edge.test").Group.Id == "video", "Only selected versions in QR");

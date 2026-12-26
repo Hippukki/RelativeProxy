@@ -118,18 +118,6 @@ internal class TransferDraft(
         )
     }
 
-    /** Сохраняем пользовательские наборы телефона, не затронутые переносом. */
-    private fun transferredCatalog(): String? {
-        val incomingCatalog = ServiceCatalog.read(data.catalog)
-        val keys = incomingCatalog.services.map { it.id }.toSet()
-        val keep =
-            ServiceCatalog.read(local.catalog).services.filter {
-                it.source == null && it.id !in keys
-            }
-        return if (keep.isEmpty()) data.catalog
-        else incomingCatalog.pack(incomingCatalog.services + keep)
-    }
-
     /** Построить итог без записи. Отмена на любом этапе оставляет исходную ревизию неизменной. */
     fun preview(): ClientSettings {
         require(!replaceRules || incoming.rules)
@@ -161,7 +149,11 @@ internal class TransferDraft(
                 pools = pools,
                 groups = data.groups.map { remapGroup(it, identifiers, unresolved, active) },
                 rest = remapGroup(data.rest, identifiers, unresolved, active),
-                catalog = if (incoming.legacy) local.catalog else transferredCatalog(),
+                catalog =
+                    if (incoming.legacy) local.catalog
+                    else
+                        ServiceCatalog.read(local.catalog)
+                            .receive(ServiceCatalog.read(data.catalog)),
                 previousCatalog = if (incoming.legacy) local.previousCatalog else local.catalog,
             )
         RuleIndex(next.allGroups, ServiceCatalog.read(next.catalog))

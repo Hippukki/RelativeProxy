@@ -55,6 +55,7 @@ internal fun checkExtendedTransfer(assembly: String) {
     )
     val result = checkTransferMappings(payload)
     checkImportedPlan(result)
+    checkCatalogVersionAfterTransfer(payload)
     checkRepeatedImport(result, payload)
     checkLinkPermission(payload)
     checkInvalidBundle(payload)
@@ -161,4 +162,58 @@ private fun checkInvalidBundle(payload: TransferBundle) {
             .put("missing", JSONArray())
     check(runCatching { TransferBundle.read(malformed.toString()) }.isFailure)
     check(runCatching { TransferBundle.read(BundleV1().json().toString()) }.isFailure)
+}
+
+/** Старое и новое представления RP2 не переносят номер чужого файла на наборы телефона. */
+private fun checkCatalogVersionAfterTransfer(payload: TransferBundle) {
+    val personal =
+        ServiceDefinition(
+            "personal",
+            "Свои сайты",
+            listOf("private.test"),
+            emptyList(),
+            emptyList(),
+            "Личный набор",
+        )
+    fun local(version: Int) =
+        JSONObject()
+            .put("version", version)
+            .put("services", JSONArray().put(personal.json()))
+            .toString()
+
+    val phone = ClientSettings(catalog = local(10))
+    val received = ServiceCatalog.read(payload.data.catalog)
+    val selected = received.services.filter { it.source != null }
+    check(selected.isNotEmpty())
+    for (foreignVersion in listOf(0, 7, 42)) {
+        val packed =
+            JSONObject(requireNotNull(received.pack(selected))).put("localVersion", foreignVersion)
+        val video = payload.data.groups.single { it.id == "video" }
+        val data = payload.data.copy(catalog = packed.toString(), groups = listOf(video))
+        val encoded =
+            JSONObject()
+                .put("version", 2)
+                .put("rules", true)
+                .put("settings", data.json())
+                .put(
+                    "missing",
+                    JSONArray().put(JSONObject().put("id", "b").put("name", "Запасной")),
+                )
+        val incoming = TransferBundle.read(encoded.toString())
+        val draft = TransferDraft(phone, incoming, emptySet())
+        draft.replaceRules = true
+        val reloaded = ClientSettings.read(JSONObject(draft.preview().json().toString()))
+        val merged = ServiceCatalog.read(reloaded.catalog)
+        check(merged.version == 10 && merged.get("personal").members == personal.members)
+        check(merged.get("youtube").members == received.get("youtube").members)
+        check(merged.get("youtube").release == received.get("youtube").release)
+        check(runCatching { merged.importLocal(ServiceCatalog.read(local(9))) }.isFailure)
+        check(ServiceCatalog.read(merged.importLocal(ServiceCatalog.read(local(11)))).version == 11)
+        check(
+            ServiceCatalog.read(
+                    ServiceCatalog.read(null).receive(ServiceCatalog.read(data.catalog))
+                )
+                .version == 0
+        )
+    }
 }

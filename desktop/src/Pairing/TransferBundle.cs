@@ -61,11 +61,7 @@ namespace RelativeProxy
             snapshot.Revision = ClientSettings.NewId();
             snapshot.PreviousCatalog = null;
             if (rules)
-            {
-                var catalog = ServiceCatalog.Read(data.Catalog);
-                var idsInUse = ServiceCatalog.Used(data);
-                snapshot.Catalog = catalog.Pack(catalog.Services.Where(item => idsInUse.Contains(item.Id)));
-            }
+                snapshot.Catalog = ServiceCatalog.ForTransfer(data);
             snapshot.Connections.RemoveAll(connection => !chosen.Contains(connection.Id));
             var sources = new HashSet<string>(snapshot.Connections.Select(connection => connection.Source).Where(id => id != null));
             snapshot.Subscriptions.RemoveAll(source => !sources.Contains(source.Id));

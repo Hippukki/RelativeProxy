@@ -39,6 +39,21 @@ private constructor(val version: Int, val services: List<ServiceDefinition>) {
         return merge(incoming)
     }
 
+    /**
+     * В RP2 номер локального файла относится только к наборам его владельца. Пока на телефоне
+     * остаются свои наборы, порог следующего импорта задаёт телефон.
+     */
+    fun receive(desktop: ServiceCatalog): String? {
+        val retained = services.filter { it.source == null && it.id !in desktop.byId }
+        val origin =
+            when {
+                retained.isNotEmpty() -> this
+                desktop.services.any { it.source == null } -> desktop
+                else -> ServiceCatalog(0, emptyList())
+            }
+        return origin.pack(desktop.services + retained)
+    }
+
     /** Возвращает старые условия без потери наборов, добавленных после обновления. */
     fun merge(previous: ServiceCatalog) =
         previous.pack(previous.services + services.filter { it.id !in previous.byId })
