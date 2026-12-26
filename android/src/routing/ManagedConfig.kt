@@ -141,36 +141,38 @@ private fun MutableList<JSONObject>.addDomainRules(
     val names = routes.flatMap { route -> route.domains.map { domain -> domain to route } }
     val dns =
         buildDns(
-            names.map { Rule("domain", it.first, false) },
+            names.map { it.first },
             !rest.allowDirect,
             rest.tag,
             routes.any { it.applications.isNotEmpty() },
+            routes.flatMap { it.full },
         )
     val resolvers = dns.getJSONArray("servers").put(resolverFor("bootstrap"))
-    for (route in routes.filter { it.domains.isNotEmpty() }) {
-        resolvers.put(resolverFor("dns-${route.id}", route.tag))
-    }
-    if (names.isEmpty()) return dns
-
+    val owners = routes.filter { it.domains.isNotEmpty() || it.full.isNotEmpty() }
+    if (owners.isEmpty()) return dns
     val domainRules = mutableListOf<JSONObject>()
+    fun addHosts(owner: ExitRoute, field: String, hosts: List<String>) {
+        dns.getJSONArray("rules")
+            .put(obj(field to JSONArray(hosts), "action" to "route", "server" to "dns-${owner.id}"))
+        domainRules.addRoute(field, hosts, owner, servers)
+    }
+    for (owner in owners) {
+        resolvers.put(resolverFor("dns-${owner.id}", owner.tag))
+        if (owner.full.isNotEmpty()) addHosts(owner, "domain", owner.full)
+    }
     val levels = names.groupBy { (domain, _) -> domain.count { symbol -> symbol == '.' } }
     for (level in levels.toSortedMap(reverseOrder()).values) {
         for ((owner, group) in level.groupBy { it.second }) {
-            val hosts = group.map { it.first }
-            dns.getJSONArray("rules")
-                .put(
-                    obj(
-                        "domain_suffix" to JSONArray(hosts),
-                        "action" to "route",
-                        "server" to "dns-${owner.id}",
-                    )
-                )
-            domainRules.addRoute("domain_suffix", hosts, owner, servers)
+            addHosts(owner, "domain_suffix", group.map { it.first })
         }
     }
     addAll(domainRules)
     addSniffRules()
-    names.filterNot { it.second.allowDirect }.forEach { restoreName(it.first) }
+    owners
+        .filterNot { it.allowDirect }
+        .flatMap { it.full + it.domains }
+        .distinct()
+        .forEach { restoreName(it) }
     addAll(domainRules)
     return dns
 }

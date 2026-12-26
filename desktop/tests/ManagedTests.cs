@@ -38,8 +38,8 @@ internal partial class Runner
     {
         new ExitRoute(ExitRoute.Default, Array.Empty<string>(), true),
         new ExitRoute("video", new[] { "a", "b", "c" }, domains: new[] { "media.test", "live.test" }
-            .Concat(ServiceCatalog.Read(null).Get("youtube").Domains).Concat(ServiceCatalog.Read(null).Get("twitch").Domains)),
-        new ExitRoute("work", new[] { "paid" }, domains: new[] { "work.test" }.Concat(ServiceCatalog.Read(null).Get("chatgpt").Domains)),
+            .Concat(ServiceCatalog.Read(Fixture("catalog-v1.json")).Get("youtube").Domains).Concat(ServiceCatalog.Read(Fixture("catalog-v1.json")).Get("twitch").Domains)),
+        new ExitRoute("work", new[] { "paid" }, domains: new[] { "work.test" }.Concat(ServiceCatalog.Read(Fixture("catalog-v1.json")).Get("chatgpt").Domains)),
         new ExitRoute("shared", new[] { "paid" }, domains: new[] { "other.test" }),
         new ExitRoute("exception", Array.Empty<string>(), true, new[] { "direct.media.test" }),
         new ExitRoute("bank", Array.Empty<string>(), true,

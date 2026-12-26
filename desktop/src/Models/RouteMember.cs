@@ -49,14 +49,27 @@ namespace RelativeProxy
             ClientSettings.Require(Name != null && Name.Length <= 255);
             switch (Kind)
             {
-                case "domain": ClientSettings.Require(RouteEntry.Domain(Name) == Name); break;
-                case "windows": ClientSettings.Require(RouteEntry.AppName(Name) == Name); break;
+                case "full":
+                    ClientSettings.Require(V2FlyRelease.ValidHost(Name));
+                    break;
+                case "tld":
+                    ClientSettings.Require(!Name.Contains(".") && V2FlyRelease.ValidHost(Name));
+                    break;
+                case "domain":
+                    ClientSettings.Require(RouteEntry.Domain(Name) == Name);
+                    break;
+                case "windows":
+                    ClientSettings.Require(RouteEntry.AppName(Name) == Name);
+                    break;
                 case "android":
                     ClientSettings.Require(Name != "app.relativeproxy" &&
                         Regex.IsMatch(Name, @"\A[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+\z"));
                     break;
-                case "service": ClientSettings.CheckId(Name); break;
-                default: throw new System.IO.InvalidDataException("Rule type");
+                case "service":
+                    ClientSettings.CheckId(Name);
+                    break;
+                default:
+                    throw new System.IO.InvalidDataException("Rule type");
             }
         }
     }

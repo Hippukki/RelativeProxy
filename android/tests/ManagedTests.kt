@@ -37,7 +37,7 @@ internal fun testConfig(bankRule: Boolean = false, withBackup: Boolean = false):
                 ),
             "paid" to ServerSpec("https", "proxy.example", 8443, "test", "demo"),
         )
-    val catalog = ServiceCatalog.read(null)
+    val catalog = testCatalog()
     val routes =
         listOf(
             ExitRoute("default", emptyList(), true),
@@ -48,11 +48,16 @@ internal fun testConfig(bankRule: Boolean = false, withBackup: Boolean = false):
                     listOf("media.test", "live.test") +
                         catalog.get("youtube").domains +
                         catalog.get("twitch").domains,
+                full =
+                    listOf("only.direct.media.test") +
+                        catalog.get("twitch").full +
+                        catalog.get("youtube").full,
             ),
             ExitRoute(
                 "work",
                 listOf("paid"),
                 domains = listOf("work.test") + catalog.get("chatgpt").domains,
+                full = catalog.get("chatgpt").full,
             ),
             ExitRoute("shared", listOf("paid"), domains = listOf("other.test")),
             ExitRoute("exception", emptyList(), true, listOf("direct.media.test")),

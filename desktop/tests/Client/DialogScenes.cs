@@ -47,6 +47,7 @@ namespace RelativeProxy
                 ShowHidden(owner);
                 Save(owner, folder, "preferences");
                 Modal(owner, folder, "review", () => RouteReview.Confirm(owner, example, example.Copy(), video.Id, true));
+                CaptureUpdate(owner, example, folder);
                 CaptureImport(owner, example, folder);
             }
             CaptureForm(new RouteInspector(example, video, true, readings, selected, Array.Empty<RouteObservation>()), folder, "inspect-video");
@@ -68,6 +69,34 @@ namespace RelativeProxy
             CaptureForm(new JournalDetails(new JournalEntry("2026-12-25 12:00:00Z INFO event=Online")), folder, "event");
             CaptureForm(new RoutesWindow(TrafficPlan.Sample()), folder, "legacy");
             CaptureForm(new RoutePreview(TrafficPlan.Sample()), folder, "legacy-preview");
+        }
+
+        /// <summary>
+        /// Сверяет предупреждение об уходе адреса на платный профиль до применения.
+        /// </summary>
+        /// <param name="owner">Окно для диалога.</param>
+        /// <param name="example">Тестовые подключения и назначения.</param>
+        /// <param name="folder">Каталог обезличенных снимков.</param>
+        static void CaptureUpdate(Form owner, ClientSettings example, string folder)
+        {
+            var current = example.Copy();
+            current.Rest = RouteGroup.Default(true);
+            using (var stream = typeof(DialogScenes).Assembly.GetManifestResourceStream("v2fly-a.yml"))
+            using (var memory = new MemoryStream())
+            {
+                stream.CopyTo(memory);
+                var bytes = memory.ToArray();
+                var older = new CatalogDirectory(new V2FlyRelease("20261224120000", bytes, V2FlyRelease.Digest(bytes)));
+                current.Catalog = older.Propose(current, new List<string>());
+            }
+            var next = current.Copy();
+            next.Catalog = CatalogDirectory.Seed.Value.Propose(current, new List<string>());
+            Modal(owner, folder, "catalog-review", () => RouteReview.Confirm(owner, current, next, null, true), dialog =>
+            {
+                var preview = ((EditorWindow)dialog).Body.Controls.OfType<TextBox>().Single();
+                if (!preview.Text.Contains("old.delivery.test") || !preview.Text.Contains("платный прокси"))
+                    throw new InvalidOperationException("The paid fallback must be visible before acceptance");
+            });
         }
 
         /// <summary>

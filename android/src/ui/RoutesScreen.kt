@@ -3,7 +3,6 @@
 
 package app.relativeproxy
 
-import android.content.Intent
 import android.net.Uri
 import android.widget.LinearLayout
 import kotlin.concurrent.thread
@@ -38,10 +37,7 @@ internal fun Main.renderRoutes(body: LinearLayout) =
             }
         }
         showRules(listOf(snapshot.rest))
-        heading(
-            "Группы сервисов",
-            link("Каталог", R.drawable.ic_layers) { showCatalog(catalog, true) },
-        )
+        heading("Группы сервисов", link("Каталог", R.drawable.ic_layers) { showCatalog() })
         val groups = snapshot.groups.filterNot { it.alwaysDirect }
         if (groups.isEmpty()) note("Нажмите «Добавить», чтобы выбрать сервисы с общим выходом.")
         showRules(groups)
@@ -88,6 +84,7 @@ private fun Main.showUndo(body: LinearLayout, snapshot: ClientSettings) {
                     rest = old.rest,
                     pools = old.pools,
                     catalog = old.catalog,
+                    previousCatalog = old.previousCatalog,
                     excludedApps = old.excludedApps,
                 )
             )
@@ -111,7 +108,11 @@ private fun Main.showRouteActions(snapshot: ClientSettings, group: RouteGroup) {
         listOf(
             "Изменить" to { editGroup(group) },
             "Проверить маршрут" to { verifyRoute(group) },
-            "Удалить" to { reviewRoutes(snapshot.copy(groups = snapshot.groups - group)) },
+            "Удалить" to
+                {
+                    val draft = snapshot.copy(groups = snapshot.groups - group)
+                    reviewRoutes(draft.copy(catalog = catalogs.directory.pin(draft)))
+                },
         ),
         members(group, ServiceCatalog.read(snapshot.catalog)) +
             "\n" +
@@ -120,34 +121,6 @@ private fun Main.showRouteActions(snapshot: ClientSettings, group: RouteGroup) {
             snapshot.failure(group),
         listOf(R.drawable.ic_edit, R.drawable.ic_search, R.drawable.ic_close),
     )
-}
-
-/** Показать состав наборов и разрешить выбор файла с обновлением. */
-internal fun Main.showCatalog(catalog: ServiceCatalog, update: Boolean) {
-    val actions = mutableListOf<Pair<String, () -> Unit>>()
-    if (update) {
-        actions +=
-            "Обновить из файла services.json" to
-                {
-                    runCatching {
-                            startActivityForResult(
-                                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                                    type = "*/*"
-                                    addCategory(Intent.CATEGORY_OPENABLE)
-                                },
-                                REQUEST_CATALOG,
-                            )
-                        }
-                        .onFailure { say("Не удалось открыть список файлов.") }
-                    Unit
-                }
-        if (ServiceCatalog.read(null).version > catalog.version)
-            actions +=
-                "Сравнить с новой встроенной версией" to { compareCatalog(ServiceCatalog.builtIn) }
-    }
-    actions +=
-        catalog.services.map { item -> item.name to { info("Состав набора", item.description()) } }
-    menu("Каталог · " + catalog.version, actions)
 }
 
 /** Прочитать ограниченное обновление только из выбранного пользователем документа. */
@@ -184,15 +157,8 @@ internal fun Main.importCatalog(uri: Uri) {
 private fun Main.compareCatalog(text: String) {
     try {
         val before = editing
-        val changes =
-            ServiceCatalog.read(before.catalog).describeUpdate(before, ServiceCatalog.read(text))
-        confirm(
-            "Изменения каталога",
-            changes + "\nРучные правила сохранятся. Пересечения потребуют явного выбора.",
-            "Далее",
-        ) {
-            reviewRoutes(before.copy(catalog = text))
-        }
+        val combined = ServiceCatalog.read(before.catalog).importLocal(ServiceCatalog.read(text))
+        reviewRoutes(before.copy(catalog = combined, previousCatalog = before.catalog))
     } catch (error: DisplayIssue) {
         say(error.message.orEmpty())
     }
@@ -201,10 +167,11 @@ private fun Main.compareCatalog(text: String) {
 /** Предложить выбор между равноценными назначениями и явно подтвердить последствия применения. */
 internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
     val before = editing
-    val needsCatalog = change.groups.any { group -> group.items.any { it.kind == "service" } }
-    val draft =
-        if (change.catalog == null && needsCatalog) change.copy(catalog = ServiceCatalog.builtIn)
-        else change
+    if (change.revision != before.revision) {
+        say("Настройки изменились. Сравните наборы заново.")
+        return
+    }
+    val draft = change
     val catalog: ServiceCatalog
     val plan: SessionPlan
     try {
@@ -262,8 +229,7 @@ private fun ClientSettings.changedGroups(before: ClientSettings, focus: String?)
     val previous = before.allGroups.associateBy { it.id }
     val previousPools = before.pools.associateBy { it.id }
     val changedPools = pools.filter { previousPools[it.id] != it }.map { it.id }.toSet()
-    val catalogChanged =
-        (before.catalog ?: ServiceCatalog.builtIn) != (catalog ?: ServiceCatalog.builtIn)
+    val catalogChanged = before.catalog != catalog
     if (catalogChanged || before.single != single) return allGroups
     return allGroups.filter { group ->
         group.id == focus ||
@@ -282,6 +248,16 @@ private fun Main.routeChanges(
 ): String = buildString {
     val draft = plan.settings
     append(exclusionChanges(before, draft))
+    val impact = CatalogImpact.compare(before, draft)
+    if (impact.isNotEmpty()) {
+        val risks = impact.count { "⚠" in it }
+        if (risks != 0) appendLine("⚠ Смена выхода или потеря покрытия · $risks")
+        if (before.single && draft.single)
+            appendLine("Одно подключение · группы пока не действуют.")
+        appendLine("Состав и направления · прогноз по группам")
+        appendLine(impact.joinToString("\n"))
+        appendLine()
+    }
     if (before.single && !draft.single) append("Возврат к работе по правилам.\n\n")
     val routes = plan.routes.associateBy { it.id }
     for (group in draft.changedGroups(before, focus)) {
@@ -335,7 +311,23 @@ private fun Main.validateAndSaveRoutes(before: ClientSettings, plan: SessionPlan
                 say("Сетевой модуль отклонил изменения. Старые правила сохранены.")
                 return@runOnUiThread
             }
+            if (data.revision != before.revision) {
+                say("Настройки изменились. Проверьте направления ещё раз.")
+                if (
+                    plan.settings.catalog != before.catalog &&
+                        plan.settings.previousCatalog == before.catalog
+                )
+                    compareRelease(catalogs.directory)
+                return@runOnUiThread
+            }
             if (save(plan.settings, true)) {
+                if (
+                    before.previousCatalog != null &&
+                        plan.settings.catalog != before.catalog &&
+                        plan.settings.previousCatalog == null
+                )
+                    runCatching { catalogs.configure(dismiss = catalogs.directory.release.tag) }
+                        .onFailure { say("Сохранено. Не удалось скрыть предложение обновления.") }
                 undoRoutes = before
                 navigate(ROUTES_PAGE)
             }

@@ -50,3 +50,9 @@ MIT, licenses/Dotnet.txt, https://github.com/dotnet/runtime
 Разбор подключений в JSON
 Newtonsoft.Json 13.0.4 — Copyright (c) 2007 James Newton-King
 MIT, licenses/Newtonsoft.Json.txt, https://github.com/JamesNK/Newtonsoft.Json
+
+Каталог V2Fly Domain List Community
+Copyright (c) 2018-2019 V2Ray, MIT
+https://github.com/v2fly/domain-list-community/releases
+Лицензия в комплекте Windows — licenses/V2Fly-LICENSE.txt
+Стартовый снимок и сведения о выпуске — shared/catalog/metadata.json в исходном коде

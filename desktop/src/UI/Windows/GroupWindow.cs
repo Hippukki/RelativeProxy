@@ -50,6 +50,11 @@ namespace RelativeProxy
         readonly ServiceCatalog catalog;
 
         /// <summary>
+        /// Индекс при открытии редактора. Фоновая загрузка не меняет сделанный выбор.
+        /// </summary>
+        readonly CatalogDirectory directory;
+
+        /// <summary>
         /// Введённое название группы.
         /// </summary>
         TextBox groupName;
@@ -117,6 +122,7 @@ namespace RelativeProxy
             original = group ?? new RouteGroup();
             this.save = save;
             catalog = ServiceCatalog.Read(data.Catalog);
+            directory = CatalogStore.Local.Directory;
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             var expired = new HashSet<string>(data.Subscriptions.Where(source => source.Expired(now)).Select(source => source.Id));
             eligible = data.Connections.Where(server => !expired.Contains(server.Source)).ToArray();
@@ -177,15 +183,16 @@ namespace RelativeProxy
         void AddConditions()
         {
             groupName = Body.Input("Название группы", original.Name ?? "", 80);
-            var choices = catalog.Services.Select(service => new KeyValuePair<string, string>(service.Id, service.Name));
+            var choices = directory.Choices(catalog);
             var inspect = Body.Button("Состав набора", ShowService, Surface.Link, Glyph.Info);
             services = new CheckPicker(Body, "Поиск сервиса", choices, Names("service"), 132, inspect);
-            var domainFields = Names("domain");
+            var domainFields = Names("domain").Concat(Names("full").Select(host => "full:" + host))
+                .Concat(Names("tld").Select(host => "tld:" + host)).ToArray();
             var programFields = Names("windows");
             var custom = new AppButton(Body.ScaleFactor, "Свои домены", Surface.Secondary, Glyph.Plus, 13);
             var programs = new AppButton(Body.ScaleFactor, "Программы", Surface.Secondary, Glyph.Apps, 13);
             Body.Row(custom, programs);
-            domains = Lines(Body, "Домены с поддоменами · по одному в строке", domainFields, custom);
+            domains = Lines(Body, "Домены · full: для точного хоста", domainFields, custom);
             applications = Lines(Body, "Программы Windows · по одному имени .exe в строке", programFields, programs);
             var browse = Body.Row(Body.Button("Выбрать программы…", () => Browse(this, applications), Surface.Link, Glyph.Folder));
             alwaysDirect = Body.Check("Всегда напрямую · для программ, важнее доменов", original.AlwaysDirect);
@@ -201,7 +208,7 @@ namespace RelativeProxy
             var id = services.Current ?? services.Values.FirstOrDefault();
             if (id == null)
                 throw new DisplayError("Выделите сервис в списке.");
-            Prompt.Tell(this, "Состав сервиса", catalog.Get(id).Description());
+            CatalogWindow.Details(this, directory.Describe(id, catalog));
         }
 
         /// <summary>
@@ -334,7 +341,10 @@ namespace RelativeProxy
 
             var selected = services.Values.Select(id => new RouteMember("service", id));
             var sites = domains.Lines.Where(line => !string.IsNullOrWhiteSpace(line))
-                .Select(line => new RouteMember("domain", RouteEntry.Domain(line)));
+                .Select(line => line.StartsWith("full:", StringComparison.Ordinal) ?
+                    new RouteMember("full", RouteEntry.Domain(line.Substring(5))) :
+                    line.StartsWith("tld:", StringComparison.Ordinal) && Names("tld").Contains(line.Substring(4)) ?
+                        new RouteMember("tld", line.Substring(4)) : new RouteMember("domain", RouteEntry.Domain(line)));
             var programs = applications.Lines.Where(line => !string.IsNullOrWhiteSpace(line))
                 .Select(line => new RouteMember("windows", RouteEntry.AppName(line)));
             var retained = original.Items.Where(member => member.Kind == "android");
@@ -343,7 +353,7 @@ namespace RelativeProxy
             if (group.Items.Count == 0)
                 throw new DisplayError("Добавьте сервис, домен или программу.");
             group.AlwaysDirect = alwaysDirect.Checked;
-            if (group.AlwaysDirect && group.Items.Any(member => member.Kind == "domain" || member.Kind == "service"))
+            if (group.AlwaysDirect && group.Items.Any(member => member.Kind != "windows" && member.Kind != "android"))
                 throw new DisplayError("Исключение «Всегда напрямую» действует только для программ.");
         }
 
@@ -401,6 +411,7 @@ namespace RelativeProxy
                 else
                     next.Groups[position] = group;
             }
+            next.Catalog = directory.Pin(next);
             next.Single = false;
             return save(next, group.Id);
         }

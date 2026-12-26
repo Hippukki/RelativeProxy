@@ -3,6 +3,7 @@
 
 package app.relativeproxy
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -18,8 +19,7 @@ private constructor(val version: Int, val services: List<ServiceDefinition>) {
 
     init {
         require(
-            version > 0 &&
-                services.isNotEmpty() &&
+            version >= 0 &&
                 byId.size == services.size &&
                 services.sumOf { it.members.size } <= ClientSettings.MAX_RULES
         )
@@ -32,42 +32,77 @@ private constructor(val version: Int, val services: List<ServiceDefinition>) {
                 "В каталоге отсутствует сервис «$id». Сначала измените назначение."
             )
 
-    /** Показать изменения для всех затронутых групп до сохранения. */
-    fun describeUpdate(data: ClientSettings, newer: ServiceCatalog): String {
-        if (newer.version <= version)
-            throw DisplayIssue("Уже используется эта или более новая версия каталога.")
-        val lines = mutableListOf<String>()
-        for (group in data.groups) for (item in group.items.filter { it.kind == "service" }) {
-            val before = get(item.name)
-            val after = newer.get(item.name)
-            val added = after.members - before.members.toSet()
-            val removed = before.members - after.members.toSet()
-            if (added.isEmpty() && removed.isEmpty() && before.coverage == after.coverage) continue
-            lines += "«${group.name}» · ${after.name}"
-            if (added.isNotEmpty()) lines += "Добавятся " + added.joinToString { it.name }
-            if (removed.isNotEmpty()) lines += "Исключатся " + removed.joinToString { it.name }
-            if (before.coverage != after.coverage) lines += after.coverage
-        }
-        return lines.joinToString("\n").ifBlank { "Для ваших назначений изменений нет." }
+    /** Локальный импорт не сбрасывает пользовательские наборы, отсутствующие в новом файле. */
+    fun importLocal(incoming: ServiceCatalog): String? {
+        if (incoming.version <= version || incoming.services.any { it.source != null })
+            throw DisplayIssue("Выберите локальный каталог с более высокой версией.")
+        return merge(incoming)
+    }
+
+    /** Возвращает старые условия без потери наборов, добавленных после обновления. */
+    fun merge(previous: ServiceCatalog) =
+        previous.pack(previous.services + services.filter { it.id !in previous.byId })
+
+    /**
+     * Записываем только выбранные правила V2Fly. Нулевая версия защищает от потери full на старом
+     * клиенте.
+     */
+    fun pack(entries: Collection<ServiceDefinition>): String? {
+        if (entries.isEmpty()) return null
+        checkSize(entries.size, entries.sumOf { it.members.size })
+        val format = if (entries.all { it.source == null }) version else 0
+        val text =
+            obj(
+                    "version" to format,
+                    "localVersion" to version,
+                    "services" to JSONArray(entries.map { it.json() }),
+                )
+                .toString()
+        if (text.toByteArray().size > MAX_BYTES)
+            throw DisplayIssue("Размер назначений превышает 1 МиБ.")
+        return text
     }
 
     companion object {
-        /** Максимум байтов в файле каталога. */
+        /** Размер импортируемого или закреплённого JSON. */
         const val MAX_BYTES = 1024 * 1024
 
-        /** Ресурс текущей сборки, загружаемый при запуске процесса. */
-        lateinit var builtIn: String
+        /** Ограничиваем число раскрытых условий до чтения следующего набора. */
+        fun checkSize(count: Int, rules: Int) {
+            if (count > 256 || rules > ClientSettings.MAX_RULES)
+                throw DisplayIssue("Выберите меньше наборов. Доступно 4096 условий и 256 сервисов.")
+        }
 
-        /** Прочитать текущую или предложенную версию с ограничением глубины и размера. */
+        /** Только выбранные сервисы должны попадать в план сеанса и обмен. */
+        fun used(data: ClientSettings) =
+            data.groups.flatMap { it.items }.filter { it.kind == "service" }.map { it.name }.toSet()
+
+        /** Версии только назначенных наборов. */
+        fun versions(data: ClientSettings): String {
+            val catalog = read(data.catalog)
+            return used(data)
+                .map { catalog.get(it).release ?: "локальная " + catalog.version }
+                .distinct()
+                .joinToString()
+                .ifEmpty { "нет назначений" }
+        }
+
+        /** Читает существующие настройки без замены составов данными из сети. */
         fun read(json: String?): ServiceCatalog {
             try {
-                val text = json ?: builtIn
+                val text = json ?: return ServiceCatalog(0, emptyList())
                 require(text.toByteArray().size <= MAX_BYTES)
                 checkJsonDepth(text)
                 val root = JSONObject(text)
+                val version = root.get("version") as Int
+                val services =
+                    root.getJSONArray("services").readItems(256) { ServiceDefinition.read(this) }
+                require(
+                    services.isNotEmpty() && (version == 0 || services.all { it.source == null })
+                )
                 return ServiceCatalog(
-                    root.get("version") as Int,
-                    root.getJSONArray("services").readItems(256) { ServiceDefinition.read(this) },
+                    if (version == 0) root.get("localVersion") as Int else version,
+                    services,
                 )
             } catch (_: Exception) {
                 throw DisplayIssue("Каталог не распознан. Выберите проверенный файл services.json.")

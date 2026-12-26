@@ -222,6 +222,7 @@ namespace RelativeProxy
                 Target = "active",
                 Items = { new RouteMember("service", "youtube"), new RouteMember("service", "twitch") }
             });
+            settings.Catalog = CatalogDirectory.Seed.Value.Pin(settings);
             var session = new SessionPlan(settings);
             var ports = new EnginePorts();
             using (var engine = new Engine())
@@ -255,7 +256,7 @@ namespace RelativeProxy
                     journal.Add(EventId.AppStart);
                     try
                     {
-                        using (var window = new MainWindow(minimized, wake, journal))
+                        using (var window = new MainWindow(minimized, wake, journal) { CheckCatalog = true })
                         {
                             window.StartDesktop();
                             Application.Run(window);

@@ -240,6 +240,7 @@ private class GroupEditor(private val screen: Main, private val original: RouteG
                 else ->
                     draft.copy(groups = draft.groups.map { if (it.id == group.id) group else it })
             }
-        screen.reviewRoutes(next.copy(single = false), group.id)
+        val catalog = if (conditions == null) next.catalog else conditions.pin(next)
+        screen.reviewRoutes(next.copy(single = false, catalog = catalog), group.id)
     }
 }

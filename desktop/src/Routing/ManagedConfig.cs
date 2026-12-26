@@ -128,14 +128,16 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="routes">Маршруты с разрешёнными серверами и условиями.</param>
         /// <returns>Группы от самых точных условий к общим.</returns>
-        static IEnumerable<(ExitRoute Route, string[] Names)> DomainGroups(IEnumerable<ExitRoute> routes)
+        static IEnumerable<(ExitRoute Route, string Field, string[] Names)> DomainGroups(IEnumerable<ExitRoute> routes)
         {
+            foreach (var route in routes.Where(item => item.Full.Length > 0))
+                yield return (route, "domain", route.Full);
             var entries = routes.SelectMany(route => route.Domains.Select(name => (Route: route, Name: name)));
             var levels = entries.GroupBy(entry => entry.Name.Count(symbol => symbol == '.'));
             foreach (var level in levels.OrderByDescending(level => level.Key))
             {
                 foreach (var group in level.GroupBy(entry => entry.Route))
-                    yield return (group.Key, group.Select(entry => entry.Name).ToArray());
+                    yield return (group.Key, "domain_suffix", group.Select(entry => entry.Name).ToArray());
             }
         }
 
@@ -151,19 +153,20 @@ namespace RelativeProxy
             IReadOnlyList<ExitRoute> routes, ExitRoute rest)
         {
             var groups = DomainGroups(routes).ToArray();
-            var names = groups.SelectMany(group => group.Names).ToArray();
+            var names = routes.SelectMany(route => route.Domains).ToArray();
+            var full = routes.SelectMany(route => route.Full).ToArray();
             var dnsServers = new List<JsonObject> { ResolverFor("bootstrap"), ResolverFor("remote", rest.Tag), FakeIp() };
-            foreach (var route in routes.Where(route => route.Domains.Length > 0))
+            foreach (var route in routes.Where(route => route.Domains.Length + route.Full.Length > 0))
                 dnsServers.Add(ResolverFor("dns-" + route.Id, route.Tag));
 
-            var dnsRules = InitialDnsRules(names, routes.Any(route => route.Applications.Length > 0), rest);
-            if (names.Length > 0)
+            var dnsRules = InitialDnsRules(names, full, routes.Any(route => route.Applications.Length > 0), rest);
+            if (groups.Length > 0)
             {
                 var domains = new List<JsonObject>();
                 foreach (var group in groups)
                 {
-                    dnsRules.Add(Obj("domain_suffix", group.Names, "action", "route", "server", "dns-" + group.Route.Id));
-                    AddManagedRule(domains, "domain_suffix", group.Names, group.Route, servers);
+                    dnsRules.Add(Obj(group.Field, group.Names, "action", "route", "server", "dns-" + group.Route.Id));
+                    AddManagedRule(domains, group.Field, group.Names, group.Route, servers);
                 }
                 rules.AddRange(domains);
                 AddSniffRules(rules);
@@ -180,12 +183,15 @@ namespace RelativeProxy
         /// Определить, где нужен временный адрес до появления сведений о приложении.
         /// </summary>
         /// <param name="names">Все явно заданные домены в порядке приоритета.</param>
+        /// <param name="full">Только точные хосты для FakeIP.</param>
         /// <param name="hasApplications">Есть условия, зависящие от процесса.</param>
         /// <param name="rest">Общий маршрут для остальных соединений.</param>
         /// <returns>Начальные правила DNS перед добавлением индивидуальных выходов.</returns>
-        static List<JsonObject> InitialDnsRules(string[] names, bool hasApplications, ExitRoute rest)
+        static List<JsonObject> InitialDnsRules(string[] names, string[] full, bool hasApplications, ExitRoute rest)
         {
             var dnsRules = new List<JsonObject>();
+            if (full.Length > 0)
+                dnsRules.Add(ListedNames(full, "domain"));
             if (names.Length > 0)
                 dnsRules.Add(ListedNames(names));
             if (hasApplications)

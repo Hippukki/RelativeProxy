@@ -187,6 +187,31 @@ async function verifyDesktopFrames(worker, tab, url) {
  * @param {Function} url Построение адреса локального сайта по имени.
  * @returns {Promise<void>} Завершение проверок вкладки и панели.
  */
+async function verifyCatalog(worker, tab, popup, url) {
+  await tab.bringToFront();
+  if (process.env.REGION_TEST_DLL) {
+    for (const frame of desktopFrames(false, true)) assert.equal(await applyPacket(worker, frame), "ready");
+    await verifyPage(tab, url("only.edge.test"), "nl-NL", "Europe/Amsterdam");
+    await popup.waitForFunction(() => document.getElementById("site").textContent === "only.edge.test");
+    await capture(popup, "chrome-catalog");
+    await verifyPage(tab, url("sub.only.edge.test"), "en-US", "UTC");
+  }
+  const exact = packet(video);
+  exact.browser.version = 3;
+  exact.browser.domains = [
+    ["video.test", 1, "Video", "domain"],
+    ["one.video.test", 0, "", "full"],
+    ["paid.video.test", 2, "Work", "full"],
+  ];
+  assert.equal(await applyPacket(worker, exact), "ready");
+  await verifyPage(tab, url("one.video.test"), "en-US", "UTC");
+  await verifyPage(tab, url("child.one.video.test"), "nl-NL", "Europe/Amsterdam");
+  await verifyPage(tab, url("paid.video.test"), "ja-JP", "Asia/Tokyo");
+  await verifyPage(tab, url("child.paid.video.test"), "nl-NL", "Europe/Amsterdam");
+  assert.equal(await applyPacket(worker, packet(video)), "ready");
+  await verifyPage(tab, url("cdn.video.test"), "nl-NL", "Europe/Amsterdam");
+}
+
 async function verifyDirectException(tab, popup, url) {
   await tab.bringToFront();
   await popup.waitForFunction(() => document.getElementById("site").textContent === "cdn.video.test");
@@ -290,6 +315,7 @@ async function checkBrowser(extension, port) {
 
     const popup = await context.newPage();
     await popup.goto(new URL("popup.html", extensionUrl).href);
+    await verifyCatalog(worker, tab, popup, url);
     await verifyDirectException(tab, popup, url);
     await verifyStoppedRoute(worker, tab, popup, url);
     await verifyCleanup(worker, tab, popup, url);

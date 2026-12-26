@@ -46,7 +46,11 @@ private constructor(
             require(root.get("version") == 2)
             val rules = root.flag("rules")
             val data = ClientSettings.read(root.getJSONObject("settings"))
-            require(data.excludedApps.isEmpty() && data.subscriptions.none { it.auto })
+            require(
+                data.previousCatalog == null &&
+                    data.excludedApps.isEmpty() &&
+                    data.subscriptions.none { it.auto }
+            )
             require(data.connections.isNotEmpty() || rules)
             val sent = data.connections.associateBy { it.id }
             require(data.limits.all { sent[it.profile]?.server?.isProxy == true })

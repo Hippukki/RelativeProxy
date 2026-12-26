@@ -81,6 +81,7 @@ private fun checkTransferMappings(payload: TransferBundle): ClientSettings {
     val local =
         ClientSettings(
             activeId = original.id,
+            catalog = java.io.File("../../shared/tests/catalog-v1.json").readText(),
             connections = listOf(original, vpn),
             limits = listOf(TrafficLimit("paid", 20)),
             excludedApps = listOf("private.app"),
@@ -125,6 +126,10 @@ private fun checkImportedPlan(result: ClientSettings) {
             plan.index.match(null, "twitch.tv").group.id
     )
     check(plan.index.match("app.video", null).group.id == "video")
+    check(plan.index.match(null, "only.edge.test").group.id == "video")
+    check(plan.index.match(null, "child.only.edge.test").group.id == ExitRoute.DEFAULT)
+    check(ServiceCatalog.read(result.catalog).get("youtube").release == "20990102000000")
+    check(ServiceCatalog.read(result.catalog).get("discord").source == null)
 }
 
 /** При повторной передаче того же пакета не дублировать данные. */

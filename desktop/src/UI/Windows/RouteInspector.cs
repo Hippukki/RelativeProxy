@@ -131,11 +131,11 @@ namespace RelativeProxy
         /// <param name="data">Снимок пользователя с выбранной версией каталога.</param>
         void AddExamples(ClientSettings data)
         {
-            var examples = ServiceCatalog.Read(data.Catalog).Services.Where(service => service.Domains.Any()).Take(4);
+            var examples = ServiceCatalog.Read(data.Catalog).Services.Where(service => service.Sample != null).Take(4);
             var buttons = examples.Select(service => Body.Button(service.Name, () =>
             {
                 application.Clear();
-                host.Text = service.Domains.First();
+                host.Text = service.Sample;
                 host.Focus();
                 host.SelectAll();
             }, Surface.Secondary)).ToArray();
@@ -160,12 +160,12 @@ namespace RelativeProxy
         /// <returns>Домен или пустая строка при открытии без примера.</returns>
         string InitialDomain(RouteMember first)
         {
-            if (first?.Kind == "domain")
+            if (first?.Kind == "domain" || first?.Kind == "full")
                 return first.Name;
             if (first?.Kind != "service")
                 return "";
             var catalog = ServiceCatalog.Read((nextPlan ?? plan).Settings.Catalog);
-            return catalog.Services.FirstOrDefault(service => service.Id == first.Name)?.Domains.FirstOrDefault() ?? "";
+            return catalog.Services.FirstOrDefault(service => service.Id == first.Name)?.Sample ?? "";
         }
 
         /// <summary>

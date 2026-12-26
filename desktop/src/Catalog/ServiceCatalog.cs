@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
 using System.Text;
@@ -22,15 +21,21 @@ namespace RelativeProxy
         public const int MaxBytes = 1024 * 1024;
 
         /// <summary>
-        /// Копия общего ресурса внутри клиента.
-        /// </summary>
-        public static readonly string BuiltIn = ReadBuiltIn();
-
-        /// <summary>
-        /// Номер редакции каталога.
+        /// Ноль запрещает старым клиентам незаметно отбросить точные хосты.
         /// </summary>
         [DataMember(Name = "version", IsRequired = true)]
-        public int Version { get; private set; }
+        int format = 0;
+
+        /// <summary>
+        /// Редакция локального JSON при смешивании с наборами V2Fly.
+        /// </summary>
+        [DataMember(Name = "localVersion", EmitDefaultValue = false)]
+        int? localVersion;
+
+        /// <summary>
+        /// Номер редакции для сопоставления локальных импортов.
+        /// </summary>
+        public int Version => format > 0 ? format : localVersion ?? 0;
 
         /// <summary>
         /// Проверенные наборы сервисов.
@@ -39,35 +44,85 @@ namespace RelativeProxy
         public ServiceDefinition[] Services { get; private set; }
 
         /// <summary>
-        /// Прочитать встроенный ресурс без сетевых обращений.
+        /// Старый клиент копировал все шесть наборов при первом выборе. Сокращаем только точную копию поставки.
         /// </summary>
-        /// <returns>Общий ресурс в формате JSON.</returns>
-        static string ReadBuiltIn()
+        /// <param name="data">Прочитанные и проверенные настройки.</param>
+        /// <returns>Выбранные прежние наборы либо исходный пользовательский файл целиком.</returns>
+        public static string Migrate(ClientSettings data)
         {
-            using (var stream = typeof(ServiceCatalog).Assembly.GetManifestResourceStream("RelativeProxy.services.json"))
-            using (var reader = new StreamReader(stream, Encoding.UTF8))
-                return reader.ReadToEnd();
+            string json = data.Catalog;
+            if (json == null || json.Contains("\"localVersion\""))
+                return json;
+            var bytes = Encoding.UTF8.GetBytes(json.Replace("\r\n", "\n").Trim());
+            if (V2FlyRelease.Digest(bytes) != (string)CatalogDirectory.Metadata["legacySha256"])
+                return json;
+            var legacy = Read(json);
+            var ids = Used(data);
+            return legacy.Pack(legacy.Services.Where(item => ids.Contains(item.Id)));
         }
+
+        /// <summary>
+        /// Версии назначений отдельно от версии поиска.
+        /// </summary>
+        /// <param name="data">Снимок активного или сохранённого сеанса.</param>
+        /// <returns>Отображаемые теги и редакция локальных правил.</returns>
+        public static string Versions(ClientSettings data)
+        {
+            var catalog = Read(data.Catalog);
+            var tags = Used(data).Select(id => catalog.Get(id).Release ?? "локальная " + catalog.Version).Distinct().ToArray();
+            return tags.Length == 0 ? "нет назначений" : string.Join(", ", tags);
+        }
+
+        /// <summary>
+        /// Собирает локальный снимок без невыбранных наборов V2Fly.
+        /// </summary>
+        /// <param name="entries">Закреплённые условия и пользовательские наборы.</param>
+        /// <returns>Проверенный JSON для защищённого хранилища или отсутствие условий.</returns>
+        public string Pack(IEnumerable<ServiceDefinition> entries)
+        {
+            var services = entries.ToArray();
+            if (services.Length == 0)
+                return null;
+            var value = new ServiceCatalog { Services = services, localVersion = Version };
+            if (services.All(item => item.Source == null))
+                value.format = Version;
+            CheckSize(services.Length, services.Sum(service => service.Count));
+            var bytes = SettingsCodec.Write(value);
+            if (bytes.Length > MaxBytes)
+                throw new DisplayError("Выберите меньше наборов. Для назначений доступно 4096 условий, 256 сервисов и 1 МиБ.");
+            return Encoding.UTF8.GetString(bytes);
+        }
+
+        /// <summary>
+        /// Идентификаторы сервисов, действительно используемых группами.
+        /// </summary>
+        /// <param name="data">Снимок настроек.</param>
+        /// <returns>Ключи без повторов.</returns>
+        public static HashSet<string> Used(ClientSettings data) => new HashSet<string>(data.Groups
+            .SelectMany(group => group.Items).Where(item => item.Kind == "service").Select(item => item.Name));
 
         /// <summary>
         /// Загрузить версию, которую выбрал пользователь.
         /// </summary>
-        /// <param name="json">Содержимое каталога либо отсутствие для встроенной версии.</param>
+        /// <param name="json">Содержимое каталога либо отсутствие назначений.</param>
         /// <returns>Проверенный каталог без повторяющихся ключей.</returns>
         public static ServiceCatalog Read(string json)
         {
             try
             {
-                var bytes = Encoding.UTF8.GetBytes(json ?? BuiltIn);
+                if (json == null)
+                    return new ServiceCatalog { Services = Array.Empty<ServiceDefinition>() };
+                var bytes = Encoding.UTF8.GetBytes(json);
                 ClientSettings.Require(bytes.Length <= MaxBytes);
                 var value = SettingsCodec.Read<ServiceCatalog>(bytes);
-                ClientSettings.Require(value.Version > 0 && value.Services.Length > 0 && value.Services.Length <= 256);
+                ClientSettings.Require((value.format > 0 || value.format == 0 && value.localVersion >= 0) && value.Services.Length > 0 && value.Services.Length <= 256);
                 var keys = new HashSet<string>();
                 int count = 0;
                 foreach (var service in value.Services)
                 {
                     service.Validate();
-                    count += service.Members.Count();
+                    ClientSettings.Require(value.format == 0 || service.Source == null);
+                    count += service.Count;
                     ClientSettings.Require(keys.Add(service.Id) && count <= ClientSettings.MaxRules);
                 }
                 return value;
@@ -88,36 +143,37 @@ namespace RelativeProxy
                 "». Сначала измените его назначение.");
 
         /// <summary>
-        /// Вывести различия для используемых наборов и зависимых групп.
+        /// Проверяет бюджет до раскрытия следующего набора.
         /// </summary>
-        /// <param name="data">Снимок настроек устройства.</param>
-        /// <param name="newer">Предложенное обновление с проверенной структурой.</param>
-        /// <returns>Перечень предстоящих изменений по группам.</returns>
-        public string DescribeUpdate(ClientSettings data, ServiceCatalog newer)
+        /// <param name="count">Число выбранных сервисов.</param>
+        /// <param name="rules">Суммарное число условий.</param>
+        public static void CheckSize(int count, int rules)
         {
-            if (newer.Version <= Version)
-                throw new DisplayError("Уже используется эта или более новая версия каталога.");
-            var lines = new List<string>();
-            foreach (var group in data.Groups)
-                foreach (var item in group.Items.Where(member => member.Kind == "service"))
-                {
-                    var before = Get(item.Name);
-                    var after = newer.Get(item.Name);
-                    var oldKeys = before.Members.ToDictionary(member => member.Key);
-                    var newKeys = after.Members.ToDictionary(member => member.Key);
-                    var added = newKeys.Keys.Except(oldKeys.Keys).Select(key => newKeys[key].Name).ToList();
-                    var removed = oldKeys.Keys.Except(newKeys.Keys).Select(key => oldKeys[key].Name).ToList();
-                    if (added.Count == 0 && removed.Count == 0 && before.Coverage == after.Coverage)
-                        continue;
-                    lines.Add("«" + group.Name + "» · " + after.Name);
-                    if (added.Count > 0)
-                        lines.Add("Добавятся " + string.Join(", ", added));
-                    if (removed.Count > 0)
-                        lines.Add("Исключатся " + string.Join(", ", removed));
-                    if (before.Coverage != after.Coverage)
-                        lines.Add(after.Coverage);
-                }
-            return lines.Count == 0 ? "Для ваших назначений изменений нет." : string.Join(Environment.NewLine, lines);
+            if (count > 256 || rules > ClientSettings.MaxRules)
+                throw new DisplayError("Выберите меньше наборов. Доступно 4096 условий и 256 сервисов.");
+        }
+
+        /// <summary>
+        /// Импорт не сбрасывает отсутствующие в файле назначения и местные сервисы.
+        /// </summary>
+        /// <param name="incoming">Состав из выбранного файла.</param>
+        /// <returns>Смешанный снимок для просмотра изменений.</returns>
+        public string Import(ServiceCatalog incoming)
+        {
+            if (incoming.format <= Version)
+                throw new DisplayError("Выберите локальный каталог с более высокой версией.");
+            return Merge(incoming);
+        }
+
+        /// <summary>
+        /// Восстанавливает прежние условия и оставляет сервисы, добавленные после обновления.
+        /// </summary>
+        /// <param name="previous">Выбранная версия.</param>
+        /// <returns>Состав для проверки ядром.</returns>
+        public string Merge(ServiceCatalog previous)
+        {
+            var ids = new HashSet<string>(previous.Services.Select(item => item.Id));
+            return previous.Pack(previous.Services.Concat(Services.Where(item => !ids.Contains(item.Id))));
         }
     }
 }

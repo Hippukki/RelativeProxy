@@ -33,6 +33,34 @@ namespace RelativeProxy
         long nextRefresh;
 
         /// <summary>
+        /// Проверка обновлений при запущенном приложении, включая свёрнутое окно.
+        /// </summary>
+        internal bool CheckCatalog { get; set; }
+
+        /// <summary>
+        /// Расписание независимо от подписок.
+        /// </summary>
+        long nextCatalogCheck;
+
+        /// <summary>
+        /// Проверяет срок вне UI, чтобы не задерживать старт или запуск туннеля.
+        /// </summary>
+        async void RefreshCatalog()
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            if (!CheckCatalog || now < nextCatalogCheck || routesUnavailable)
+                return;
+            nextCatalogCheck = now + 60;
+            try
+            {
+                bool changed = await Task.Run(() => CatalogStore.Local.Check(now, false));
+                if (changed && !IsDisposed && Enabled && page == overview)
+                    RefreshOverview(true);
+            }
+            catch (Exception) { if (!IsDisposed) nextCatalogCheck = now + 3600; }
+        }
+
+        /// <summary>
         /// Защита от параллельного запуска автоматических обновлений.
         /// </summary>
         bool refreshing;

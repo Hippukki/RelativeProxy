@@ -16,10 +16,10 @@ internal partial class Runner
     /// <returns>Код завершения команды или отсутствие для продолжения основного набора.</returns>
     static int? RunCommand(string[] args) => args switch
     {
-        ["--business-config"] => WriteManaged(BusinessPlan()),
+        ["--business-config"] => WriteManaged(ReleasePlan(BusinessPlan())),
         ["--business-config", "recovery"] => WriteManaged(RecoveryPlan()),
         ["--business-control", var port, "recovery"] => BusinessControl(int.Parse(port), true).GetAwaiter().GetResult(),
-        ["--site-config"] => WriteManaged(SitePlan()),
+        ["--site-config"] => WriteManaged(ReleasePlan(SitePlan())),
         ["--business-control", var port] => BusinessControl(int.Parse(port)).GetAwaiter().GetResult(),
         ["--probe-config"] => WritePacket(TunnelConfig.Test(DemoServers()["b"], new EnginePorts())),
         ["--settings-v2"] => WriteSettingsSample(),
@@ -30,6 +30,7 @@ internal partial class Runner
         ["--emit", var scheme, ..] => WriteLegacyConfig(scheme, args.Length > 2 ? args[2] : null),
         ["--probe", var scheme, var host, var port, ..] => RunProxyProbe(scheme, host, port),
         ["--local-trace", _, _, ..] => LocalTrace(args),
+        ["--catalog-frames"] => WriteBrowserFrames(false, true),
         ["--browser-frames"] => WriteBrowserFrames(false),
         ["--large-browser-frames"] => WriteBrowserFrames(true),
         ["--region-frame"] => WritePacket(RegionWire.Frame(SampleRegion().PacketFor(TrafficPlan.All))),
@@ -81,9 +82,10 @@ internal partial class Runner
     /// </summary>
     /// <param name="large">Проверить разбиение большого сообщения на несколько кадров.</param>
     /// <returns>Ноль после успешной записи.</returns>
-    static int WriteBrowserFrames(bool large)
+    /// <param name="catalog">Включить типизированные условия V2Fly.</param>
+    static int WriteBrowserFrames(bool large, bool catalog = false)
     {
-        var message = new BrowserMessage(BrowserSample(large));
+        var message = new BrowserMessage(BrowserSample(large, catalog));
         var output = Console.OpenStandardOutput();
         foreach (var frame in message.Frames)
             output.Write(frame);

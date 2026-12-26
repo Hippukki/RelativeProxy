@@ -1,0 +1,51 @@
+lists:
+  - name: "youtube"
+    length: 8
+    rules:
+      - "domain:youtube.com"
+      - "domain:ytimg.com"
+      - "domain:googlevideo.com"
+      - "domain:new.delivery.test"
+      - "full:only.edge.test"
+      - "domain:youtube"
+      - "domain:youtube.com:@cn"
+      - "full:files.twitch.tv"
+  - name: "twitch"
+    length: 2
+    rules:
+      - "domain:twitch.tv"
+      - "domain:ttvnw.net"
+  - name: "partial"
+    length: 3
+    rules:
+      - "domain:safe.test"
+      - "keyword:video"
+      - "regexp:^example$"
+  - name: "github"
+    length: 2
+    rules:
+      - "domain:github.com"
+      - "domain:npmjs.org:@ads"
+  - name: "openai"
+    length: 2
+    rules:
+      - "domain:openai.test"
+      - "domain:shared.test"
+  - name: "new-player"
+    length: 2
+    rules:
+      - "full:only.new.test"
+      - "domain:player.test"
+  - name: "category-media"
+    length: 10
+    rules:
+      - "domain:youtube.com"
+      - "domain:ytimg.com"
+      - "domain:googlevideo.com"
+      - "domain:new.delivery.test"
+      - "full:only.edge.test"
+      - "domain:youtube"
+      - "domain:youtube.com:@cn"
+      - "full:files.twitch.tv"
+      - "domain:twitch.tv"
+      - "domain:ttvnw.net"

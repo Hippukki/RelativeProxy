@@ -102,6 +102,9 @@ class Main : Activity() {
     /** Следующая проверка расписания в секундах Unix. */
     private var nextRefresh = 0L
 
+    /** Проверяем пропущенные обновления при возвращении на экран, отдельно от подписок. */
+    private var nextCatalogCheck = 0L
+
     /** Текущий раздел. */
     private var page = HOME_PAGE
 
@@ -150,6 +153,10 @@ class Main : Activity() {
             override fun run() {
                 val status = Tunnel.state
                 val now = System.currentTimeMillis() / 1000
+                if (!vaultUnavailable && now >= nextCatalogCheck) {
+                    nextCatalogCheck = now + 60
+                    refreshCatalog(false)
+                }
                 if (
                     page == HOME_PAGE &&
                         !refreshing &&
@@ -264,6 +271,30 @@ class Main : Activity() {
     override fun onSaveInstanceState(out: Bundle) {
         out.putInt("page", page)
         super.onSaveInstanceState(out)
+    }
+
+    /** Индексация и сетевой запрос выполняются независимо от загрузки хранилища и VPN. */
+    internal fun refreshCatalog(manual: Boolean) {
+        kotlin.concurrent.thread(name = "catalog-refresh") {
+            val result = runCatching { catalogs.refresh(System.currentTimeMillis() / 1000, manual) }
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (manual)
+                    say(
+                        when (result.getOrNull()) {
+                            true -> catalogs.result
+                            false -> "Проверка уже идёт или прошла менее 30 секунд назад."
+                            null -> "Каталог недоступен. Назначения сохранены."
+                        }
+                    )
+                if (
+                    (result.getOrDefault(false) || catalogs.pending(data)) &&
+                        page == HOME_PAGE &&
+                        hasWindowFocus()
+                )
+                    render(true)
+            }
+        }
     }
 
     /** Возобновить обновление экрана. */
@@ -581,7 +612,9 @@ class Main : Activity() {
                         listOf("NOTICE.txt", "LICENSE").joinToString("\n\n") { name ->
                             assets.open("licenses/$name").bufferedReader().use { it.readText() }
                         }
-                    info("Лицензия Relative Proxy", text)
+                    val catalogLicense =
+                        assets.open("V2Fly-LICENSE.txt").bufferedReader().use { it.readText() }
+                    info("Лицензии", text + "\n\nV2Fly Domain List Community\n" + catalogLicense)
                 }
                 .setPositiveButton("Понятно", null)
         )

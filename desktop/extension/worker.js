@@ -216,6 +216,13 @@ function validateRegion(packet, scope) {
 function languageRule(geo, group, index) {
   const region = group.geo || geo;
   const condition = geo.multi ? { urlFilter: "|http" } : { regexFilter: "^https?://" };
+  if (group.only) {
+    // Более высокий приоритет отменяет наследуемую подмену для прямого или остановленного хоста.
+    const host = group.only.replaceAll(".", "\\.");
+    const exact = { regexFilter: "^https?://" + host + "\\.?(?:[:/]|$)" };
+    delete condition.urlFilter;
+    Object.assign(condition, exact);
+  }
   if (group.include) condition.requestDomains = [group.include].flat();
   if (group.exclude.length) condition.excludedRequestDomains = group.exclude;
   condition.resourceTypes = [
@@ -232,9 +239,11 @@ function languageRule(geo, group, index) {
     "media",
     "other",
   ];
+  if (group.only && !group.geo)
+    return { id: ruleId + index, priority: 2, action: { type: "allow" }, condition };
   return {
     id: ruleId + index,
-    priority: 1,
+    priority: group.only ? 2 : 1,
     action: {
       type: "modifyHeaders",
       requestHeaders: [
@@ -290,12 +299,17 @@ function eligible(tab) {
  */
 function scripts(geo) {
   return geo.groups.flatMap((group, index) => {
+    if (group.only && !group.geo) return [];
     const region = group.geo || geo;
     const common = {
-      matches: group.include
-        ? [group.include].flat().map((name) => "*://*." + name + "/*")
-        : ["http://*/*", "https://*/*"],
-      excludeMatches: group.exclude.map((name) => "*://*." + name + "/*"),
+      matches: group.only
+        ? ["*://" + group.only + "/*"]
+        : group.include
+          ? [group.include].flat().map((name) => "*://*." + name + "/*")
+          : ["http://*/*", "https://*/*"],
+      excludeMatches: group.exclude
+        .map((name) => "*://*." + name + "/*")
+        .concat((group.exactExclude || []).map((name) => "*://" + name + "/*")),
       runAt: "document_start",
       allFrames: true,
       matchOriginAsFallback: true,

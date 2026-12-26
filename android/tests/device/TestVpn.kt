@@ -264,6 +264,8 @@ class TestVpn : VpnService() {
             other.expect("out-paid")
             video.expect("out-a")
             direct.expect("direct")
+            flow("only.direct.media.test").use { it.expect("out-a") }
+            flow("child.only.direct.media.test").use { it.expect("direct") }
             flow("fallback.test").use { it.expect("out-a") }
             quota.failPrimary()
             video.expect(null)

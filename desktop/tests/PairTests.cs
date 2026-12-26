@@ -155,11 +155,15 @@ internal partial class Runner
     /// <returns>Данные до согласования состава пакета.</returns>
     static ClientSettings TransferSample()
     {
-        var data = BusinessPlan();
+        var data = ReleasePlan(BusinessPlan());
+        data.PreviousCatalog = Fixture("catalog-v1.json");
         data.Subscriptions.Add(new SubscriptionRecord
         {
-            Id = "source", Name = "Север", Url = "https://provider.example/private-source-token",
-            Auto = true, Result = "source-warning"
+            Id = "source",
+            Name = "Север",
+            Url = "https://provider.example/private-source-token",
+            Auto = true,
+            Result = "source-warning"
         });
         foreach (var connection in data.Connections.Where(record => record.Id != "paid"))
         {

@@ -125,12 +125,12 @@ const desktopRoutes = (() => {
    * @param {Map} domains Сопоставления сайта и группы.
    * @returns {Object[]} Условия общие для страниц и заголовков.
    */
-  function groupScopes(fallback, domains) {
+  function groupScopes(fallback, domains, exact) {
     const nested = [...domains.values()].sort((first, second) => first.name.length - second.name.length);
     const roots = [{ ...fallback, name: null, depth: 0, exclude: [] }];
     const processed = new Map();
     for (const entry of nested) {
-      const suffix = entry.name.slice(entry.name.indexOf(".") + 1);
+      const suffix = entry.name.includes(".") ? entry.name.slice(entry.name.indexOf(".") + 1) : "";
       const parent = matched(processed, suffix) || roots[0];
       if (parent.route === entry.route) {
         processed.set(entry.name, parent);
@@ -142,7 +142,15 @@ const desktopRoutes = (() => {
       processed.set(entry.name, node);
     }
 
+    // Chrome применяет requestDomains и к поддоменам. Для full нужны отдельные точные условия.
     const groups = new Map();
+    for (const entry of exact.values()) {
+      const parent = matched(processed, entry.name) || roots[0];
+      if (parent.route === entry.route || (!parent.route.geo && !entry.route.geo)) continue;
+      if (!parent.exactExclude) parent.exactExclude = [];
+      parent.exactExclude.push(entry.name);
+      groups.set("full/" + entry.name, { only: entry.name, geo: entry.route.geo, exclude: [] });
+    }
     for (const node of roots) {
       if (!node.route.geo) continue;
       const key = node.depth + "/" + node.position;
@@ -151,6 +159,7 @@ const desktopRoutes = (() => {
       const group = groups.get(key);
       if (node.name) group.include.push(node.name);
       group.exclude.push(...node.exclude);
+      if (node.exactExclude) (group.exactExclude ??= []).push(...node.exactExclude);
     }
     if (groups.size > 5000) throw Error("Too many Chrome rules");
     return [...groups.values()];
@@ -164,7 +173,7 @@ const desktopRoutes = (() => {
   function parse(packet) {
     const { version, basis, routes, domains } = packet;
     if (
-      version !== 2 ||
+      ![2, 3].includes(version) ||
       !["always", "app", "default"].includes(basis) ||
       !Array.isArray(routes) ||
       !routes.length ||
@@ -178,23 +187,30 @@ const desktopRoutes = (() => {
       throw Error("Invalid direct override");
 
     const index = new Map();
+    const exact = new Map();
     for (const rule of domains) {
-      if (!Array.isArray(rule) || rule.length !== 3) throw Error("Domain rule");
-      const [name, position, service] = rule;
+      if (!Array.isArray(rule) || rule.length !== (version === 3 ? 4 : 3)) throw Error("Domain rule");
+      const [name, position, service, kind = "domain"] = rule;
+      const target = kind === "full" ? exact : index;
       if (
         typeof name !== "string" ||
-        !validDnsName(name, true) ||
-        index.has(name) ||
+        !["full", "domain", "tld"].includes(kind) ||
+        !validDnsName(name, kind === "domain") ||
+        (kind === "tld" && name.includes(".")) ||
+        /^\d+$/.test(name.split(".").at(-1)) ||
+        name === "localhost" ||
+        name.endsWith(".localhost") ||
+        target.has(name) ||
         !Number.isInteger(position) ||
         !targets[position] ||
         !isLabel(service, 2048)
       )
         throw Error("Invalid condition");
-      index.set(name, { name, service, position, route: targets[position] });
+      target.set(name, { name, service, position, kind, route: targets[position] });
     }
     const fallback = { position: 0, route: targets[0] };
-    const groups = groupScopes(fallback, index);
-    const geo = groups.length ? { groups, scoped: true, multi: true } : null;
+    const groups = groupScopes(fallback, index, exact);
+    const geo = groups.some((group) => group.geo) ? { groups, scoped: true, multi: true } : null;
     const state = geo
       ? "ready"
       : targets.every((route) => route.kind === "direct")
@@ -206,7 +222,7 @@ const desktopRoutes = (() => {
             )
           ? "pending"
           : "unavailable";
-    return { geo, fallback, index, basis, state };
+    return { geo, fallback, index, exact, basis, state };
   }
 
   /**
@@ -225,12 +241,15 @@ const desktopRoutes = (() => {
       return null;
     }
 
-    const match = matched(policy.index, site);
+    const match = policy.exact.get(site) || matched(policy.index, site);
     let reason;
     if (match) {
+      const full = match.kind === "full";
       reason = match.service
-        ? match.name + " входит в набор " + match.service + "."
-        : "Ручное правило для " + match.name + " и поддоменов.";
+        ? (full ? "Точный хост " : "") + match.name + " входит в набор " + match.service + "."
+        : full
+          ? "Только точный хост " + match.name + "."
+          : "Ручное правило для " + match.name + " и поддоменов.";
     } else {
       reason = {
         always: "Для Chrome задано «Всегда напрямую».",

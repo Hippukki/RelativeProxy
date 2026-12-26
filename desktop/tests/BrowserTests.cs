@@ -18,18 +18,22 @@ internal partial class Runner
     /// Сформировать пример из тех же групп, что и у сетевого стенда.
     /// </summary>
     /// <param name="large">Включить большую таблицу доменов для проверки границ кадров.</param>
+    /// <param name="catalog">Использовать выпуск B с точными условиями.</param>
     /// <returns>Два независимых региона, прямые исключения и вложенный домен.</returns>
-    static string BrowserSample(bool large)
+    static string BrowserSample(bool large, bool catalog = false)
     {
-        var settings = BusinessPlan();
+        var settings = catalog ? ReleasePlan(BusinessPlan()) : BusinessPlan();
         if (large)
             for (int index = 0; index < 1850; index++)
                 settings.Groups[0].Items.Add(new RouteMember("domain", "catalog-" + index + ".large.example"));
         var projection = new BrowserProjection(new SessionPlan(settings));
         var selected = new Dictionary<string, string>
         {
-            ["video"] = "a", ["work"] = "paid", ["bank"] = ExitRoute.Direct,
-            ["exception"] = ExitRoute.Direct, [ExitRoute.Default] = ExitRoute.Direct
+            ["video"] = "a",
+            ["work"] = "paid",
+            ["bank"] = ExitRoute.Direct,
+            ["exception"] = ExitRoute.Direct,
+            [ExitRoute.Default] = ExitRoute.Direct
         };
         var readings = new Dictionary<string, ExitReading>
         {
@@ -93,7 +97,9 @@ internal partial class Runner
         var browserPlan = BusinessPlan();
         var selected = new Dictionary<string, string>
         {
-            ["video"] = "a", ["work"] = ExitRoute.Block, ["exception"] = ExitRoute.Direct,
+            ["video"] = "a",
+            ["work"] = ExitRoute.Block,
+            ["exception"] = ExitRoute.Direct,
             [ExitRoute.Default] = ExitRoute.Direct
         };
         var readings = new Dictionary<string, ExitReading>
@@ -124,7 +130,7 @@ internal partial class Runner
         Check(regions.Update(false, 106, selected, readings) == null, "No stale reply after failover");
         generation = 0;
         Check(regions.Update(false, 107, selected, readings) == null, "Disconnect clears region state");
-        browserPlan.Groups.Single(group => group.Id == "bank").Items.Add(new RouteMember("windows","chrome.exe"));
+        browserPlan.Groups.Single(group => group.Id == "bank").Items.Add(new RouteMember("windows", "chrome.exe"));
         var direct = new BrowserProjection(new SessionPlan(browserPlan));
         selected["bank"] = ExitRoute.Direct;
         selected["video"] = "a";

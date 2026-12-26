@@ -19,6 +19,7 @@ import org.json.JSONObject
  * @property rest Направление остального трафика.
  * @property limits Ограничения на профиль без истории байтов.
  * @property excludedApps Приложения, исключённые из системного VPN.
+ * @property previousCatalog Снимок для локального отката без замены других настроек.
  * @property catalog Принятая версия каталога при наличии локального обновления.
  */
 internal data class ClientSettings(
@@ -33,6 +34,7 @@ internal data class ClientSettings(
     val limits: List<TrafficLimit> = emptyList(),
     val excludedApps: List<String> = emptyList(),
     val catalog: String? = null,
+    val previousCatalog: String? = null,
 ) {
     /** Ручные профили в порядке списка пользователя. */
     val manual
@@ -76,7 +78,11 @@ internal data class ClientSettings(
                         !it.alwaysDirect &&
                         it.failure == "stop" &&
                         (it.target == "active" || it.target == "direct") &&
-                        it.items.none { item -> item.kind == "service" }
+                        it.items.all { item ->
+                            item.kind == "domain" ||
+                                item.kind == "windows" ||
+                                item.kind == "android"
+                        }
                 }
 
     init {
@@ -109,7 +115,8 @@ internal data class ClientSettings(
         )
         require(excludedApps.size <= MAX_RULES && excludedApps.distinct().size == excludedApps.size)
         excludedApps.forEach { RouteMember("android", it) }
-        require(catalog == null || catalog.length <= 1024 * 1024)
+        require(catalog == null || catalog.length <= ServiceCatalog.MAX_BYTES)
+        require(previousCatalog == null || previousCatalog.length <= ServiceCatalog.MAX_BYTES)
     }
 
     /** Вернуть прежний набор правил, только если он представляет все назначения. */
@@ -121,7 +128,11 @@ internal data class ClientSettings(
                         it.failure == "stop" &&
                         !it.paused &&
                         it.target in setOf("direct", "active") &&
-                        it.items.none { item -> item.kind == "service" }
+                        it.items.all { item ->
+                            item.kind == "domain" ||
+                                item.kind == "windows" ||
+                                item.kind == "android"
+                        }
                 }
             )
             return Rules(
@@ -225,6 +236,7 @@ internal data class ClientSettings(
             )
             .put("active", activeId)
             .put("catalog", catalog)
+            .put("previousCatalog", previousCatalog)
 
     /** Не раскрывать параметры профилей, названия сайтов и ссылки при диагностике. */
     override fun toString() = "ClientSettings(${connections.size}, ${groups.size})"
@@ -270,6 +282,7 @@ internal data class ClientSettings(
                     getJSONArray("limits").readItems(MAX_CONNECTIONS) { TrafficLimit.read(this) },
                     getJSONArray("excludedApps").strings(MAX_RULES),
                     nullableText("catalog"),
+                    nullableText("previousCatalog"),
                 )
             }
     }

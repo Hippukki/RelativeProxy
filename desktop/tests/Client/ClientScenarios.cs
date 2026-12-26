@@ -72,6 +72,7 @@ namespace RelativeProxy
             });
             data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 10000000000, Day = DateTime.Today.AddDays(-20).Day });
             data.Validate();
+            data.Catalog = CatalogDirectory.Seed.Value.Pin(data);
             return data;
         }
 

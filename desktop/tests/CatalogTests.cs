@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using RelativeProxy;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+
+/// <summary>
+/// Автономные испытания смены каталога и принятых маршрутов.
+/// </summary>
+internal partial class Runner
+{
+    /// <summary>
+    /// Первая версия тестового выпуска.
+    /// </summary>
+    const string TagA = "20990101000000";
+
+    /// <summary>
+    /// Следующая версия с изменённой доставкой видео.
+    /// </summary>
+    const string TagB = "20990102000000";
+
+    /// <summary>
+    /// Подменяет ответы публичного источника без изменения проверок клиента.
+    /// </summary>
+    /// <param name="tag">Тестовая версия.</param>
+    /// <param name="bytes">Данные выпуска.</param>
+    /// <returns>Локальные ответы API, файла и его суммы.</returns>
+    static Func<string, int, byte[]> LocalRelease(string tag, byte[] bytes)
+    {
+        const string name = "dlc.dat_plain.yml";
+        var root = "https://github.com/v2fly/domain-list-community/releases/download/" + tag + "/";
+        var digest = V2FlyRelease.Digest(bytes);
+        var files = new Dictionary<string, byte[]>
+        {
+            [name] = bytes,
+            [name + ".sha256sum"] = Encoding.ASCII.GetBytes(digest + "  " + name + "\n")
+        };
+        var manifest = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            tag_name = tag,
+            draft = false,
+            prerelease = false,
+            assets = files.Select(pair => new
+            {
+                name = pair.Key,
+                size = pair.Value.Length,
+                browser_download_url = root + pair.Key,
+                digest = "sha256:" + V2FlyRelease.Digest(pair.Value)
+            })
+        });
+        return (url, limit) =>
+        {
+            var response = url == CatalogDownload.Latest ? manifest : files[url.Substring(root.Length)];
+            if (response.Length > limit)
+                throw new InvalidDataException();
+            return response;
+        };
+    }
+
+    /// <summary>
+    /// Готовит закреплённые условия для испытаний с реальным ядром.
+    /// </summary>
+    /// <param name="draft">Исходные группы.</param>
+    /// <returns>Настройки после согласования.</returns>
+    static ClientSettings ReleasePlan(ClientSettings draft)
+    {
+        var file = Encoding.UTF8.GetBytes(Fixture("v2fly-b.yml"));
+        var release = new V2FlyRelease(TagB, file, V2FlyRelease.Digest(file));
+        draft.Catalog = new CatalogDirectory(release).Propose(draft, new List<string>());
+        return draft;
+    }
+
+    /// <summary>
+    /// Проверяет реальный объём и переходы на двух меньших выпусках.
+    /// </summary>
+    static void CheckCatalog()
+    {
+        long initial = GC.GetTotalMemory(true);
+        var timer = Stopwatch.StartNew();
+        var builtIn = CatalogDirectory.Seed.Value;
+        var choices = builtIn.Choices(ServiceCatalog.Read(null)).ToArray();
+        timer.Stop();
+        Console.WriteLine($"V2Fly .NET {builtIn.Release.Tag}: {builtIn.Release.Sets.Count} sets, " +
+            $"{builtIn.Release.Sets.Values.Sum(entry => entry.Count)} conditions, {timer.ElapsedMilliseconds} ms, " +
+            $"{GC.GetTotalMemory(true) - initial} retained managed bytes incl. search");
+        Check(choices.Length > 1500 && choices.Any(pair => pair.Value.Contains("npm")), "Whole release, including GitHub warning");
+        var github = builtIn.Release.Rules(builtIn.Release.Sets["github"]).ToArray();
+        Check(github.Contains("domain:npmjs.org") && github.Any(rule => rule.StartsWith("full:")), "Compiled GitHub includes npm");
+        Check(builtIn.Release.Sets["openai"].Unsupported > 0, "Incompatible expressions are visible before selection");
+        Check(choices.Any(pair => pair.Value.Contains("категория")), "Categories are distinct");
+        var ads = builtIn.Release.Rules(builtIn.Release.Sets["category-ads"]).ToArray();
+        Check(ads.Contains("domain:ads.youtube.com") && !ads.Contains("domain:youtube.com"),
+            "The compiled category includes the filtered entry only");
+        var old = BusinessPlan();
+        old.Catalog = ServiceCatalog.Migrate(old);
+        Check(ServiceCatalog.Read(old.Catalog).Services.Length == 4 && ServiceCatalog.Migrate(old) == old.Catalog,
+            "Pin only previously assigned factory definitions, exactly once");
+        old.Catalog = Fixture("catalog-v1.json").Replace("youtube-nocookie.com", "custom.test");
+        Check(ServiceCatalog.Migrate(old) == old.Catalog, "Never discard user-defined sets");
+        var folder = Directory.CreateTempSubdirectory("rp-catalog-");
+        try
+        { CheckReleaseTransaction(folder.FullName); }
+        finally { folder.Delete(true); }
+    }
+
+    /// <summary>
+    /// Проверяет планирование, отказ и выбор нового набора.
+    /// </summary>
+    /// <param name="folder">Изолированное хранилище теста.</param>
+    static void CheckReleaseTransaction(string folder)
+    {
+        var first = Encoding.UTF8.GetBytes(Fixture("v2fly-a.yml"));
+        var second = Encoding.UTF8.GetBytes(Fixture("v2fly-b.yml"));
+        var sourceA = LocalRelease(TagA, first);
+        var sourceB = LocalRelease(TagB, second);
+        var store = new CatalogStore(folder);
+        const long now = 1800000000;
+        Check(store.Directory == CatalogDirectory.Seed.Value, "Offline seed");
+        store.Check(now - 7200, false, (_, _) => throw new IOException("Offline"));
+        Check(store.Success == 0 && store.Directory == CatalogDirectory.Seed.Value, "Offline check retains seed");
+        store.Configure(false);
+        Check(!store.Check(now, false, sourceA), "Automatic checks disabled");
+        Check(store.Check(now, true, sourceA) && store.Directory.Release.Tag == TagA, "Manual download of A");
+        store.Configure(true);
+        Check(!store.Check(now + 600, false, sourceB), "No background checks within a day");
+        var data = BusinessPlan();
+        data.Rest = RouteGroup.Default(true);
+        var notes = new List<string>();
+        var legacy = data.Catalog;
+        data.Catalog = store.Directory.Propose(data, notes);
+        Check(notes.Count == 2 && notes.All(note => note.Contains("OpenAI")), "Keep separate ChatGPT and Codex");
+        Check(ServiceCatalog.Read(legacy).Get("codex").Domains.SequenceEqual(ServiceCatalog.Read(data.Catalog).Get("codex").Domains),
+            "No new OpenAI binding on migration");
+        Check(store.Directory.Pin(data) == data.Catalog && store.Directory.Propose(data, notes) == data.Catalog, "Idempotent binding");
+        data.Groups[0].Items.Add(new RouteMember("service", "disappears"));
+        data.Groups[0].Items.Add(new RouteMember("service", "partial"));
+        data.Catalog = store.Directory.Pin(data);
+        var running = new SessionPlan(data);
+        Check(store.Check(now + 90000, false, sourceB) && store.Directory.Release.Tag == TagB, "Catch up on B");
+        Check(running.Index.Match(null, "old.delivery.test").Group.Id == "video" &&
+            running.Index.Match(null, "new.delivery.test").Group.Id == "default", "A until consent");
+        var candidate = data.Copy();
+        notes.Clear();
+        candidate.Catalog = store.Directory.Propose(data, notes);
+        Check(notes.Count == 4 && store.Pending(data), "Removed and unsupported keep A");
+        Check(CatalogImpact.Compare(data, candidate).Any(line => line.Contains("old.delivery.test") &&
+            line.Contains("платный прокси") && line.Contains("потеря покрытия")), "Explain paid fallback");
+        store.Configure(dismiss: TagB);
+        Check(!store.Pending(data) && new SessionPlan(data).Index.Match(null, "old.delivery.test").Group.Id == "video",
+            "Dismissal does not apply the draft");
+        Check(store.Directory.Choices(ServiceCatalog.Read(data.Catalog)).Any(pair => pair.Key == "new-player"), "B searchable");
+        candidate.Groups[0].Items.Add(new RouteMember("service", "new-player"));
+        candidate.Catalog = store.Directory.Pin(candidate);
+        CheckCatalogRoutes(candidate);
+        CheckCatalogRollback(data, candidate);
+        CheckConflictingServices(store.Directory);
+        CheckCacheRecovery(folder, store, sourceB, now + 90000);
+    }
+
+    /// <summary>
+    /// Сопоставляет принятый снимок с индексом и пакетом переноса.
+    /// </summary>
+    /// <param name="accepted">Настройки после подтверждения.</param>
+    static void CheckCatalogRoutes(ClientSettings accepted)
+    {
+        var plan = new SessionPlan(accepted);
+        foreach (var host in new[] { "only.edge.test", "new.delivery.test", "child.player.test", "channel.youtube", "gone.test" })
+            Check(plan.Index.Match(null, host).Group.Id == "video", "Accepted or pinned " + host);
+        foreach (var host in new[] { "old.delivery.test", "nested.only.edge.test", "notonly.edge.test", "notyoutube.com" })
+            Check(plan.Index.Match(null, host).Group.Id == "default", "No broadening " + host);
+        Check(plan.Index.Match("bank.exe", "only.edge.test").Group.Id == "bank", "Always direct above full");
+        var conflict = accepted.Copy();
+        conflict.Groups[3].Items.Add(new RouteMember("domain", "only.edge.test"));
+        Check(new SessionPlan(conflict).Index.Match(null, "only.edge.test").Group.Id == "exception", "Manual rule wins");
+        var video = plan.Routes.Single(route => route.Id == "video");
+        var failures = new Dictionary<string, int> { ["a"] = 0, ["b"] = 0, ["paid"] = 5 };
+        Check(plan.Choose(video, failures, null, null, 0).Selected == ExitRoute.Block, "Failure never falls through to paid");
+        var transfer = new TransferBundle(accepted, Array.Empty<string>(), true, Array.Empty<string>(), false);
+        Check(!transfer.Settings.Catalog.Contains("discord") && !transfer.Settings.Catalog.Contains("category-media") &&
+            new SessionPlan(transfer.Settings).Index.Match(null, "only.edge.test").Group.Id == "video", "Only selected versions in QR");
+    }
+
+    /// <summary>
+    /// Возвращает состав A после назначения нового сервиса B, сохраняя настройки остальных групп.
+    /// </summary>
+    /// <param name="original">Ранее принятые адреса.</param>
+    /// <param name="updated">Новое назначение и набор.</param>
+    static void CheckCatalogRollback(ClientSettings original, ClientSettings updated)
+    {
+        var restored = updated.Copy();
+        restored.Catalog = ServiceCatalog.Read(restored.Catalog).Merge(ServiceCatalog.Read(original.Catalog));
+        var index = new SessionPlan(restored).Index;
+        Check(index.Match(null, "old.delivery.test").Group.Id == "video" &&
+            index.Match(null, "new.delivery.test").Group.Id == ExitRoute.Default, "Rollback restores the accepted addresses");
+        Check(index.Match(null, "only.new.test").Group.Id == "video", "Rollback keeps later assignments");
+    }
+
+    /// <summary>
+    /// Общее условие двух привязок требует выбора независимо от порядка.
+    /// </summary>
+    /// <param name="directory">Источник с общим набором.</param>
+    static void CheckConflictingServices(CatalogDirectory directory)
+    {
+        var data = BusinessPlan();
+        data.Catalog = null;
+        data.Groups[1].Items.RemoveAll(item => item.Name == "codex");
+        data.Groups[0].Items.Add(new RouteMember("service", "codex"));
+        data.Groups[3].Items.Add(new RouteMember("domain", "shared.test"));
+        data.Catalog = directory.Pin(data);
+        foreach (bool reverse in new[] { false, true })
+        {
+            var next = data.Copy();
+            if (reverse)
+                next.Groups.Reverse();
+            Check(!RuleIndex.Resolve(next, _ => null), "No implicit winner for OpenAI");
+            Check(RuleIndex.Resolve(next, conflict => "work"), "Explicit choice for the remaining shared host");
+            var index = new SessionPlan(next).Index;
+            Check(index.Match(null, "shared.test").Group.Id == "exception" &&
+                index.Match(null, "openai.test").Group.Id == "work", "Manual exception and selected owner are stable");
+        }
+    }
+
+    /// <summary>
+    /// Воспроизводит прерывание записи, повторные попытки, откат и перезапуск.
+    /// </summary>
+    /// <param name="folder">Изолированное хранилище.</param>
+    /// <param name="store">Первоначальный экземпляр.</param>
+    /// <param name="source">Выпуск B.</param>
+    /// <param name="last">Момент получения.</param>
+    static void CheckCacheRecovery(string folder, CatalogStore store, Func<string, int, byte[]> source, long last)
+    {
+        int calls = 0;
+        byte[] Count(string url, int size)
+        { calls++; return source(url, size); }
+        store.Check(last + 60, true, Count);
+        Check(calls == 1, "Unchanged release only fetches the manifest");
+        store = new CatalogStore(folder);
+        Check(store.Directory.Release.Tag == TagB && store.Dismissed, "Restart retains B and dismissal");
+        store.Rollback();
+        store = new CatalogStore(folder);
+        store.Check(last + 100000, false, Count);
+        Check(store.Directory.Release.Tag == TagA && calls == 2, "Rollback survives restart without reinstall");
+        var broken = LocalRelease("20990103000000", Encoding.ASCII.GetBytes("lists:\n"));
+        store.Check(last + 200000, false, broken);
+        Check(store.Directory.Release.Tag == TagA && store.Success == last + 100000, "Reject empty or malformed releases");
+        Check(!store.Check(last + 200001, false, broken), "Retry delay");
+        const string tag = "20990104000000";
+        var bytes = Encoding.UTF8.GetBytes(Fixture("v2fly-b.yml"));
+        var tampered = LocalRelease(tag, bytes);
+        bytes[0]++;
+        store.Check(last + 210000, false, tampered);
+        Check(store.Success == last + 100000, "Checksum mismatch");
+        bytes[0]--;
+        Directory.CreateDirectory(Path.Combine(folder, "state.json.tmp"));
+        store.Check(last + 220000, false, LocalRelease(tag, bytes));
+        Check(new CatalogStore(folder).Directory.Release.Tag == TagA, "Interrupted publication keeps A");
+    }
+}

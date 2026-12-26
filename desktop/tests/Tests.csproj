@@ -51,9 +51,15 @@
     <EmbeddedResource Include="../../shared/tests/subscription.txt" LogicalName="subscription.txt" />
     <EmbeddedResource Include="../../shared/tests/subscription.json" LogicalName="subscription.json" />
     <EmbeddedResource Include="../../shared/tests/routes.json" LogicalName="routes.json" />
+    <EmbeddedResource Include="../../shared/tests/catalog-v1.json" LogicalName="catalog-v1.json" />
+    <EmbeddedResource Include="../../shared/tests/v2fly-a.yml" LogicalName="v2fly-a.yml" />
+    <EmbeddedResource Include="../../shared/tests/v2fly-b.yml" LogicalName="v2fly-b.yml" />
+    <Compile Include="CatalogTests.cs" />
     <Compile Include="GroupTests.cs" />
     <Compile Include="TrafficTests.cs" />
-    <EmbeddedResource Include="../../shared/catalog/services.json" LogicalName="RelativeProxy.services.json" />
+    <EmbeddedResource Include="../../shared/catalog/metadata.json" LogicalName="RelativeProxy.metadata.json" />
+    <EmbeddedResource Include="../../shared/catalog/V2Fly-LICENSE.txt" LogicalName="RelativeProxy.V2Fly-LICENSE.txt" />
+    <EmbeddedResource Include="../../shared/catalog/dlc.dat_plain.yml" LogicalName="RelativeProxy.dlc.dat_plain.yml" />
     <Compile Include="../src/Catalog/*.cs" />
     <Compile Include="../src/Routing/TrafficPlan.cs" />
     <Compile Include="../src/Routing/RouteEntry.cs" />

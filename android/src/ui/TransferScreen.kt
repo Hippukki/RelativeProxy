@@ -101,7 +101,9 @@ private fun Main.chooseTransferRules(body: LinearLayout, draft: TransferDraft) {
     if (settings.single)
         body.note("На компьютере выбран режим одного подключения. Группы сохранятся.")
     if (settings.catalog != null && settings.catalog != data.catalog)
-        body.note("Вместе с правилами будет перенесён каталог компьютера.")
+        body.note(
+            "Закреплённые адреса компьютера сохранятся независимо от версии V2Fly на телефоне."
+        )
     chooseMissing(body, draft)
     chooseApplications(body, draft)
 }
@@ -224,6 +226,9 @@ private fun Main.finishTransfer(draft: TransferDraft, next: ClientSettings) {
                 "\n\nТекущие группы и общий маршрут будут заменены. Системные исключения телефона сохранятся."
             )
             val catalog = ServiceCatalog.read(next.catalog)
+            val versions = catalog.services.mapNotNull { it.release }.distinct()
+            if (versions.isNotEmpty())
+                append("\nВыпуски выбранных наборов · " + versions.joinToString())
             for (group in next.allGroups) {
                 append("\n\n" + group.name + " → " + next.target(group))
                 if (group.items.isNotEmpty()) append("\n" + members(group, catalog))

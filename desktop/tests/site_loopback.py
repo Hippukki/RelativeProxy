@@ -25,6 +25,8 @@ from managed_loopback import control, local_exits
 from split_loopback import TESTS, connect, fake_ip
 
 HOSTS = (
+    "new.delivery.test", "old.delivery.test", "only.edge.test", "child.only.edge.test",
+    "files.twitch.tv", "x.files.twitch.tv", "channel.youtube",
     "www.youtube.com", "i.ytimg.com", "r1.googlevideo.com", "www.twitch.tv",
     "video-weaver.test.ttvnw.net", "irc-ws.chat.twitch.tv", "chatgpt.com", "api.openai.com",
 )
@@ -167,6 +169,10 @@ def verify(config, api):
         select("via-live direct")
         select("via-live cap-paid", "denied")
         select("via-video cap-paid", "denied")
+        for host in ("only.edge.test", "new.delivery.test", "files.twitch.tv", "channel.youtube"):
+            request(port, client, host, "/v2fly", b"out-a")
+        for host in ("old.delivery.test", "child.only.edge.test", "x.files.twitch.tv"):
+            request(port, client, host, "/other", b"direct")
         request(port, client, "www.youtube.com", "/watch", b"out-a")
         request(port, client, "i.ytimg.com", "/image", b"out-a")
         for offset in (0, 100000, 4192):
@@ -178,7 +184,7 @@ def verify(config, api):
             request(port, client, "chatgpt.com", "/dialog", b"out-paid")
             request(port, client, "api.openai.com", "/message", b"out-paid", payload=b"demo-message")
         assert calls["out-paid"] == [b"chatgpt.com:443", b"api.openai.com:443"] * 2
-        assert len(calls["direct"]) == 6 and len(calls["out-a"]) == 5
+        assert len(calls["direct"]) == 9 and len(calls["out-a"]) == 9
 
 
 def main():

@@ -78,6 +78,11 @@ namespace RelativeProxy
         public readonly string[] Domains;
 
         /// <summary>
+        /// Точные хосты, для которых ядро не должно захватывать поддомены.
+        /// </summary>
+        public readonly string[] Full;
+
+        /// <summary>
         /// Имена исполняемых файлов без пути.
         /// </summary>
         public readonly string[] Applications;
@@ -126,19 +131,23 @@ namespace RelativeProxy
         /// <param name="applications">Имена исполняемых файлов без пути.</param>
         /// <param name="alwaysDirect">Признак исключения приложения с приоритетом выше доменов.</param>
         /// <param name="legacyFallback">Применять старое правило неизвестного процесса.</param>
+        /// <param name="full">Точные DNS-имена.</param>
         public ExitRoute(string id, IEnumerable<string> servers, bool allowDirect = false,
             IEnumerable<string> domains = null, IEnumerable<string> applications = null, bool alwaysDirect = false,
-            bool legacyFallback = false)
+            bool legacyFallback = false, IEnumerable<string> full = null)
         {
             Id = Token(id);
             Servers = servers.Select(ProfileToken).Distinct().ToArray();
             AllowDirect = allowDirect;
             AlwaysDirect = alwaysDirect;
             LegacyFallback = legacyFallback;
-            Domains = (domains ?? Array.Empty<string>()).Select(RouteEntry.Domain).Distinct().ToArray();
+            Domains = (domains ?? Array.Empty<string>()).Distinct().ToArray();
+            Full = (full ?? Array.Empty<string>()).Distinct().ToArray();
+            if (!Domains.Concat(Full).All(V2FlyRelease.ValidHost))
+                throw new InvalidDataException("Host");
             Applications = (applications ?? Array.Empty<string>()).Select(RouteEntry.AppName).Distinct().ToArray();
-            if ((alwaysDirect && (!DirectOnly || Domains.Length != 0)) ||
-                (Id == Default && (Applications.Length != 0 || Domains.Length != 0 || alwaysDirect)))
+            if ((alwaysDirect && (!DirectOnly || Domains.Length + Full.Length != 0)) ||
+                (Id == Default && (Applications.Length != 0 || Domains.Length + Full.Length != 0 || alwaysDirect)))
                 throw new InvalidDataException("Route");
         }
     }

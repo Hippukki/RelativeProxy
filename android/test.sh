@@ -26,6 +26,7 @@ kotlinc/bin/kotlinc \
     "$root/tests/ManagedTests.kt" \
     "$root/tests/SettingsTests.kt" \
     "$root/tests/SubscriptionTests.kt" \
+    "$root/tests/CatalogTests.kt" \
     "$root/tests/GroupTests.kt" \
     "$root/tests/TrafficTests.kt" \
     "$root/tests/TransferTests.kt" \

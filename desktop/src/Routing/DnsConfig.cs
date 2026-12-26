@@ -47,9 +47,10 @@ namespace RelativeProxy
         /// Сформировать правило виртуальных адресов для перечисленных доменов и их поддоменов.
         /// </summary>
         /// <param name="names">Список нормализованных значений для сопоставления.</param>
+        /// <param name="field">Полное имя либо суффикс с поддоменами.</param>
         /// <returns>Правило для запросов A и AAAA.</returns>
-        static JsonObject ListedNames(string[] names) => Obj("query_type", new[] { "A", "AAAA" },
-            "domain_suffix", names, "action", "route", "server", "listed", "rewrite_ttl", 1);
+        static JsonObject ListedNames(string[] names, string field = "domain_suffix") => Obj("query_type", new[] { "A", "AAAA" },
+            field, names, "action", "route", "server", "listed", "rewrite_ttl", 1);
 
         /// <summary>
         /// Закрепить DNS за тем же выходом, что и трафик маршрута.

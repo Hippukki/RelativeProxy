@@ -70,7 +70,8 @@ namespace RelativeProxy
             protocol = Body.Choice("Версия приложения на телефоне", new[]
             {
                 "Текущая · RP2 с группами и подписками",
-                "Прежняя · RP1 только с совместимыми данными"
+                "Прежняя · RP1 только с совместимыми данными",
+                "RP2 до V2Fly · без наборов и правил"
             });
             network = Body.Choice("Частная сеть компьютера", networks.Select(adapter => adapter.ToString()).ToArray());
             var initial = data.Active == null ? Array.Empty<string>() : new[] { data.ActiveId };
@@ -123,7 +124,7 @@ namespace RelativeProxy
         {
             bool legacy = protocol.SelectedIndex == 1;
             limits.Enabled = !legacy;
-            rules.Enabled = !legacy || TransferSelection.SupportsLegacyRules(settings);
+            rules.Enabled = protocol.SelectedIndex != 2 && (!legacy || TransferSelection.SupportsLegacyRules(settings));
             if (!limits.Enabled)
                 limits.Checked = false;
             if (!rules.Enabled)
@@ -143,13 +144,17 @@ namespace RelativeProxy
         /// <returns>Истина после явного подтверждения передачи.</returns>
         bool Review()
         {
-            var choice = new TransferSelection(settings, profiles.Values, protocol.SelectedIndex == 0,
+            var choice = new TransferSelection(settings, profiles.Values, protocol.SelectedIndex != 1,
                 rules.Checked, links?.Values ?? Array.Empty<string>(), limits.Checked);
             using (var review = new EditorWindow("Состав переноса", "Показать QR", 586, 632))
             {
                 var preview = review.Body;
                 preview.Note((choice.Extended ? "RP2" : "RP1") + "  ·  " + choice.Summary, Theme.Text, 16, true);
                 preview.Note(string.Join("\n", choice.Selected(settings).Select(server => RouteText.Profile(settings, server))));
+                if (protocol.SelectedIndex == 2)
+                    preview.Note("Телефон получит подключения без правил. Группы и исключения телефона не изменятся.", Theme.Amber);
+                if (choice.Rules && settings.Catalog != null)
+                    preview.Note("Для закреплённых адресов нужен Android с поддержкой V2Fly. На старом телефоне выберите RP2 без правил.", Theme.Amber);
                 if (choice.Rules)
                     preview.Note("Правила · " + string.Join(", ", settings.AllGroups.Select(group => group.Name)));
                 if (choice.Extended)

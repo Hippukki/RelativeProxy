@@ -74,7 +74,7 @@ object Vault {
                 write(context, migrated)
                 return migrated
             }
-            return ClientSettings.read(root).also(::validateRoutes)
+            return catalogs.migrate(ClientSettings.read(root).also(::validateRoutes))
         } finally {
             plain.fill(0)
         }

@@ -1008,3 +1008,49 @@ test(
     }
   },
 );
+
+test(
+  "Desktop preserves V2Fly exact hosts and suffixes across the native bridge",
+  { skip: !process.env.REGION_TEST_DLL },
+  async () => {
+    const client = worker();
+    await settle();
+    for (const frame of desktopFrames(false, true)) client.frame(frame);
+    await settle();
+    const status = (host) => client.send("status", {}, "https://" + host + "/");
+    for (const site of ["only.edge.test", "channel.youtube", "new.delivery.test"])
+      assert.equal(status(site).country, "NL");
+    for (const site of ["child.only.edge.test", "notonly.edge.test", "old.delivery.test", "notyoutube.com"])
+      assert.equal(status(site).status, "bypass");
+    assert.match(status("only.edge.test").reason, /Точный хост/);
+  },
+);
+
+test("An exact exemption affects only the host, including content scripts and headers", async () => {
+  const client = worker();
+  await settle();
+  const frame = sharedBrowserFrame();
+  frame.browser.version = 3;
+  frame.browser.domains = [
+    ["video.org", 1, "Video", "domain"],
+    ["one.video.org", 0, "", "full"],
+    ["paid.video.org", 2, "Work", "full"],
+  ];
+  client.frame(frame);
+  await settle();
+  const status = (host) => client.send("status", {}, "https://" + host + "/");
+  assert.equal(status("one.video.org").status, "bypass");
+  assert.equal(status("a.one.video.org").country, "NL");
+  assert.equal(status("paid.video.org").country, "JP");
+  assert.equal(status("a.paid.video.org").country, "NL");
+  assert.ok(
+    client.rules.some(
+      (rule) =>
+        rule.action.type === "allow" &&
+        rule.priority === 2 &&
+        rule.condition.resourceTypes.includes("main_frame"),
+    ),
+  );
+  assert.ok(client.scripts.some((script) => script.matches.includes("*://paid.video.org/*")));
+  assert.ok(client.scripts.some((script) => script.excludeMatches.includes("*://one.video.org/*")));
+});

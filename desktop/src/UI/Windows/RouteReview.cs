@@ -57,7 +57,7 @@ namespace RelativeProxy
                 throw new DisplayError("В группе «" + conflictGroup.Name + "» резерв совпадает с основным выходом. Выберите другой сервер.");
             var plan = new SessionPlan(next);
             var catalog = ServiceCatalog.Read(next.Catalog);
-            using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", 504, 590))
+            using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", before.Catalog == next.Catalog ? 504 : 670, before.Catalog == next.Catalog ? 590 : 724))
             {
                 var body = form.Body;
                 if (next.Single)
@@ -68,6 +68,15 @@ namespace RelativeProxy
                 }
                 if (before.Single && !next.Single)
                     body.Note("Режим одного подключения сменится работой по правилам.", Theme.Amber);
+                var impact = CatalogImpact.Compare(before, next).ToArray();
+                if (impact.Length > 0)
+                {
+                    int risks = impact.Count(line => line.Contains("⚠"));
+                    if (risks != 0)
+                        body.Note("Проверьте смену выхода или потерю покрытия · " + risks, Theme.Amber, 15, true);
+                    body.Note("Состав и направления · прогноз по группам", Theme.Text, 15, true);
+                    CatalogWindow.ListChanges(body, string.Join("\n", impact), 202);
+                }
                 foreach (var group in ChangedGroups(before, next, preferred, editedProfile))
                     DescribeGroup(body, group, plan, catalog);
                 var remaining = new HashSet<string>(next.Groups.Select(group => group.Id));
@@ -100,7 +109,7 @@ namespace RelativeProxy
             if (editedProfile != null)
                 affected.UnionWith(ConnectionActions.Affected(next, new[] { editedProfile }).Select(group => group.Id));
 
-            bool catalogChanged = (before.Catalog ?? ServiceCatalog.BuiltIn) != (next.Catalog ?? ServiceCatalog.BuiltIn);
+            bool catalogChanged = before.Catalog != next.Catalog;
             bool showAll = catalogChanged || before.Single != next.Single;
             foreach (var group in next.AllGroups)
             {

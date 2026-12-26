@@ -145,6 +145,7 @@ namespace RelativeProxy
         /// <returns>Перечень сервисов и ручных условий.</returns>
         public static string Items(ServiceCatalog catalog, RouteGroup group) => string.Join(", ",
             group.Items.Select(item => item.Kind == "service" ? catalog.Get(item.Name).Name :
+                item.Kind == "full" ? "full:" + item.Name :
                 item.Kind == "android" ? item.Name + " (Android)" : item.Name));
     }
 }

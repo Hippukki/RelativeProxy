@@ -56,8 +56,10 @@ namespace RelativeProxy
             if (Member == null)
                 return "Нет совпадений. Действует правило для остального трафика.";
             if (Services.Count != 0)
-                return Member.Name + " входит в набор " + string.Join(" и ", Services.Select(service => service.Name)) + ".";
-            return Member.Kind == "domain" ? "Сработало ручное правило для " + Member.Name + " и поддоменов." :
+                return (Member.Kind == "full" ? "Точный хост " : "") + Member.Name + " входит в набор " + string.Join(" и ", Services.Select(service => service.Name)) + ".";
+            if (Member.Kind == "full")
+                return "Ручное правило только для " + Member.Name + ".";
+            return Member.Kind == "domain" || Member.Kind == "tld" ? "Сработало ручное правило для " + Member.Name + " и поддоменов." :
                 "Совпало приложение " + Member.Name + ". Для сайта нет более точного правила.";
         }
     }

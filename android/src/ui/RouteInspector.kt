@@ -52,17 +52,14 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
 
     init {
         val samples =
-            ServiceCatalog.read(snapshot.catalog)
-                .services
-                .filter { it.domains.isNotEmpty() }
-                .take(3)
+            ServiceCatalog.read(snapshot.catalog).services.filter { it.sample != null }.take(3)
         for (pair in samples.chunked(if (screen.largeText) 2 else 3)) {
             val quick = body.add(screen.row(), top = 3)
             for (service in pair) {
                 val command =
                     screen.link(service.name) {
                         app = null
-                        host.setText(service.domains.first())
+                        host.setText(service.sample)
                         host.setSelection(host.text.length)
                     }
                 quick.add(command, 0, weight = 1f)
@@ -116,12 +113,11 @@ private class RouteInspector(private val screen: Main, sample: RouteGroup?) {
     private fun initialDomain(first: RouteMember?): String =
         when (first?.kind) {
             "service" ->
-                runCatching {
-                        ServiceCatalog.read(snapshot.catalog).get(first.name).domains.firstOrNull()
-                    }
+                runCatching { ServiceCatalog.read(snapshot.catalog).get(first.name).sample }
                     .getOrNull()
                     .orEmpty()
-            "domain" -> first.name
+            "domain",
+            "full" -> first.name
             else -> ""
         }
 
