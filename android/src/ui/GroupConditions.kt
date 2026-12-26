@@ -23,6 +23,12 @@ internal class GroupConditions(
     private val catalog: ServiceCatalog,
     group: RouteGroup?,
 ) {
+    /** Удерживаем версию, которую пользователь видел при выборе. */
+    private val directory = catalogs.directory
+
+    /** Передаём выбранные условия в предварительный просмотр. */
+    fun pin(draft: ClientSettings) = directory.pin(draft)
+
     /** Название редактируемого маршрута. */
     val name = body.field("Название группы", "Например, Видео", group?.name.orEmpty(), 80)
 
@@ -59,11 +65,12 @@ internal class GroupConditions(
             val extras = body.add(if (largeText) column() else row())
             addApplications(extras)
             val domainBox = body.add(column())
-            val initial = names("domain")
+            val initial =
+                names("domain") + names("full").map { "full:$it" } + names("tld").map { "tld:$it" }
             val input =
                 domainBox
                     .field(
-                        "Домены с поддоменами",
+                        "Домены · full: для точного хоста",
                         "По одному в строке",
                         initial.joinToString("\n"),
                         65536,
@@ -93,10 +100,11 @@ internal class GroupConditions(
     private fun addServices() =
         with(screen) {
             val checks = mutableMapOf<String, CheckBox>()
-            val options = catalog.services.map { it.id to it.name }
+            val options = directory.choices(catalog)
+            val titles = options.toMap()
             val header = body.add(row(), top = 8)
             header.add(label("Сервисы", 16, Text, true), 0, weight = 1f)
-            header.add(link("Состав") { showCatalog(catalog, false) }, Auto)
+            header.add(link("Состав") { browseCatalog(directory, catalog) }, Auto)
             val list = body.add(column())
             val selection = body.add(label("", 13, Mint))
 
@@ -104,7 +112,7 @@ internal class GroupConditions(
             fun refresh() {
                 checks.forEach { (key, box) -> box.isChecked = key in services }
                 val extra = services.filterNot { it in checks }
-                selection.text = extra.joinToString { catalog.get(it).name }
+                selection.text = extra.joinToString { key -> titles.getValue(key) }
                 selection.visibility = if (extra.isEmpty()) View.GONE else View.VISIBLE
             }
 
@@ -119,7 +127,7 @@ internal class GroupConditions(
                 dp(48),
                 dp(48),
             )
-            addServiceChecks(list, options, checks)
+            addServiceChecks(list, directory.shortcuts(catalog), checks)
             refresh()
         }
 
@@ -203,7 +211,15 @@ internal class GroupConditions(
                 .toString()
                 .lineSequence()
                 .filter { it.isNotBlank() }
-                .map { RouteMember("domain", domain(it)) }
+                .map {
+                    when {
+                        it.startsWith("full:") ->
+                            RouteMember("full", domain(it.removePrefix("full:")))
+                        it.startsWith("tld:") && it.removePrefix("tld:") in names("tld") ->
+                            RouteMember("tld", it.removePrefix("tld:"))
+                        else -> RouteMember("domain", domain(it))
+                    }
+                }
                 .toList()
         } catch (_: Exception) {
             throw DisplayIssue("Проверьте домены. Укажите по одному сайту в строке.")

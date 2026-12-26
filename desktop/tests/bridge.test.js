@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
-const { desktopFrames } = require("./browser-frames");
+const { desktopFrames, categoryFrames } = require("./browser-frames");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
@@ -1008,3 +1008,126 @@ test(
     }
   },
 );
+
+test(
+  "Desktop preserves V2Fly exact hosts and suffixes across the native bridge",
+  { skip: !process.env.REGION_TEST_DLL },
+  async () => {
+    const client = worker();
+    await settle();
+    for (const frame of desktopFrames(false, true)) client.frame(frame);
+    await settle();
+    const status = (host) => client.send("status", {}, "https://" + host + "/");
+    for (const site of ["only.edge.test", "channel.youtube", "new.delivery.test"])
+      assert.equal(status(site).country, "NL");
+    for (const site of ["child.only.edge.test", "notonly.edge.test", "old.delivery.test", "notyoutube.com"])
+      assert.equal(status(site).status, "bypass");
+    assert.match(status("only.edge.test").reason, /Точный хост/);
+  },
+);
+
+test("An exact exemption affects only the host, including content scripts and headers", async () => {
+  const client = worker();
+  await settle();
+  const frame = sharedBrowserFrame();
+  frame.browser.version = 3;
+  frame.browser.domains = [
+    ["video.org", 1, "Video", "domain"],
+    ["one.video.org", 0, "", "full"],
+    ["paid.video.org", 2, "Work", "full"],
+  ];
+  client.frame(frame);
+  await settle();
+  const status = (host) => client.send("status", {}, "https://" + host + "/");
+  assert.equal(status("one.video.org").status, "bypass");
+  assert.equal(status("a.one.video.org").country, "NL");
+  assert.equal(status("paid.video.org").country, "JP");
+  assert.equal(status("a.paid.video.org").country, "NL");
+  assert.ok(
+    client.rules.some(
+      (rule) =>
+        rule.action.type === "allow" &&
+        rule.priority === 2 &&
+        rule.condition.resourceTypes.includes("main_frame"),
+    ),
+  );
+  assert.ok(client.scripts.some((script) => script.matches.includes("*://paid.video.org/*")));
+  assert.ok(client.scripts.some((script) => script.excludeMatches.includes("*://one.video.org/*")));
+});
+
+test("Exact hosts share header rules without including subdomains at the Chrome regex limit", async () => {
+  const client = worker();
+  await settle();
+  for (const size of [1000, 1001]) {
+    const frame = sharedBrowserFrame();
+    frame.browser.version = 3;
+    frame.browser.domains = Array.from({ length: size }, (_, index) => [
+      "host" + index + ".video.test",
+      1,
+      "Video",
+      "full",
+    ]);
+    client.frame(frame);
+    await settle();
+    assert.equal(client.rules.length, 1);
+    const condition = client.rules[0].condition;
+    assert.equal(condition.requestDomains.length, size);
+    assert.equal(client.scripts.length, 2);
+    assert.equal(client.scripts[0].matches.length, size);
+    const depth = new RegExp(condition.regexFilter);
+    for (const name of ["host0.video.test", "host" + (size - 1) + ".video.test"]) {
+      assert.ok(depth.test("https://" + name + ":8090/"));
+      assert.ok(!depth.test("https://child." + name + "/"));
+      assert.equal(client.send("status", {}, "https://" + name).country, "NL");
+      assert.equal(client.send("status", {}, "https://child." + name).status, "bypass");
+    }
+  }
+});
+
+test(
+  "The three largest exact-host categories apply together and clear on replacement",
+  { skip: !process.env.REGION_TEST_DLL },
+  async () => {
+    const client = worker();
+    await settle();
+    for (const frame of categoryFrames()) client.frame(frame);
+    await settle();
+    const exact = client.rules.filter((rule) => rule.condition.regexFilter);
+    assert.ok(exact.length > 0 && exact.length < 1000);
+    assert.equal(
+      exact.reduce((sum, rule) => sum + rule.condition.requestDomains.length, 0),
+      1044,
+    );
+    const host = exact[0].condition.requestDomains[0];
+    assert.equal(client.send("status", {}, "https://" + host).country, "NL");
+    assert.equal(client.send("status", {}, "https://child." + host).status, "bypass");
+    client.frame(sharedBrowserFrame());
+    await settle();
+    assert.equal(client.send("status", {}, "https://" + host).status, "bypass");
+    assert.ok(!client.rules.some((rule) => rule.condition.regexFilter));
+  },
+);
+
+test("An unsupported table clears the previous region before any new registration", async () => {
+  const client = worker();
+  await settle();
+  client.frame(sharedBrowserFrame());
+  await settle();
+  const registrations = client.registered;
+  const frame = sharedBrowserFrame();
+  frame.browser.version = 3;
+  frame.browser.domains = [
+    ["host.test", 1, "Video", "full"],
+    ["edge.host.test", 2, "Work", "full"],
+  ];
+  client.chrome.declarativeNetRequest.MAX_NUMBER_OF_REGEX_RULES = 1;
+  client.frame(frame);
+  await settle();
+  assert.equal(client.send("status", {}, "https://host.test").status, "ruleLimit");
+  assert.equal(client.registered, registrations);
+  assert.equal(client.rules.length + client.scripts.length, 0);
+  assert.equal(client.position({ url: "https://host.test" }), null);
+  client.frame(sharedBrowserFrame());
+  await settle();
+  assert.equal(client.send("status", {}, "https://video.org").country, "NL");
+});

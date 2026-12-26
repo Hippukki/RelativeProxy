@@ -149,7 +149,12 @@ internal class TransferDraft(
                 pools = pools,
                 groups = data.groups.map { remapGroup(it, identifiers, unresolved, active) },
                 rest = remapGroup(data.rest, identifiers, unresolved, active),
-                catalog = if (incoming.legacy) local.catalog else data.catalog,
+                catalog =
+                    if (incoming.legacy) local.catalog
+                    else
+                        ServiceCatalog.read(local.catalog)
+                            .receive(ServiceCatalog.read(data.catalog)),
+                previousCatalog = if (incoming.legacy) local.previousCatalog else local.catalog,
             )
         RuleIndex(next.allGroups, ServiceCatalog.read(next.catalog))
         return next

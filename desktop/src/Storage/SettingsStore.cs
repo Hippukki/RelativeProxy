@@ -82,6 +82,7 @@ namespace RelativeProxy
                 if (snapshot != null)
                 {
                     Hydrate(snapshot);
+                    snapshot.Catalog = ServiceCatalog.Migrate(snapshot);
                     return snapshot;
                 }
                 var data = migrate();
@@ -106,7 +107,8 @@ namespace RelativeProxy
             var buffer = read();
             if (buffer == null)
                 return null;
-            try { return SettingsCodec.Read<ClientSettings>(buffer) ?? throw new InvalidDataException(); }
+            try
+            { return SettingsCodec.Read<ClientSettings>(buffer) ?? throw new InvalidDataException(); }
             finally { Array.Clear(buffer, 0, buffer.Length); }
         }
 
@@ -141,7 +143,8 @@ namespace RelativeProxy
         static void ValidateSnapshot(ClientSettings data)
         {
             data.Validate();
-            try { new RuleIndex(data.AllGroups, ServiceCatalog.Read(data.Catalog)); }
+            try
+            { new RuleIndex(data.AllGroups, ServiceCatalog.Read(data.Catalog)); }
             catch (RuleConflict)
             {
                 throw new DisplayError("Одно правило попало в несколько групп. Проверьте назначения.");
@@ -230,7 +233,8 @@ namespace RelativeProxy
         void Clean(IEnumerable<string> keys)
         {
             foreach (var key in keys)
-                try { forget(key); }
+                try
+                { forget(key); }
                 catch (System.ComponentModel.Win32Exception) { CleanupFailed = true; }
         }
 

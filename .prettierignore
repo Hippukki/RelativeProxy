@@ -4,3 +4,4 @@ desktop/extension/data/
 **/obj/
 **/.cache/
 **/build/
+shared/catalog/dlc.dat_plain.yml

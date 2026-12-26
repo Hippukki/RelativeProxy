@@ -12,8 +12,16 @@ const { execFileSync } = require("node:child_process");
  * @param {boolean} large Добавить 1850 доменов, чтобы снимок занял несколько кадров.
  * @returns {Object[]} Сообщения, подготовленные для передачи фоновому обработчику Chrome.
  */
-function desktopFrames(large) {
-  const command = large ? "--large-browser-frames" : "--browser-frames";
+function desktopFrames(large, catalog = false) {
+  const command = catalog ? "--catalog-frames" : large ? "--large-browser-frames" : "--browser-frames";
+  return readFrames(command, large);
+}
+
+function categoryFrames() {
+  return readFrames("--category-frames", true);
+}
+
+function readFrames(command, large) {
   const data = execFileSync("dotnet", [process.env.REGION_TEST_DLL, command]);
   const frames = [];
   for (let offset = 0; offset < data.length; ) {
@@ -30,4 +38,4 @@ function desktopFrames(large) {
   return frames;
 }
 
-module.exports = { desktopFrames };
+module.exports = { desktopFrames, categoryFrames };

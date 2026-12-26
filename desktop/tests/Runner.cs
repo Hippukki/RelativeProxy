@@ -629,6 +629,7 @@ internal partial class Runner
         CheckReadings();
         if (args.Length == 1 && (args[0] == "--pair-local" || args[0] == "--pair-local-v2"))
             return LocalPair(args[0] == "--pair-local-v2");
+        CheckCatalog();
         CheckPair();
         CheckHealth();
         CheckSessionStatus();

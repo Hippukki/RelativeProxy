@@ -1,0 +1,39 @@
+lists:
+  - name: "youtube"
+    length: 7
+    rules:
+      - "domain:youtube.com"
+      - "domain:ytimg.com"
+      - "domain:googlevideo.com"
+      - "domain:old.delivery.test"
+      - "full:only.edge.test"
+      - "domain:youtube"
+      - "domain:youtube.com:@cn"
+  - name: "twitch"
+    length: 2
+    rules:
+      - "domain:twitch.tv"
+      - "domain:ttvnw.net"
+  - name: "disappears"
+    length: 1
+    rules:
+      - "domain:gone.test"
+  - name: "partial"
+    length: 1
+    rules:
+      - "domain:safe.test"
+  - name: "github"
+    length: 2
+    rules:
+      - "domain:github.com"
+      - "domain:npmjs.org:@ads"
+  - name: "openai"
+    length: 2
+    rules:
+      - "domain:openai.test"
+      - "domain:shared.test"
+  - name: "partial-video"
+    length: 2
+    rules:
+      - "domain:stream.test"
+      - "regexp:^player$"

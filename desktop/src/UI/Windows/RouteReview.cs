@@ -14,6 +14,25 @@ namespace RelativeProxy
     internal static class RouteReview
     {
         /// <summary>
+        /// Краткий прогноз остаётся на экране подтверждения. Подробности открываются без сохранения.
+        /// </summary>
+        /// <param name="form">Окно подтверждения.</param>
+        /// <param name="impact">Сравнение исходного и предлагаемого планов.</param>
+        static void DescribeCatalog(EditorWindow form, CatalogImpact impact)
+        {
+            if (impact.Details.Count == 0)
+                return;
+            var body = form.Body;
+            var details = body.Button("Все изменения", () =>
+                CatalogWindow.Details(form, string.Join("\n", impact.Details), "Изменения каталога"), Surface.Link);
+            body.Section("Каталог · +" + impact.Added + "  −" + impact.Removed, details);
+            if (impact.Risks > 0)
+                body.Note("Проверьте смену выхода · " + impact.Risks, Theme.Amber, 15, true);
+            foreach (var example in impact.Summary)
+                body.Note(example, Theme.Text);
+        }
+
+        /// <summary>
         /// Перенести условие только после явного выбора одной из сторон.
         /// </summary>
         /// <param name="owner">Родительское окно.</param>
@@ -57,7 +76,7 @@ namespace RelativeProxy
                 throw new DisplayError("В группе «" + conflictGroup.Name + "» резерв совпадает с основным выходом. Выберите другой сервер.");
             var plan = new SessionPlan(next);
             var catalog = ServiceCatalog.Read(next.Catalog);
-            using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", 504, 590))
+            using (var form = new EditorWindow("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", before.Catalog == next.Catalog ? 504 : 670, before.Catalog == next.Catalog ? 590 : 724))
             {
                 var body = form.Body;
                 if (next.Single)
@@ -68,6 +87,7 @@ namespace RelativeProxy
                 }
                 if (before.Single && !next.Single)
                     body.Note("Режим одного подключения сменится работой по правилам.", Theme.Amber);
+                DescribeCatalog(form, CatalogImpact.Compare(before, next));
                 foreach (var group in ChangedGroups(before, next, preferred, editedProfile))
                     DescribeGroup(body, group, plan, catalog);
                 var remaining = new HashSet<string>(next.Groups.Select(group => group.Id));
@@ -100,7 +120,7 @@ namespace RelativeProxy
             if (editedProfile != null)
                 affected.UnionWith(ConnectionActions.Affected(next, new[] { editedProfile }).Select(group => group.Id));
 
-            bool catalogChanged = (before.Catalog ?? ServiceCatalog.BuiltIn) != (next.Catalog ?? ServiceCatalog.BuiltIn);
+            bool catalogChanged = before.Catalog != next.Catalog;
             bool showAll = catalogChanged || before.Single != next.Single;
             foreach (var group in next.AllGroups)
             {

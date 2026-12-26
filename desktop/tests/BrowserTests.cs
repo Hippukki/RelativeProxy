@@ -18,18 +18,51 @@ internal partial class Runner
     /// Сформировать пример из тех же групп, что и у сетевого стенда.
     /// </summary>
     /// <param name="large">Включить большую таблицу доменов для проверки границ кадров.</param>
+    /// <param name="catalog">Использовать выпуск B с точными условиями.</param>
     /// <returns>Два независимых региона, прямые исключения и вложенный домен.</returns>
-    static string BrowserSample(bool large)
+    static string BrowserSample(bool large, bool catalog = false)
     {
-        var settings = BusinessPlan();
+        var settings = catalog ? ReleasePlan(BusinessPlan()) : BusinessPlan();
         if (large)
             for (int index = 0; index < 1850; index++)
                 settings.Groups[0].Items.Add(new RouteMember("domain", "catalog-" + index + ".large.example"));
+        return ProjectBrowser(settings);
+    }
+
+    /// <summary>
+    /// Три категории из стартового выпуска с более чем тысячей точных хостов.
+    /// </summary>
+    /// <returns>Пакет с одним подтверждённым регионом и прямым общим маршрутом.</returns>
+    static string BrowserCategories()
+    {
+        var settings = BusinessPlan();
+        var video = settings.Groups.Single(group => group.Id == "video");
+        settings.Groups.RemoveAll(group => group != video);
+        video.Items.Clear();
+        foreach (var id in new[] { "category-game-platforms-download", "category-stun", "category-public-tracker" })
+            video.Items.Add(new RouteMember("service", id));
+        settings.Catalog = null;
+        settings.Catalog = CatalogDirectory.Seed.Value.Pin(settings);
+        var plan = new SessionPlan(settings);
+        Check(plan.Index.Entries.Count() == 1119, "All conditions from the pinned release reach the projection");
+        return ProjectBrowser(settings);
+    }
+
+    /// <summary>
+    /// Соединяет действующие правила и тестовые показания выходов.
+    /// </summary>
+    /// <param name="settings">Настройки стенда.</param>
+    /// <returns>Сообщение Desktop для расширения.</returns>
+    static string ProjectBrowser(ClientSettings settings)
+    {
         var projection = new BrowserProjection(new SessionPlan(settings));
         var selected = new Dictionary<string, string>
         {
-            ["video"] = "a", ["work"] = "paid", ["bank"] = ExitRoute.Direct,
-            ["exception"] = ExitRoute.Direct, [ExitRoute.Default] = ExitRoute.Direct
+            ["video"] = "a",
+            ["work"] = "paid",
+            ["bank"] = ExitRoute.Direct,
+            ["exception"] = ExitRoute.Direct,
+            [ExitRoute.Default] = ExitRoute.Direct
         };
         var readings = new Dictionary<string, ExitReading>
         {
@@ -93,7 +126,9 @@ internal partial class Runner
         var browserPlan = BusinessPlan();
         var selected = new Dictionary<string, string>
         {
-            ["video"] = "a", ["work"] = ExitRoute.Block, ["exception"] = ExitRoute.Direct,
+            ["video"] = "a",
+            ["work"] = ExitRoute.Block,
+            ["exception"] = ExitRoute.Direct,
             [ExitRoute.Default] = ExitRoute.Direct
         };
         var readings = new Dictionary<string, ExitReading>
@@ -124,7 +159,7 @@ internal partial class Runner
         Check(regions.Update(false, 106, selected, readings) == null, "No stale reply after failover");
         generation = 0;
         Check(regions.Update(false, 107, selected, readings) == null, "Disconnect clears region state");
-        browserPlan.Groups.Single(group => group.Id == "bank").Items.Add(new RouteMember("windows","chrome.exe"));
+        browserPlan.Groups.Single(group => group.Id == "bank").Items.Add(new RouteMember("windows", "chrome.exe"));
         var direct = new BrowserProjection(new SessionPlan(browserPlan));
         selected["bank"] = ExitRoute.Direct;
         selected["video"] = "a";

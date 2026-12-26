@@ -11,7 +11,12 @@ package app.relativeproxy
  */
 internal data class RouteMember(val kind: String, val name: String) {
     init {
-        if (kind == "service") checkId(name) else Rule(kind, name, false)
+        when (kind) {
+            "service" -> checkId(name)
+            "full" -> require(V2FlyRelease.validHost(name))
+            "tld" -> require('.' !in name && V2FlyRelease.validHost(name))
+            else -> Rule(kind, name, false)
+        }
     }
 
     /** Ключ сравнения, разделяющий пакеты Android и одноимённые домены. */

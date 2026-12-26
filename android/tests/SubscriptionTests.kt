@@ -86,6 +86,7 @@ private fun initialSubscription(
             activeId = chosen.id,
             pools = listOf(pool),
             groups = listOf(group),
+            catalog = File("../../shared/tests/catalog-v1.json").readText(),
         )
     check(SubscriptionChange.find(saved, source.url + "#client")?.id == source.id)
     return saved

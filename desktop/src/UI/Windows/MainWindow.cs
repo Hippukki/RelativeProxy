@@ -245,6 +245,7 @@ namespace RelativeProxy
             region.Tick();
             session?.RequestBrowser(region.Connected && !isDisconnecting);
             ChromeColor();
+            RefreshCatalog();
             CheckSubscriptions();
             RefreshOverview();
 

@@ -88,6 +88,10 @@ namespace RelativeProxy
         {
             var data = settings.Copy();
             var plan = new SessionPlan(data);
+            data.PreviousCatalog = null;
+            var catalog = ServiceCatalog.Read(data.Catalog);
+            var assigned = ServiceCatalog.Used(data);
+            data.Catalog = catalog.Pack(catalog.Services.Where(item => assigned.Contains(item.Id)));
             data.Connections.RemoveAll(connection => !plan.Servers.ContainsKey(connection.Id));
             foreach (var source in data.Subscriptions)
             {
@@ -135,10 +139,11 @@ namespace RelativeProxy
             }
 
             var items = conditions[group.Id].Select(rule => rule.Member).ToList();
-            var domains = items.Where(item => item.Kind == "domain").Select(item => item.Name);
+            var domains = items.Where(item => item.Kind == "domain" || item.Kind == "tld").Select(item => item.Name);
+            var full = items.Where(item => item.Kind == "full").Select(item => item.Name);
             var applications = items.Where(item => item.Kind == "windows").Select(item => item.Name).ToArray();
             bool legacy = group.Id == "v1-proxy" && Settings.LegacyRoutes && applications.Length > 0;
-            return new ExitRoute(group.Id, servers, direct, domains, applications, group.AlwaysDirect, legacy);
+            return new ExitRoute(group.Id, servers, direct, domains, applications, group.AlwaysDirect, legacy, full);
         }
 
         /// <summary>
@@ -146,7 +151,7 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="group">Правило или общий маршрут.</param>
         /// <returns>Выбранный набор или отсутствие при другом назначении либо удалении.</returns>
-        ServerPool PoolFor(RouteGroup group) =>
+        public ServerPool PoolFor(RouteGroup group) =>
             group.Target == "pool" && group.Reference != null && pools.TryGetValue(group.Reference, out var pool)
                 ? pool : null;
 

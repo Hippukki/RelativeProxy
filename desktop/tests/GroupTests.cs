@@ -79,6 +79,7 @@ internal partial class Runner
             Target = "direct",
             Items = { new RouteMember("domain", "files.youtube.com") }
         });
+        data.Catalog = Fixture("catalog-v1.json");
         Check(RuleIndex.Resolve(data, _ => null), "No conflicts for shared domains inside one group");
         return data;
     }
@@ -97,7 +98,8 @@ internal partial class Runner
             Id = "live",
             Name = "Эфир",
             Target = "direct",
-            Items = { new RouteMember("service", "twitch") }
+            Items = { new RouteMember("service", "twitch"), new RouteMember("domain", "edge.test"),
+                new RouteMember("domain", "delivery.test") }
         });
         return settings;
     }
@@ -254,7 +256,8 @@ internal partial class Runner
         var other = data.Copy();
         other.Catalog = other.Catalog.Replace("\"version\": 1", "\"version\": 2")
             .Replace("youtube-nocookie.com", "new.example");
-        Check(ServiceCatalog.Read(data.Catalog).DescribeUpdate(data, ServiceCatalog.Read(other.Catalog)).Contains("new.example"),
+        Check(CatalogImpact.Compare(data, other).Details.Any(line => line.Contains("new.example")) &&
+            ServiceCatalog.Read(data.Catalog).Import(ServiceCatalog.Read(other.Catalog)).Contains("new.example"),
             "Catalog changes identified before save");
         Check(plan.Index.Match(null, "new.example").Group.Id == "default" &&
             new SessionPlan(other).Index.Match(null, "new.example").Group.Id == "video", "Accepted versus draft");

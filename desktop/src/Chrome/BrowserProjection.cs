@@ -42,20 +42,25 @@ namespace RelativeProxy
         {
             var fallback = plan.Index.Match("chrome.exe", null);
             var domains = fallback.Group.AlwaysDirect ? Array.Empty<RuleMatch>() :
-                plan.Index.Entries.Where(match => match.Member.Kind == "domain")
+                plan.Index.Entries.Where(match => match.Member.Kind == "domain" || match.Member.Kind == "full" ||
+                    match.Member.Kind == "tld")
                     .OrderBy(match => match.Member.Name, StringComparer.Ordinal).ToArray();
             groups = new[] { fallback.Group }.Concat(domains.Select(match => match.Group)).Distinct().ToArray();
             var positions = groups.Select((group, index) => new { group.Id, index })
                 .ToDictionary(item => item.Id, item => item.index);
             transports = plan.Servers.ToDictionary(pair => pair.Key, pair => pair.Value.IsProxy ? "proxy" : "vpn");
             var rules = new JArray();
+            bool typed = domains.Any(match => match.Member.Kind != "domain");
             foreach (var match in domains)
             {
                 var services = string.Join(", ", match.Services.Select(service => PublicName(service.Name, "Сервис")));
-                rules.Add(new JArray(match.Member.Name, positions[match.Group.Id], services));
+                var condition = new JArray(match.Member.Name, positions[match.Group.Id], services);
+                if (typed)
+                    condition.Add(match.Member.Kind);
+                rules.Add(condition);
             }
             var basis = fallback.Group.AlwaysDirect ? "always" : fallback.Member == null ? "default" : "app";
-            conditions = "\"basis\":\"" + basis + "\",\"domains\":" + rules.ToString(Formatting.None);
+            conditions = "\"version\":" + (typed ? "3" : "2") + ",\"basis\":\"" + basis + "\",\"domains\":" + rules.ToString(Formatting.None);
             if (plan.Settings.Single && !fallback.Group.AlwaysDirect)
                 legacy = TrafficPlan.All;
             else if (plan.Settings.LegacyRoutes && !plan.Settings.Groups.SelectMany(group => group.Items)
@@ -115,7 +120,7 @@ namespace RelativeProxy
                 entries.Add(entry);
             }
             var compatible = CompatiblePacket(selected, regions);
-            return compatible.Substring(0, compatible.Length - 1) + ",\"browser\":{\"version\":2," + conditions +
+            return compatible.Substring(0, compatible.Length - 1) + ",\"browser\":{" + conditions +
                 ",\"routes\":" + entries.ToString(Formatting.None) + "}}";
         }
 

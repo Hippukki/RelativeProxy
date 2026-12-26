@@ -34,12 +34,19 @@ const messages = {
     "Подключитесь в Desktop. Регион будет определён отдельно для каждого выхода.",
   ],
   pending: ["Определяем регион…", "Ждём подтверждения внешнего IP и часового пояса."],
-  unavailable: ["Регион недоступен", "До следующей проверки сайты используют регион браузера."],
+  unavailable: [
+    "Регион недоступен",
+    "Проверьте связь и совместимость версий с Desktop. Сайты используют регион браузера.",
+  ],
   mismatch: [
     "Регион не совпал",
     "IP или страна изменились во время проверки. Проверьте ротацию IP на прокси.",
   ],
   ready: ["Регион включён", "Обновите открытые вкладки. Координаты определены по IP и могут быть неточными."],
+  ruleLimit: [
+    "Превышен лимит Chrome",
+    "Регион браузера сохранён. Выберите более узкие наборы в Desktop и переподключитесь.",
+  ],
   error: ["Ошибка расширения", "Разрешите расширению доступ к сайтам в Chrome и обновите вкладки."],
 };
 /** Последний отрисованный ответ для пропуска повторных уведомлений. */
@@ -93,7 +100,8 @@ function updateMode(state) {
  * @returns {string} Класс для цвета, индикатора и подсветки.
  */
 function statusClass(status) {
-  if (["error", "mismatch", "unavailable", "badLogin", "blocked"].includes(status)) return "warning";
+  if (["error", "ruleLimit", "mismatch", "unavailable", "badLogin", "blocked"].includes(status))
+    return "warning";
   if (["starting", "pending"].includes(status)) return "pending";
   if (["desktop_off", "unlinked", "offline", "standby", "internal"].includes(status)) return "idle";
   return "ready";

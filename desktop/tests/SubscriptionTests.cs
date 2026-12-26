@@ -107,10 +107,14 @@ internal partial class Runner
         var chosen = saved.Connections[0];
         chosen.Favorite = true;
         saved.ActiveId = chosen.Id;
+        saved.Catalog = Fixture("catalog-v1.json");
         saved.Pools.Add(new ServerPool { Name = "Европа", Members = { chosen.Id } });
         saved.Groups.Add(new RouteGroup
         {
-            Name = "Видео", Target = "pool", Reference = saved.Pools[0].Id, Items = { new RouteMember("service", "youtube") }
+            Name = "Видео",
+            Target = "pool",
+            Reference = saved.Pools[0].Id,
+            Items = { new RouteMember("service", "youtube") }
         });
         Check(SubscriptionChange.Find(saved, source.Url + "#client").Id == source.Id, "Same URL with client fragment");
         return saved;

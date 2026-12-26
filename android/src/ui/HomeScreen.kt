@@ -24,6 +24,8 @@ internal fun Main.renderHome(body: LinearLayout, action: TextView): TextView? {
     val counter = hero(body, plan, status, action)
     if (status.detail.isNotEmpty() && (!status.running || status.detail.length > 82))
         body.notice(status.detail, Rose)
+    if (current.revision == data.revision)
+        catalogs.notice(data)?.let { body.notice("$it Маршруты → Каталог.", Sky) }
     if (current.revision != data.revision)
         body.notice(
             "Действует прежний сеанс. Изменения вступят в силу после переподключения.",

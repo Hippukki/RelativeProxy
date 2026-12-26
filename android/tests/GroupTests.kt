@@ -10,7 +10,8 @@ import org.json.JSONArray
 internal fun checkGroups() {
     val data = groupSample()
     val plan = SessionPlan(data)
-    checkSeparateTwitch(data)
+    checkCatalog(data)
+    checkSeparateTwitch(releasePlan(data))
     checkProbeSchedule(data)
     checkRoutePriority(plan)
     checkExitRecovery(plan)
@@ -101,6 +102,7 @@ private fun groupSample(): ClientSettings {
         connections = choices,
         pools = listOf(pool),
         groups = listOf(video, work, bank, special),
+        catalog = File("../../shared/tests/catalog-v1.json").readText(),
         rest = RouteGroup.rest(false),
     )
 }
@@ -109,7 +111,17 @@ private fun groupSample(): ClientSettings {
 private fun checkSeparateTwitch(data: ClientSettings) {
     val (video, work, bank, special) = data.groups
     val splitVideo = video.copy(items = video.items.filterNot { it.name == "twitch" })
-    val live = RouteGroup("Эфир", listOf(RouteMember("service", "twitch")), "live", "direct")
+    val live =
+        RouteGroup(
+            "Эфир",
+            listOf(
+                RouteMember("service", "twitch"),
+                RouteMember("domain", "edge.test"),
+                RouteMember("domain", "delivery.test"),
+            ),
+            "live",
+            "direct",
+        )
     val sites = SessionPlan(data.copy(groups = listOf(splitVideo, work, bank, special, live)))
     File("config-sites.json").writeText(managedConfig(sites.servers, sites.routes, ProbePort()))
     check(sites.index.match(null, "irc-ws.chat.twitch.tv").group.id == "live")
@@ -285,11 +297,17 @@ private fun checkCatalogConflicts(plan: SessionPlan) {
     check(resolved.index.match(null, "irc-ws.chat.twitch.tv").group == resolved.groups[3])
     check(resolved.index.match(null, "chatgpt.com").group == work)
     val other =
-        ServiceCatalog.builtIn
+        requireNotNull(data.catalog)
             .replace("\"version\": 1", "\"version\": 2")
             .replace("youtube-nocookie.com", "new.example")
     check(
-        "new.example" in ServiceCatalog.read(null).describeUpdate(data, ServiceCatalog.read(other))
+        "new.example" in
+            requireNotNull(
+                ServiceCatalog.read(data.catalog).importLocal(ServiceCatalog.read(other))
+            ) &&
+            CatalogImpact.compare(data, data.copy(catalog = other)).details.any {
+                "new.example" in it
+            }
     )
     check(SessionPlan(data.copy(catalog = other)).index.match(null, "new.example").group == video)
     check(plan.index.match(null, "new.example").group.id == "default")

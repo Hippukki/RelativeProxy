@@ -9,6 +9,7 @@ package app.relativeproxy
  * @property id Постоянный идентификатор маршрута.
  * @property servers Ключи разрешённых профилей с учётом явного резерва.
  * @property allowDirect Признак разрешённого прямого выхода для этого маршрута.
+ * @property full Точные DNS-имена, не распространяющиеся на поддомены.
  * @property domains Нормализованные домены вместе с поддоменами.
  * @property applications Идентификаторы установленных пакетов Android.
  * @property alwaysDirect Признак исключения приложения с приоритетом выше доменов.
@@ -22,6 +23,7 @@ internal data class ExitRoute(
     val applications: List<String> = emptyList(),
     val alwaysDirect: Boolean = false,
     val legacyFallback: Boolean = false,
+    val full: List<String> = emptyList(),
 ) {
     /** Метка селектора маршрута в сетевом ядре. */
     val tag
@@ -35,10 +37,13 @@ internal data class ExitRoute(
         require(
             validTag(id) && servers.all(::validProfile) && servers.distinct().size == servers.size
         )
-        require(domains.all { domain(it) == it })
+        require(domains.all(V2FlyRelease::validHost) && full.all(V2FlyRelease::validHost))
         applications.forEach { Rule("android", it, false) }
-        require(!alwaysDirect || directOnly && domains.isEmpty())
-        require(id != DEFAULT || domains.isEmpty() && applications.isEmpty() && !alwaysDirect)
+        require(!alwaysDirect || directOnly && domains.isEmpty() && full.isEmpty())
+        require(
+            id != DEFAULT ||
+                domains.isEmpty() && full.isEmpty() && applications.isEmpty() && !alwaysDirect
+        )
     }
 
     companion object {

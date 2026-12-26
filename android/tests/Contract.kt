@@ -266,7 +266,6 @@ internal fun checkInvitation(qr: String, protocol: String) {
  * @param args Необязательные пути к тестовой сборке и изображению QR-кода.
  */
 fun main(args: Array<String>) {
-    ServiceCatalog.builtIn = File("../../shared/catalog/services.json").readText()
     checkManaged()
     checkSubscriptions()
     checkGroups()
@@ -445,3 +444,7 @@ private fun checkLegacyContents(got: BundleV1, profile: Profile) {
     check(rules.items.any { it.name == "player.exe" && it.kind == "windows" })
     checkTransferredRoutes(got.profiles.first(), rules)
 }
+
+/** Исходные условия ранее выпущенного клиента для проверки миграции. */
+internal fun testCatalog() =
+    ServiceCatalog.read(File("../../shared/tests/catalog-v1.json").readText())

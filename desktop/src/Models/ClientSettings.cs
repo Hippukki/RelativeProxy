@@ -105,6 +105,12 @@ namespace RelativeProxy
         public string Catalog { get; set; }
 
         /// <summary>
+        /// Последний согласованный состав для отката без восстановления профилей и счётчиков.
+        /// </summary>
+        [DataMember(Name = "previousCatalog", EmitDefaultValue = false)]
+        public string PreviousCatalog { get; set; }
+
+        /// <summary>
         /// Выбранный профиль либо отсутствие совпадения после его удаления.
         /// </summary>
         public ConnectionRecord Active => Connections.Find(connection => connection.Id == ActiveId);
@@ -120,7 +126,7 @@ namespace RelativeProxy
         public bool LegacyRoutes => !Single && Groups.Sum(group => group.Items.Count) <= TrafficPlan.Limit &&
             Groups.All(group => group.Id == "v1-proxy" && group.Target == "active" || group.Id == "v1-direct" && group.Target == "direct") &&
             AllGroups.All(group => !group.Paused && !group.AlwaysDirect && group.Failure == "stop" &&
-                (group.Target == "active" || group.Target == "direct") && group.Items.All(member => member.Kind != "service"));
+                (group.Target == "active" || group.Target == "direct") && group.Items.All(member => member.Kind == "windows" || member.Kind == "android" || member.Kind == "domain"));
 
         /// <summary>
         /// Создать снимок для подключения без записи реквизитов на диск.
@@ -206,7 +212,8 @@ namespace RelativeProxy
                 Rest != null && Limits != null && ExcludedApps != null);
             Require(Connections.Count <= MaxConnections && Subscriptions.Count <= 128 &&
                 Pools.Count <= MaxGroups && Groups.Count <= MaxGroups && Limits.Count <= MaxConnections &&
-                ExcludedApps.Count <= MaxRules && (Catalog == null || Catalog.Length <= 1024 * 1024));
+                ExcludedApps.Count <= MaxRules && (Catalog == null || Catalog.Length <= ServiceCatalog.MaxBytes) &&
+                (PreviousCatalog == null || PreviousCatalog.Length <= ServiceCatalog.MaxBytes));
 
             var sources = new HashSet<string>();
             foreach (var source in Subscriptions)

@@ -100,3 +100,10 @@ internal fun checkVaultMigration(context: Context) {
         directory.delete()
     }
 }
+
+/** Тестовый план использует те же закреплённые условия, что и редактор. */
+internal fun testCatalog(): ServiceCatalog {
+    val items = listOf("youtube", "twitch", "chatgpt").map { RouteMember("service", it) }
+    val data = ClientSettings(groups = listOf(RouteGroup("Пример", items, target = "direct")))
+    return ServiceCatalog.read(catalogs.directory.pin(data))
+}

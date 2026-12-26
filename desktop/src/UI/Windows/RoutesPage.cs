@@ -3,9 +3,7 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
-using System.Text;
 using System.Windows.Forms;
 
 namespace RelativeProxy
@@ -96,7 +94,7 @@ namespace RelativeProxy
                     Note("Изменения вступят в силу после переподключения.", Theme.Amber);
 
                 AddRule(data.Rest, catalog, true, true);
-                Section("Группы сервисов", Button("Каталог", () => Catalog(catalog), Surface.Link, Glyph.Apps));
+                Section("Группы сервисов", Button("Каталог", OpenCatalog, Surface.Link, Glyph.Apps));
                 var groups = data.Groups.Where(group => !group.AlwaysDirect).ToArray();
                 if (groups.Length == 0)
                     Note("Нажмите «Добавить», чтобы выбрать сервисы, приложения или свои домены.");
@@ -225,6 +223,7 @@ namespace RelativeProxy
             {
                 var next = data.Copy();
                 next.Groups.RemoveAll(item => item.Id == group.Id);
+                next.Catalog = CatalogStore.Local.Directory.Pin(next);
                 Apply(next, null);
             }, true);
             return menu;
@@ -280,8 +279,16 @@ namespace RelativeProxy
             if (!RouteReview.Confirm(FindForm(), data, next, focus, running))
                 return false;
             var plan = new SessionPlan(next);
-            using (var engine = new Engine())
-                engine.Start(TunnelConfig.Managed(plan.Servers, plan.Routes, new EnginePorts()), true);
+            try
+            {
+                using (var engine = new Engine())
+                    engine.Start(TunnelConfig.Managed(plan.Servers, plan.Routes, new EnginePorts()), true);
+            }
+            catch (Exception error)
+            {
+                throw new DisplayError("Сетевой модуль не принял изменения. Прежние правила сохранены. " +
+                    Session.SafeMessage(error));
+            }
             UserSettings.Save(next);
             undo = data;
             data = next;
@@ -291,60 +298,22 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Показать наборы, встроенное обновление и возможность загрузки новой версии из файла.
+        /// Сохраняет только целиком проверенный черновик. Проверка не вмешивается в текущий сеанс.
         /// </summary>
-        /// <param name="catalog">Принятая версия каталога.</param>
-        void Catalog(ServiceCatalog catalog)
+        void OpenCatalog()
         {
-            using (var form = new EditorWindow("Каталог сервисов · " + catalog.Version, "Закрыть", 672, 668))
+            while (true)
             {
-                var body = form.Body;
-                body.Row(body.Button("Обновить из файла", () =>
-                {
-                    using (var picker = new OpenFileDialog { Filter = "Каталог JSON|*.json", CheckFileExists = true })
-                    {
-                        if (picker.ShowDialog(form) != DialogResult.OK)
-                            return;
-                        if (new FileInfo(picker.FileName).Length > ServiceCatalog.MaxBytes)
-                            throw new DisplayError("Файл каталога превышает 1 МиБ.");
-                        var text = File.ReadAllText(picker.FileName, new UTF8Encoding(false, true));
-                        if (UpdateCatalog(form, catalog, text))
-                            form.Close();
-                    }
-                }, Surface.Main, Glyph.Folder));
-                if (ServiceCatalog.Read(null).Version > catalog.Version)
-                    body.Row(body.Button("Проверить новую встроенную версию", () =>
-                    {
-                        if (UpdateCatalog(form, catalog, ServiceCatalog.BuiltIn))
-                            form.Close();
-                    }));
-                foreach (var service in catalog.Services)
-                    body.Info(service.Name, service.Description(), Theme.Sky, Glyph.Apps);
-                form.ShowDialog(FindForm());
-            }
-        }
+                using (var form = new CatalogWindow(data, active, next => Apply(next, null)))
+                    if (form.ShowDialog(FindForm()) != DialogResult.Retry)
+                        return;
 
-        /// <summary>
-        /// Перечислить добавленные и исключённые условия, затем разрешить конфликты обычным редактором.
-        /// </summary>
-        /// <param name="owner">Родительское окно.</param>
-        /// <param name="catalog">Принятая версия каталога.</param>
-        /// <param name="text">Текст JSON без сетевого запроса.</param>
-        /// <returns>Истина при успешном обновлении каталога.</returns>
-        bool UpdateCatalog(Form owner, ServiceCatalog catalog, string text)
-        {
-            var proposed = ServiceCatalog.Read(text);
-            var changes = catalog.DescribeUpdate(data, proposed);
-            using (var review = new EditorWindow("Изменения каталога", "Далее"))
-            {
-                review.Body.Note(changes);
-                review.Body.Note("Ручные правила сохранятся. Пересечения потребуют явного выбора.", Theme.Mint);
-                if (review.ShowDialog(owner) != DialogResult.OK)
-                    return false;
+                data = UserSettings.Load();
+                undo = null;
+                saved(data);
+                Render();
+                Prompt.Tell(FindForm(), "Настройки изменились", "Сравните назначения заново для актуальных групп.");
             }
-            var next = data.Copy();
-            next.Catalog = text;
-            return Apply(next, null);
         }
     }
 }

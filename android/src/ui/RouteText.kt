@@ -82,6 +82,7 @@ internal fun Main.members(group: RouteGroup, catalog: ServiceCatalog) =
     group.items.joinToString { item ->
         when (item.kind) {
             "service" -> catalog.get(item.name).name
+            "full" -> "full:" + item.name
             "android" -> installed[item.name] ?: item.name + " (не установлено)"
             "windows" -> item.name + " (нужно сопоставить)"
             else -> item.name

@@ -56,7 +56,11 @@ fun config(profile: Profile, ip: InetAddress, plan: Rules): String {
             "inbounds" to JSONArray().put(inbound),
             "outbounds" to JSONArray().put(upstream).put(direct),
             "log" to obj("level" to "info", "timestamp" to false),
-            "dns" to buildDns(domainLevels.flatten(), plan.defaultProxy && apps.all { it.proxy }),
+            "dns" to
+                buildDns(
+                    domainLevels.flatten().map { it.name },
+                    plan.defaultProxy && apps.all { it.proxy },
+                ),
             "route" to buildRoutes(plan.defaultProxy, domainLevels, apps),
         )
         .toString()
@@ -79,26 +83,29 @@ internal fun tunInbound() =
  * Настроить удалённый DNS и виртуальные адреса доменов.
  *
  * @param domains Домены в порядке приоритета.
+ * @param full Точные хосты без наследования поддоменами.
  * @param allAppsProxied Признак проксирования всех приложений вне доменных правил.
  * @param via Метка выхода для удалённых запросов.
  * @param deferToApp Отложить выбор выхода до определения владельца сокета.
  * @return Раздел DNS для ядра.
  */
 internal fun buildDns(
-    domains: List<Rule>,
+    domains: List<String>,
     allAppsProxied: Boolean,
     via: String = "upstream",
     deferToApp: Boolean = false,
+    full: List<String> = emptyList(),
 ): JSONObject {
     val remote = resolverFor("remote", via)
     val servers = JSONArray().put(remote)
     val dns = obj("servers" to servers, "final" to "remote")
     val rules = mutableListOf<JSONObject>()
     val addressTypes = JSONArray(listOf("A", "AAAA"))
-    if (domains.isNotEmpty()) {
+    for ((field, names) in listOf("domain" to full, "domain_suffix" to domains)) {
+        if (names.isEmpty()) continue
         rules.rule(
             "query_type" to addressTypes,
-            "domain_suffix" to JSONArray(domains.map { it.name }),
+            field to JSONArray(names),
             "action" to "route",
             "server" to "listed",
             "rewrite_ttl" to 1,

@@ -53,7 +53,12 @@ namespace RelativeProxy
             {
                 var service = catalog.Get(pair.Key);
                 foreach (var member in service.Members)
+                {
+                    if (member.Kind == "full" && index.TryGetValue("domain/" + member.Name, out var manual) &&
+                        manual.Services.Count == 0)
+                        continue;
                     Add(new RuleMatch(pair.Value, member, service));
+                }
             }
         }
 
@@ -88,16 +93,41 @@ namespace RelativeProxy
             if (application?.Group.AlwaysDirect == true)
                 return application;
             string name = domain?.TrimEnd('.').ToLowerInvariant();
+            return Site(name, true) ?? application ?? new RuleMatch(Rest);
+        }
+
+        /// <summary>
+        /// Проверяет полное имя один раз и переходит к родительским суффиксам по границе точки.
+        /// </summary>
+        /// <param name="name">Проверяемое имя.</param>
+        /// <param name="exact">Учитывать совпадение только самого хоста.</param>
+        /// <returns>Первое совпадение или отсутствие доменного условия.</returns>
+        RuleMatch Site(string name, bool exact)
+        {
+            if (exact && index.TryGetValue("full/" + name, out var host))
+                return host;
             while (!string.IsNullOrEmpty(name))
             {
-                if (index.TryGetValue("domain/" + name, out var site))
-                    return site;
                 int dot = name.IndexOf('.');
+                if (index.TryGetValue((dot < 0 ? "tld/" : "domain/") + name, out var site))
+                    return site;
                 if (dot < 0)
                     break;
                 name = name.Substring(dot + 1);
             }
-            return application ?? new RuleMatch(Rest);
+            return null;
+        }
+
+        /// <summary>
+        /// Находит владельца условия до выбора программы. Для суффикса проверяется наследуемый маршрут.
+        /// </summary>
+        /// <param name="item">Типизированное условие.</param>
+        /// <returns>Группа или отсутствие доменного совпадения, когда требуется знать программу.</returns>
+        public RouteGroup ConditionGroup(RouteMember item)
+        {
+            if (item.Kind == "full" || item.Kind == "domain" || item.Kind == "tld")
+                return Site(item.Name, item.Kind == "full")?.Group;
+            return index.TryGetValue(item.Key, out var program) ? program.Group : Rest;
         }
 
         /// <summary>
@@ -115,8 +145,6 @@ namespace RelativeProxy
                 try
                 {
                     new RuleIndex(draft.AllGroups, catalog);
-                    if (draft.Groups.SelectMany(group => group.Items).Any(member => member.Kind == "service"))
-                        draft.Catalog = draft.Catalog ?? ServiceCatalog.BuiltIn;
                     return true;
                 }
                 catch (RuleConflict conflict)

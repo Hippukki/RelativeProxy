@@ -59,6 +59,9 @@ namespace RelativeProxy
                 throw new DisplayError("Состав подключений изменился. Откройте перенос заново.");
             var snapshot = data.Copy();
             snapshot.Revision = ClientSettings.NewId();
+            snapshot.PreviousCatalog = null;
+            if (rules)
+                snapshot.Catalog = ServiceCatalog.ForTransfer(data);
             snapshot.Connections.RemoveAll(connection => !chosen.Contains(connection.Id));
             var sources = new HashSet<string>(snapshot.Connections.Select(connection => connection.Source).Where(id => id != null));
             snapshot.Subscriptions.RemoveAll(source => !sources.Contains(source.Id));
@@ -91,7 +94,8 @@ namespace RelativeProxy
             references.ExceptWith(chosen);
             Missing = references.OrderBy(id => id, StringComparer.Ordinal).Select(id => new TransferReference
             {
-                Id = id, Name = records.TryGetValue(id, out var item) ? item.Name : "Удалённый профиль"
+                Id = id,
+                Name = records.TryGetValue(id, out var item) ? item.Name : "Удалённый профиль"
             }).ToArray();
             Rules = rules;
             snapshot.Validate();

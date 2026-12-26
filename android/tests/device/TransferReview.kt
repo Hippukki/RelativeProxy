@@ -24,7 +24,7 @@ internal class TransferReview : Application.ActivityLifecycleCallbacks {
 
     /** Сформировать пример с двумя VPN, прокси, системным приложением и общим прямым маршрутом. */
     private fun sample(): TransferBundle {
-        val settings =
+        val draft =
             ClientSettings(
                 activeId = "demo-work",
                 connections =
@@ -95,6 +95,7 @@ internal class TransferReview : Application.ActivityLifecycleCallbacks {
                 rest = RouteGroup.rest(false),
                 limits = listOf(TrafficLimit("demo-work", 10_000_000_000L)),
             )
+        val settings = draft.copy(catalog = catalogs.directory.pin(draft))
         return TransferBundle.read(
             obj(
                     "version" to 2,

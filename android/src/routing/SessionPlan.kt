@@ -65,7 +65,7 @@ internal class SessionPlan(val settings: ClientSettings) {
         }
 
         val items = conditions[group.id].orEmpty().mapNotNull { it.member }
-        val domains = items.filter { it.kind == "domain" }.map { it.name }
+        val domains = items.filter { it.kind == "domain" || it.kind == "tld" }.map { it.name }
         val applications = items.filter { it.kind == "android" }.map { it.name }
         val legacy = group.id == "v1-proxy" && settings.legacyRoutes && applications.isNotEmpty()
         return ExitRoute(
@@ -76,6 +76,7 @@ internal class SessionPlan(val settings: ClientSettings) {
             applications,
             group.alwaysDirect,
             legacy,
+            items.filter { it.kind == "full" }.map { it.name },
         )
     }
 

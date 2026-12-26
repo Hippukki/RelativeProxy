@@ -31,7 +31,14 @@ internal class RuleIndex(groups: List<RouteGroup>, catalog: ServiceCatalog) {
         }
         for ((id, group) in declared) {
             val service = catalog.get(id)
-            for (member in service.members) add(RuleMatch(group, member, listOf(service)))
+            for (member in service.members) {
+                if (
+                    member.kind == "full" &&
+                        index["domain/${member.name}"]?.services?.isEmpty() == true
+                )
+                    continue
+                add(RuleMatch(group, member, listOf(service)))
+            }
         }
     }
 
@@ -51,13 +58,33 @@ internal class RuleIndex(groups: List<RouteGroup>, catalog: ServiceCatalog) {
     fun match(app: String?, domain: String?): RuleMatch {
         val application = index["android/" + app.orEmpty()]
         if (application?.group?.alwaysDirect == true) return application
-        var name = domain.orEmpty().lowercase().trimEnd('.')
+        val host = domain.orEmpty().lowercase().trimEnd('.')
+        return site(host, exact = true) ?: application ?: RuleMatch(rest)
+    }
+
+    /** Проверяем полное имя ровно один раз. Поддомены наследуют только суффиксные условия. */
+    private fun site(host: String, exact: Boolean): RuleMatch? {
+        if (exact)
+            index["full/$host"]?.let {
+                return it
+            }
+        var name = host
         while (name.isNotEmpty()) {
-            index["domain/$name"]?.let {
+            val kind = if ('.' in name) "domain" else "tld"
+            index["$kind/$name"]?.let {
                 return it
             }
             name = name.substringAfter('.', "")
         }
-        return application ?: RuleMatch(rest)
+        return null
     }
+
+    /** Без доменного совпадения для выбора группы требуется знать приложение. */
+    fun conditionGroup(item: RouteMember): RouteGroup? =
+        when (item.kind) {
+            "full" -> site(item.name, exact = true)?.group
+            "domain",
+            "tld" -> site(item.name, exact = false)?.group
+            else -> index[item.key]?.group ?: rest
+        }
 }

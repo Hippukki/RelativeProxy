@@ -16,7 +16,7 @@ internal partial class Runner
     /// <returns>Конфигурация тестового сеанса.</returns>
     static ClientSettings RecoveryPlan()
     {
-        var data = BusinessPlan();
+        var data = ReleasePlan(BusinessPlan());
         data.Groups[0].Failure = "immediate";
         data.Groups.Add(new RouteGroup
         {
@@ -47,7 +47,7 @@ internal partial class Runner
         readings["cap-paid"] = 15;
         readings["direct"] = 10;
         long now = 100;
-        var data = recovery ? RecoveryPlan() : BusinessPlan();
+        var data = recovery ? RecoveryPlan() : ReleasePlan(BusinessPlan());
         data.Limits.Add(new TrafficLimit { Profile = "paid", Bytes = 60, Warn = 80 });
         var plan = new SessionPlan(data);
         void Report(string key, string value)

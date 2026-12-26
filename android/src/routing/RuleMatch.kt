@@ -31,8 +31,14 @@ internal data class RuleMatch(
                 "Для приложения включено «Всегда напрямую». Это исключение важнее сайта."
             member == null -> "Нет совпадений. Действует правило для остального трафика."
             services.isNotEmpty() ->
-                member.name + " входит в набор " + services.joinToString(" и ") { it.name } + "."
-            member.kind == "domain" -> "Сработало ручное правило для ${member.name} и поддоменов."
+                (if (member.kind == "full") "Точный хост " else "") +
+                    member.name +
+                    " входит в набор " +
+                    services.joinToString(" и ") { it.name } +
+                    "."
+            member.kind == "full" -> "Ручное правило только для ${member.name}."
+            member.kind == "domain" || member.kind == "tld" ->
+                "Сработало ручное правило для ${member.name} и поддоменов."
             else -> "Совпало приложение ${member.name}. Для сайта нет более точного правила."
         }
 }

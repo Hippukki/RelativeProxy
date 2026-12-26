@@ -166,6 +166,7 @@ private fun checkTrafficDates(leap: LocalDate) {
 private fun trafficSample(): ClientSettings {
     val vpn = ServerSpec("hysteria2", "test.example", 443, "demo")
     return ClientSettings(
+        catalog = java.io.File("../../shared/tests/catalog-v1.json").readText(),
         connections =
             listOf(
                 ConnectionRecord("A", vpn, "a"),
