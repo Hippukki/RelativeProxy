@@ -39,9 +39,18 @@ function installFixture() {
       case "save": {
         const { name, host, port, scheme } = message.value;
         if (!name || !host || !port) return { error: "Заполните профиль." };
-        settings.profiles = [{ name, host, port, scheme }];
+        settings.profiles = [
+          { name, host, port, scheme },
+          { name: "Второй", host: "second.example", port: 443, scheme: "https" },
+        ];
         break;
       }
+      case "choose":
+        settings.active = message.index;
+        break;
+      case "default":
+        settings.rules.defaultProxy = message.proxy;
+        break;
       case "domain":
         settings.rules.items = settings.rules.items.filter((item) => item.name !== message.name);
         if (!message.remove)
@@ -198,6 +207,46 @@ async function checkSolo(popup, capture) {
 }
 
 /**
+ * Удержать ответ о вкладке и отдельно задержать запись выбора сервером расширения.
+ * @param {Object} popup Изолированная локальная страница.
+ * @returns {Promise<void>} Подтверждение состояния элементов перед переключением и запуском.
+ */
+async function checkDelayedSelection(popup) {
+  await popup.evaluate(() => {
+    const send = chrome.runtime.sendMessage;
+    const status = Promise.withResolvers();
+    const save = Promise.withResolvers();
+    window.delay = { status, save };
+    chrome.runtime.sendMessage = async (message) => {
+      if (message.type !== "solo") {
+        await status.promise;
+        return send(message);
+      }
+      if (message.command === "choose") await save.promise;
+      if (message.command === "start") window.startedWith = message.expected;
+      return send(message);
+    };
+  });
+  await popup.locator("#solo").click();
+  const select = popup.locator("#profiles");
+  await select.selectOption("1");
+  assert.equal(await popup.locator("#toggle").isDisabled(), true);
+  assert.equal(await select.isDisabled(), true);
+  await popup.evaluate(() => window.delay.save.resolve());
+  await popup.waitForFunction(() => document.getElementById("server").textContent.includes("second.example"));
+  await popup.locator("#routing summary").click();
+  await popup.locator("#defaultRoute").selectOption("0");
+  await popup.locator("#toggle").click();
+  const expected = await popup.evaluate(() => {
+    window.delay.status.resolve();
+    return window.startedWith;
+  });
+  assert.equal(expected.profile.host, "second.example");
+  assert.equal(expected.defaultProxy, false);
+  assert.deepEqual(Object.keys(expected.profile).sort(), ["host", "name", "port", "scheme"]);
+}
+
+/**
  * Открыть локальные HTML, CSS и JavaScript редактора без подключения к реальным серверам.
  * @param {Object} context Тестовый профиль Chromium.
  * @param {string} extension Путь к тестовой копии расширения.
@@ -215,6 +264,7 @@ async function verifyEditor(context, extension, capture) {
     await checkEditor(popup, capture);
     await checkRules(popup, capture);
     await checkSolo(popup, capture);
+    await checkDelayedSelection(popup);
     assert.deepEqual(errors, []);
   } finally {
     await popup.close();

@@ -551,6 +551,26 @@ const solo = (() => {
   }
 
   /**
+   * Сверить выбор открытой панели с последней записью в очереди до установки PAC.
+   * @param {Object} bundle Текущие настройки самостоятельного режима.
+   * @param {Object} expected Видимые поля выбранного профиля и направление по умолчанию.
+   * @returns {boolean} Можно применить именно показанный в панели выбор.
+   */
+  function matchesSelection(bundle, expected) {
+    const saved = bundle.profiles[bundle.active];
+    const shown = expected?.profile;
+    return Boolean(
+      saved &&
+        shown &&
+        saved.name === shown.name &&
+        saved.scheme === shown.scheme &&
+        saved.host === shown.host &&
+        saved.port === shown.port &&
+        bundle.rules.defaultProxy === expected.defaultProxy,
+    );
+  }
+
+  /**
    * Обработать команду и сверить итоговое состояние браузера.
    * @param {Object} message Команда из окна расширения.
    * @returns {Promise<Object>} Состояние для повторной отрисовки.
@@ -561,8 +581,15 @@ const solo = (() => {
     const { soloActive } = await chrome.storage.local.get("soloActive");
     let plan;
     if (command === "stop") await clear();
-    else if (command === "start" && !soloActive) plan = await activate(bundle);
-    else if (!["info", "mode", "start"].includes(command)) {
+    else if (command === "start" && !soloActive) {
+      if (message.expected !== undefined && !matchesSelection(bundle, message.expected)) {
+        return {
+          error: "Настройки изменились. Проверьте профиль и маршрут перед подключением.",
+          current: popupState(bundle, false),
+        };
+      }
+      plan = await activate(bundle);
+    } else if (!["info", "mode", "start"].includes(command)) {
       if (soloActive) fail("Сначала отключите прокси в Chrome.");
       editSettings(bundle, message);
       await vault.save(bundle);
