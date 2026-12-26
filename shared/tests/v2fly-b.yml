@@ -49,3 +49,9 @@ lists:
       - "full:files.twitch.tv"
       - "domain:twitch.tv"
       - "domain:ttvnw.net"
+  - name: "partial-video"
+    length: 3
+    rules:
+      - "domain:stream.test"
+      - "domain:new.stream-delivery.test"
+      - "regexp:^player$"

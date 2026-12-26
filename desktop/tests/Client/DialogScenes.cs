@@ -87,10 +87,10 @@ namespace RelativeProxy
                 stream.CopyTo(memory);
                 var bytes = memory.ToArray();
                 var older = new CatalogDirectory(new V2FlyRelease("20261224120000", bytes, V2FlyRelease.Digest(bytes)));
-                current.Catalog = older.Propose(current, new List<string>());
+                current.Catalog = older.Propose(current).Build();
             }
             var next = current.Copy();
-            next.Catalog = CatalogDirectory.Seed.Value.Propose(current, new List<string>());
+            next.Catalog = CatalogDirectory.Seed.Value.Propose(current).Build();
             Modal(owner, folder, "catalog-review", () => RouteReview.Confirm(owner, current, next, null, true), dialog =>
             {
                 var preview = ((EditorWindow)dialog).Body.Controls.OfType<TextBox>().Single();

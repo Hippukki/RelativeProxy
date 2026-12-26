@@ -93,7 +93,7 @@ namespace RelativeProxy
         /// <summary>
         /// Состояние уведомления меняется и без новой ревизии настроек.
         /// </summary>
-        bool catalogPending;
+        string catalogNotice;
 
         /// <summary>
         /// Предыдущая запись статистики завершилась ошибкой.
@@ -147,9 +147,9 @@ namespace RelativeProxy
             pending = deferred;
             running = connected;
             unreadable = unavailable;
-            bool needsReview = !pending && CatalogStore.Local.Pending(data);
-            rebuild |= needsReview != catalogPending;
-            catalogPending = needsReview;
+            string notice = pending ? null : CatalogStore.Local.Notice(data);
+            rebuild |= notice != catalogNotice;
+            catalogNotice = notice;
             if (rebuild || Controls.Count == 0)
                 Rebuild();
             if (data == null || routes.Count == 0)
@@ -220,8 +220,8 @@ namespace RelativeProxy
         /// </summary>
         void ShowNotices()
         {
-            if (catalogPending)
-                Note("Доступны изменения наборов. Сравните их в Маршрутах → Каталог.", Theme.Sky);
+            if (catalogNotice != null)
+                Note(catalogNotice + " Маршруты → Каталог.", Theme.Sky);
             if (pending)
                 Note("Здесь показан действующий сеанс. Сохранённые изменения вступят в силу после переподключения.", Theme.Amber);
             if (unreadable)

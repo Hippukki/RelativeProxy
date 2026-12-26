@@ -72,7 +72,7 @@ internal partial class Runner
     {
         var file = Encoding.UTF8.GetBytes(Fixture("v2fly-b.yml"));
         var release = new V2FlyRelease(TagB, file, V2FlyRelease.Digest(file));
-        draft.Catalog = new CatalogDirectory(release).Propose(draft, new List<string>());
+        draft.Catalog = new CatalogDirectory(release).Propose(draft).Build();
         return draft;
     }
 
@@ -131,28 +131,35 @@ internal partial class Runner
         Check(!store.Check(now + 600, false, sourceB), "No background checks within a day");
         var data = BusinessPlan();
         data.Rest = RouteGroup.Default(true);
-        var notes = new List<string>();
         var legacy = data.Catalog;
-        data.Catalog = store.Directory.Propose(data, notes);
+        var migration = store.Directory.Propose(data);
+        var notes = migration.Notes;
+        data.Catalog = migration.Build();
         Check(notes.Count == 2 && notes.All(note => note.Contains("OpenAI")), "Keep separate ChatGPT and Codex");
         Check(ServiceCatalog.Read(legacy).Get("codex").Domains.SequenceEqual(ServiceCatalog.Read(data.Catalog).Get("codex").Domains),
             "No new OpenAI binding on migration");
-        Check(store.Directory.Pin(data) == data.Catalog && store.Directory.Propose(data, notes) == data.Catalog, "Idempotent binding");
+        Check(store.Directory.Pin(data) == data.Catalog && store.Directory.Propose(data).Build() == data.Catalog, "Idempotent binding");
         data.Groups[0].Items.Add(new RouteMember("service", "disappears"));
         data.Groups[0].Items.Add(new RouteMember("service", "partial"));
         data.Catalog = store.Directory.Pin(data);
+        var partial = BusinessPlan();
+        partial.Groups.RemoveAll(group => group.Id != "video");
+        partial.Groups[0].Items.Clear();
+        partial.Groups[0].Items.Add(new RouteMember("service", "partial-video"));
+        partial.Catalog = store.Directory.Pin(partial);
         var running = new SessionPlan(data);
         Check(store.Check(now + 90000, false, sourceB) && store.Directory.Release.Tag == TagB, "Catch up on B");
         Check(running.Index.Match(null, "old.delivery.test").Group.Id == "video" &&
             running.Index.Match(null, "new.delivery.test").Group.Id == "default", "A until consent");
         var candidate = data.Copy();
-        notes.Clear();
-        candidate.Catalog = store.Directory.Propose(data, notes);
-        Check(notes.Count == 4 && store.Pending(data), "Removed and unsupported keep A");
+        var update = store.Directory.Propose(data);
+        candidate.Catalog = update.Build();
+        CheckPartialUpdate(store, partial);
+        Check(update.Notes.Count == 4 && store.Notice(data) != null, "Removed and unsupported keep A");
         Check(CatalogImpact.Compare(data, candidate).Any(line => line.Contains("old.delivery.test") &&
             line.Contains("платный прокси") && line.Contains("потеря покрытия")), "Explain paid fallback");
         store.Configure(dismiss: TagB);
-        Check(!store.Pending(data) && new SessionPlan(data).Index.Match(null, "old.delivery.test").Group.Id == "video",
+        Check(store.Notice(data) == null && new SessionPlan(data).Index.Match(null, "old.delivery.test").Group.Id == "video",
             "Dismissal does not apply the draft");
         Check(store.Directory.Choices(ServiceCatalog.Read(data.Catalog)).Any(pair => pair.Key == "new-player"), "B searchable");
         candidate.Groups[0].Items.Add(new RouteMember("service", "new-player"));
@@ -161,6 +168,29 @@ internal partial class Runner
         CheckCatalogRollback(data, candidate);
         CheckConflictingServices(store.Directory);
         CheckCacheRecovery(folder, store, sourceB, now + 90000);
+    }
+
+    /// <summary>
+    /// Изменение домена при неизменном regexp требует отдельного выбора.
+    /// </summary>
+    /// <param name="store">Индекс выпуска B.</param>
+    /// <param name="data">Снимок пользователя из A.</param>
+    static void CheckPartialUpdate(CatalogStore store, ClientSettings data)
+    {
+        const string host = "new.stream-delivery.test";
+        var running = new SessionPlan(data);
+        var update = store.Directory.Propose(data);
+        Check(update.HasPartial && !update.HasComplete && update.Build() == data.Catalog, "Partial coverage is opt-in");
+        Check(store.Notice(data)?.Contains("частичным") == true && store.Notice(data) == update.Notice,
+            "A partial-only change is announced on repeated inspection");
+        var draft = data.Copy();
+        draft.Catalog = update.Build(includePartial: true);
+        Check(CatalogImpact.Compare(data, draft).Any(line => line.Contains(host)), "Show the supported delta");
+        Check(running.Index.Match(null, host).Group.Id == ExitRoute.Default &&
+            new SessionPlan(draft).Index.Match(null, host).Group.Id == "video", "Consent does not mutate A");
+        draft.Revision = ClientSettings.NewId();
+        Check(store.Notice(draft) == null && store.Directory.Propose(draft).Build(true) == draft.Catalog,
+            "Same partial release has no pending changes after acceptance");
     }
 
     /// <summary>

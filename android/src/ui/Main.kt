@@ -288,7 +288,7 @@ class Main : Activity() {
                         }
                     )
                 if (
-                    (result.getOrDefault(false) || catalogs.pending(data)) &&
+                    (result.getOrDefault(false) || catalogs.notice(data) != null) &&
                         page == HOME_PAGE &&
                         hasWindowFocus()
                 )

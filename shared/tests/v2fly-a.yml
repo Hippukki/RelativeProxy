@@ -32,3 +32,8 @@ lists:
     rules:
       - "domain:openai.test"
       - "domain:shared.test"
+  - name: "partial-video"
+    length: 2
+    rules:
+      - "domain:stream.test"
+      - "regexp:^player$"

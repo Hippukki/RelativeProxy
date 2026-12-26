@@ -171,25 +171,33 @@ namespace RelativeProxy
         /// <param name="index">Рассматриваемый выпуск.</param>
         void Compare(CatalogDirectory index)
         {
-            var notes = new List<string>();
-            var candidate = index.Propose(saved, notes);
-            if (candidate == saved.Catalog)
+            var update = index.Propose(saved);
+            if (!update.HasComplete && !update.HasPartial)
             {
-                Details(this, "Изменений для ваших назначений нет.\n" + string.Join("\n", notes));
+                Details(this, "Нет изменений для применения.\n" + string.Join("\n", update.Notes));
                 return;
             }
-            using (var review = new EditorWindow("Назначения · " + index.Release.Tag, "Сравнить", 442))
+
+            string action = !update.HasPartial ? "Сравнить" :
+                update.HasComplete ? "Только полные наборы" : "Сравнить частичное покрытие";
+            using (var review = new EditorWindow("Назначения · " + index.Release.Tag, action, 514, 630))
             {
-                review.Body.Note("Текущие правила сохранятся до подтверждения. Пересечения потребуют выбора. Закройте окно, чтобы отложить.");
-                if (notes.Count > 0)
-                    ListChanges(review.Body, string.Join("\n", notes), 108);
-                review.Body.Row(review.Body.Button("Отклонить этот выпуск", () =>
+                var body = review.Body;
+                body.Note("Текущие правила сохранятся до подтверждения. Закройте окно, чтобы отложить.");
+                if (update.HasPartial)
+                    body.Note("Частичные наборы включают только поддерживаемые адреса. Выражения regexp и keyword не действуют.", Theme.Amber);
+                if (update.Notes.Count > 0)
+                    ListChanges(body, string.Join("\n", update.Notes), 112);
+                if (update.HasPartial && update.HasComplete)
+                    body.Row(body.Button("Сравнить также частичные наборы", () => review.DialogResult = DialogResult.Yes));
+                body.Row(body.Button("Отклонить этот выпуск", () =>
                 {
                     store.Configure(dismiss: index.Release.Tag);
                     review.Close();
                 }, Surface.Link));
-                if (review.ShowDialog(this) == DialogResult.OK)
-                    Replace(candidate);
+                var choice = review.ShowDialog(this);
+                if (choice == DialogResult.OK || choice == DialogResult.Yes)
+                    Replace(update.Build(includePartial: !update.HasComplete || choice == DialogResult.Yes));
             }
         }
 

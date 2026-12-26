@@ -67,7 +67,7 @@ internal class CatalogStore(
         get() = state.optString("dismissed") == index?.release?.tag
 
     /** Показания счётчика и задержки не требуют повторного сравнения доменов. */
-    @Volatile private var review: Triple<String, String, Boolean>? = null
+    @Volatile private var review: Triple<String, String, String?>? = null
 
     /** Прежний клиент сохранял все шесть наборов. Пользовательские файлы не сокращаем. */
     fun migrate(data: ClientSettings): ClientSettings {
@@ -81,20 +81,20 @@ internal class CatalogStore(
     }
 
     /** Проверяем предложение только по загруженному индексу. */
-    fun pending(data: ClientSettings): Boolean {
-        val current = index ?: return false
-        if (data.catalog == null || dismissed) return false
+    fun notice(data: ClientSettings): String? {
+        val current = index ?: return null
+        if (data.catalog == null || dismissed) return null
         val known = review
         if (known != null && known.first == data.revision && known.second == current.release.tag)
             return known.third
-        val pending =
+        val message =
             try {
-                current.propose(data, mutableListOf()) != data.catalog
+                current.propose(data).notice
             } catch (_: DisplayIssue) {
-                true
+                "Проверьте ограничения выбранных наборов."
             }
-        review = Triple(data.revision, current.release.tag, pending)
-        return pending
+        review = Triple(data.revision, current.release.tag, message)
+        return message
     }
 
     /** Индекс запрашивается в фоне или при открытии редактора. Само подключение его не читает. */

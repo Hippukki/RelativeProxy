@@ -53,7 +53,7 @@ internal fun releasePlan(data: ClientSettings): ClientSettings {
     val bytes = File(fixtures, "v2fly-b.yml").readBytes()
     val release = V2FlyRelease(TAG_B, bytes, V2FlyRelease.digest(bytes))
     val directory = CatalogDirectory(release, metadata)
-    return data.copy(catalog = directory.propose(data, mutableListOf()))
+    return data.copy(catalog = directory.propose(data).build())
 }
 
 /** Реальный стартовый снимок и сценарии обновления без сети. */
@@ -124,9 +124,9 @@ private fun checkTransaction(folder: File, store: CatalogStore, sample: ClientSe
     check(store.refresh(now, true, sourceA) && store.directory.release.tag == TAG_A)
     store.configure(true)
     check(!store.refresh(now + 600, false, sourceB))
-    val notes = mutableListOf<String>()
-    val initial =
-        sample.copy(rest = RouteGroup.rest(true), catalog = store.directory.propose(sample, notes))
+    val migration = store.directory.propose(sample)
+    val notes = migration.notes
+    val initial = sample.copy(rest = RouteGroup.rest(true), catalog = migration.build())
     check(notes.size == 2 && notes.all { "OpenAI" in it })
     check(
         ServiceCatalog.read(initial.catalog).get("codex").members ==
@@ -134,7 +134,7 @@ private fun checkTransaction(folder: File, store: CatalogStore, sample: ClientSe
     )
     check(
         store.directory.pin(initial) == initial.catalog &&
-            store.directory.propose(initial, notes) == initial.catalog
+            store.directory.propose(initial).build() == initial.catalog
     )
     fun add(data: ClientSettings, vararg ids: String): ClientSettings {
         val video = data.groups.first()
@@ -143,13 +143,17 @@ private fun checkTransaction(folder: File, store: CatalogStore, sample: ClientSe
         return draft.copy(catalog = store.directory.pin(draft))
     }
     val data = add(initial, "disappears", "partial")
+    val video = sample.groups.first().copy(items = listOf(RouteMember("service", "partial-video")))
+    val partial = sample.copy(revision = newId(), groups = listOf(video))
+    val pinned = partial.copy(catalog = store.directory.pin(partial))
     val running = SessionPlan(data)
     check(store.refresh(now + 90000, false, sourceB) && store.directory.release.tag == TAG_B)
     check(running.index.match(null, "old.delivery.test").group.id == "video")
     check(running.index.match(null, "new.delivery.test").group.id == "default")
-    notes.clear()
-    val candidate = data.copy(catalog = store.directory.propose(data, notes))
-    check(notes.size == 4 && store.pending(data))
+    val update = store.directory.propose(data)
+    val candidate = data.copy(catalog = update.build())
+    checkPartialUpdate(store, pinned)
+    check(update.notes.size == 4 && store.notice(data) != null)
     check(
         CatalogImpact.compare(data, candidate).any {
             "old.delivery.test" in it && "платный прокси" in it && "потеря покрытия" in it
@@ -157,7 +161,7 @@ private fun checkTransaction(folder: File, store: CatalogStore, sample: ClientSe
     )
     store.configure(dismiss = TAG_B)
     check(
-        !store.pending(data) &&
+        store.notice(data) == null &&
             SessionPlan(data).index.match(null, "old.delivery.test").group.id == "video"
     )
     check(
@@ -262,4 +266,20 @@ private fun checkRecovery(
     check(File(folder, "state.json.tmp").mkdir())
     saved.refresh(last + 220000, false, localRelease(tag, bytes))
     check(store(folder).directory.release.tag == TAG_A)
+}
+
+/** Добавление обычного домена при том же regexp заметно даже без других обновлений. */
+private fun checkPartialUpdate(store: CatalogStore, data: ClientSettings) {
+    val host = "new.stream-delivery.test"
+    val running = SessionPlan(data)
+    val update = store.directory.propose(data)
+    check(update.hasPartial && !update.hasComplete && update.build() == data.catalog)
+    check(store.notice(data)?.contains("частичным") == true && store.notice(data) == update.notice)
+    val draft = data.copy(revision = newId(), catalog = update.build(includePartial = true))
+    check(CatalogImpact.compare(data, draft).any { host in it })
+    check(running.index.match(null, host).group.id == ExitRoute.DEFAULT)
+    check(SessionPlan(draft).index.match(null, host).group.id == "video")
+    check(
+        store.notice(draft) == null && store.directory.propose(draft).build(true) == draft.catalog
+    )
 }

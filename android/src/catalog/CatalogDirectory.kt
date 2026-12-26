@@ -152,34 +152,39 @@ internal class CatalogDirectory(val release: V2FlyRelease, metadata: JSONObject)
     }
 
     /** Удалённые сервисы и несовместимые обновления не заменяют работающие назначения. */
-    fun propose(data: ClientSettings, notes: MutableCollection<String>): String? {
+    fun propose(data: ClientSettings): CatalogUpdate {
         val saved = ServiceCatalog.read(data.catalog)
         val ids = ServiceCatalog.used(data)
-        val changes = mutableMapOf<String, ServiceDefinition>()
+        val update = CatalogUpdate(data.catalog, saved)
         var expandedCount = 0
         for (old in saved.services.filter { it.id in ids }) {
-            val entry = entries[old.id]
             if (old.release == release.tag) continue
+            val entry = entries[old.id]
             if (
                 entry == null ||
                     entry.name != (old.source ?: old.id) ||
-                    entry.unsupported > 0 ||
-                    entry.count > ClientSettings.MAX_RULES
+                    entry.unsupported == entry.count ||
+                    entry.count > ClientSettings.MAX_RULES ||
+                    old.source == null && entry.unsupported != 0
             ) {
                 val reason =
                     if (entry?.name == "openai") "Общий OpenAI можно выбрать отдельно в редакторе."
-                    else "Нет совместимой замены в выпуске ${release.tag}."
-                notes += "${old.name} · оставлен прежний состав. $reason"
+                    else
+                        "Нет совместимой замены. Проверьте набор или добавьте свои адреса в группе."
+                update.notes += "${old.name} · оставлен прежний состав. $reason"
                 continue
             }
             val proposed = expand(old.id, entry)
-            if (old.source == null || old.members.toSet() != proposed.members.toSet()) {
-                expandedCount += proposed.members.size
-                ServiceCatalog.checkSize(changes.size + 1, expandedCount)
-                changes[old.id] = proposed
+            if (old.source != null && old.members.toSet() == proposed.members.toSet()) {
+                if (entry.unsupported != 0)
+                    update.notes +=
+                        "${old.name} · доступные адреса не изменились${entry.warning()}."
+                continue
             }
+            expandedCount += proposed.members.size
+            ServiceCatalog.checkSize(ids.size, expandedCount)
+            update.add(proposed, entry.unsupported)
         }
-        if (changes.isEmpty()) return data.catalog
-        return saved.pack(saved.services.map { changes[it.id] ?: it })
+        return update
     }
 }

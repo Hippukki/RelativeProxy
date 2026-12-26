@@ -188,40 +188,40 @@ namespace RelativeProxy
         /// Предлагает новый состав без молчаливой потери условий удалённых или несовместимых сервисов.
         /// </summary>
         /// <param name="data">Сохранённые назначения.</param>
-        /// <param name="notes">Причины, по которым оставлена старая версия.</param>
-        /// <returns>Состав, который ещё предстоит согласовать.</returns>
-        public string Propose(ClientSettings data, ICollection<string> notes)
+        /// <returns>Доступные изменения и ограничения для решения пользователя.</returns>
+        public CatalogUpdate Propose(ClientSettings data)
         {
             var saved = ServiceCatalog.Read(data.Catalog);
             var ids = ServiceCatalog.Used(data);
-            var changes = new List<ServiceDefinition>();
+            var update = new CatalogUpdate(data.Catalog, saved);
             int expandedCount = 0;
             foreach (var old in saved.Services.Where(service => ids.Contains(service.Id)))
             {
-                entries.TryGetValue(old.Id, out var entry);
                 if (old.Release == Release.Tag)
                     continue;
-                if (entry == null || entry.Name != (old.Source ?? old.Id) || entry.Unsupported > 0 ||
-                    entry.Count > ClientSettings.MaxRules)
+                entries.TryGetValue(old.Id, out var entry);
+                if (entry == null || entry.Name != (old.Source ?? old.Id) || entry.Unsupported == entry.Count ||
+                    entry.Count > ClientSettings.MaxRules || old.Source == null && entry.Unsupported != 0)
                 {
-                    notes.Add(old.Name + " · оставлен прежний состав. " +
+                    update.Notes.Add(old.Name + " · оставлен прежний состав. " +
                         (entry?.Name == "openai" ? "Общий OpenAI можно выбрать отдельно в редакторе." :
-                        "Нет совместимой замены в выпуске " + Release.Tag + "."));
+                        "Нет совместимой замены. Проверьте набор или добавьте свои адреса в группе."));
                     continue;
                 }
+
                 var proposed = Expand(old.Id, entry);
-                if (old.Source == null || !new HashSet<string>(old.Members.Select(item => item.Key))
+                if (old.Source != null && new HashSet<string>(old.Members.Select(item => item.Key))
                     .SetEquals(proposed.Members.Select(item => item.Key)))
                 {
-                    expandedCount += proposed.Count;
-                    ServiceCatalog.CheckSize(changes.Count + 1, expandedCount);
-                    changes.Add(proposed);
+                    if (entry.Unsupported != 0)
+                        update.Notes.Add(old.Name + " · доступные адреса не изменились" + Warning(entry) + ".");
+                    continue;
                 }
+                expandedCount += proposed.Count;
+                ServiceCatalog.CheckSize(ids.Count, expandedCount);
+                update.Add(proposed, entry.Unsupported);
             }
-            if (changes.Count == 0)
-                return data.Catalog;
-            var replacements = changes.ToDictionary(item => item.Id);
-            return saved.Pack(saved.Services.Select(item => replacements.TryGetValue(item.Id, out var next) ? next : item));
+            return update;
         }
     }
 }

@@ -108,10 +108,9 @@ internal fun Main.showCatalog() {
  */
 internal fun Main.compareRelease(index: CatalogDirectory) {
     val before = data
-    val notes = mutableListOf<String>()
-    val candidate =
+    val update =
         try {
-            index.propose(before, notes)
+            index.propose(before)
         } catch (error: Exception) {
             say(
                 (error as? DisplayIssue)?.message
@@ -119,34 +118,53 @@ internal fun Main.compareRelease(index: CatalogDirectory) {
             )
             return
         }
-    if (candidate == before.catalog) {
+    if (!update.hasComplete && !update.hasPartial) {
         info(
-            "Назначения без изменений",
-            notes.joinToString("\n").ifBlank { "Состав выбранных сервисов не изменился." },
+            "Нет изменений для применения",
+            update.notes.joinToString("\n").ifBlank { "Состав выбранных сервисов не изменился." },
         )
         return
     }
-    menu(
-        "Назначения · ${index.release.tag}",
-        listOf(
-            "Сравнить изменения" to
-                {
-                    if (data.revision != before.revision) compareRelease(catalogs.directory)
-                    else
-                        reviewRoutes(
-                            before.copy(catalog = candidate, previousCatalog = before.catalog)
-                        )
-                },
-            "Отложить" to {},
-            "Отклонить этот выпуск" to
-                {
-                    runCatching { catalogs.configure(dismiss = index.release.tag) }
-                        .onFailure { say("Не удалось сохранить выбор.") }
-                    Unit
-                },
-        ),
-        (notes + "Правила сохранятся до подтверждения. Пересечения потребуют выбора.").joinToString(
-            "\n"
-        ),
-    )
+
+    fun compare(includePartial: Boolean) {
+        if (data.revision != before.revision) {
+            compareRelease(catalogs.directory)
+            return
+        }
+        try {
+            val catalog = update.build(includePartial)
+            reviewRoutes(before.copy(catalog = catalog, previousCatalog = before.catalog))
+        } catch (error: DisplayIssue) {
+            say(error.message.orEmpty())
+        }
+    }
+
+    val actions = mutableListOf<Pair<String, () -> Unit>>()
+    if (update.hasComplete) {
+        val label = if (update.hasPartial) "Только полные наборы" else "Сравнить изменения"
+        actions += label to { compare(false) }
+    }
+    if (update.hasPartial) {
+        val label =
+            if (update.hasComplete) "Сравнить также частичные наборы"
+            else "Сравнить частичное покрытие"
+        actions += label to { compare(true) }
+    }
+    actions += "Отложить" to {}
+    actions +=
+        "Отклонить этот выпуск" to
+            {
+                runCatching { catalogs.configure(dismiss = index.release.tag) }
+                    .onFailure { say("Не удалось сохранить выбор.") }
+                Unit
+            }
+    val message = buildString {
+        if (update.hasPartial)
+            appendLine(
+                "Условия regexp и keyword не действуют. Сравнение учитывает только поддерживаемые адреса."
+            )
+        for (note in update.notes) appendLine(note)
+        append("Правила сохранятся до подтверждения. Пересечения потребуют выбора.")
+    }
+    menu("Назначения · ${index.release.tag}", actions, message)
 }

@@ -79,27 +79,26 @@ namespace RelativeProxy
         /// <summary>
         /// Последнее сравнение по версии настроек и выпуска, чтобы не раскрывать наборы при каждом обновлении счётчика.
         /// </summary>
-        volatile Tuple<string, string, bool> reviewed;
+        volatile Tuple<string, string, string> reviewed;
 
         /// <summary>
         /// Проверяет необходимость решения только по загруженному индексу.
         /// </summary>
         /// <param name="data">Сохранённые назначения.</param>
-        /// <returns>Есть новая совместимая привязка.</returns>
-        public bool Pending(ClientSettings data)
+        /// <returns>Предложение сравнить изменённые адреса или отсутствие изменений.</returns>
+        public string Notice(ClientSettings data)
         {
             var snapshot = directory;
             if (data?.Catalog == null || snapshot == null || Dismissed)
-                return false;
+                return null;
             var known = reviewed;
             if (known != null && known.Item1 == data.Revision && known.Item2 == snapshot.Release.Tag)
                 return known.Item3;
-            bool pending;
-            try
-            { pending = snapshot.Propose(data, new System.Collections.Generic.List<string>()) != data.Catalog; }
-            catch (DisplayError) { pending = true; }
-            reviewed = Tuple.Create(data.Revision, snapshot.Release.Tag, pending);
-            return pending;
+            string message;
+            try { message = snapshot.Propose(data).Notice; }
+            catch (DisplayError) { message = "Проверьте ограничения выбранных наборов."; }
+            reviewed = Tuple.Create(data.Revision, snapshot.Release.Tag, message);
+            return message;
         }
 
         /// <summary>
