@@ -1,4 +1,4 @@
-Relative Proxy Desktop 0.7.1, Windows x64
+Relative Proxy Desktop 0.8.0, Windows x64
 Сетевой модуль sing-box 1.14.10 от SagerNet
 Desktop запускает оригинальный исполняемый файл отдельным процессом.
 Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
