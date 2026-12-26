@@ -22,14 +22,14 @@ namespace RelativeProxy
         readonly ServiceCatalog saved;
 
         /// <summary>
-        /// Замены, доступные без пропуска условий.
+        /// Выпуск, по которому пользователь открыл сравнение.
         /// </summary>
-        readonly Dictionary<string, ServiceDefinition> complete = new Dictionary<string, ServiceDefinition>();
+        readonly CatalogDirectory directory;
 
         /// <summary>
-        /// Замены с неподдерживаемыми выражениями или локальными именами.
+        /// До выбора храним смещения, чтобы не удерживать в памяти адреса всех возможных замен.
         /// </summary>
-        readonly Dictionary<string, ServiceDefinition> partial = new Dictionary<string, ServiceDefinition>();
+        readonly Dictionary<string, V2FlySet> changes = new Dictionary<string, V2FlySet>();
 
         /// <summary>
         /// Ограничения покрытия и причины сохранения прежнего состава.
@@ -39,12 +39,12 @@ namespace RelativeProxy
         /// <summary>
         /// Есть изменения в полностью поддерживаемых наборах.
         /// </summary>
-        public bool HasComplete => complete.Count != 0;
+        public bool HasComplete => changes.Values.Any(entry => entry.Unsupported == 0);
 
         /// <summary>
         /// Адреса изменились в наборе с неполным покрытием.
         /// </summary>
-        public bool HasPartial => partial.Count != 0;
+        public bool HasPartial => changes.Values.Any(entry => entry.Unsupported != 0);
 
         /// <summary>
         /// Уведомление зависит от доступной разницы, а не от факта загрузки файла.
@@ -57,27 +57,25 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="original">JSON настроек до обновления.</param>
         /// <param name="saved">Его проверенный состав.</param>
-        public CatalogUpdate(string original, ServiceCatalog saved)
+        /// <param name="directory">Индекс зафиксированного выпуска.</param>
+        public CatalogUpdate(string original, ServiceCatalog saved, CatalogDirectory directory)
         {
             this.original = original;
             this.saved = saved;
+            this.directory = directory;
         }
 
         /// <summary>
         /// Регистрирует изменение поддерживаемых адресов.
         /// </summary>
         /// <param name="service">Предлагаемый набор.</param>
-        /// <param name="skipped">Число неподдерживаемых условий.</param>
-        public void Add(ServiceDefinition service, int skipped)
+        /// <param name="entry">Набор в рассматриваемом выпуске.</param>
+        public void Add(ServiceDefinition service, V2FlySet entry)
         {
-            if (skipped == 0)
-                complete.Add(service.Id, service);
-            else
-            {
-                partial.Add(service.Id, service);
-                Notes.Add(service.Name + " · частичное покрытие. Условий вне правил — " + skipped +
+            changes.Add(service.Id, entry);
+            if (entry.Unsupported != 0)
+                Notes.Add(service.Name + " · частичное покрытие. Условий вне правил — " + entry.Unsupported +
                     ". Можно сравнить доступные адреса или сохранить прежний набор.");
-            }
         }
 
         /// <summary>
@@ -89,13 +87,20 @@ namespace RelativeProxy
         {
             if (!HasComplete && !(includePartial && HasPartial))
                 return original;
-            ServiceDefinition Select(ServiceDefinition old)
+            // В лимит входят и прежние условия наборов, которые решили не обновлять.
+            var selected = new List<ServiceDefinition>(saved.Services.Length);
+            int count = 0;
+            foreach (var old in saved.Services)
             {
-                if (complete.TryGetValue(old.Id, out var updated))
-                    return updated;
-                return includePartial && partial.TryGetValue(old.Id, out updated) ? updated : old;
+                var service = old;
+                if (changes.TryGetValue(old.Id, out var entry) && (includePartial || entry.Unsupported == 0))
+                    service = directory.Expand(old.Id, entry);
+
+                count += service.Count;
+                ServiceCatalog.CheckSize(saved.Services.Length, count);
+                selected.Add(service);
             }
-            return saved.Pack(saved.Services.Select(Select));
+            return saved.Pack(selected);
         }
     }
 }

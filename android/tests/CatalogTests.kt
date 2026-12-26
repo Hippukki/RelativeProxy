@@ -102,10 +102,62 @@ internal fun checkCatalog(sample: ClientSettings) {
         val custom =
             sample.copy(catalog = sample.catalog?.replace("youtube-nocookie.com", "custom.test"))
         check(store.migrate(custom) == custom)
+        checkUpdateLimit(directory)
         checkTransaction(folder, store, sample)
     } finally {
         folder.deleteRecursively()
     }
+}
+
+/** Лимит относится к выбранному результату, включая сохранённые версии наборов. */
+private fun checkUpdateLimit(current: CatalogDirectory) {
+    val ids = listOf("apple", "category-ecommerce", "adobe", "google")
+    val release = current.release
+    val earlier =
+        ids.associateWith { id -> release.rules(release.sets.getValue(id)).drop(1).toMutableList() }
+    earlier.getValue("google").add("regexp:^fixture$")
+    val sites = RouteGroup("Сайты", ids.map { RouteMember("service", it) }, "sites", "direct")
+    val empty = ClientSettings(groups = listOf(sites), rest = RouteGroup.rest(false))
+    val original = limitDirectory(TAG_A, earlier).pin(empty)
+    val data = empty.copy(catalog = original)
+    check(ServiceCatalog.read(original).services.sumOf { it.members.size } == 4093)
+
+    val update = current.propose(data)
+    check(update.hasComplete && update.hasPartial && update.notice != null)
+    val selected = update.build()
+    val complete = ServiceCatalog.read(selected)
+    check(complete.services.sumOf { it.members.size } == ClientSettings.MAX_RULES)
+    check(complete.get("google").release == TAG_A && complete.get("apple").release == release.tag)
+    val impact = CatalogImpact.compare(data, data.copy(catalog = selected))
+    check(impact.added == 3 && impact.removed == 0)
+    check(runCatching { update.build(true) }.exceptionOrNull() is DisplayIssue)
+    check(update.build() == selected && data.catalog == original)
+
+    // При сокращении частичного набора допустим только совместный вариант.
+    repeat(4) { earlier.getValue("apple").add("domain:extra$it.test") }
+    earlier.getValue("google").removeAt(0)
+    val shrinking = limitDirectory(TAG_B, earlier).propose(data)
+    check(runCatching { shrinking.build() }.exceptionOrNull() is DisplayIssue)
+    val combined = ServiceCatalog.read(shrinking.build(true))
+    check(combined.services.sumOf { it.members.size } == ClientSettings.MAX_RULES)
+    check(combined.get("google").release == TAG_B && combined.get("adobe").release == TAG_A)
+    check(data.catalog == original)
+}
+
+/** Формируем тестовый выпуск из условий стартового снимка, без отдельной базы адресов. */
+private fun limitDirectory(tag: String, sets: Map<String, List<String>>): CatalogDirectory {
+    val bytes =
+        buildString {
+                appendLine("lists:")
+                for ((id, rules) in sets) {
+                    appendLine("  - name: \"$id\"")
+                    appendLine("    length: " + rules.size)
+                    appendLine("    rules:")
+                    for (rule in rules) appendLine("      - \"$rule\"")
+                }
+            }
+            .toByteArray()
+    return CatalogDirectory(V2FlyRelease(tag, bytes, V2FlyRelease.digest(bytes)), metadata)
 }
 
 private fun store(folder: File) =

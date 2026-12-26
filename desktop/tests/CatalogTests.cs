@@ -103,10 +103,79 @@ internal partial class Runner
             "Pin only previously assigned factory definitions, exactly once");
         old.Catalog = Fixture("catalog-v1.json").Replace("youtube-nocookie.com", "custom.test");
         Check(ServiceCatalog.Migrate(old) == old.Catalog, "Never discard user-defined sets");
+        CheckUpdateLimit(builtIn);
         var folder = Directory.CreateTempSubdirectory("rp-catalog-");
         try
         { CheckReleaseTransaction(folder.FullName); }
         finally { folder.Delete(true); }
+    }
+
+    /// <summary>
+    /// Проверяет лимит при росте и сокращении частичного набора на данных стартового выпуска.
+    /// </summary>
+    /// <param name="current">Встроенный каталог с частичным набором Google.</param>
+    static void CheckUpdateLimit(CatalogDirectory current)
+    {
+        var ids = new[] { "apple", "category-ecommerce", "adobe", "google" };
+        var release = current.Release;
+        var earlier = ids.ToDictionary(id => id, id => release.Rules(release.Sets[id]).Skip(1).ToList());
+        earlier["google"].Add("regexp:^fixture$");
+        var data = new ClientSettings { Rest = RouteGroup.Default(false) };
+        data.Groups.Add(new RouteGroup
+        {
+            Id = "sites",
+            Name = "Сайты",
+            Target = "direct",
+            Items = ids.Select(id => new RouteMember("service", id)).ToList()
+        });
+        data.Catalog = LimitDirectory(TagA, earlier).Pin(data);
+        var original = data.Catalog;
+        Check(ServiceCatalog.Read(original).Services.Sum(service => service.Count) == 4093, "Four pinned sets before update");
+
+        var update = current.Propose(data);
+        Check(update.HasComplete && update.HasPartial && update.Notice != null, "Both choices reach the review");
+        var selected = update.Build();
+        var complete = ServiceCatalog.Read(selected);
+        Check(complete.Services.Sum(service => service.Count) == ClientSettings.MaxRules &&
+            complete.Get("google").Release == TagA && complete.Get("apple").Release == release.Tag,
+            "The complete sets and the old Google definition fit exactly");
+        var draft = data.Copy();
+        draft.Catalog = selected;
+        var impact = CatalogImpact.Compare(data, draft);
+        Check(impact.Added == 3 && impact.Removed == 0, "Review opens with only the three complete additions");
+        Check(Rejected(() => update.Build(true)), "Adding the partial update exceeds the limit by one");
+        Check(update.Build() == selected && data.Catalog == original, "Retry leaves the original intact");
+
+        // При сокращении частичного набора допустим только совместный вариант.
+        for (int index = 0; index < 4; index++)
+            earlier["apple"].Add("domain:extra" + index + ".test");
+        earlier["google"].RemoveAt(0);
+        var shrinking = LimitDirectory(TagB, earlier).Propose(data);
+        Check(Rejected(() => shrinking.Build()), "The old partial set also counts toward the limit");
+        var combined = ServiceCatalog.Read(shrinking.Build(true));
+        Check(combined.Services.Sum(service => service.Count) == ClientSettings.MaxRules &&
+            combined.Get("google").Release == TagB && combined.Get("adobe").Release == TagA &&
+            data.Catalog == original, "A smaller partial set can make the complete selection fit");
+    }
+
+    /// <summary>
+    /// Создаёт локальный выпуск без копии адресов из поставки в исходниках теста.
+    /// </summary>
+    /// <param name="tag">Версия.</param>
+    /// <param name="sets">Условия из проверенного снимка.</param>
+    /// <returns>Каталог для сравнения у порога размера.</returns>
+    static CatalogDirectory LimitDirectory(string tag, Dictionary<string, List<string>> sets)
+    {
+        var lines = new List<string> { "lists:" };
+        foreach (var pair in sets)
+        {
+            lines.Add("  - name: \"" + pair.Key + "\"");
+            lines.Add("    length: " + pair.Value.Count);
+            lines.Add("    rules:");
+            lines.AddRange(pair.Value.Select(rule => "      - \"" + rule + "\""));
+        }
+        var bytes = Encoding.UTF8.GetBytes(string.Join("\n", lines));
+        return new CatalogDirectory(new V2FlyRelease(tag, bytes, V2FlyRelease.Digest(bytes)));
     }
 
     /// <summary>

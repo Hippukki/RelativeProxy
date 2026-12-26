@@ -8,24 +8,26 @@ package app.relativeproxy
  *
  * @property original JSON до обновления для сохранения без повторной сериализации.
  * @property saved Проверенный состав исходного снимка.
+ * @property directory Выпуск, по которому пользователь открыл сравнение.
  */
-internal class CatalogUpdate(private val original: String?, private val saved: ServiceCatalog) {
-    /** Замены без пропущенных условий. */
-    private val complete = mutableMapOf<String, ServiceDefinition>()
-
-    /** Для этих наборов требуется отдельный выбор перед просмотром последствий. */
-    private val partial = mutableMapOf<String, ServiceDefinition>()
+internal class CatalogUpdate(
+    private val original: String?,
+    private val saved: ServiceCatalog,
+    private val directory: CatalogDirectory,
+) {
+    /** До выбора храним смещения без копий адресов всех возможных замен. */
+    private val changes = mutableMapOf<String, V2FlySet>()
 
     /** Причины сохранения набора или ограничения предлагаемой версии. */
     val notes = mutableListOf<String>()
 
     /** Есть изменения в полностью поддерживаемых наборах. */
     val hasComplete
-        get() = complete.isNotEmpty()
+        get() = changes.values.any { it.unsupported == 0 }
 
     /** В частичных наборах изменились поддерживаемые адреса. */
     val hasPartial
-        get() = partial.isNotEmpty()
+        get() = changes.values.any { it.unsupported != 0 }
 
     /** При повторной проверке без разницы уведомление не нужно. */
     val notice
@@ -37,22 +39,30 @@ internal class CatalogUpdate(private val original: String?, private val saved: S
             }
 
     /** Новые условия ещё не записываются и не меняют запущенный VPN. */
-    fun add(service: ServiceDefinition, skipped: Int) {
-        if (skipped == 0) complete[service.id] = service
-        else {
-            partial[service.id] = service
+    fun add(service: ServiceDefinition, entry: V2FlySet) {
+        changes[service.id] = entry
+        if (entry.unsupported != 0)
             notes +=
-                "${service.name} · частичное покрытие. Условий вне правил — $skipped. Можно сравнить доступные адреса или сохранить прежний набор."
-        }
+                "${service.name} · частичное покрытие. Условий вне правил — ${entry.unsupported}. Можно сравнить доступные адреса или сохранить прежний набор."
     }
 
     /** Собираем черновик для проверки конфликтов и подтверждения. */
     fun build(includePartial: Boolean = false): String? {
         if (!hasComplete && !(includePartial && hasPartial)) return original
-        return saved.pack(
+        // В лимит входят и прежние условия наборов, которые решили не обновлять.
+        var count = 0
+        val selected =
             saved.services.map { old ->
-                complete[old.id] ?: (if (includePartial) partial[old.id] else null) ?: old
+                val entry = changes[old.id]
+                val service =
+                    if (entry != null && (includePartial || entry.unsupported == 0))
+                        directory.expand(old.id, entry)
+                    else old
+
+                count += service.members.size
+                ServiceCatalog.checkSize(saved.services.size, count)
+                service
             }
-        )
+        return saved.pack(selected)
     }
 }

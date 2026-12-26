@@ -102,7 +102,7 @@ internal class CatalogDirectory(val release: V2FlyRelease, metadata: JSONObject)
     }
 
     /** Приложения добавляются только из проверенных локальных метаданных. */
-    private fun expand(id: String, entry: V2FlySet): ServiceDefinition {
+    internal fun expand(id: String, entry: V2FlySet): ServiceDefinition {
         val label = labels[id]
         if (entry.count > ClientSettings.MAX_RULES || entry.count == entry.unsupported)
             throw DisplayIssue(
@@ -155,8 +155,7 @@ internal class CatalogDirectory(val release: V2FlyRelease, metadata: JSONObject)
     fun propose(data: ClientSettings): CatalogUpdate {
         val saved = ServiceCatalog.read(data.catalog)
         val ids = ServiceCatalog.used(data)
-        val update = CatalogUpdate(data.catalog, saved)
-        var expandedCount = 0
+        val update = CatalogUpdate(data.catalog, saved, this)
         for (old in saved.services.filter { it.id in ids }) {
             if (old.release == release.tag) continue
             val entry = entries[old.id]
@@ -181,9 +180,7 @@ internal class CatalogDirectory(val release: V2FlyRelease, metadata: JSONObject)
                         "${old.name} · доступные адреса не изменились${entry.warning()}."
                 continue
             }
-            expandedCount += proposed.members.size
-            ServiceCatalog.checkSize(ids.size, expandedCount)
-            update.add(proposed, entry.unsupported)
+            update.add(proposed, entry)
         }
         return update
     }

@@ -146,7 +146,7 @@ namespace RelativeProxy
         /// <param name="id">Идентификатор группы условий.</param>
         /// <param name="entry">Набор V2Fly.</param>
         /// <returns>Состав для явного назначения.</returns>
-        ServiceDefinition Expand(string id, V2FlySet entry)
+        internal ServiceDefinition Expand(string id, V2FlySet entry)
         {
             labels.TryGetValue(id, out var label);
             if (entry.Count > ClientSettings.MaxRules || entry.Count == entry.Unsupported)
@@ -193,8 +193,7 @@ namespace RelativeProxy
         {
             var saved = ServiceCatalog.Read(data.Catalog);
             var ids = ServiceCatalog.Used(data);
-            var update = new CatalogUpdate(data.Catalog, saved);
-            int expandedCount = 0;
+            var update = new CatalogUpdate(data.Catalog, saved, this);
             foreach (var old in saved.Services.Where(service => ids.Contains(service.Id)))
             {
                 if (old.Release == Release.Tag)
@@ -217,9 +216,7 @@ namespace RelativeProxy
                         update.Notes.Add(old.Name + " · доступные адреса не изменились" + Warning(entry) + ".");
                     continue;
                 }
-                expandedCount += proposed.Count;
-                ServiceCatalog.CheckSize(ids.Count, expandedCount);
-                update.Add(proposed, entry.Unsupported);
+                update.Add(proposed, entry);
             }
             return update;
         }
