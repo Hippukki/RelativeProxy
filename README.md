@@ -99,6 +99,10 @@ Windows и Android поддерживают VLESS TCP REALITY, VLESS gRPC REALIT
 
 ## Для разработчиков
 
+[![Как Windows и Android направляют трафик через VPN, прокси и обычную сеть](docs/architecture-overview.png)](docs/architecture-map.md)
+
+[**Как устроен Relative Proxy**](docs/architecture-map.md) — проследите путь запроса, сравните запуск туннеля в Windows и Android и перейдите к нужному участку кода.
+
 [Архитектура](docs/architecture.md) · [Сборка Windows](desktop/docs/build.md) · [Сборка Android](android/docs/build.md) · [Тестирование](docs/testing.md) · [Как предложить изменение](CONTRIBUTING.md)
 
 ## Лицензия

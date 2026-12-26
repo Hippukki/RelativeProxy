@@ -1,6 +1,6 @@
 # Архитектура Relative Proxy
 
-[К проекту](../README.md) · [Сборка Windows](../desktop/docs/build.md) · [Сборка Android](../android/docs/build.md) · [Тестирование](testing.md)
+[К проекту](../README.md) · [Карта кода](architecture-map.md) · [Сборка Windows](../desktop/docs/build.md) · [Сборка Android](../android/docs/build.md) · [Тестирование](testing.md)
 
 Windows и Android строят независимые конфигурации sing-box из одной модели правил. Общие данные каталога и примеры форматов лежат в [shared](../shared/). Интерфейс, сохранение, управление процессом и работа с системным VPN реализованы отдельно для каждой платформы.
 
