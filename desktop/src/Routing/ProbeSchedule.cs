@@ -41,6 +41,25 @@ namespace RelativeProxy
             routes = plan.Routes;
             var direct = routes.Any(route => route.AllowDirect) ? new[] { ExitRoute.Direct } : Array.Empty<string>();
             Outputs = direct.Concat(plan.Servers.Keys).Distinct().ToArray();
+            originPending = direct.Length == 0 && plan.Servers.Count != 0;
+        }
+
+        /// <summary>
+        /// При наличии штатного прямого измерения отдельная проверка не нужна.
+        /// </summary>
+        bool originPending;
+
+        /// <summary>
+        /// Отвести одно место после подключения первого сервера. Не повторять даже при неудаче.
+        /// </summary>
+        /// <param name="connected">Подтверждён хотя бы один рабочий выход.</param>
+        /// <returns>Разрешён ли однократный запрос в этом сеансе.</returns>
+        public bool TakeOrigin(bool connected)
+        {
+            if (!originPending || !connected)
+                return false;
+            originPending = false;
+            return true;
         }
 
         /// <summary>

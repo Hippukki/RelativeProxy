@@ -85,14 +85,16 @@ private fun Main.hero(
     val hero = body.add(column(), top = 5)
     hero.background = heroBackground(status.running, warning)
     hero.clipToOutline = true
-    hero.setPadding(dp(16), dp(14), dp(13), dp(13))
+    hero.setPadding(dp(16), dp(14), if (largeText) dp(13) else 0, 0)
     val counter = addSessionTime(hero, status, warning)
+    if (!largeText) counter?.setPadding(0, 0, dp(13), 0)
     // Скорость занимает всю ширину. Для увеличенного текста оставляем всю карточку под подписи.
     val content = hero.add(row())
     val box = content.add(column(), 0, weight = 1f)
+    box.setPadding(0, 0, 0, dp(13))
     if (!largeText) {
         val layer = globeLayer
-        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = .62f)
+        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = .68f)
     }
     box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
     val summary = homeSummary(plan, status)

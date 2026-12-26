@@ -6,6 +6,9 @@ package app.relativeproxy
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Служебное имя для одной проверки страны. Не входит в селекторы групп. */
+internal const val ORIGIN_PROBE = "globe-origin"
+
 /** Создать селектор с закрытыми выходами до восстановления состояния лимита и проверки связи. */
 private fun selector(tag: String, members: List<String>, direct: Boolean = false) =
     obj(
@@ -25,7 +28,17 @@ private fun probeInput(
     if (targets.isEmpty()) return null
     val users =
         targets.map {
-            rules.rule(
+            if (it == ORIGIN_PROBE) {
+                rules.rule(
+                    "inbound" to "probe",
+                    "auth_user" to it,
+                    "port" to 443,
+                    "domain" to "one.one.one.one",
+                    "action" to "route",
+                    "outbound" to ExitRoute.DIRECT,
+                    "override_address" to RESOLVER,
+                )
+            } else rules.rule(
                 "inbound" to "probe",
                 "auth_user" to it,
                 "port" to 443,
@@ -62,6 +75,7 @@ internal fun managedConfig(
     val rules = mutableListOf<JSONObject>()
     val targets = servers.keys.map(ExitRoute::selectionTag).toMutableList()
     if (routes.any { it.allowDirect }) targets.add(ExitRoute.DIRECT)
+    else if (servers.isNotEmpty()) targets.add(ORIGIN_PROBE)
     val inbounds = JSONArray().put(tunInbound())
     probeInput(probe, targets, rules)?.let { inbounds.put(it) }
     rules.addSystemRules(pinProbe = false)

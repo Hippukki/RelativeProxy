@@ -39,12 +39,17 @@ namespace RelativeProxy
         /// <summary>
         /// Коды стран последнего сеанса в стабильном порядке.
         /// </summary>
-        string[] countries = Array.Empty<string>();
+        Globe.Routes routes = new Globe.Routes();
 
         /// <summary>
         /// Координаты меток на кэшированном фоне.
         /// </summary>
-        PointF[] pins = Array.Empty<PointF>();
+        Globe.Frame frame;
+
+        /// <summary>
+        /// Границы диска после подбора масштаба для текущего кадра.
+        /// </summary>
+        RectangleF disc;
 
         /// <summary>
         /// Фон текущего размера. Смена секунд не требует заново масштабировать иллюстрацию.
@@ -98,7 +103,7 @@ namespace RelativeProxy
         bool Animating()
         {
             var form = FindForm();
-            return countries.Length != 0 && Visible && form != null && form == Form.ActiveForm &&
+            return routes.Exits.Length != 0 && Visible && form != null && form == Form.ActiveForm &&
                 form.WindowState != FormWindowState.Minimized && !GlobeBounds().IsEmpty &&
                 !SystemInformation.HighContrast && SystemInformation.IsMenuAnimationEnabled;
         }
@@ -106,17 +111,19 @@ namespace RelativeProxy
         /// <summary>
         /// Обновить карту только при изменении набора стран работающих серверов.
         /// </summary>
-        /// <param name="active">Есть действующий сеанс.</param>
-        /// <param name="routes">Решения ядра по группам.</param>
+        /// <param name="settings">Настройки действующего сеанса либо отсутствие подключения.</param>
+        /// <param name="decisions">Решения ядра по группам.</param>
         /// <param name="readings">Результаты измерений.</param>
         /// <param name="capped">Остановленные профили.</param>
-        public void SetExits(bool active, IEnumerable<RouteDecision> routes,
-            IReadOnlyDictionary<string, ExitReading> readings, ISet<string> capped)
+        /// <param name="origin">Страна исходной сети при отсутствии прямого маршрута.</param>
+        public void SetExits(ClientSettings settings, IEnumerable<RouteDecision> decisions,
+            IReadOnlyDictionary<string, ExitReading> readings, ISet<string> capped, string origin)
         {
-            var next = active ? globe.Active(routes, readings, capped) : Array.Empty<string>();
-            if (!countries.SequenceEqual(next))
+            var next = settings == null ? new Globe.Routes() : globe.Active(settings, decisions, readings, capped, origin);
+            if (routes.Origin != next.Origin || !routes.Exits.SequenceEqual(next.Exits))
             {
-                countries = next;
+                routes = next;
+                frame = null;
                 backdrop?.Dispose();
                 backdrop = null;
                 Invalidate();
@@ -132,10 +139,9 @@ namespace RelativeProxy
         {
             int right = Width - Inset - (Height < Px(145) ? Px(218) : 0);
             int room = right - Inset - Math.Max(Px(280), Width / 2);
-            int side = Math.Min(Height * 90 / 100, room - Px(16));
-            if (side < Px(70))
+            if (room < Px(86) || Height < Px(76))
                 return RectangleF.Empty;
-            return new RectangleF(right - (room + side) / 2f, (Height - side) / 2f, side, side);
+            return new RectangleF(right - room + Px(7), 0, room - Px(14), Height);
         }
 
         /// <summary>
@@ -220,8 +226,8 @@ namespace RelativeProxy
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             PaintBehind(graphics, ClientRectangle);
             var map = GlobeBounds();
-            if (animation.Enabled && !map.IsEmpty)
-                GlobePainter.Pulse(graphics, map, pins, uptime.ElapsedMilliseconds % 2800 / 2800f);
+            if (animation.Enabled && frame != null && !map.IsEmpty)
+                GlobePainter.Pulse(graphics, disc, frame, uptime.ElapsedMilliseconds % 2800 / 2800f);
             bool compact = Height < Px(175);
             int marker = Px(compact ? 20 : 29);
             int available = Width - Inset * 2;
@@ -285,7 +291,14 @@ namespace RelativeProxy
                 graphics.FillPath(fill, path);
                 var state = graphics.Save();
                 graphics.SetClip(path);
-                pins = GlobePainter.Background(graphics, GlobeBounds(), globe, countries);
+                var area = GlobeBounds();
+                if (!area.IsEmpty)
+                {
+                    if (frame == null)
+                        frame = globe.Project(routes);
+                    disc = frame.Fit(area);
+                    GlobePainter.Background(graphics, disc, frame);
+                }
                 graphics.Restore(state);
                 graphics.DrawPath(border, path);
             }

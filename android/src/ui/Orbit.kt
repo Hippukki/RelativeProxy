@@ -26,24 +26,30 @@ import kotlin.math.sin
  */
 internal class GlobeLayer(val globe: Globe) {
     /** Состав меток уже построенной карты. */
-    private var countries = emptyList<String>()
+    private var previous: Globe.Routes? = null
 
     /** Только один растр, без хранения предыдущих состояний подключения. */
     private var image: Bitmap? = null
 
-    /** Координаты передней полусферы для анимации. */
-    var pins = emptyList<Globe.Pin>()
+    /** Видимые точки и независимые направления от общей исходной страны. */
+    lateinit var frame: Globe.Frame
         private set
 
-    /** Перестроить фон при смене размера или состава подтверждённых стран. */
-    fun background(side: Int, codes: List<String>): Bitmap {
-        image?.let { if (it.width == side && countries == codes) return it }
-        val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    /** Одна система координат для растра и световых импульсов. */
+    lateinit var disc: Globe.Disc
+        private set
+
+    /** Перестроить фон только при смене размеров, страны сети или назначений групп. */
+    fun background(width: Int, height: Int, routes: Globe.Routes): Bitmap {
+        image?.let { if (it.width == width && it.height == height && previous == routes) return it }
+        frame = globe.project(routes)
+        disc = frame.fit(width.toFloat(), height.toFloat())
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val r = side * .45f
+        val r = disc.radius
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        canvas.translate(side * .5f, side * .5f)
-        val active = codes.isNotEmpty()
+        canvas.translate(disc.x, disc.y)
+        val active = routes.exits.isNotEmpty()
         paint.shader =
             LinearGradient(
                 -r * .5f, -r, r * .5f, r,
@@ -54,31 +60,36 @@ internal class GlobeLayer(val globe: Globe) {
         canvas.drawCircle(0f, 0f, r, paint)
         paint.shader = null
         paint.color = if (active) Mint else Soft
-        pins =
-            globe.project(codes) { x, y, depth ->
-                val size = maxOf(.55f, r * .009f) * (.58f + .42f * depth)
-                paint.alpha = ((if (active) 190 else 117) * (.15f + .85f * depth)).toInt()
-                canvas.drawCircle(r * x, r * y, size, paint)
-            }
+        for (point in frame.land) {
+            val depth = point.depth
+            val size = maxOf(.55f, r * .009f) * (.58f + .42f * depth)
+            paint.alpha = ((if (active) 190 else 117) * (.15f + .85f * depth)).toInt()
+            canvas.drawCircle(r * point.x, r * point.y, size, paint)
+        }
         paint.style = Paint.Style.STROKE
         paint.color = Mint
         paint.alpha = if (active) 125 else 60
         paint.strokeWidth = maxOf(1f, r * .009f)
         canvas.drawCircle(0f, 0f, r, paint)
-        paint.color = Color.rgb(168, 255, 242)
         paint.strokeWidth = maxOf(1f, r * .012f)
-        for (i in 1 until minOf(pins.size, 6)) {
+        for (link in frame.links) {
             val path = Path()
-            path.moveTo(pins[0].x * r, pins[0].y * r)
+            path.moveTo(link.start.x * r, link.start.y * r)
             for (step in 1..32) {
-                val point = pins[0].arc(pins[i], step / 32f)
+                val point = link.at(step / 32f)
                 path.lineTo(point.x * r, point.y * r)
             }
-            paint.alpha = (186 * minOf(pins[0].visibility, pins[i].visibility)).toInt()
+            paint.color = if (link.proxy) Amber else Sky
+            paint.alpha = (238 * minOf(link.start.visibility, link.end.visibility)).toInt()
             canvas.drawPath(path, paint)
         }
+        frame.links.firstOrNull()?.start?.let {
+            paint.color = Mint
+            paint.strokeWidth = maxOf(1f, r * .01f)
+            canvas.drawCircle(it.x * r, it.y * r, r * .049f, paint)
+        }
         paint.style = Paint.Style.FILL
-        for (pin in pins) {
+        for (pin in frame.pins) {
             paint.color = Mint
             paint.alpha = (60 * pin.visibility).toInt()
             canvas.drawCircle(pin.x * r, pin.y * r, r * .075f, paint)
@@ -87,7 +98,7 @@ internal class GlobeLayer(val globe: Globe) {
             canvas.drawCircle(pin.x * r, pin.y * r, r * .034f, paint)
         }
         // Обводка соседней страны не должна перекрывать светлый центр метки.
-        for (pin in pins) {
+        for (pin in frame.pins) {
             paint.color = Mint
             paint.alpha = (255 * pin.visibility).toInt()
             canvas.drawCircle(pin.x * r, pin.y * r, r * .023f, paint)
@@ -95,7 +106,7 @@ internal class GlobeLayer(val globe: Globe) {
             paint.alpha = (255 * pin.visibility).toInt()
             canvas.drawCircle(pin.x * r, pin.y * r, r * .014f, paint)
         }
-        countries = codes
+        previous = routes
         image = bitmap
         return bitmap
     }
@@ -106,12 +117,12 @@ internal class GlobeLayer(val globe: Globe) {
  *
  * @param context Окно обзора.
  * @property layer Кэш географии и текущих меток.
- * @property codes Страны выбранных и проверенных выходов.
+ * @property routes Страна сети и проверенные назначения.
  */
 internal class Orbit(
     context: Context,
     private val layer: GlobeLayer,
-    private val codes: List<String>,
+    private val routes: Globe.Routes,
 ) : View(context), ViewTreeObserver.OnScrollChangedListener {
     /** Границы пересечения со ScrollView в координатах карточки. */
     private val viewport = Rect()
@@ -149,40 +160,41 @@ internal class Orbit(
 
     /** На каждом кадре двигается только световая точка или кольцо. */
     override fun onDraw(canvas: Canvas) {
-        val side = minOf(width, height)
-        if (side <= 0) return
-        val image = layer.background(side, codes)
-        canvas.drawBitmap(image, (width - side) * .5f, (height - side) * .5f, null)
+        if (width <= 0 || height <= 0) return
+        val image = layer.background(width, height, routes)
+        canvas.drawBitmap(image, 0f, 0f, null)
         if (
-            layer.pins.isEmpty() || !hasWindowFocus() || !isShown || windowVisibility != VISIBLE ||
+            layer.frame.pins.isEmpty() || !hasWindowFocus() || !isShown || windowVisibility != VISIBLE ||
                 !ValueAnimator.areAnimatorsEnabled() || !getLocalVisibleRect(viewport)
         ) return
         val phase = SystemClock.uptimeMillis() % 2800 / 2800f
         canvas.save()
-        canvas.translate(width * .5f, height * .5f)
-        pulse(canvas, side * .45f, phase)
+        canvas.translate(layer.disc.x, layer.disc.y)
+        pulse(canvas, layer.disc.radius, phase)
         canvas.restore()
         postInvalidateDelayed(50)
     }
 
-    /** Иллюстрация связи между видимыми странами без предположений о положении пользователя. */
+    /** Все импульсы уходят от одной метки. Если начало неизвестно, пульсируют только выходы. */
     private fun pulse(canvas: Canvas, r: Float, phase: Float) {
-        val pins = layer.pins
-        paint.color = Mint
-        if (pins.size == 1) {
+        val frame = layer.frame
+        if (frame.links.isEmpty()) {
+            paint.color = Mint
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = maxOf(1f, r * .014f)
-            paint.alpha = (177 * (1 - phase) * pins[0].visibility).toInt()
-            canvas.drawCircle(pins[0].x * r, pins[0].y * r, r * (.038f + .10f * phase), paint)
+            for (pin in frame.pins) {
+                paint.alpha = (177 * (1 - phase) * pin.visibility).toInt()
+                canvas.drawCircle(pin.x * r, pin.y * r, r * (.038f + .10f * phase), paint)
+            }
             return
         }
         paint.style = Paint.Style.FILL
-        for (i in 1 until minOf(pins.size, 6)) {
-            val t = (phase + (i - 1) * .23f) % 1
-            val point = pins[0].arc(pins[i], t)
-            val intensity = minOf(pins[0].visibility, pins[i].visibility) * sin(PI * t)
-            paint.color = Mint
-            paint.alpha = (78 * intensity).toInt()
+        for ((i, link) in frame.links.withIndex()) {
+            val t = (phase + i * .23f) % 1
+            val point = link.at(t)
+            val intensity = minOf(link.start.visibility, link.end.visibility) * sin(PI * t)
+            paint.color = if (link.proxy) Amber else Sky
+            paint.alpha = (108 * intensity).toInt()
             canvas.drawCircle(point.x * r, point.y * r, r * .039f, paint)
             paint.color = Color.WHITE
             paint.alpha = (255 * intensity).toInt()

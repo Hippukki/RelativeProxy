@@ -43,34 +43,63 @@ private fun checkGlobe(plan: SessionPlan) {
         )
     val active =
         Status(running = true, revision = plan.settings.revision, decisions = selections, checks = checks)
-    check(globe.active(plan, active) == listOf("DE", "NL"))
-    check(globe.active(plan, active.copy(running = false)).isEmpty())
-    check(globe.active(plan, active.copy(revision = null)).isEmpty())
+    val routes = globe.active(plan, active)
+    val exits = listOf(Globe.Exit("DE", false), Globe.Exit("NL", true))
+    check(routes == Globe.Routes("US", exits))
+    check(globe.active(plan, active.copy(running = false)) == Globe.Routes())
+    check(globe.active(plan, active.copy(revision = null)) == Globe.Routes())
     val pending = selections + ("video" to RouteDecision("a", "Проверка", pending = true))
-    check(globe.active(plan, active.copy(decisions = pending)) == listOf("NL"))
-    check(globe.active(plan, active.copy(capped = setOf("paid"))) == listOf("DE"))
-    check(globe.active(plan, active.copy(unavailable = setOf("a"))) == listOf("NL"))
+    check(globe.active(plan, active.copy(decisions = pending)).exits == exits.drop(1))
+    check(globe.active(plan, active.copy(capped = setOf("paid"))).exits == exits.take(1))
+    check(globe.active(plan, active.copy(unavailable = setOf("a"))).exits == exits.drop(1))
     val backup = active.copy(decisions = selections + ("video" to RouteDecision("b", "Резерв")))
-    check(globe.active(plan, backup) == listOf("FI", "NL"))
-    for (reading in listOf(ExitReading(), ExitReading(20, country = "ZZ"), ExitReading(25, country = "DE"))) {
+    check(globe.active(plan, backup).exits.map { it.country } == listOf("FI", "NL"))
+    for (reading in listOf(ExitReading(), ExitReading(20, country = "ZZ"))) {
         val changed = active.copy(checks = checks + ("paid" to reading))
-        check(globe.active(plan, changed) == listOf("DE"))
+        check(globe.active(plan, changed).exits == exits.take(1))
     }
-    var dots = 0
-    val pins =
-        globe.project(listOf("DE", "NL")) { x, y, depth ->
-            check(depth > 0 && x * x + y * y <= 1.00001f)
-            dots++
+
+    val mixed = globe.project(routes)
+    check(mixed.links.size == 2 && mixed.links[0].start == mixed.links[1].start)
+    check(mixed.links[0].end != mixed.links[1].end && mixed.pins.size == 3)
+    val unknown = active.copy(checks = checks - ExitRoute.DIRECT)
+    val independent = globe.project(globe.active(plan, unknown))
+    check(independent.pins.size == 2 && independent.links.isEmpty())
+    val shared = globe.project(Globe.Routes("US", listOf(Globe.Exit("NL", false), exits.last())))
+    check(shared.pins.size == 2 && shared.links.size == 2)
+    check(shared.links[0].at(.5f) != shared.links[1].at(.5f))
+    check(globe.project(Globe.Routes("NL", exits.drop(1))).links.isEmpty())
+
+    val single = SessionPlan(plan.settings.copy(single = true, groups = emptyList()))
+    val one = unknown.copy(
+        decisions = mapOf(ExitRoute.DEFAULT to selections.getValue("work")),
+        originCountry = "ES",
+    )
+    val proxy = globe.project(globe.active(single, one))
+    check(proxy.links.single().proxy && proxy.pins.size == 2)
+    check(globe.active(single, one.copy(originCountry = "ZZ")).origin == null)
+    val schedule = ProbeSchedule(single)
+    check(!schedule.takeOrigin(false) && schedule.takeOrigin(true))
+    schedule.clear()
+    check(!schedule.takeOrigin(true) && !ProbeSchedule(plan).takeOrigin(true))
+
+    val distant = globe.project(Globe.Routes("AU", listOf(Globe.Exit("BR", true), exits.first())))
+    check(distant.pins.size == 3 && distant.links.size == 2)
+    val pacific = globe.project(Globe.Routes("US", listOf(Globe.Exit("JP", false))))
+    check(pacific.links.size == 1)
+    for (frame in listOf(mixed, independent, shared, proxy, distant, pacific)) {
+        check(frame.land.size > 500 && frame.land.all { it.x * it.x + it.y * it.y <= 1.00001f })
+        val disc = frame.fit(126f, 142f)
+        fun inside(pin: Globe.Pin) =
+            disc.x + pin.x * disc.radius in 0f..126f && disc.y + pin.y * disc.radius in 0f..142f
+        check(frame.pins.all(::inside))
+        for (link in frame.links) {
+            check(link.at(0f) == link.start && link.at(1f) == link.end)
+            for (step in 0..32) {
+                val point = link.at(step / 32f)
+                check(inside(point) && point.x * point.x + point.y * point.y <= 1.00001f)
+            }
         }
-    check(dots > 1000 && pins.size == 2 && pins[0].x > pins[1].x && pins[0].y > pins[1].y)
-    check(pins[0].arc(pins[1], 0f) == pins[0] && pins[0].arc(pins[1], 1f) == pins[1])
-    val visible = globe.project(listOf("DE", "NL", "NZ")) { _, _, _ -> }
-    check(visible.size == 2)
-    val world = globe.project(listOf("US", "JP")) { _, _, _ -> }
-    check(world.size == 2)
-    for (step in 0..32) {
-        val point = world[0].arc(world[1], step / 32f)
-        check(point.x * point.x + point.y * point.y <= 1.00001f)
     }
 }
 

@@ -21,6 +21,16 @@ internal class ProbeSchedule(private val plan: SessionPlan) {
         addAll(plan.servers.keys)
     }
 
+    /** Отдельное измерение нужно только без штатной проверки прямого выхода. */
+    private var originPending = ExitRoute.DIRECT !in outputs && plan.servers.isNotEmpty()
+
+    /** Выдать одно разрешение на сеанс после первого подтверждённого подключения. */
+    fun takeOrigin(connected: Boolean): Boolean {
+        if (!originPending || !connected) return false
+        originPending = false
+        return true
+    }
+
     /** Проверять проблемные узлы чаще доступных. */
     fun complete(id: String, available: Boolean, now: Long) {
         deadlines[id] = now + if (available) 20 else 8

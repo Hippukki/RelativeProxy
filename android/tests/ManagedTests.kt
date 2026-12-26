@@ -90,6 +90,18 @@ internal fun testConfig(bankRule: Boolean = false, withBackup: Boolean = false):
 /** Проверить состав конфигурации перед передачей стенду. */
 internal fun checkManaged() {
     val json = testConfig()
+    check(ORIGIN_PROBE !in json)
+    val only = managedConfig(
+        mapOf("paid" to ServerSpec("https", "proxy.example", 443, "demo", "demo")),
+        listOf(ExitRoute(ExitRoute.DEFAULT, listOf("paid"))),
+        ProbePort(),
+    )
+    val rulesOnly = JSONObject(only).getJSONObject("route").getJSONArray("rules")
+    val origin = List(rulesOnly.length()) { rulesOnly.getJSONObject(it) }
+        .single { it.optString("auth_user") == ORIGIN_PROBE }
+    check(origin.getString("inbound") == "probe" && origin.getInt("port") == 443)
+    check(origin.getString("outbound") == ExitRoute.DIRECT && origin.getString("domain") == "one.one.one.one")
+    check(origin.getString("override_address") == RESOLVER)
     val raw = JSONObject(json)
     check(!raw.has("services"))
     val all = raw.getJSONArray("outbounds")

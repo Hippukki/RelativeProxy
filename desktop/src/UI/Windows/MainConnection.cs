@@ -60,6 +60,11 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Страна исходной сети для глобуса. Никогда не передаётся в прогноз или настройки.
+        /// </summary>
+        string originCountry;
+
+        /// <summary>
         /// Обработать только сводные значения в потоке канала до обновления графического интерфейса.
         /// </summary>
         /// <param name="packet">Порция дневных приращений и отметок.</param>
@@ -105,6 +110,9 @@ namespace RelativeProxy
             {
                 case "CAPS":
                     UpdateBlockedProfiles(message);
+                    break;
+                case "ORIGIN":
+                    originCountry = message;
                     break;
                 case "READING":
                     UpdateReading(message);
@@ -337,6 +345,7 @@ namespace RelativeProxy
         /// </summary>
         void MarkSessionStopped()
         {
+            originCountry = null;
             checks.Clear();
             observed.Clear();
             foreach (var group in runningSettings.AllGroups)
@@ -524,6 +533,7 @@ namespace RelativeProxy
         /// </summary>
         void ClearSessionReadings()
         {
+            originCountry = null;
             checks.Clear();
             decisions.Clear();
             observed.Clear();

@@ -47,6 +47,12 @@ internal class ManagedRuntime(
     /** Незавершённые проверки, отменяемые при смене сети. */
     private val jobs = mutableMapOf<String, Future<ExitReading>>()
 
+    /** Запрос страны отделён от измерений серверов и не меняет выбор маршрута. */
+    private var originProbe: Future<String?>? = null
+
+    /** В памяти сеанса остаётся только код страны. */
+    private var originCountry: String? = null
+
     /** Выходы, доступные с учётом срока подписки и лимита. */
     private val allowed = mutableSetOf<String>()
 
@@ -91,6 +97,9 @@ internal class ManagedRuntime(
     fun resetNetwork() {
         jobs.values.forEach { it.cancel(true) }
         jobs.clear()
+        originProbe?.cancel(true)
+        originProbe = null
+        originCountry = null
         schedule.clear()
         readings.clear()
     }
@@ -132,6 +141,10 @@ internal class ManagedRuntime(
 
     /** Учесть только завершённые проверки, не задерживая остальные группы. */
     private fun collectReadings(now: Long) {
+        originProbe?.takeIf { it.isDone }?.let {
+            originCountry = runCatching { it.get() }.getOrNull()
+            originProbe = null
+        }
         for (id in jobs.filterValues { it.isDone }.keys) {
             val result = jobs.remove(id)?.get() ?: continue
             if (id !in allowed) continue
@@ -142,7 +155,12 @@ internal class ManagedRuntime(
 
     /** Запустить разрешённые проверки в пределах числа свободных исполнителей. */
     private fun startProbes(now: Long, permitted: (String) -> Boolean) {
-        val capacity = concurrency - jobs.size
+        if (jobs.size < concurrency && schedule.takeOrigin(confirmed.values.any { it.selected in plan.servers })) {
+            originProbe = executor.submit<String?> {
+                measure(ORIGIN_PROBE).takeIf { it.available }?.country
+            }
+        }
+        val capacity = concurrency - jobs.size - if (originProbe == null) 0 else 1
         for (id in schedule.take(now, capacity, lastWorking.values, permitted, jobs::containsKey)) {
             val tag = ExitRoute.selectionTag(id)
             if (allowed.add(id) && id != ExitRoute.DIRECT)
@@ -210,6 +228,7 @@ internal class ManagedRuntime(
             decisions = confirmed.toMap(),
             revision = plan.settings.revision,
             checks = readings.toMap(),
+            originCountry = originCountry,
             capped = capped,
             unavailable = unavailable,
         )

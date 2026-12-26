@@ -112,6 +112,18 @@ internal partial class Runner
         var profile = DemoServers()["paid"];
         var onlyPaid = new[] { new ExitRoute(ExitRoute.Default, new[] { "paid" }) };
         var settings = TunnelConfig.Managed(new Dictionary<string, ServerSpec> { ["paid"] = profile }, onlyPaid, ports);
+        bool IsOrigin(JsonElement rule) => rule.TryGetProperty("auth_user", out var user) &&
+            user.GetString() == TunnelConfig.OriginProbe;
+        Check(!rules.Any(IsOrigin), "No extra origin probe with a direct route");
+        using var config = JsonDocument.Parse(settings);
+        var origin = config.RootElement.GetProperty("route").GetProperty("rules").EnumerateArray().Single(IsOrigin);
+        Check(origin.GetProperty("inbound").GetString() == "probe" && origin.GetProperty("port").GetInt32() == 443 &&
+            origin.GetProperty("domain").GetString() == TunnelConfig.TraceHost &&
+            origin.GetProperty("outbound").GetString() == ExitRoute.Direct &&
+            origin.GetProperty("override_address").GetString() == TunnelConfig.Resolver,
+            "The isolated origin probe only reaches the trace service");
+        Check(!System.Text.Encoding.UTF8.GetString(TunnelConfig.Test(profile, ports)).Contains(TunnelConfig.OriginProbe),
+            "The manual server test must not request the origin");
         foreach (var bytes in new[] { settings, TunnelConfig.Test(profile, ports) })
             Check(!System.Text.Encoding.UTF8.GetString(bytes).Contains(TunnelConfig.DirectProbeRetry),
                 "No direct retry in a protected session or a manual server test");
@@ -144,7 +156,7 @@ internal partial class Runner
             "The failed direct request may retry once without changing exit");
         Check(tokens.Count == 2 && tokens[0].CanBeCanceled && tokens[0] == tokens[1], "Both attempts share one deadline");
 
-        foreach (string target in new[] { "cap-paid", "cap-a", "test", ExitRoute.Direct })
+        foreach (string target in new[] { "cap-paid", "cap-a", "test", TunnelConfig.OriginProbe, ExitRoute.Direct })
         {
             targets.Clear();
             var failed = ExitReading.ReadTrace(target, CancellationToken.None, (tag, cancel) =>

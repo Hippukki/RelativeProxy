@@ -13,6 +13,11 @@ namespace RelativeProxy
     internal static partial class TunnelConfig
     {
         /// <summary>
+        /// Только для определения исходной страны. Не является назначением селектора.
+        /// </summary>
+        internal const string OriginProbe = "globe-origin";
+
+        /// <summary>
         /// Метка повторной проверки только прямой сети по адресу того же HTTPS-сервиса.
         /// </summary>
         internal const string DirectProbeRetry = "direct-ipv4";
@@ -73,6 +78,8 @@ namespace RelativeProxy
             var targets = servers.Keys.Select(ExitRoute.SelectionTag).ToList();
             if (routes.Any(route => route.AllowDirect))
                 targets.Add(ExitRoute.Direct);
+            else if (servers.Count != 0)
+                targets.Add(OriginProbe);
             var probe = ProbeInput(ports, targets, rules);
             rules.Add(DnsRule());
             rules.Add(Obj("network", "icmp", "action", "reject"));
@@ -279,6 +286,13 @@ namespace RelativeProxy
             foreach (var target in targets)
             {
                 users.Add(Obj("username", target, "password", ports.ProbeSecret));
+                if (target == OriginProbe)
+                {
+                    rules.Add(Obj("inbound", "probe", "auth_user", target, "port", 443,
+                        "domain", TraceHost, "action", "route", "outbound", ExitRoute.Direct,
+                        "override_address", Resolver));
+                    continue;
+                }
                 rules.Add(Obj("inbound", "probe", "auth_user", target, "port", 443,
                     "domain", new[] { TraceHost, "get.geojs.io" }, "action", "route", "outbound", target));
                 if (target == ExitRoute.Direct)

@@ -322,7 +322,7 @@ namespace RelativeProxy
             banner.RefreshClock();
             bool active = session != null && runningSettings != null && !isDisconnecting &&
                 (connection.Code == "ONLINE" || connection.Code == "PARTIAL" || connection.Code == "STARTING");
-            banner.SetExits(active, decisions.Values, checks, capped);
+            banner.SetExits(active ? runningSettings : null, decisions.Values, checks, capped, originCountry);
             overview.UpdateState(routesUnavailable ? null : runningSettings ?? settings, checks, decisions, capped,
                 pendingSettings, trafficUnavailable, session != null, force);
         }
