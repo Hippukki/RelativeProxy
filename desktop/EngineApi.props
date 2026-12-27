@@ -7,6 +7,6 @@
     <PackageReference Include="Grpc.Net.Client" Version="2.85.0" />
     <PackageReference Include="Grpc.Net.Client.Web" Version="2.85.0" />
     <PackageReference Include="Grpc.Tools" Version="2.85.0" PrivateAssets="All" />
-    <Protobuf Include="$(MSBuildThisFileDirectory)src/Networking/EngineApi.proto" GrpcServices="Client" ProtoRoot="$(MSBuildThisFileDirectory)src/Networking/" />
+    <Protobuf Include="Networking/EngineApi.proto" GrpcServices="Client" ProtoRoot="Networking/" />
   </ItemGroup>
 </Project>

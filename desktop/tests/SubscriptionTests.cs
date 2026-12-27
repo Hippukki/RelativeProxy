@@ -163,9 +163,9 @@ internal partial class Runner
         var multi = SubscriptionParser.Parse(plain.Replace("type=grpc", "type=grpc&mode=multi")).Items[2];
         Check(multi.Server == null && multi.Reason.Contains("multi") && multi.Country == "SE",
             "Identify the unsupported gRPC mode without losing the label");
-        Check(Rejected(() => SubscriptionClient.Address("http://provider.example/token")) &&
-            Rejected(() => SubscriptionClient.Address("https://user:pass@provider.example/")) &&
-            Rejected(() => SubscriptionClient.Address("https://127.0.0.1/token")), "Private subscription must use HTTPS");
+        Check(Rejected(() => SubscriptionPolicy.Address("http://provider.example/token")) &&
+            Rejected(() => SubscriptionPolicy.Address("https://user:pass@provider.example/")) &&
+            Rejected(() => SubscriptionPolicy.Address("https://127.0.0.1/token")), "Private subscription must use HTTPS");
         return preview;
     }
 
@@ -209,7 +209,7 @@ internal partial class Runner
         var failed = SubscriptionChange.Failure(saved, source.Id, SubscriptionClient.Explain(403), 250);
         Check(failed.Connections.Count == 3 && failed.Subscriptions[0].LastSuccess == 200 &&
             failed.Subscriptions[0].LastAttempt == 250, "Last good state");
-        Check(!SubscriptionClient.Due(failed.Subscriptions[0], 300) && SubscriptionClient.Due(failed.Subscriptions[0], 4000),
+        Check(!SubscriptionPolicy.Due(failed.Subscriptions[0], 300) && SubscriptionPolicy.Due(failed.Subscriptions[0], 4000),
             "Automatic retry interval");
         var rows = plain.Split('\n');
         var reordered = string.Join("\n", rows[3], rows[2], rows[1].Replace("Berlin", "Frankfurt"), rows[4]);

@@ -24,7 +24,7 @@ from split_resolver import ADDRESS, ADDRESS6, HOST, local_dns
 
 HERE = Path(__file__).resolve().parent
 ENGINE = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parent / "engine" / "sing-box.exe"
-TESTS = HERE / "bin/Release/net10.0/Tests.dll"
+TESTS = HERE / "bin/Release/net10.0/RelativeProxy.Tests.dll"
 
 
 def hello(name):

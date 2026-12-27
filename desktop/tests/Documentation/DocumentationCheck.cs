@@ -16,7 +16,7 @@ using Microsoft.CodeAnalysis.Text;
 internal static class DocumentationCheck
 {
     /// <summary>
-    /// Проверить наборы объявлений для клиента .NET Framework и тестов .NET 10.
+    /// Проверить исходники приложения, моста и всех тестов .NET 10.
     /// </summary>
     /// <param name="args">Путь к каталогу desktop из корня репозитория или текущий каталог по умолчанию.</param>
     /// <returns>Ноль при наличии исходников и отсутствии замечаний.</returns>
@@ -29,9 +29,7 @@ internal static class DocumentationCheck
         foreach (var file in files)
         {
             var text = SourceText.From(File.ReadAllText(file));
-            CheckFile(file, text, errors, "NETFRAMEWORK");
-            if (text.ToString().Contains("#if", StringComparison.Ordinal))
-                CheckFile(file, text, errors, "NET5_0_OR_GREATER", "NET9_0_OR_GREATER", "NET10_0_OR_GREATER");
+            CheckFile(file, text, errors, "NET5_0_OR_GREATER", "NET9_0_OR_GREATER", "NET10_0_OR_GREATER");
         }
         foreach (string error in errors.OrderBy(message => message))
             Console.Error.WriteLine(error);
@@ -62,7 +60,7 @@ internal static class DocumentationCheck
     /// </summary>
     /// <param name="file">Путь для диагностики.</param>
     /// <param name="text">Содержимое файла.</param>
-    /// <param name="errors">Уникальные замечания по обеим платформам.</param>
+    /// <param name="errors">Уникальные замечания ко всем проектам.</param>
     /// <param name="symbols">Активные директивы условной компиляции.</param>
     static void CheckFile(string file, SourceText text, ISet<string> errors, params string[] symbols)
     {

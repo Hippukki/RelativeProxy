@@ -29,11 +29,11 @@
 
 ## Windows
 
-[Окно подключения](../desktop/src/UI/Windows/MainConnection.cs) запускает отдельный сетевой процесс с повышенными правами. [SessionProtocol](../desktop/src/Networking/SessionProtocol.cs) передаёт ему снимок нужных настроек и сведения о расходе. Ссылки обновления подписок остаются в пользовательском процессе.
+[Модель сеанса](../desktop/src/Desktop/ViewModels/MainConnection.cs) запускает отдельный сетевой процесс с повышенными правами. [SessionProtocol](../desktop/src/Infrastructure/Networking/SessionProtocol.cs) передаёт ему снимок нужных настроек и сведения о расходе. Ссылки обновления подписок остаются в пользовательском процессе.
 
 ```mermaid
 sequenceDiagram
-    participant UI as WinForms
+    participant UI as WPF / MainViewModel
     participant W as Сетевой процесс
     participant K as sing-box.exe
     UI->>W: Настройки и расход
@@ -47,7 +47,7 @@ sequenceDiagram
     W-->>UI: Показать назначение
 ```
 
-[Session](../desktop/src/Networking/Session.cs) проверяет конфигурацию и включает [сетевые фильтры Windows](../desktop/src/Security/Guard.cs). [ManagedSession](../desktop/src/Networking/ManagedSession.cs) запускает ядро и ждёт виртуальный адаптер TUN. [EngineControl](../desktop/src/Networking/EngineControl.cs) передаёт команды ядру через локальный канал gRPC-Web.
+[Session](../desktop/src/Infrastructure/Networking/Session.cs) проверяет конфигурацию и включает [сетевые фильтры Windows](../desktop/src/Infrastructure/Security/Guard.cs). [ManagedSession](../desktop/src/Infrastructure/Networking/ManagedSession.cs) запускает ядро и ждёт виртуальный адаптер TUN. [EngineControl](../desktop/src/Infrastructure/Networking/EngineControl.cs) передаёт команды ядру через локальный канал gRPC-Web.
 
 Если не открывается сайт, начните с **Ctrl+K**. Если после сбоя пропала сеть целиком, откройте [восстановление сети](../desktop/README.md#восстановление-сети).
 
@@ -84,21 +84,21 @@ sequenceDiagram
 
 | Вопрос | Windows · C# | Android · Kotlin |
 | --- | --- | --- |
-| Какие настройки действуют в сеансе? | [SessionPlan.cs](../desktop/src/Routing/SessionPlan.cs) | [SessionPlan.kt](../android/src/routing/SessionPlan.kt) |
-| Что важнее, домен или приложение? | [RuleIndex.cs](../desktop/src/Routing/RuleIndex.cs) | [RuleIndex.kt](../android/src/routing/RuleIndex.kt) |
-| Где создаются правила sing-box? | [ManagedConfig.cs](../desktop/src/Routing/ManagedConfig.cs) | [ManagedConfig.kt](../android/src/routing/ManagedConfig.kt) |
-| Как выбирается сервер при отказе? | [ExitSelection.cs](../desktop/src/Routing/ExitSelection.cs) | [RouteDecision.kt](../android/src/routing/RouteDecision.kt) |
-| Кто меняет выход во время работы? | [ManagedRuntime.cs](../desktop/src/Networking/ManagedRuntime.cs) | [ManagedRuntime.kt](../android/src/vpn/ManagedRuntime.kt) |
-| Кто считает расход профиля? | [TrafficMeter.cs](../desktop/src/Traffic/TrafficMeter.cs) | [TrafficMeter.kt](../android/src/traffic/TrafficMeter.kt) |
-| Откуда берутся «Сейчас» и прогноз? | [RouteInspector.cs](../desktop/src/UI/Windows/RouteInspector.cs) | [RouteInspector.kt](../android/src/ui/RouteInspector.kt) |
-| Как обновление V2Fly повлияет на маршруты? | [CatalogImpact.cs](../desktop/src/Catalog/CatalogImpact.cs) | [CatalogImpact.kt](../android/src/catalog/CatalogImpact.kt) |
-| Где клиент сохраняет настройки? | [SettingsStore.cs](../desktop/src/Storage/SettingsStore.cs) | [Vault.kt](../android/src/storage/Vault.kt) |
+| Какие настройки действуют в сеансе? | [SessionPlan.cs](../desktop/src/Domain/Routing/SessionPlan.cs) | [SessionPlan.kt](../android/src/routing/SessionPlan.kt) |
+| Что важнее, домен или приложение? | [RuleIndex.cs](../desktop/src/Domain/Routing/RuleIndex.cs) | [RuleIndex.kt](../android/src/routing/RuleIndex.kt) |
+| Где создаются правила sing-box? | [ManagedConfig.cs](../desktop/src/Infrastructure/Routing/ManagedConfig.cs) | [ManagedConfig.kt](../android/src/routing/ManagedConfig.kt) |
+| Как выбирается сервер при отказе? | [ExitSelection.cs](../desktop/src/Domain/Routing/ExitSelection.cs) | [RouteDecision.kt](../android/src/routing/RouteDecision.kt) |
+| Кто меняет выход во время работы? | [ManagedRuntime.cs](../desktop/src/Infrastructure/Networking/ManagedRuntime.cs) | [ManagedRuntime.kt](../android/src/vpn/ManagedRuntime.kt) |
+| Кто считает расход профиля? | [TrafficMeter.cs](../desktop/src/Domain/Traffic/TrafficMeter.cs) | [TrafficMeter.kt](../android/src/traffic/TrafficMeter.kt) |
+| Откуда берутся «Сейчас» и прогноз? | [RouteInspector.cs](../desktop/src/Desktop/ViewModels/Routes/RouteInspector.cs) | [RouteInspector.kt](../android/src/ui/RouteInspector.kt) |
+| Как обновление V2Fly повлияет на маршруты? | [CatalogImpact.cs](../desktop/src/Application/Catalog/CatalogImpact.cs) | [CatalogImpact.kt](../android/src/catalog/CatalogImpact.kt) |
+| Где клиент сохраняет настройки? | [SettingsStore.cs](../desktop/src/Application/Storage/SettingsStore.cs) | [Vault.kt](../android/src/storage/Vault.kt) |
 
 ### Если VPN перестал отвечать
 
 Допустим, группе «Видео» разрешены только два VPN-сервера. Если разрешено переключение между ними, при отказе первого контроллер попробует второй. Если оба недоступны, группа остановится. Рабочий прокси по-прежнему обслуживает «Работу». Перевести на него видео можно только при явном разрешении в настройках.
 
-Сравните метки из [ExitRoute.cs](../desktop/src/Routing/ExitRoute.cs) и [ExitRoute.kt](../android/src/routing/ExitRoute.kt). Для группы `video` с активным профилем `a` путь проходит через `via-video` → `cap-a` → `out-a`.
+Сравните метки из [ExitRoute.cs](../desktop/src/Domain/Routing/ExitRoute.cs) и [ExitRoute.kt](../android/src/routing/ExitRoute.kt). Для группы `video` с активным профилем `a` путь проходит через `via-video` → `cap-a` → `out-a`.
 
 | Метка | Роль |
 | --- | --- |
@@ -114,7 +114,7 @@ sequenceDiagram
 
 ## Chrome
 
-В режиме **«С Desktop»** трафик браузера проходит по правилам Windows. [BrowserProjection](../desktop/src/Chrome/BrowserProjection.cs) выбирает применимые к браузеру правила. [RegionHost](../desktop/bridge/RegionHost.cs) передаёт сведения расширению через Native Messaging. [Обработчик правил](../desktop/extension/routes.js) и [фоновая служба](../desktop/extension/worker.js) используют их для отображения маршрута и настройки региона вкладок.
+В режиме **«С Desktop»** трафик браузера проходит по правилам Windows. [BrowserProjection](../desktop/src/Infrastructure/Chrome/BrowserProjection.cs) выбирает применимые к браузеру правила. [RegionHost](../desktop/bridge/RegionHost.cs) передаёт сведения расширению через Native Messaging. [Обработчик правил](../desktop/extension/routes.js) и [фоновая служба](../desktop/extension/worker.js) используют их для отображения маршрута и настройки региона вкладок.
 
 В режиме **«Самостоятельно»** расширение задаёт [собственные правила прокси](../desktop/extension/solo.js) для профиля Chrome. В этом режиме браузеру не требуется запущенный Desktop.
 

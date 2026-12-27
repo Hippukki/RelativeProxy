@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 /// <summary>
-/// Тест одной сессии управления на .NET Framework и .NET.
+/// Тест одной сессии управления через рабочий клиент .NET 10.
 /// </summary>
 internal static class ManagedControl
 {

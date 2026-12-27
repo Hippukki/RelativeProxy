@@ -3,7 +3,7 @@
 
 """Проверки клиента и sing-box на локальных сокетах без изменения маршрутов Windows.
 
-Сначала собрать Tests.csproj. Ключ --client-only запускает только пробы .NET.
+Сначала собрать RelativeProxy.Tests.csproj. Ключ --client-only запускает только пробы .NET.
 Ключ --probes дополнительно проверяет конфигурации без запуска туннеля.
 """
 
@@ -23,7 +23,7 @@ from proxy import AUTH, Proxy
 from trace_server import TraceServer
 
 HERE = Path(__file__).resolve().parent
-DOTNET = ["dotnet", str(HERE / "bin/Release/net10.0/Tests.dll")]
+DOTNET = ["dotnet", str(HERE / "bin/Release/net10.0/RelativeProxy.Tests.dll")]
 DEFAULT_ENGINE = HERE.parent / "engine/sing-box.exe"
 count = 0
 

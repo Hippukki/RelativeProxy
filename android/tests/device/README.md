@@ -27,7 +27,7 @@ adb -s emulator-5554 logcat -s RPCheck:I
 
 ## Проверка транспортов
 
-Для передачи данных по самим протоколам соберите `desktop/tests/Tests.csproj` в Release. На хосте эмулятора с OpenSSL и sing-box 1.14.10 выполните
+Для передачи данных по самим протоколам соберите `desktop/tests/RelativeProxy.Tests.csproj` в Release. На хосте эмулятора с OpenSSL и sing-box 1.14.10 выполните
 
 ~~~bash
 python3 desktop/tests/transport_loopback.py /path/to/sing-box --android-serial emulator-5554

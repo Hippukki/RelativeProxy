@@ -2,7 +2,7 @@
 
 [Инструкция по переносу](../../docs/transfer.md) · [Сборка Android](build.md) · [Межплатформенные тесты](../../docs/testing.md#android-и-обмен-с-desktop)
 
-[Сервер Windows](../../desktop/src/Pairing/PairServer.cs) и [клиент Android](../src/pairing/PairClient.kt) обмениваются данными в локальной сети. Один QR-код предназначен для одного сеанса. Протокол передачи и версия локального хранилища независимы.
+[Сервер Windows](../../desktop/src/Infrastructure/Pairing/PairServer.cs) и [клиент Android](../src/pairing/PairClient.kt) обмениваются данными в локальной сети. Один QR-код предназначен для одного сеанса. Протокол передачи и версия локального хранилища независимы.
 
 ## Общий сеанс RP1 и RP2
 

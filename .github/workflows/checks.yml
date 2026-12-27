@@ -30,20 +30,35 @@ jobs:
           node-version: 24
       - name: Check C# XML documentation, including non-public members
         run: dotnet run --project desktop/tests/Documentation/Documentation.csproj -c Release -- desktop
-      - run: dotnet build desktop/RelativeProxy.csproj -c Release -p:GenerateDocumentationFile=true -warnaserror
-      - run: dotnet build desktop/bridge/RegionHost.csproj -c Release
-      - run: dotnet run --project desktop/tests/Tests.csproj -c Release
-      - run: dotnet run --project desktop/tests/WinForms/EditorTests.csproj -c Release
-      - run: dotnet run --project desktop/tests/Client/ClientTests.csproj -c Release
-      - name: Validate managed routing, DNS and exit isolation on loopback
+      - name: Prepare verified sing-box for the editor and loopback tests
         shell: pwsh
         run: |
           . ./desktop/packaging/Engine.ps1
           $engine = Join-Path $env:RUNNER_TEMP 'sing-box.exe'
           Copy-VerifiedEngine -Source 'desktop/engine/sing-box.exe' -Destination $engine -WorkDirectory $env:RUNNER_TEMP
-          dotnet desktop/tests/bin/Release/net10.0/Tests.dll --check-guard $engine
+          Copy-Item -LiteralPath $engine -Destination 'desktop/engine/sing-box.exe'
+      - run: dotnet restore desktop/RelativeProxy.slnx --locked-mode
+      - run: dotnet build desktop/RelativeProxy.slnx --no-restore -c Release -p:GenerateDocumentationFile=true -warnaserror
+      - run: dotnet run --project desktop/tests/RelativeProxy.Tests.csproj -c Release --no-build
+      - name: WPF interactions, migration, layout and rendering
+        run: dotnet run --project desktop/tests/UI/RelativeProxy.UITests.csproj -c Release --no-build -- desktop/build/screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: WPF-screens
+          path: desktop/build/screens/*.png
+          retention-days: 7
+      - name: Validate managed routing, DNS and exit isolation on loopback
+        shell: pwsh
+        run: |
+          $engine = Join-Path $env:RUNNER_TEMP 'sing-box.exe'
+          ./desktop/Build.cmd
+          if ($LASTEXITCODE) { throw 'Development build failed' }
+          $check = Start-Process -FilePath './desktop/RelativeProxy.exe' -ArgumentList '--verify-package' -Wait -PassThru -WindowStyle Hidden
+          if ($check.ExitCode) { throw 'Development client verification failed' }
+          dotnet desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll --check-guard $engine
           if ($LASTEXITCODE) { throw 'WFP policy check failed' }
-          python desktop/tests/managed_loopback.py $engine --net48
+          python desktop/tests/managed_loopback.py $engine
           if ($LASTEXITCODE) { throw 'Managed controls failed' }
           python desktop/tests/business_loopback.py $engine
           if ($LASTEXITCODE) { throw 'Business routing scenarios failed' }
@@ -54,7 +69,7 @@ jobs:
       - name: Chrome and native messaging
         shell: pwsh
         run: |
-          $env:REGION_TEST_DLL = (Resolve-Path desktop/tests/bin/Release/net10.0/Tests.dll).Path
+          $env:REGION_TEST_DLL = (Resolve-Path desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll).Path
           node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
 
   android:
@@ -73,16 +88,16 @@ jobs:
         run: |
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
-      - run: dotnet build desktop/tests/Tests.csproj -c Release
+      - run: dotnet build desktop/tests/RelativeProxy.Tests.csproj -c Release -p:RestoreLockedMode=true
       - name: Local HTTP and HTTPS probes
         run: python3 desktop/tests/loopback.py --client-only
       - name: JVM model and Desktop QR transfer
-        run: bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/android/tests/test-qr.png"
+        run: bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll" "$PWD/android/tests/test-qr.png"
 
   windows-packages:
     needs: [desktop, android]
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' ||
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' ||
       startsWith(github.ref, 'refs/heads/release/') || (github.ref_type == 'tag' && github.event.created)))
     runs-on: windows-2025
@@ -90,13 +105,13 @@ jobs:
     steps:
       - *checkout
       - *dotnet
-      - run: dotnet build desktop/RelativeProxy.csproj -c Release -p:DebugType=None
-      - run: dotnet build desktop/bridge/RegionHost.csproj -c Release -p:DebugType=None
-      - run: dotnet build desktop/tests/Tests.csproj -c Release
       - name: Check sing-box and create portable ZIP and installer
         id: package
         shell: pwsh
         run: ./desktop/packaging/Package.ps1
+      - name: Verify the extracted ZIP and exercise setup and uninstall on the clean runner
+        shell: pwsh
+        run: ./desktop/packaging/Test-Package.ps1 -Install
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RelativeProxy-Windows-x64
