@@ -30,6 +30,13 @@ jobs:
           node-version: 24
       - name: Check C# XML documentation, including non-public members
         run: dotnet run --project desktop/tests/Documentation/Documentation.csproj -c Release -- desktop
+      - name: Prepare verified sing-box for the editor and loopback tests
+        shell: pwsh
+        run: |
+          . ./desktop/packaging/Engine.ps1
+          $engine = Join-Path $env:RUNNER_TEMP 'sing-box.exe'
+          Copy-VerifiedEngine -Source 'desktop/engine/sing-box.exe' -Destination $engine -WorkDirectory $env:RUNNER_TEMP
+          Copy-Item -LiteralPath $engine -Destination 'desktop/engine/sing-box.exe'
       - run: dotnet restore desktop/RelativeProxy.slnx --locked-mode
       - run: dotnet build desktop/RelativeProxy.slnx --no-restore -c Release -p:GenerateDocumentationFile=true -warnaserror
       - run: dotnet run --project desktop/tests/RelativeProxy.Tests.csproj -c Release --no-build
@@ -44,9 +51,11 @@ jobs:
       - name: Validate managed routing, DNS and exit isolation on loopback
         shell: pwsh
         run: |
-          . ./desktop/packaging/Engine.ps1
           $engine = Join-Path $env:RUNNER_TEMP 'sing-box.exe'
-          Copy-VerifiedEngine -Source 'desktop/engine/sing-box.exe' -Destination $engine -WorkDirectory $env:RUNNER_TEMP
+          ./desktop/Build.cmd
+          if ($LASTEXITCODE) { throw 'Development build failed' }
+          $check = Start-Process -FilePath './desktop/RelativeProxy.exe' -ArgumentList '--verify-package' -Wait -PassThru -WindowStyle Hidden
+          if ($check.ExitCode) { throw 'Development client verification failed' }
           dotnet desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll --check-guard $engine
           if ($LASTEXITCODE) { throw 'WFP policy check failed' }
           python desktop/tests/managed_loopback.py $engine
@@ -100,6 +109,9 @@ jobs:
         id: package
         shell: pwsh
         run: ./desktop/packaging/Package.ps1
+      - name: Verify the extracted ZIP and exercise setup and uninstall on the clean runner
+        shell: pwsh
+        run: ./desktop/packaging/Test-Package.ps1 -Install
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: RelativeProxy-Windows-x64

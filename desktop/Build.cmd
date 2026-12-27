@@ -15,10 +15,12 @@ for %%f in (RelativeProxy.RegionHost.exe RelativeProxy.RegionHost.dll RelativePr
     copy /y "bridge\%bin%\%%f" "bridge\%%f" >nul
     if errorlevel 1 goto failed
 )
-for %%f in (RelativeProxy.exe RelativeProxy.runtimeconfig.json RelativeProxy.deps.json *.dll) do (
+for %%f in (RelativeProxy.exe RelativeProxy.runtimeconfig.json RelativeProxy.deps.json) do (
     copy /y "src\Desktop\%bin%\%%f" ".\" >nul
     if errorlevel 1 goto failed
 )
+copy /y "src\Desktop\%bin%\*.dll" ".\" >nul
+if errorlevel 1 goto failed
 echo Built RelativeProxy.exe and bridge\RelativeProxy.RegionHost.exe.
 if not defined CI pause
 exit /b 0

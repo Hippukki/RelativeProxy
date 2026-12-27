@@ -28,9 +28,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [InstallDelete]
-; Удаляем только файлы конфигурации прежней сборки .NET Framework.
+; Эти файлы поставлялись только с прежней сборкой .NET Framework.
 Type: files; Name: "{app}\RelativeProxy.exe.config"
 Type: files; Name: "{app}\bridge\RelativeProxy.RegionHost.exe.config"
+Type: files; Name: "{app}\Microsoft.Bcl.AsyncInterfaces.dll"
+Type: files; Name: "{app}\System.Net.Http.WinHttpHandler.dll"
 
 [Files]
 ; Источник ограничен подготовленной переносимой сборкой.
