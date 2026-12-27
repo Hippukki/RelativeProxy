@@ -133,11 +133,18 @@ internal static partial class ClientScenarios
         await Layout(window);
         if (output != null) await Task.Delay(260);
         var content = (FrameworkElement)window.Content;
-        int w = (int)Math.Round(content.ActualWidth * scale);
-        int h = (int)Math.Round(content.ActualHeight * scale);
+        // Размер в DIP зависит от DPI хост-монитора. Округление вверх захватит часть пикселя вне окна.
+        int w = (int)Math.Floor(content.ActualWidth * scale + 1e-6);
+        int h = (int)Math.Floor(content.ActualHeight * scale + 1e-6);
         Require(w > 0 && h > 0, name + " dimensions");
         var image = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         image.Render(content);
+        var pixel = new byte[4];
+        foreach (var (x, y) in new[] { (0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1) })
+        {
+            image.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+            Require(pixel[3] >= 250, $"Transparent edge in {name} at {scale:P0}, pixel {x},{y}");
+        }
         if (output == null) return;
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
