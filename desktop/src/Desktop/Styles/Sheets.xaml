@@ -1,0 +1,122 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:rp="clr-namespace:RelativeProxy">
+    <DataTemplate DataType="{x:Type rp:ActionItem}">
+        <Button Command="{Binding Command}" Style="{StaticResource BoxButton}" AutomationProperties.Name="{Binding Label}">
+            <DockPanel>
+                <Border Style="{StaticResource Tile}" Background="#172F3A" Margin="0,0,13,0">
+                    <Path Style="{StaticResource Glyph}" Width="20" Height="20"
+                          Data="{Binding Icon, Converter={StaticResource Icon}}" Stroke="{Binding Tone, Converter={StaticResource Brush}}" />
+                </Border>
+                <Path DockPanel.Dock="Right" Style="{StaticResource Glyph}" Width="10" Height="13"
+                      Data="{StaticResource Icon.ChevronRight}" Stroke="{StaticResource Sub}" Margin="9,0,0,0" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontWeight="Bold" />
+                    <TextBlock Name="details" Style="{StaticResource Detail}" Text="{Binding Detail}" />
+                </StackPanel>
+            </DockPanel>
+        </Button>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="details" Property="Text" Value=""><Setter TargetName="details" Property="Visibility" Value="Collapsed" /></Trigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:NoteItem}">
+        <TextBlock Name="caption" Text="{Binding Text}" TextWrapping="Wrap" FontSize="13" LineHeight="20"
+                   Foreground="{Binding Tone, Converter={StaticResource Brush}}" />
+        <DataTemplate.Triggers>
+            <Trigger SourceName="caption" Property="Text" Value=""><Setter TargetName="caption" Property="Visibility" Value="Collapsed" /></Trigger>
+            <DataTrigger Binding="{Binding Heading}" Value="True">
+                <Setter TargetName="caption" Property="FontWeight" Value="Bold" />
+                <Setter TargetName="caption" Property="FontSize" Value="16" />
+                <Setter TargetName="caption" Property="Margin" Value="0,8,0,0" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:TextField}">
+        <StackPanel IsEnabled="{Binding Enabled}" Visibility="{Binding Visible, Converter={StaticResource Show}}">
+            <TextBlock FontSize="13" Foreground="#C2D0E3" Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <ContentControl Focusable="False" Content="{Binding}">
+                <ContentControl.Style>
+                    <Style TargetType="ContentControl">
+                        <Setter Property="ContentTemplate">
+                            <Setter.Value>
+                                <DataTemplate>
+                                    <TextBox Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}"
+                                             IsReadOnly="{Binding ReadOnly}" MaxLength="{Binding MaxLength}" TextWrapping="Wrap"
+                                             AcceptsReturn="{Binding Multiline}" MinLines="{Binding Lines}" MaxLines="{Binding Lines}" />
+                                </DataTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Secret}" Value="True">
+                                <Setter Property="ContentTemplate"><Setter.Value><DataTemplate><rp:SecretInput /></DataTemplate></Setter.Value></Setter>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ContentControl.Style>
+            </ContentControl>
+        </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:ChoiceField}">
+        <StackPanel IsEnabled="{Binding Enabled}" Visibility="{Binding Visible, Converter={StaticResource Show}}">
+            <TextBlock FontSize="13" Foreground="#C2D0E3" Text="{Binding Label}" TextWrapping="Wrap" Margin="0,0,0,6" />
+            <ComboBox ItemsSource="{Binding Options}" SelectedIndex="{Binding Index, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}" />
+        </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:ToggleField}">
+        <CheckBox IsEnabled="{Binding Enabled}" Visibility="{Binding Visible, Converter={StaticResource Show}}"
+                  IsChecked="{Binding Value, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}">
+            <StackPanel>
+                <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                <TextBlock Name="details" Text="{Binding Detail}" Style="{StaticResource Detail}" />
+            </StackPanel>
+        </CheckBox>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="details" Property="Text" Value=""><Setter TargetName="details" Property="Visibility" Value="Collapsed" /></Trigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:SelectionField}">
+        <StackPanel Visibility="{Binding Visible, Converter={StaticResource Show}}" IsEnabled="{Binding Enabled}">
+            <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,6" />
+            <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}" />
+            <ItemsControl ItemsSource="{Binding Matches}" MaxHeight="184" Margin="0,5,0,3" VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer Focusable="False" CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                            <ItemsPresenter />
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Command="{Binding Inspect}" Tag="Info" ToolTip="Состав набора"
+                                    AutomationProperties.Name="Состав набора" Margin="5,0,0,0">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource Bare}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Inspect}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <CheckBox IsChecked="{Binding Selected}" AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}">
+                                <TextBlock Text="{Binding Label}" FontSize="13" />
+                            </CheckBox>
+                        </DockPanel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Summary}" ToolTip="{Binding Summary}" Style="{StaticResource Hint}" />
+        </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:PairImage}">
+        <Image Source="{Binding Image}" Width="302" Height="302" RenderOptions.BitmapScalingMode="NearestNeighbor"
+               AutomationProperties.Name="QR-код для переноса на Android" />
+    </DataTemplate>
+</ResourceDictionary>

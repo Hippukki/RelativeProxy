@@ -1,0 +1,15 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<Solution>
+  <Project Path="src/Domain/RelativeProxy.Domain.csproj" />
+  <Project Path="src/Application/RelativeProxy.Application.csproj" />
+  <Project Path="src/Infrastructure/RelativeProxy.Infrastructure.csproj" />
+  <Project Path="src/Desktop/RelativeProxy.Desktop.csproj" />
+  <Project Path="bridge/RegionHost.csproj" />
+  <Folder Name="/Tests/">
+    <Project Path="tests/RelativeProxy.Tests.csproj" />
+    <Project Path="tests/UI/RelativeProxy.UITests.csproj" />
+    <Project Path="tests/Documentation/Documentation.csproj" />
+  </Folder>
+</Solution>

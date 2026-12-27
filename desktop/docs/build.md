@@ -4,11 +4,11 @@
 
 ## Окружение
 
-- Windows x64, .NET SDK 10 и .NET Framework 4.8 Developer Pack.
+- Windows 10 или 11 x64, .NET SDK 10 для Windows с поддержкой WPF.
 - Git с полной рабочей копией. Каталоги `desktop` и `shared` должны находиться рядом.
-- PowerShell 7 для упаковки. Для сетевых проверок нужны Python 3 и OpenSSL, для установщика — Inno Setup.
+- PowerShell 7 для упаковки. Для сетевых проверок нужны Python 3 и OpenSSL, для установщика — Inno Setup 6 с доступным `ISCC.exe`.
 
-Клиент и мост используют .NET Framework 4.8. Интерфейс реализован на WinForms. Код Desktop компилируется с C# 7.3. Тесты модели рассчитаны на .NET 10.
+Откройте `desktop/RelativeProxy.slnx` в среде с поддержкой .NET 10 либо используйте команды ниже. WPF-клиент и мост Chrome работают на .NET 10. Пакеты NuGet фиксируются по проектам в `packages.lock.json`. При обновлении SDK проверьте изменение версии компоновщика моста в lock-файле.
 
 ## Запуск из рабочей копии
 
@@ -20,7 +20,7 @@
 .\desktop\RelativeProxy.exe
 ~~~
 
-`Build.cmd` собирает оба проекта в Release и копирует исполняемые файлы, конфигурации и библиотеки из `desktop/packaging/runtime-files.txt`. При переносе комплекта сохраните библиотеки и каталоги `bridge`, `engine` и `extension`.
+`Build.cmd` собирает клиент и мост в Release для разработки. Рядом с `desktop/RelativeProxy.exe` появляются библиотеки, `.deps.json` и `.runtimeconfig.json`. Локальная сборка использует установленную среду .NET 10 Desktop. Для распространения используйте автономные пакеты ниже.
 
 ## Автоматические проверки
 
@@ -28,16 +28,17 @@
 
 ~~~powershell
 dotnet run --project desktop/tests/Documentation/Documentation.csproj -c Release -- desktop
-dotnet build desktop/RelativeProxy.csproj -c Release -p:GenerateDocumentationFile=true -warnaserror
-dotnet build desktop/bridge/RegionHost.csproj -c Release
-dotnet build desktop/tests/Tests.csproj -c Release
+dotnet restore desktop/RelativeProxy.slnx --locked-mode
+dotnet build desktop/RelativeProxy.slnx --no-restore -c Release -p:GenerateDocumentationFile=true -warnaserror
+dotnet run --project desktop/tests/RelativeProxy.Tests.csproj -c Release --no-build
+dotnet run --project desktop/tests/UI/RelativeProxy.UITests.csproj -c Release --no-build -- desktop/build/screens
 ~~~
 
-Команды проверки WinForms, обмена с Android и расширения приведены в `docs/testing.md` в корне исходников. Для проверки локальных соединений откройте `docs/network-validation.md`. Оба руководства доступны в [репозитории проекта](https://github.com/Hippukki/RelativeProxy).
+Команды проверки WPF, обмена с Android и расширения приведены в `docs/testing.md` в корне исходников. Для проверки локальных соединений откройте `docs/network-validation.md`. Оба руководства доступны в [репозитории проекта](https://github.com/Hippukki/RelativeProxy).
 
 ## Переносимая сборка и установщик
 
-Команды выполняются из корня репозитория после сборки трёх проектов в Release.
+Запустите из корня рабочей копии. Скрипт публикует клиент и мост в новую папку с включённым .NET 10 для `win-x64`. WPF публикуется без обрезки сборок, для моста удаляются неиспользуемые компоненты. Затем скрипт собирает исполнитель тестов и проверяет комплект.
 
 ~~~powershell
 .\desktop\packaging\Package.ps1 -PortableOnly

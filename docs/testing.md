@@ -7,37 +7,36 @@
 | Изменение | Что запускать |
 | --- | --- |
 | Настройки, маршруты, подписки или расход | Модель .NET, модель JVM, общие примеры и сетевые проверки |
-| WinForms | Сборка с XML-документацией, редакторы, главное окно и проверка масштабов |
+| WPF | Сборка с XML-документацией, редакторы, главное окно и проверка масштабов |
 | Android | Компиляция с SDK 35, JVM и [тестовый APK](../android/tests/device/README.md) |
 | Chrome и мост | Node.js, сообщения из .NET и отдельный Chromium |
-| Передача настроек | .NET и JVM с одним файлом `Tests.dll`, проверка подтверждения импорта на эмуляторе |
+| Передача настроек | .NET и JVM с одним файлом `RelativeProxy.Tests.dll`, проверка подтверждения импорта на эмуляторе |
 | Документация | Относительные ссылки, заголовки, изображения и локальная [демонстрация](demo/README.md) |
 
 ## Windows и модель .NET
 
-Установите .NET SDK 10. Для WinForms нужны Windows x64 и эталонные сборки .NET Framework 4.8. [Подготовка Desktop](../desktop/docs/build.md).
+Установите .NET SDK 10. Для сборки всего решения и тестов WPF нужна Windows x64. [Подготовка Desktop](../desktop/docs/build.md).
 
 ~~~powershell
 dotnet run --project desktop/tests/Documentation/Documentation.csproj -c Release -- desktop
-dotnet build desktop/RelativeProxy.csproj -c Release -p:GenerateDocumentationFile=true -warnaserror
-dotnet build desktop/bridge/RegionHost.csproj -c Release
-dotnet run --project desktop/tests/Tests.csproj -c Release
-dotnet run --project desktop/tests/WinForms/EditorTests.csproj -c Release
-dotnet run --project desktop/tests/Client/ClientTests.csproj -c Release
+dotnet restore desktop/RelativeProxy.slnx --locked-mode
+dotnet build desktop/RelativeProxy.slnx --no-restore -c Release -p:GenerateDocumentationFile=true -warnaserror
+dotnet run --project desktop/tests/RelativeProxy.Tests.csproj -c Release
+dotnet run --project desktop/tests/UI/RelativeProxy.UITests.csproj -c Release
 ~~~
 
-Проверка Roslyn включает закрытые поля, свойства, методы и тестовые проекты. Сборка с генерацией XML дополнительно проверяет имена параметров и ссылки. Модель .NET 10 можно проверять отдельно от WinForms.
+Проверка Roslyn включает закрытые поля, свойства, методы и тестовые проекты. Сборка с генерацией XML дополнительно проверяет имена параметров и ссылки. Оба исполнителя тестов используют те же сборки, что и приложение.
 
-Для снимков запустите `dotnet run --project desktop/tests/Client/ClientTests.csproj -c Release -- build/screens`. Тестовые формы работают с профилями в памяти. Проверьте разделы при 100%, 125%, 150% и 200%, длинные подписи, смену выхода, пустые списки и ошибки. Переходы по клавиатуре и фокус должны оставаться видимыми.
+Для снимков запустите `dotnet run --project desktop/tests/UI/RelativeProxy.UITests.csproj -c Release -- build/screens`. Клиент открывает скрытые окна WPF, использует тестовые профили в памяти и проверяет чтение синтетических снимков из .NET Framework 4.8. Проверки не включают TUN или WFP. Артефакт `WPF-screens` в Actions содержит результаты рендера в нескольких разрешениях. Смена физического монитора и показ UAC требуют отдельной проверки. Проверьте разделы при 100%, 125%, 150% и 200%, длинные подписи, смену выхода, пустые списки и ошибки. Переходы по клавиатуре и фокус должны оставаться видимыми. Дополнительно перенесите окно между мониторами, проверьте F11, запуск с `--tray`, восстановление из трея повторным запуском и отмену входа. Прогон печатает время смены страниц и объём памяти управляемой кучи. Сравнивайте замеры на одной машине и в одинаковой конфигурации.
 
 ## Android и обмен с Desktop
 
-В Linux x86_64 или WSL2 подготовьте [окружение Android](../android/docs/build.md) и .NET SDK 10. Пути к `Tests.dll` и QR передаются абсолютными, поскольку сценарий меняет рабочий каталог.
+В Linux x86_64 или WSL2 подготовьте [окружение Android](../android/docs/build.md) и .NET SDK 10. Пути к `RelativeProxy.Tests.dll` и QR передаются абсолютными, поскольку сценарий меняет рабочий каталог.
 
 ~~~bash
 python3 android/prepare.py --tests-only
-dotnet build desktop/tests/Tests.csproj -c Release
-bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/Tests.dll" "$PWD/android/tests/test-qr.png"
+dotnet build desktop/tests/RelativeProxy.Tests.csproj -c Release
+bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll" "$PWD/android/tests/test-qr.png"
 ~~~
 
 Без аргументов `bash android/test.sh` запускает проверки модели. С аргументами также проверяются RP1 и RP2, одноразовое приглашение, отмена, согласие, доступ к ссылкам, сопоставление профилей и приложений. Используются временные сертификаты и локальные соединения. При наличии `sing-box` в `PATH` сценарий проверяет конфигурации ядра.
@@ -56,8 +55,8 @@ bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
 Нужны Node.js 24 и проект Tests в Release. В PowerShell выполните
 
 ~~~powershell
-dotnet build desktop/tests/Tests.csproj -c Release
-$env:REGION_TEST_DLL = (Resolve-Path .\desktop\tests\bin\Release\net10.0\Tests.dll).Path
+dotnet build desktop/tests/RelativeProxy.Tests.csproj -c Release
+$env:REGION_TEST_DLL = (Resolve-Path .\desktop\tests\bin\Release\net10.0\RelativeProxy.Tests.dll).Path
 node desktop/tests/data.js
 node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
 ~~~

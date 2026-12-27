@@ -1,0 +1,376 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
+
+using System;
+using System.ComponentModel;
+using System.Linq;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shell;
+using System.Windows.Threading;
+
+namespace RelativeProxy;
+
+/// <summary>
+/// Оболочка WPF отвечает за фокус, горячие клавиши и представление системного окна.
+/// </summary>
+public partial class MainWindow : Window
+{
+    /// <summary>
+    /// Признак свёрнутого меню для шаблонов навигации.
+    /// </summary>
+    public static readonly DependencyProperty CompactProperty =
+        DependencyProperty.Register(nameof(Compact), typeof(bool), typeof(MainWindow));
+
+    /// <summary>
+    /// Оставить только значки на узком экране.
+    /// </summary>
+    public bool Compact
+    {
+        get => (bool)GetValue(CompactProperty);
+        private set => SetValue(CompactProperty, value);
+    }
+
+    /// <summary>
+    /// Команды и данные активной сессии.
+    /// </summary>
+    private readonly MainViewModel model;
+
+    /// <summary>
+    /// Таймер обслуживания клиента продолжает работать при скрытом окне.
+    /// </summary>
+    private readonly DispatcherTimer timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(400) };
+
+    /// <summary>
+    /// Значок создаётся только для рабочего экземпляра клиента.
+    /// </summary>
+    private NativeTray tray;
+
+    /// <summary>
+    /// Одновременно показывается только последнее актуальное предупреждение туннеля.
+    /// </summary>
+    private TrayNotice notice;
+
+    /// <summary>
+    /// Обработчик сообщений значка.
+    /// </summary>
+    private HwndSource source;
+
+    /// <summary>
+    /// Сохранённое состояние перед F11.
+    /// </summary>
+    private WindowState? beforeFull;
+
+    /// <summary>
+    /// Границы обычного окна перед переходом на весь монитор.
+    /// </summary>
+    private WindowChrome chrome;
+
+    /// <summary>
+    /// Разрешение на закрытие после завершения сеанса.
+    /// </summary>
+    private bool exiting;
+
+    /// <summary>
+    /// Собрать представление без изменения сети и регистрации в Windows.
+    /// </summary>
+    /// <param name="viewModel">Сеанс приложения.</param>
+    internal MainWindow(MainViewModel viewModel)
+    {
+        InitializeComponent();
+        DataContext = model = viewModel;
+        model.Activate += Restore;
+        model.ExitReady += ExitReady;
+        model.Notification += Notify;
+        model.PropertyChanged += ModelChanged;
+        SizeChanged += (_, _) => Fit();
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized) Hide();
+            Maximize.Tag = WindowState == WindowState.Maximized ? "Copy" : "Square";
+        };
+        Closing += OnClosing;
+        Closed += OnClosed;
+        PreviewKeyDown += OnKey;
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+    }
+
+    /// <summary>
+    /// Запустить интеграции Windows и обработчик повторного запуска.
+    /// </summary>
+    /// <param name="minimized">Остаться в трее без показа окна.</param>
+    /// <param name="wake">Сигнал второго экземпляра.</param>
+    internal void StartDesktop(bool minimized, EventWaitHandle wake)
+    {
+        var handle = new WindowInteropHelper(this).EnsureHandle();
+        source = HwndSource.FromHwnd(handle);
+        source.AddHook(TrayMessage);
+        tray = new NativeTray(handle, Program.Title);
+        model.Start();
+        tray.SetTitle("Relative Proxy · " + model.Status);
+        timer.Tick += (_, _) =>
+        {
+            if (wake.WaitOne(0)) Restore();
+            model.Tick(IsVisible);
+        };
+        timer.Start();
+        if (!minimized) Show();
+        Application.Current.SessionEnding += (_, _) => exiting = true;
+    }
+
+    /// <summary>
+    /// Подстроить отступы, шапку и навигацию в логических единицах WPF.
+    /// </summary>
+    private void Fit()
+    {
+        Compact = ActualWidth < 876;
+        Rail.Width = Compact ? 68 : 208;
+        Navigation.Margin = new Thickness(Compact ? 10 : 14, 0, Compact ? 10 : 14, 12);
+        Brand.Visibility = GuardDetail.Visibility = Compact ? Visibility.Collapsed : Visibility.Visible;
+        Shortcut.Visibility = ActualWidth < 986 ? Visibility.Collapsed : Visibility.Visible;
+        CheckText.Visibility = ActualWidth < 790 ? Visibility.Collapsed : Visibility.Visible;
+        double inset = ActualWidth < 790 ? 14 : 28;
+        TitleBar.Margin = new Thickness(inset, 0, 17, 0);
+        ContentArea.Margin = new Thickness(inset, 0, inset - 14, 0);
+        TitleBar.Height = ActualHeight < 670 ? 62 : 78;
+    }
+
+    /// <summary>
+    /// Обновить подпись и плавно показать только новую страницу.
+    /// </summary>
+    /// <param name="sender">Модель.</param>
+    /// <param name="e">Изменённое свойство.</param>
+    private void ModelChanged(object sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(model.Status))
+        {
+            notice?.Close();
+            tray?.SetTitle("Relative Proxy · " + model.Status);
+        }
+        if (e.PropertyName == nameof(model.Page) && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+            ContentArea.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(155)));
+    }
+
+    /// <summary>
+    /// Обработать команды вне текстовых полей редактора.
+    /// </summary>
+    /// <param name="sender">Окно.</param>
+    /// <param name="e">Клавиша и модификаторы.</param>
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        if (e.IsRepeat) return;
+        if (model.Sheets.IsOpen)
+        {
+            if (e.Key == Key.Escape && Keyboard.FocusedElement is not ComboBox { IsDropDownOpen: true } &&
+                Keyboard.FocusedElement is not ComboBoxItem)
+            {
+                model.Sheets.Back();
+                e.Handled = true;
+            }
+            return;
+        }
+        if (e.Key == Key.F11 || e.Key == Key.Escape && beforeFull != null)
+            ToggleFull(sender, e);
+        else if (Keyboard.Modifiers != ModifierKeys.Control) return;
+        else if (e.Key is >= Key.D1 and <= Key.D4) model.Navigate((DesktopPage)(e.Key - Key.D1));
+        else if (e.Key == Key.K) model.VerifyCommand.Execute(null);
+        else if (e.Key == Key.L) model.LogsCommand.Execute(null);
+        else return;
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Перемещать окно за свободную область шапки.
+    /// </summary>
+    /// <param name="sender">Шапка.</param>
+    /// <param name="e">Состояние мыши.</param>
+    private void DragTitle(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ClickCount == 2) ToggleMaximized(sender, e);
+        else if (beforeFull == null && e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
+
+    /// <summary>
+    /// Переключить обычный и развёрнутый режим.
+    /// </summary>
+    /// <param name="sender">Кнопка или заголовок.</param>
+    /// <param name="e">Событие ввода.</param>
+    private void ToggleMaximized(object sender, RoutedEventArgs e)
+    {
+        if (beforeFull != null) ToggleFull(sender, e);
+        else WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
+    /// <summary>
+    /// Использовать полный экран текущего монитора с восстановлением прежнего размера.
+    /// </summary>
+    /// <param name="sender">Инициатор.</param>
+    /// <param name="e">Команда F11 или кнопки.</param>
+    private void ToggleFull(object sender, RoutedEventArgs e)
+    {
+        if (beforeFull is WindowState previous)
+        {
+            WindowState = WindowState.Normal;
+            ResizeMode = ResizeMode.CanResize;
+            WindowChrome.SetWindowChrome(this, chrome);
+            beforeFull = null;
+            WindowState = previous;
+        }
+        else
+        {
+            beforeFull = WindowState;
+            WindowState = WindowState.Normal;
+            ResizeMode = ResizeMode.NoResize;
+            chrome = WindowChrome.GetWindowChrome(this);
+            WindowChrome.SetWindowChrome(this, null);
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    /// <summary>
+    /// Свернуть без остановки туннеля.
+    /// </summary>
+    /// <param name="sender">Кнопка.</param>
+    /// <param name="e">Действие пользователя.</param>
+    private void HideWindow(object sender, RoutedEventArgs e) => Hide();
+
+    /// <summary>
+    /// Вернуться из трея или обработать повторный запуск.
+    /// </summary>
+    private void Restore()
+    {
+        notice?.Close();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Show();
+        Activate();
+    }
+
+    /// <summary>
+    /// Предупредить о проблеме при скрытом клиенте либо о достижении порога трафика.
+    /// </summary>
+    /// <param name="title">Событие.</param>
+    /// <param name="message">Публичное описание.</param>
+    private void Notify(string title, string message)
+    {
+        if (tray == null) return;
+        if (title == "Предупреждение о расходе")
+        {
+            tray.Notify(title, message);
+            return;
+        }
+        if (IsVisible) return;
+        notice?.Close();
+        notice = new TrayNotice(title, message, Restore);
+        notice.Closed += (_, _) => notice = null;
+        notice.Show();
+    }
+
+    /// <summary>
+    /// Маршрутизировать действия оболочки Windows.
+    /// </summary>
+    /// <param name="hwnd">Владелец.</param>
+    /// <param name="msg">Код сообщения.</param>
+    /// <param name="wParam">Идентификатор значка.</param>
+    /// <param name="lParam">Событие оболочки.</param>
+    /// <param name="handled">Признак обработки.</param>
+    /// <returns>Ответ оконной процедуре.</returns>
+    private IntPtr TrayMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == NativeTray.TaskbarCreated) tray?.Register();
+        if (msg != NativeTray.Callback) return IntPtr.Zero;
+        handled = true;
+        switch ((int)lParam)
+        {
+            case 0x203: // Двойной щелчок.
+            case 0x405: // Щелчок по уведомлению.
+                Restore();
+                break;
+            case 0x205: // Правая кнопка мыши.
+                NativeTray.SetForegroundWindow(hwnd);
+                OpenMenu();
+                break;
+        }
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Построить актуальный список ручных профилей для трея.
+    /// </summary>
+    private void OpenMenu()
+    {
+        var menu = new ContextMenu
+        {
+            Placement = PlacementMode.MousePoint, Background = (Brush)FindResource("Panel"),
+            Foreground = (Brush)FindResource("Text"), FontFamily = FontFamily, FontSize = 14
+        };
+        MenuItem Item(string title, Action run)
+        {
+            var item = new MenuItem { Header = title.Replace("_", "__"), Padding = new Thickness(9, 6, 9, 6) };
+            item.Click += (_, _) => run();
+            return item;
+        }
+        menu.Items.Add(Item("Открыть Relative Proxy", Restore));
+        var profiles = new MenuItem { Header = "Профили", IsEnabled = model.CanSwitch && model.Sheets.IsIdle };
+        if (model.Settings is { } data)
+            foreach (var record in data.Connections.Where(c => c.Manual).OrderBy(c => c.Slot))
+            {
+                var item = Item(record.Name, () => model.SelectProfile(record.Id));
+                item.IsChecked = record.Id == data.ActiveId;
+                profiles.Items.Add(item);
+            }
+        profiles.Items.Add(Item("Управление профилями…", () => { Restore(); model.Navigate(DesktopPage.Connections); }));
+        menu.Items.Add(profiles);
+        var action = Item(model.ConnectionAction, () => model.ConnectCommand.Execute(null));
+        action.IsEnabled = model.CanConnect && model.Sheets.IsIdle;
+        menu.Items.Add(action);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Выйти", () => { if (model.Sheets.IsOpen) Restore(); else model.ExitCommand.Execute(null); }));
+        menu.IsOpen = true;
+    }
+
+    /// <summary>
+    /// Скрыть окно при Alt+F4, если клиент продолжает работать.
+    /// </summary>
+    /// <param name="sender">Окно.</param>
+    /// <param name="e">Возможность отмены.</param>
+    private void OnClosing(object sender, CancelEventArgs e)
+    {
+        if (exiting || tray == null) return;
+        e.Cancel = true;
+        Hide();
+    }
+
+    /// <summary>
+    /// Завершить цикл сообщений после остановки сетевого процесса.
+    /// </summary>
+    private void ExitReady()
+    {
+        exiting = true;
+        Close();
+        Application.Current.Shutdown();
+    }
+
+    /// <summary>
+    /// Отписать обработчики до освобождения хранилищ.
+    /// </summary>
+    /// <param name="sender">Окно.</param>
+    /// <param name="e">Уведомление о закрытии.</param>
+    private void OnClosed(object sender, EventArgs e)
+    {
+        timer.Stop();
+        notice?.Close();
+        tray?.Dispose();
+        source?.RemoveHook(TrayMessage);
+        model.Activate -= Restore;
+        model.ExitReady -= ExitReady;
+        model.Notification -= Notify;
+        model.PropertyChanged -= ModelChanged;
+    }
+}

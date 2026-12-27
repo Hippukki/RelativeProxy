@@ -1,0 +1,118 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<UserControl x:Class="RelativeProxy.TrafficView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:rp="clr-namespace:RelativeProxy" Focusable="False" >
+    <UserControl.Resources>
+        <Style TargetType="ItemsControl" x:Key="Segments">
+            <Setter Property="Background" Value="{StaticResource Rail}" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></Setter.Value>
+            </Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <Border Style="{StaticResource Card}" Background="{TemplateBinding Background}" CornerRadius="13" Padding="5">
+                            <ItemsPresenter />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemTemplate">
+                <Setter.Value>
+                    <DataTemplate>
+                        <Button Command="{Binding Select}" Content="{Binding Label}" MinHeight="35">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Bare}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Selected}" Value="True">
+                                            <Setter Property="Background" Value="{StaticResource On}" />
+                                            <Setter Property="Foreground" Value="{StaticResource Mint}" />
+                                            <Setter Property="BorderBrush" Value="#195151" />
+                                            <Setter Property="BorderThickness" Value="1" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </DataTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Actions" TargetType="ItemsControl">
+            <Setter Property="ItemContainerStyle"><Setter.Value>
+                <Style TargetType="ContentPresenter"><Setter Property="Margin" Value="0,14,0,0" /></Style>
+            </Setter.Value></Setter>
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,1,14,26">
+            <ItemsControl ItemsSource="{Binding Periods}" Style="{StaticResource Segments}" />
+            <ContentControl Content="{Binding BillingChoice}" Focusable="False" />
+            <ItemsControl ItemsSource="{Binding Directions}" Margin="-6,15,-6,15">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Command="{Binding Select}" Background="{StaticResource Panel}" Margin="6,0" MinHeight="106" Padding="16,10"
+                                AutomationProperties.Name="{Binding Label}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource BoxButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Selected}" Value="True">
+                                            <Setter Property="BorderBrush" Value="{Binding Tone, Converter={StaticResource Brush}}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel VerticalAlignment="Center">
+                                <DockPanel>
+                                    <Border Background="{Binding Tone, Converter={StaticResource Brush}}" CornerRadius="3" Width="9" Height="9" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding Label}" FontWeight="Bold" Foreground="{Binding Tone, Converter={StaticResource Brush}}" />
+                                </DockPanel>
+                                <Viewbox Height="29" Margin="0,6,0,7" HorizontalAlignment="Left" StretchDirection="DownOnly">
+                                    <TextBlock Text="{Binding Total}" FontSize="23" FontWeight="Bold" />
+                                </Viewbox>
+                                <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" ToolTip="{Binding Detail}" />
+                            </StackPanel>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ContentControl Content="{Binding ProfileChoice}" Focusable="False" />
+            <rp:TrafficChart Days="{Binding Days}" Heading="{Binding Heading}" Accent="{Binding Tone, Converter={StaticResource Brush}}" />
+            <ItemsControl ItemsSource="{Binding Limits}" Style="{StaticResource Actions}" />
+            <TextBlock Text="Добавьте HTTP/HTTPS-профиль, чтобы настроить предупреждение или остановку.">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock" BasedOn="{StaticResource Detail}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers><DataTrigger Binding="{Binding Limits.Length}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <ItemsControl ItemsSource="{Binding Breakdowns}" Style="{StaticResource Segments}" Margin="0,15,0,0" />
+            <TextBlock Text="{Binding Message}" Style="{StaticResource Detail}" />
+            <ItemsControl ItemsSource="{Binding Totals}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="2.7*" /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" />
+                                <TextBlock Grid.Column="1" Text="{Binding Total}" FontWeight="Bold" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="2" Text="{Binding Down}" Style="{StaticResource Hint}" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="3" Text="{Binding Up}" Style="{StaticResource Hint}" HorizontalAlignment="Right" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <ItemsControl ItemsSource="{Binding Sources}" Style="{StaticResource Actions}" />
+            <TextBlock Style="{StaticResource Detail}" Margin="0,12,0,16"
+                       Text="Оценка на этом устройстве. Строки разных разбивок описывают один и тот же объём. Служебные запросы учитываются при наличии данных. Трафик вне туннеля не учтён. Счётчик провайдера может отличаться." />
+            <Button Content="Обновить" Command="{Binding RefreshCommand}" Tag="RefreshCw" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

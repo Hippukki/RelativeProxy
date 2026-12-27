@@ -1,0 +1,18 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <EmbeddedResource Include="../../../shared/catalog/metadata.json;../../../shared/catalog/V2Fly-LICENSE.txt;../../../shared/catalog/dlc.dat_plain.yml"
+                      LogicalName="RelativeProxy.%(Filename)%(Extension)" />
+    <InternalsVisibleTo Include="RelativeProxy.Application" />
+    <InternalsVisibleTo Include="RelativeProxy.Infrastructure" />
+    <InternalsVisibleTo Include="RelativeProxy" />
+    <InternalsVisibleTo Include="RelativeProxy.Tests" />
+    <InternalsVisibleTo Include="RelativeProxy.UITests" />
+  </ItemGroup>
+</Project>

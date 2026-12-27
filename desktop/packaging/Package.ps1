@@ -3,7 +3,7 @@
 
 <#
 .SYNOPSIS
-Собрать переносимый архив и установщик Windows после сборки Release.
+Опубликовать автономные клиент и мост .NET 10, собрать ZIP и установщик Windows.
 .DESCRIPTION
 Запускать в PowerShell 7. Перед упаковкой проверяются контрольные суммы и раздельная маршрутизация.
 .PARAMETER PortableOnly
@@ -16,9 +16,8 @@ $ErrorActionPreference = 'Stop'
 $desktop = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $output = Join-Path $desktop 'build/packages'
 $stage = Join-Path $desktop ("build/staging/" + [Guid]::NewGuid().ToString('N'))
-$app = Join-Path $desktop 'bin/Release/net48'
-$bridge = Join-Path $desktop 'bridge/bin/Release/net48'
-$version = [Reflection.AssemblyName]::GetAssemblyName("$app/RelativeProxy.exe").Version.ToString(3)
+$version = ([xml](Get-Content "$desktop/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid desktop version' }
 $name = "RelativeProxyDesktop-$version-win-x64"
 $portable = Join-Path $stage $name
 $null = New-Item -ItemType Directory -Force -Path $portable, "$portable/bridge", "$portable/engine", $output
@@ -42,23 +41,43 @@ function Write-Checksums([string]$Root, [string[]]$Files) {
     [IO.File]::WriteAllLines((Join-Path $Root 'SHA256SUMS.txt'), [string[]]$sums)
 }
 
-# Используем явный список файлов, чтобы в архив не попали локальные настройки и профили.
-$dependencies = Get-Content -LiteralPath "$PSScriptRoot/runtime-files.txt"
-foreach ($file in @('RelativeProxy.exe', 'RelativeProxy.exe.config', 'zxing.dll') + $dependencies) {
-    if ($file -notmatch '^[A-Za-z0-9.]+$') { throw 'Unexpected runtime file name' }
-    Copy-Item -LiteralPath "$app/$file" -Destination $portable
+# Публикуем в новый каталог. Содержимое bin, старые версии и локальные профили не копируются.
+$options = @('-c', 'Release', '--self-contained', 'true', '-p:DebugType=None', '-p:RestoreLockedMode=true')
+dotnet publish "$desktop/src/Desktop/RelativeProxy.Desktop.csproj" @options -o $portable
+if ($LASTEXITCODE) { throw 'WPF publish failed' }
+dotnet publish "$desktop/bridge/RegionHost.csproj" @options -o "$portable/bridge"
+if ($LASTEXITCODE) { throw 'Chrome bridge publish failed' }
+if ([Reflection.AssemblyName]::GetAssemblyName("$portable/RelativeProxy.dll").Version.ToString(3) -ne $version) {
+    throw 'Version mismatch between the application and installer'
 }
-Assert-FileHash "$portable/zxing.dll" '52f00a43f9574a411009899a6236f3efb5b597fbae0f3163dfec9cbb0c1f4d38'
-foreach ($file in 'RelativeProxy.RegionHost.exe', 'RelativeProxy.RegionHost.exe.config') {
-    Copy-Item -LiteralPath "$bridge/$file" -Destination "$portable/bridge"
-}
+dotnet build "$desktop/tests/RelativeProxy.Tests.csproj" -c Release -p:RestoreLockedMode=true
+if ($LASTEXITCODE) { throw 'Test runner build failed' }
 Copy-Item -LiteralPath "$desktop/bridge/host.json" -Destination "$portable/bridge"
 foreach ($file in 'CheckFiles.cmd', 'CheckGuard.cmd', 'RestoreNetwork.cmd', 'README.md', 'THIRD_PARTY.txt') {
     Copy-Item -LiteralPath "$desktop/$file" -Destination $portable
 }
-foreach ($directory in 'licenses', 'docs', 'extension') {
-    Copy-Item -LiteralPath "$desktop/$directory" -Recurse -Destination $portable
+# Вспомогательные файлы берём по списку Git, исключая локальные выгрузки и снимки.
+$assets = git -C $desktop ls-files -- licenses docs extension
+if ($LASTEXITCODE -or !$assets) { throw 'Cannot enumerate tracked desktop assets' }
+foreach ($file in $assets) {
+    $target = Join-Path $portable $file
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $target)) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $desktop $file) -Destination $target
 }
+
+# Версии лицензий совпадают с фактически включёнными средой и библиотеками.
+$packages = dotnet msbuild "$desktop/src/Desktop/RelativeProxy.Desktop.csproj" -getProperty:NuGetPackageRoot
+if ($LASTEXITCODE -or !$packages) { throw 'Cannot find restored NuGet packages' }
+$runtime = (Get-Content "$portable/RelativeProxy.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions.includedFrameworks
+$coreVersion = ($runtime | Where-Object name -eq 'Microsoft.NETCore.App').version
+$wpfVersion = ($runtime | Where-Object name -eq 'Microsoft.WindowsDesktop.App').version
+if (!$coreVersion -or !$wpfVersion) { throw 'The Windows package must include the desktop runtime' }
+$lock = Get-Content "$desktop/src/Desktop/packages.lock.json" -Raw | ConvertFrom-Json
+$toolkit = ($lock.dependencies.PSObject.Properties.Value.'CommunityToolkit.Mvvm'.resolved | Select-Object -First 1)
+Copy-Item -LiteralPath "$packages/communitytoolkit.mvvm/$toolkit/License.md" -Destination "$portable/licenses/CommunityToolkit.Mvvm.md"
+Copy-Item -LiteralPath "$packages/communitytoolkit.mvvm/$toolkit/ThirdPartyNotices.txt" -Destination "$portable/licenses/CommunityToolkit.Notices.txt"
+Copy-Item -LiteralPath "$packages/microsoft.windowsdesktop.app.runtime.win-x64/$wpfVersion/LICENSE" -Destination "$portable/licenses/WindowsDesktop.txt"
+Copy-Item -LiteralPath "$packages/microsoft.netcore.app.runtime.win-x64/$coreVersion/THIRD-PARTY-NOTICES.TXT" -Destination "$portable/licenses/Dotnet.Notices.txt"
 # Папка расширения также распространяется отдельно от Desktop.
 $repository = Split-Path -Parent $desktop
 foreach ($destination in $portable, "$portable/extension") {
@@ -79,13 +98,17 @@ if (!$verification.WaitForExit(60000)) {
 }
 if ($verification.ExitCode -ne 0) { throw 'Packaged client configuration check failed' }
 
+# Точка входа Chrome обязана запускаться автономно и отвергать посторонний источник до чтения реестра.
+& "$portable/bridge/RelativeProxy.RegionHost.exe" '--verify-package'
+if ($LASTEXITCODE -ne 2) { throw 'Packaged Chrome bridge did not reject an unknown origin' }
+
 python "$desktop/tests/split_loopback.py" $engine
 if ($LASTEXITCODE -ne 0) { throw 'Split routing check failed' }
 python "$desktop/tests/managed_loopback.py" $engine
 if ($LASTEXITCODE -ne 0) { throw 'Managed routing check failed' }
 
 $files = (Get-ChildItem -LiteralPath $portable -Recurse -File).FullName
-if ($files -match '\.(p12|pfx|jks|keystore|key|pem|log|user|suo|idsig|env)$') {
+if ($files -match '\.(p12|pfx|jks|keystore|key|pem|log|user|suo|idsig|env|dpapi|pass|pdb)$') {
     throw 'Unexpected local files in package'
 }
 Write-Checksums $portable $files

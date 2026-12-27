@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SatelliteResourceLanguages>ru;en</SatelliteResourceLanguages>
+    <AssemblyName>RelativeProxy</AssemblyName>
+    <AssemblyTitle>Relative Proxy Desktop</AssemblyTitle>
+    <Description>Клиент прокси и VPN для Windows с маршрутизацией сервисов, приложений и сайтов</Description>
+    <ApplicationIcon>../relative.ico</ApplicationIcon>
+    <ApplicationManifest>../App.manifest</ApplicationManifest>
+    <UseWPF>true</UseWPF>
+    <StartupObject>RelativeProxy.Program</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Infrastructure/RelativeProxy.Infrastructure.csproj" />
+    <InternalsVisibleTo Include="RelativeProxy.UITests" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <Resource Include="Assets/*.ttf" />
+    <Resource Include="../mark.png;../relative.ico;../../extension/flags.png" Link="Assets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../../shared/art/globe.txt" LogicalName="RelativeProxy.globe.txt" />
+    <None Include="../../engine/sing-box.exe" Link="engine/sing-box.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"
+          Condition="Exists('../../engine/sing-box.exe')" />
+  </ItemGroup>
+</Project>

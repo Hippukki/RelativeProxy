@@ -1,0 +1,12 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<Project>
+  <PropertyGroup>
+    <Version>0.8.0</Version>
+    <RootNamespace>RelativeProxy</RootNamespace>
+    <Product>Relative Proxy Desktop</Product>
+    <Copyright>Copyright (C) 2026 Hippukki</Copyright>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>

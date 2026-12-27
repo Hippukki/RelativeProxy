@@ -1,0 +1,56 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<UserControl x:Class="RelativeProxy.RoutesView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:rp="clr-namespace:RelativeProxy" Focusable="False" >
+    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,14,14,26">
+            <StackPanel Visibility="{Binding Single, Converter={StaticResource Show}}" Margin="0,0,0,12">
+                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Gold}" Text="Включён один профиль. Обычные группы сохранены, прямые исключения действуют." />
+                <Button Content="Вернуться к правилам" Command="{Binding ResumeCommand}" Margin="0,9,0,0" Tag="Shuffle" />
+            </StackPanel>
+            <TextBlock Visibility="{Binding Running, Converter={StaticResource Show}}" Margin="0,0,0,12" Foreground="{StaticResource Gold}"
+                       TextWrapping="Wrap" Text="Изменения вступят в силу после переподключения." />
+            <Border Style="{StaticResource Card}"><rp:RouteLine DataContext="{Binding Rest}" /></Border>
+            <DockPanel Margin="0,22,0,10">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Tag="LayoutGrid" Content="Каталог" Command="{Binding CatalogCommand}" />
+                <TextBlock Style="{StaticResource H2}" Text="Группы сервисов" />
+            </DockPanel>
+            <Border Style="{StaticResource Card}">
+                <Grid>
+                    <ItemsControl ItemsSource="{Binding Groups}">
+                        <ItemsControl.ItemTemplate><DataTemplate><rp:RouteLine /></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock TextWrapping="Wrap" Text="Нажмите «Добавить», чтобы выбрать сервисы, приложения или свои домены." Margin="18">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers><DataTrigger Binding="{Binding Groups.Length}" Value="0"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Grid>
+            </Border>
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers><DataTrigger Binding="{Binding Exceptions.Length}" Value="0"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger></Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Style="{StaticResource H2}" Margin="0,26,0,15" Text="Особые правила" />
+                <Border Style="{StaticResource Card}">
+                    <ItemsControl ItemsSource="{Binding Exceptions}">
+                        <ItemsControl.ItemTemplate><DataTemplate><rp:RouteLine /></DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+            </StackPanel>
+            <UniformGrid Columns="2" Margin="0,15,0,0">
+                <Button Content="Группы серверов" Tag="Layers" Command="{Binding PoolsCommand}" Background="Transparent" Margin="0,0,4,0" />
+                <Button Content="Порядок правил" Tag="CircleHelp" Command="{Binding PriorityCommand}" Background="Transparent" Margin="4,0,0,0" />
+            </UniformGrid>
+            <Button Content="Отменить последнее изменение" Command="{Binding UndoCommand}" Tag="Undo2" Margin="0,12,0,0"
+                    Visibility="{Binding CanUndo, Converter={StaticResource Show}}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

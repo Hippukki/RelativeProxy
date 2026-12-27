@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../EngineApi.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Application/RelativeProxy.Application.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <InternalsVisibleTo Include="RelativeProxy" />
+    <InternalsVisibleTo Include="RelativeProxy.Tests" />
+    <InternalsVisibleTo Include="RelativeProxy.UITests" />
+  </ItemGroup>
+</Project>

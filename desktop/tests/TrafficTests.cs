@@ -208,7 +208,7 @@ internal partial class Runner
     /// <returns>Поток для проверки атрибуции байтов.</returns>
     static TrafficFlow SampleFlow(string profile, string group, string domain, bool probe = false)
     {
-        return new TrafficFlow(new Connection
+        return ConnectionTracker.Flow(new Connection
         {
             Inbound = probe ? "probe" : "tun-in",
             Domain = domain,

@@ -1,0 +1,60 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<UserControl x:Class="RelativeProxy.SheetOverlay" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:rp="clr-namespace:RelativeProxy"
+             x:Name="Host" Focusable="False" KeyboardNavigation.TabNavigation="Cycle"
+             KeyboardNavigation.ControlTabNavigation="Cycle" ClipToBounds="True">
+    <Grid>
+        <Button x:Name="Shade" Background="#AD030914" Style="{StaticResource Bare}" Focusable="False"
+                AutomationProperties.Name="Вернуться" Command="{Binding BackCommand}">
+            <Button.Template>
+                <ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" /></ControlTemplate>
+            </Button.Template>
+        </Button>
+        <Border x:Name="Panel" DataContext="{Binding Current}" Width="{Binding Width}" MaxWidth="{Binding ActualWidth, ElementName=Host}"
+                HorizontalAlignment="Right" Background="#131E2E" BorderBrush="{StaticResource Edge}" BorderThickness="1,0,0,0">
+            <Border.RenderTransform><TranslateTransform x:Name="Slide" /></Border.RenderTransform>
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top" Margin="21,17,21,12">
+                    <Button DockPanel.Dock="Right" Command="{Binding DataContext.BackCommand, ElementName=Host}" Tag="X"
+                            Style="{StaticResource Bare}" Width="39" Height="39" Background="#202F43"
+                            AutomationProperties.Name="Закрыть" ToolTip="Закрыть · Esc" Margin="8,0,0,0" />
+                    <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" MaxHeight="88" ToolTip="{Binding Title}" />
+                </DockPanel>
+                <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="21,13,21,18">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Error}" Foreground="{StaticResource Rose}" TextWrapping="Wrap" FontSize="13"
+                                   AutomationProperties.LiveSetting="Assertive" MaxHeight="110" ToolTip="{Binding Error}" />
+                        <ProgressBar Height="3" IsIndeterminate="True" Foreground="{StaticResource Mint}"
+                                     Visibility="{Binding Busy, Converter={StaticResource Show}}" />
+                        <DockPanel Margin="0,4,0,0">
+                            <Button Content="Отмена" Height="44" Width="140" Margin="0,0,10,0"
+                                    Visibility="{Binding ShowCancel, Converter={StaticResource Show}}"
+                                    Command="{Binding DataContext.BackCommand, ElementName=Host}" />
+                            <Button Style="{StaticResource Primary}" Content="{Binding Apply}" Height="44" IsEnabled="{Binding CanApply}"
+                                    Command="{Binding AcceptCommand}" CommandParameter="{Binding DataContext, ElementName=Host}" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl x:Name="Body" Margin="21,7,21,13" ItemsSource="{Binding Items}" KeyboardNavigation.TabIndex="0">
+                        <ItemsControl.Style>
+                            <Style TargetType="ItemsControl">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ItemsControl.Style>
+                        <ItemsControl.ItemContainerStyle>
+                            <Style TargetType="ContentPresenter">
+                                <Setter Property="Margin" Value="0,0,0,12" />
+                            </Style>
+                        </ItemsControl.ItemContainerStyle>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

@@ -27,8 +27,13 @@ WizardStyle=modern
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
-; Источник ограничен подготовленной переносимой сборкой.
+[InstallDelete]
+; Удаляем только файлы конфигурации прежней сборки .NET Framework.
+Type: files; Name: "{app}\RelativeProxy.exe.config"
+Type: files; Name: "{app}\bridge\RelativeProxy.RegionHost.exe.config"
+
 [Files]
+; Источник ограничен подготовленной переносимой сборкой.
 Source: "{#PackageRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]

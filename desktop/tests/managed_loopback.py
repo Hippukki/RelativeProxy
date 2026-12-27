@@ -49,8 +49,6 @@ def exchange(stream):
 def control(port, secret):
     """Передать ключ по stdin и получить подтверждения команд от клиента Desktop."""
     runner = ["dotnet", str(TESTS)]
-    if "--net48" in sys.argv:
-        runner = [str(Path(__file__).parent / "WinForms/bin/Release/net48/EditorTests.exe")]
     child = subprocess.Popen(
         runner + ["--managed-control", str(port)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
