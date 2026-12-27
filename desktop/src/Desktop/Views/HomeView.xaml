@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:rp="clr-namespace:RelativeProxy" Focusable="False" x:Name="View" SizeChanged="FitCaption">
     <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" ScrollChanged="ScrollMap">
-        <StackPanel Margin="0,1,14,24">
+        <StackPanel Margin="0,1,14,12">
             <Border BorderThickness="1" CornerRadius="19" MinHeight="200" BorderBrush="#24515C">
                 <Border.Style>
                     <Style TargetType="Border">
@@ -37,13 +37,13 @@
                             </LinearGradientBrush>
                         </Grid.OpacityMask>
                         <rp:GlobeView x:Name="Map" Frame="{Binding Frame}">
-                        <rp:GlobeView.Style>
-                            <Style TargetType="rp:GlobeView">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Client.Connected}" Value="False"><Setter Property="Opacity" Value=".42" /></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </rp:GlobeView.Style>
+                            <rp:GlobeView.Style>
+                                <Style TargetType="rp:GlobeView">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Client.Connected}" Value="False"><Setter Property="Opacity" Value=".42" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </rp:GlobeView.Style>
                         </rp:GlobeView>
                     </Grid>
                     <StackPanel Grid.ColumnSpan="2" Margin="26,20,16,20" HorizontalAlignment="Left"

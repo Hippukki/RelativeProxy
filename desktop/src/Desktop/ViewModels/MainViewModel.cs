@@ -190,7 +190,12 @@ namespace RelativeProxy
         /// <summary>
         /// Доступ к редактированию профилей из трея.
         /// </summary>
-        public bool CanSwitch => !isBusy && !routesUnavailable;
+        public bool CanSwitch => !isBusy && !routesUnavailable && !Saving;
+
+        /// <summary>
+        /// Идёт атомарная запись. До её завершения нельзя начать сеанс с прежними данными.
+        /// </summary>
+        [ObservableProperty] private bool saving;
 
         /// <summary>
         /// Действие основной кнопки и меню трея.
@@ -256,6 +261,11 @@ namespace RelativeProxy
         /// Событие, важное при свёрнутом приложении.
         /// </summary>
         public event Action<string, string> Notification;
+
+        /// <summary>
+        /// Порог расхода показывается в центре уведомлений даже при открытом клиенте.
+        /// </summary>
+        public event Action<string> UsageWarning;
 
         /// <summary>
         /// Инициализировать клиент без запуска туннеля.

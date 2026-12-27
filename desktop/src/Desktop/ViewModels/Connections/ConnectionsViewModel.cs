@@ -50,7 +50,19 @@ internal sealed partial class ConnectionLine : ObservableObject
     /// <summary>
     /// Группы, использующие профиль прямо или через набор.
     /// </summary>
-    public string Groups { get; }
+    public string Groups
+    {
+        get
+        {
+            string value = string.Join(", ", ConnectionActions.Affected(snapshot, [Record.Id]).Select(g => g.Name));
+            return value.Length == 0 ? "—" : value;
+        }
+    }
+
+    /// <summary>
+    /// Группы нужны только для открытой строки, включая фильтрацию больших подписок.
+    /// </summary>
+    private readonly ClientSettings snapshot;
 
     /// <summary>
     /// Название раздела.
@@ -124,8 +136,7 @@ internal sealed partial class ConnectionLine : ObservableObject
         Star = star;
         Configure = configure;
         Active = item.Id == data.ActiveId;
-        Groups = string.Join(", ", ConnectionActions.Affected(data, [item.Id]).Select(g => g.Name));
-        if (Groups.Length == 0) Groups = "—";
+        snapshot = data;
     }
 
     /// <summary>
@@ -177,6 +188,11 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// Снимок реально запущенных серверов.
     /// </summary>
     private readonly Dictionary<string, ServerSpec> live;
+
+    /// <summary>
+    /// Доступ к строке измерения без повторного обхода всей подписки.
+    /// </summary>
+    private Dictionary<string, ConnectionLine> byId = new();
 
     /// <summary>
     /// Фильтр по названию, стране и источнику.
@@ -256,8 +272,18 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// <summary>
     /// Обновить показания без потери фокуса и прокрутки.
     /// </summary>
-    public void UpdateChecks()
+    /// <param name="id">Пришедшее измерение либо null для массового сброса.</param>
+    public void UpdateChecks(string id = null)
     {
+        if (id != null)
+        {
+            if (byId.TryGetValue(id, out var item))
+            {
+                var source = Data.Subscriptions.Find(s => s.Id == item.Record.Source);
+                item.Update(Reading(item.Record), source?.Expired(DateTimeOffset.UtcNow.ToUnixTimeSeconds()) == true);
+            }
+            return;
+        }
         var expired = Expired();
         foreach (var row in Rows) row.Update(Reading(row.Record), row.Record.Source != null && expired.Contains(row.Record.Source));
     }
@@ -291,9 +317,10 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             if (!text.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
             bool first = next.Count == 0 || next[^1].Record.Source != record.Source;
             next.Add(new ConnectionLine(Data, record, source, first,
-                new RelayCommand(() => Favorite(record)), subscription == null ? null : Host.Command(() => Subscription(subscription))));
+                Host.Command(() => Favorite(record)), subscription == null || !first ? null : Host.Command(() => Subscription(subscription))));
         }
         Rows = next.ToArray();
+        byId = Rows.ToDictionary(item => item.Id);
         Current = Rows.FirstOrDefault(row => row.Id == previous) ?? Rows.FirstOrDefault();
         Message = Rows.Length > 0 ? "" : Data.Connections.Count == 0 ?
             "Здесь будут ваши подключения. Нажмите «Добавить», чтобы вставить ссылку подписки или создать HTTP/HTTPS-прокси." :
@@ -350,25 +377,16 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// Изменить звезду без обновления сетевого процесса.
     /// </summary>
     /// <param name="item">Подключение.</param>
-    private void Favorite(ConnectionRecord item)
-    {
-        try
-        {
-            var next = Data.Copy();
-            next.Connections.Single(record => record.Id == item.Id).Favorite = !item.Favorite;
-            Client.Save(next);
-        }
-        catch (Exception ex) { Client.Warn(Session.SafeMessage(ex)); }
-    }
+    /// <returns>Завершение изменения отметки.</returns>
+    private Task Favorite(ConnectionRecord item) => Client.EditAsync(next =>
+        next.Connections.Single(record => record.Id == item.Id).Favorite = !item.Favorite);
 
     /// <summary>
     /// Изменить отметку текущей строки с клавиатуры.
     /// </summary>
+    /// <returns>Завершение переключения избранного.</returns>
     [RelayCommand]
-    private void Star()
-    {
-        if (Current != null) Favorite(Current.Record);
-    }
+    private Task Star() => Current?.Star is IAsyncRelayCommand command ? command.ExecuteAsync(null) : Task.CompletedTask;
 
     /// <summary>
     /// Подтвердить изменение выбранного сервера и режима применения.
@@ -400,7 +418,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
                 foreach (var group in next.AllGroups.Where(g => g.Target == "active")) group.Paused = false;
             if ((data.ActiveId != item.Id || data.Single != next.Single || resume?.Value == true) &&
                 !await RouteReview.Confirm(Client, data, next, null)) return false;
-            Client.Save(next);
+            await Client.SaveAsync(next);
             return true;
         };
         if (await Host.Open(sheet)) Client.Navigate(DesktopPage.Home);
@@ -451,7 +469,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         AddAction("Проверить задержку", "Activity", Check);
         AddAction("Сведения", "Info", Details);
         AddAction(Current.Favorite ? "Убрать из избранного" : "В избранное", "Star",
-            () => { Star(); return Task.CompletedTask; }, "Gold");
+            Star, "Gold");
         if (Current.Record.Manual) AddAction("Удалить", "Trash2", Remove, "Rose");
         else AddAction("Управление подписками", "Layers", Sources);
         return Host.Open(form);
@@ -469,10 +487,11 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         string message = "Будут удалены серверы «" + source.Name + "» (" + ids.Length + ")." +
             (affected.Length == 0 ? "" : " Будут приостановлены группы «" + string.Join("», «", affected) + "».");
         if (!await Host.Ask("Удалить подписку?", message, "Удалить")) return false;
-        var next = Data.Copy();
-        ConnectionActions.Apply(next, ids.ToDictionary(id => id, _ => (string)null));
-        next.Subscriptions.RemoveAll(s => s.Id == source.Id);
-        Client.Save(next);
+        await Client.EditAsync(next =>
+        {
+            ConnectionActions.Apply(next, ids.ToDictionary(id => id, _ => (string)null));
+            next.Subscriptions.RemoveAll(s => s.Id == source.Id);
+        });
         return true;
     }
 
@@ -491,12 +510,11 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         var replace = form.Add(new ChoiceField("Что делать с назначениями", available.Select(c => RouteText.Profile(Data, c))
             .Prepend("Приостановить до ручного выбора").ToArray()));
         form.Note("Замена платным профилем может изменить расход и видимый IP.");
-        form.Submit = () =>
+        form.Submit = async () =>
         {
-            var next = Data.Copy();
-            ConnectionActions.Remove(next, item.Id, replace.Index > 0 ? available[replace.Index - 1].Id : null);
-            Client.Save(next);
-            return Task.FromResult(true);
+            string replacement = replace.Index > 0 ? available[replace.Index - 1].Id : null;
+            await Client.EditAsync(next => ConnectionActions.Remove(next, item.Id, replacement));
+            return true;
         };
         return Host.Open(form);
     }

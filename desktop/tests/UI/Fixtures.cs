@@ -18,13 +18,19 @@ namespace RelativeProxy
         /// <param name="data">Исходные профили.</param>
         /// <param name="log">Изолированный журнал.</param>
         /// <param name="folder">Место тестового каталога.</param>
+        /// <param name="beforeWrite">Имитация задержки или ошибки перед заменой файла.</param>
         /// <returns>Продуктовая модель клиента без регистрации служб Windows.</returns>
-        private static MainViewModel Create(ClientSettings data, Journal log, string folder)
+        private static MainViewModel Create(ClientSettings data, Journal log, string folder, Action beforeWrite = null)
         {
             var credentials = data.Connections.Where(item => item.Manual)
                 .ToDictionary(item => item.Slot.ToString(), item => item.Server.Proxy());
             byte[] stored = null;
-            var store = new SettingsStore(() => stored?.ToArray(), bytes => stored = bytes.ToArray(), data.Copy,
+            void Replace(byte[] bytes)
+            {
+                beforeWrite?.Invoke();
+                stored = bytes.ToArray();
+            }
+            var store = new SettingsStore(() => stored?.ToArray(), Replace, data.Copy,
                 key => credentials.GetValueOrDefault(key), (server, key, _) => credentials.Add(key, server), key => credentials.Remove(key));
             var archive = new TrafficArchive(_ => null, (_, _) => { });
             archive.Add(SampleToday());

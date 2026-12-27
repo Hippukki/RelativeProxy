@@ -13,7 +13,7 @@
                 <ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}" /></ControlTemplate>
             </Button.Template>
         </Button>
-        <Border x:Name="Panel" DataContext="{Binding Current}" Width="{Binding Width}" MaxWidth="{Binding ActualWidth, ElementName=Host}"
+        <Border x:Name="Panel" Width="{Binding Width}" MaxWidth="{Binding ActualWidth, ElementName=Host}"
                 HorizontalAlignment="Right" Background="#131E2E" BorderBrush="{StaticResource Edge}" BorderThickness="1,0,0,0">
             <Border.RenderTransform><TranslateTransform x:Name="Slide" /></Border.RenderTransform>
             <DockPanel>
@@ -34,6 +34,7 @@
                                     Visibility="{Binding ShowCancel, Converter={StaticResource Show}}"
                                     Command="{Binding DataContext.BackCommand, ElementName=Host}" />
                             <Button Style="{StaticResource Primary}" Content="{Binding Apply}" Height="44" IsEnabled="{Binding CanApply}"
+                                    IsDefault="{Binding DataContext.IsOpen, ElementName=Host}"
                                     Command="{Binding AcceptCommand}" CommandParameter="{Binding DataContext, ElementName=Host}" />
                         </DockPanel>
                     </StackPanel>

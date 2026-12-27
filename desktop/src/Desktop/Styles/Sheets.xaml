@@ -115,6 +115,79 @@
             <TextBlock Text="{Binding Summary}" ToolTip="{Binding Summary}" Style="{StaticResource Hint}" />
         </StackPanel>
     </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:DestinationCard}">
+        <Border x:Name="Card" Style="{StaticResource Card}" Background="{StaticResource Field}" Padding="16">
+            <StackPanel>
+                <TextBlock Text="{Binding Value.Label}" Foreground="{Binding Value.Tone, Converter={StaticResource Brush}}"
+                           FontSize="12" TextWrapping="Wrap" FontWeight="Bold" />
+                <DockPanel Margin="0,9,0,0">
+                    <Image Style="{StaticResource FlagImage}" Source="{Binding Value.Country, Converter={StaticResource Flag}}" Margin="0,0,9,0" />
+                    <TextBlock Text="{Binding Value.Title}" Style="{StaticResource H2}" TextWrapping="Wrap" />
+                </DockPanel>
+                <TextBlock Text="{Binding Value.Detail}" Style="{StaticResource Detail}" />
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Value}" Value="{x:Null}"><Setter TargetName="Card" Property="Visibility" Value="Collapsed" /></DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:ImportList}">
+        <StackPanel>
+            <Border Style="{StaticResource Card}" Padding="4" Background="{StaticResource Field}">
+                <ListBox MaxHeight="248" ItemsSource="{Binding Entries}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                         Background="Transparent" BorderThickness="0" Foreground="{StaticResource Text}" HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling"
+                         AutomationProperties.Name="Проверенные записи">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border Background="{TemplateBinding Background}" CornerRadius="10" Height="61" Padding="10">
+                                            <ContentPresenter VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource Hover}" /></Trigger>
+                                <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource On}" /></Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel>
+                                <Image Style="{StaticResource FlagImage}" Source="{Binding Country, Converter={StaticResource Flag}}" Margin="0,0,11,0" />
+                                <TextBlock x:Name="Rejected" Text="Пропущено" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource Gold}" />
+                                <Path DockPanel.Dock="Right" Style="{StaticResource Glyph}" Data="{StaticResource Icon.Check}"
+                                      Stroke="{StaticResource Mint}" Visibility="{Binding Available, Converter={StaticResource Show}}" />
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource Title}" />
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" Margin="0,5,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Available}" Value="True"><Setter TargetName="Rejected" Property="Visibility" Value="Collapsed" /></DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Border>
+            <StackPanel>
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Selected}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="{Binding Selected.Name}" Style="{StaticResource Detail}" />
+                <TextBlock Text="{Binding Selected.Detail}" Style="{StaticResource Detail}" />
+            </StackPanel>
+        </StackPanel>
+    </DataTemplate>
     <DataTemplate DataType="{x:Type rp:PairImage}">
         <Image Source="{Binding Image}" Width="302" Height="302" RenderOptions.BitmapScalingMode="NearestNeighbor"
                AutomationProperties.Name="QR-код для переноса на Android" />

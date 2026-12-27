@@ -78,7 +78,7 @@ namespace RelativeProxy
             if (source != null)
             {
                 Sheet.Note(Summary(source));
-                Sheet.Add(host.Action("Сохранить без обновления", "Check", () => { SaveWithoutRefresh(); return Task.CompletedTask; }));
+                Sheet.Add(host.Action("Сохранить без обновления", "Check", SaveWithoutRefresh));
             }
             Sheet.Submit = Check;
             Sheet.Closing += () => url.Value = "";
@@ -104,7 +104,8 @@ namespace RelativeProxy
         /// <summary>
         /// Изменить имя и расписание, сохранив прежнюю ссылку и рабочий список.
         /// </summary>
-        void SaveWithoutRefresh()
+        /// <returns>Запись настроек без запроса к сети.</returns>
+        async Task SaveWithoutRefresh()
         {
             if (url.Value != existing.Url && !string.IsNullOrEmpty(url.Value))
                 throw new DisplayError("Проверьте новую ссылку перед сохранением.");
@@ -115,7 +116,7 @@ namespace RelativeProxy
             var saved = next.Subscriptions.Single(source => source.Id == existing.Id);
             saved.Name = ReadName(existing.Id);
             saved.Auto = automatic.Value;
-            client.Save(next);
+            await client.SaveAsync(next);
             host.Close(Sheet, true);
         }
 
@@ -205,8 +206,8 @@ namespace RelativeProxy
                 var change = new SubscriptionChange(settings, source, preview, now);
                 var approved = await Preview(host, change, preview, now);
                 cancel.ThrowIfCancellationRequested();
-                if (approved != null) client.Save(approved);
-                else if (change.Error != null && SameSource(source)) client.Save(change.Next);
+                if (approved != null) await client.SaveAsync(approved);
+                else if (change.Error != null && SameSource(source)) await client.SaveAsync(change.Next);
                 else
                 {
                     status.Text = change.Error ?? "Список не изменён.";
@@ -217,7 +218,7 @@ namespace RelativeProxy
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             catch (Exception error)
             {
-                if (!cancel.IsCancellationRequested) RecordFailure(source, error);
+                if (!cancel.IsCancellationRequested) await RecordFailure(source, error);
             }
             return false;
         }
@@ -235,7 +236,8 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="source">Проверяемая подписка или отсутствие при ошибке ввода.</param>
         /// <param name="error">Ошибка запроса или обработки.</param>
-        void RecordFailure(SubscriptionRecord source, Exception error)
+        /// <returns>Завершение записи отказа.</returns>
+        async Task RecordFailure(SubscriptionRecord source, Exception error)
         {
             status.Text = error is DisplayError ? error.Message : "Не удалось обработать подписку. Проверьте адрес и повторите.";
             if (!SameSource(source))
@@ -244,7 +246,7 @@ namespace RelativeProxy
             {
                 var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 var failed = SubscriptionChange.Failure(settings, source.Id, status.Text, now);
-                client.Save(failed);
+                await client.SaveAsync(failed);
                 settings = failed;
             }
             catch
@@ -275,12 +277,9 @@ namespace RelativeProxy
                 page.Note("В ответе есть повреждённые записи. Прежние серверы будут сохранены.", "Gold");
             if (preview.Items.Count > 0)
             {
-                var labels = preview.Items.Select(item => item.Name + " · " +
-                    (item.Server == null ? "Пропущено · " + item.Reason : item.Server.Description +
-                        (item.Country == null ? "" : " · " + Countries.Name(item.Country)))).ToArray();
-                var choice = page.Add(new ChoiceField("Серверы и пропущенные записи", labels));
-                var details = page.Note(labels[0]);
-                choice.Changed = () => details.Text = labels[choice.Index];
+                page.Add(new ImportList(preview.Items.Select(item => new ImportLine(item.Name, item.Country,
+                    (Countries.Name(item.Country) ?? "Страна неизвестна") + " · " +
+                    (item.Reason ?? item.Server?.Description ?? "Не поддерживается"), item.Server != null)).ToArray()));
             }
             if (preview.Available < preview.Items.Count)
             {

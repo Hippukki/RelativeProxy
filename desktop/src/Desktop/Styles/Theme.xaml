@@ -177,4 +177,51 @@
         <Setter Property="Padding" Value="10,7" />
         <Setter Property="MaxWidth" Value="530" />
     </Style>
+    <Style x:Key="TrayMenu" TargetType="ContextMenu">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Style="{StaticResource Card}" Padding="6" CornerRadius="12">
+                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="TrayItem" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{StaticResource Text}" />
+        <Setter Property="FontFamily" Value="{StaticResource Inter}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid>
+                        <Border x:Name="Item" Padding="10,9" CornerRadius="8" Background="Transparent">
+                            <DockPanel>
+                                <Path x:Name="Tick" Data="{StaticResource Icon.Check}" Style="{StaticResource Glyph}" Visibility="Collapsed"
+                                      Stroke="{StaticResource Mint}" Width="14" Height="14" Margin="0,0,6,0" />
+                                <Path x:Name="Arrow" DockPanel.Dock="Right" Data="{StaticResource Icon.ChevronRight}" Width="10" Height="10"
+                                      Style="{StaticResource Glyph}" Stroke="{StaticResource Muted}" Margin="12,0,0,0" Visibility="Hidden" />
+                                <TextBlock Text="{TemplateBinding Header}" />
+                            </DockPanel>
+                        </Border>
+                        <Popup x:Name="PART_Popup" Placement="Right" IsOpen="{TemplateBinding IsSubmenuOpen}"
+                               AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                            <Border Style="{StaticResource Card}" Padding="6" CornerRadius="12">
+                                <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource Hover}" /></Trigger>
+                        <Trigger Property="HasItems" Value="True"><Setter TargetName="Arrow" Property="Visibility" Value="Visible" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Tick" Property="Visibility" Value="Visible" /></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

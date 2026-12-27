@@ -49,12 +49,18 @@ namespace RelativeProxy
         /// <summary>
         /// Назначение, полученное от сетевого процесса.
         /// </summary>
-        [ObservableProperty] private RouteLabel output;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(Description))] private RouteLabel output;
 
         /// <summary>
         /// Расход по группе за местные сутки.
         /// </summary>
-        [ObservableProperty] private string total;
+        [ObservableProperty, NotifyPropertyChangedFor(nameof(Description))] private string total;
+
+        /// <summary>
+        /// Назначение, последняя задержка и расход доступны программам экранного доступа.
+        /// </summary>
+        public string Description => string.Join(" · ", new[] { Detail, Output?.Title, Output?.Detail,
+            Output?.Milliseconds != null ? Output.Latency : null, Total }.Where(value => !string.IsNullOrEmpty(value)));
 
         /// <summary>
         /// Менять только действительно отличающиеся значения.
@@ -90,6 +96,11 @@ namespace RelativeProxy
         private static readonly Globe Atlas = new();
 
         /// <summary>
+        /// Полушарие до подключения не зависит от настроек и разделяется всеми экземплярами обзора.
+        /// </summary>
+        private static readonly Globe.Frame Idle = Atlas.Project(new Globe.Routes());
+
+        /// <summary>
         /// Последний подтверждённый набор дуг.
         /// </summary>
         private Globe.Routes paths = new();
@@ -97,7 +108,7 @@ namespace RelativeProxy
         /// <summary>
         /// Геометрия проекции до масштабирования окном.
         /// </summary>
-        [ObservableProperty] private Globe.Frame frame = Atlas.Project(new Globe.Routes());
+        [ObservableProperty] private Globe.Frame frame = Idle;
 
         /// <summary>
         /// Конфигурация, по которой построен индекс.
@@ -170,7 +181,7 @@ namespace RelativeProxy
             if (routes.Origin != paths.Origin || !paths.Exits.SequenceEqual(routes.Exits))
             {
                 paths = routes;
-                Frame = Atlas.Project(routes);
+                Frame = routes.Exits.Length == 0 ? Idle : Atlas.Project(routes);
             }
             if (snapshot == null) return;
             if (data != snapshot)
@@ -233,7 +244,7 @@ namespace RelativeProxy
             string amount = (empty ? "Пакет " : TrafficDates.Format(seed.Used) + " из ") + TrafficDates.Format(limit.Bytes);
             return new BudgetRow(RouteText.ShortProfile(plan.FindProfile(limit.Profile)), amount, message,
                 "с " + TrafficDates.Date(seed.Period).ToString("dd.MM"), empty ? 0 : Math.Min(1, (double)seed.Used / limit.Bytes),
-                closed || exceeded ? "Rose" : "Gold", days, new RelayCommand(() => Traffic(limit, today)));
+                closed || exceeded ? "Rose" : "Gold", unknown ? [] : days, new RelayCommand(() => Traffic(limit, today)));
         }
 
         /// <summary>
@@ -290,7 +301,7 @@ namespace RelativeProxy
             string title = OutputTitle(group, output, country, direct);
             string detail = OutputDetail(group, profile, direct);
             return new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
-                RouteText.Accent(direct, proxy), Running && !direct ? country : null, reading?.Milliseconds);
+                RouteText.Accent(direct, proxy), Running && !direct ? country : null, reading?.Milliseconds, proxy);
         }
 
         /// <summary>

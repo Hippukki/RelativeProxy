@@ -172,7 +172,7 @@ internal static partial class ClientScenarios
             Id = "docs", Name = "Документы", Target = "pool", Reference = "europe",
             Items = { new RouteMember("domain", "documentation.example") }
         });
-        model.Save(before);
+        await model.SaveAsync(before);
         var edit = new GroupEditor(model, before.Groups.First(g => g.Id == "video"), async (next, key) =>
         {
             var changes = RouteReview.ChangedGroups(before, next, key, null).Select(group => group.Id);
@@ -229,7 +229,7 @@ internal static partial class ClientScenarios
         panel.Items.OfType<TextField>().First().Value = " Северный ";
         panel.Items.OfType<ToggleField>().Single().Value = true;
         await Click(view, "Сохранить без обновления");
-        Require(open.IsCompletedSuccessfully && await open, "Offline subscription editing");
+        Require(await open.WaitAsync(TimeSpan.FromSeconds(5)), "Offline subscription editing");
         var saved = model.Settings.Subscriptions.Single();
         Require(saved.Name == "Северный" && subscription.Name == "Моя подписка" && saved.Url == subscription.Url &&
             saved.Auto && saved.LastAttempt == 0 && saved.SendDeviceId, "Offline change retains HWID consent and original URL");

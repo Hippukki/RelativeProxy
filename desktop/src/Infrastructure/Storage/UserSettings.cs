@@ -10,7 +10,7 @@ using Microsoft.Win32;
 namespace RelativeProxy
 {
     /// <summary>
-    /// Доступ к единственному снимку настроек пользователя и адаптер для редактора версии 1.
+    /// Хранилище текущего пользователя и однократное чтение настроек предыдущего формата из реестра.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static class UserSettings

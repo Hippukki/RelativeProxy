@@ -123,7 +123,7 @@ namespace RelativeProxy
         /// <returns>Завершение текущей серии обновлений.</returns>
         async Task CheckSubscriptions()
         {
-            if (refreshing || Section != DesktopPage.Home || settings == null || isBusy || Sheets.IsOpen || routesUnavailable)
+            if (refreshing || Saving || Section != DesktopPage.Home || settings == null || isBusy || Sheets.IsOpen || routesUnavailable)
                 return;
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (now < nextRefresh)
@@ -138,45 +138,89 @@ namespace RelativeProxy
                     ClientSettings next;
                     try
                     {
-                        var preview = await Task.Run(() =>
-                            SubscriptionClient.Check(source, SubscriptionKey, lifetime.Token));
-                        var change = new SubscriptionChange(previous, source, preview, now);
-                        next = change.Next;
+                        var token = lifetime.Token;
+                        next = await Task.Run(async () =>
+                        {
+                            var preview = await SubscriptionClient.Check(source, SubscriptionKey, token).ConfigureAwait(false);
+                            return new SubscriptionChange(previous, source, preview, now).Next;
+                        }, token);
                     }
                     catch (Exception ex)
                     {
                         next = SubscriptionChange.Failure(previous, source.Id, ex is DisplayError ?
                             ex.Message : "Обновление не удалось. Повторите проверку позже.", now);
                     }
-                    if (disposed || Sheets.IsOpen || isBusy || Section != DesktopPage.Home || settings != previous)
+                    if (disposed || Saving || Sheets.IsOpen || isBusy || Section != DesktopPage.Home || settings != previous)
                         return;
-                    store.Commit(next);
-                    settings = next;
+                    await Persist(() => next);
                     var updated = next.Subscriptions.Single(subscription => subscription.Id == source.Id);
                     journal.Add(updated.LastSuccess == now ? EventId.SubscriptionUpdated : EventId.SubscriptionFailed);
                     RefreshButtons();
-
                 }
             }
             catch (Exception) { if (!disposed) journal.Add(EventId.SubscriptionFailed); }
             finally { refreshing = false; }
         }
 
-
         /// <summary>
-        /// Сохранить только проверенный черновик. Старая ревизия отклоняется общим хранилищем.
+        /// Проверить и атомарно заменить снимок в фоновом потоке. После начала записи прерывать её нельзя.
         /// </summary>
-        /// <param name="next">Копия настроек с изменениями.</param>
-        internal void Save(ClientSettings next)
+        /// <param name="prepare">Подготовка отдельной копии без обращения к контролам.</param>
+        /// <returns>Запись завершена, новая ревизия доступна интерфейсу.</returns>
+        private async Task Persist(Func<ClientSettings> prepare)
         {
             if (routesUnavailable) throw new DisplayError("Сначала восстановите доступ к настройкам.");
-            store.Commit(next);
-            settings = next;
+            if (Saving) throw new DisplayError("Дождитесь сохранения предыдущего изменения.");
+            Saving = true;
+            try
+            {
+                settings = await Task.Run(() =>
+                {
+                    var next = prepare();
+                    store.Commit(next);
+                    return next;
+                });
+            }
+            finally { Saving = false; }
+        }
+
+        /// <summary>
+        /// Записать уже подготовленный и проверенный пользователем черновик.
+        /// </summary>
+        /// <param name="next">Снимок для сохранения.</param>
+        /// <returns>Завершение записи.</returns>
+        internal Task SaveAsync(ClientSettings next) => SaveAsync(() => next);
+
+        /// <summary>
+        /// Выполнить локальную правку на копии, не сериализуя большую подписку в UI-потоке.
+        /// </summary>
+        /// <param name="edit">Изменение изолированного снимка.</param>
+        /// <returns>Завершение записи.</returns>
+        internal Task EditAsync(Action<ClientSettings> edit)
+        {
+            var original = settings;
+            return SaveAsync(() =>
+            {
+                var copy = original.Copy();
+                edit(copy);
+                return copy;
+            });
+        }
+
+        /// <summary>
+        /// Согласовать открытые экраны только после успешной записи.
+        /// </summary>
+        /// <param name="prepare">Подготовка проверенной конфигурации.</param>
+        /// <returns>Обновление представления.</returns>
+        private async Task SaveAsync(Func<ClientSettings> prepare)
+        {
+            await Persist(prepare);
             pendingSettings = session != null;
             if (!pendingSettings && !needsRecovery)
-                SetStatus("OFF", "Отключено", next.Active == null ? "Правила сохранены. Сейчас работает обычная сеть." :
-                    "Выбран профиль «" + next.Active.Name + "». Сейчас работает обычная сеть.");
-            RefreshButtons();
+                SetStatus("OFF", "Отключено", settings.Active == null ? "Правила сохранены. Сейчас работает обычная сеть." :
+                    "Выбран профиль «" + settings.Active.Name + "». Сейчас работает обычная сеть.");
+            else
+                RefreshButtons();
             (Page as ConnectionsViewModel)?.Refresh();
             (Page as RoutesViewModel)?.Refresh();
             (Page as TrafficViewModel)?.Refresh();
@@ -186,15 +230,14 @@ namespace RelativeProxy
         /// Переключение из трея разрешено только без действующего сеанса.
         /// </summary>
         /// <param name="id">Сохранённое подключение.</param>
-        public void SelectProfile(string id)
+        /// <returns>Обновление активного профиля.</returns>
+        public async Task SelectProfile(string id)
         {
             if (!CanSwitch || Sheets.IsOpen) return;
             try
             {
-                var next = settings.Copy();
-                var selected = next.Connections.Single(item => item.Id == id && item.Manual);
-                next.ActiveId = selected.Id;
-                Save(next);
+                var selected = settings.Connections.Single(item => item.Id == id && item.Manual);
+                if (settings.ActiveId != id) await EditAsync(copy => copy.ActiveId = id);
                 Navigate(DesktopPage.Home);
                 if (!needsRecovery)
                     SetStatus("OFF", "Профиль выбран", selected.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
@@ -205,17 +248,15 @@ namespace RelativeProxy
         /// <summary>
         /// Сохранить только профиль, для которого ядро подтвердило выход в интернет.
         /// </summary>
-        void SaveLogin()
+        /// <returns>Запись копии без смены рабочей ревизии ядра.</returns>
+        private async Task SaveLogin()
         {
             saveLoginOnSuccess = false;
             try
             {
                 // Хранилище присваивает новую ревизию. Сетевой процесс продолжает присылать исходную.
-                var saved = runningSettings.Copy();
-                store.Commit(saved);
-                settings = saved;
+                await Persist(runningSettings.Copy);
                 Navigate(Section, true);
-                RefreshButtons();
             }
             catch
             {
@@ -223,6 +264,5 @@ namespace RelativeProxy
                 Warn("Вход выполнен. Windows не удалось сохранить данные.");
             }
         }
-
     }
 }

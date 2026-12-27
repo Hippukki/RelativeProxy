@@ -78,7 +78,8 @@ namespace RelativeProxy
         /// <summary>
         /// Изменить только показания при том же наборе правил.
         /// </summary>
-        public void Refresh()
+        /// <param name="changed">Ключ изменившегося назначения, если пришло одно событие.</param>
+        public void Refresh(string changed = null)
         {
             if (data != client.Settings)
             {
@@ -91,8 +92,10 @@ namespace RelativeProxy
                 Rest = Row(data.Rest, 0);
                 Groups = data.Groups.Where(group => !group.AlwaysDirect).Select(Row).ToArray();
                 Exceptions = data.Groups.Where(group => group.AlwaysDirect).Select(Row).ToArray();
+                changed = null;
             }
-            foreach (var row in Groups.Concat(Exceptions).Prepend(Rest)) UpdateRow(row);
+            foreach (var row in Groups.Concat(Exceptions).Prepend(Rest))
+                if (changed == null || row.Group.Id == changed) UpdateRow(row);
             CanUndo = undo != null;
         }
 
@@ -233,7 +236,7 @@ namespace RelativeProxy
                 throw new DisplayError("Сетевой модуль не принял изменения. Прежние правила сохранены. " + Session.SafeMessage(error));
             }
             if (editor?.Closed == true || client.Settings != previous) return false;
-            client.Save(next);
+            await client.SaveAsync(next);
             undo = previous;
             CanUndo = true;
             return true;
@@ -276,8 +279,34 @@ namespace RelativeProxy
         /// </summary>
         /// <returns>Завершение чтения.</returns>
         [RelayCommand]
-        private Task Priority() => Host.Tell("Порядок правил", "«Всегда напрямую» имеет приоритет. Затем учитывается " +
-            "самый точный домен, правило программы и общий маршрут. Если программа не распознана, защищённый трафик может быть остановлен.");
+        private Task Priority()
+        {
+            var sheet = new SheetViewModel("Порядок правил") { ShowCancel = false };
+            sheet.Note("«Всегда напрямую» имеет приоритет. Затем учитывается самый точный домен, правило программы " +
+                "и общий маршрут. Если программа не распознана, защищённый трафик может быть остановлен.");
+            var source = client.Running ?? data;
+            if (source.Groups.Count != 0 && TransferSelection.SupportsLegacyRules(source))
+            {
+                sheet.Add(Host.Action("Списки маршрутов", "List", () =>
+                {
+                    Host.Close(sheet);
+                    return Host.Open(new LegacyLists(Host, source.LegacyPlan(), Running ? null : SaveLists).Sheet);
+                }, Running ? "Просмотр правил действующего сеанса" : "Через прокси и напрямую"));
+            }
+            return Host.Open(sheet);
+        }
+
+        /// <summary>
+        /// Применить совместимый план с той же проверкой, что и у групп.
+        /// </summary>
+        /// <param name="plan">Черновик двух списков.</param>
+        /// <returns>Завершение проверки и записи.</returns>
+        private Task<bool> SaveLists(TrafficPlan plan)
+        {
+            var next = data.Copy();
+            next.SetLegacyRules(plan);
+            return Apply(next, null);
+        }
 
         /// <summary>
         /// Общие группы серверов доступны также без открытия отдельного правила.

@@ -77,6 +77,6 @@ public partial class HomeView : UserControl
     private void HighlightRoute(object sender)
     {
         if (sender is RouteLine { DataContext: RouteRow { Output.Country: { } country } row })
-            Map.Trace(country, row.Output.Accent == "Gold");
+            Map.Trace(country, row.Output.IsProxy);
     }
 }

@@ -458,7 +458,7 @@ namespace RelativeProxy
 
             if (client.Running == null)
                 opened = null;
-            client.Save(next);
+            await client.SaveAsync(next);
             return true;
         }
     }

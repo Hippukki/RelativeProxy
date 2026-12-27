@@ -51,7 +51,7 @@ namespace RelativeProxy
         /// <summary>
         /// Направление и основание выбора.
         /// </summary>
-        readonly NoteItem forecast = new("", "Mint");
+        readonly DestinationCard forecast = new();
 
         /// <summary>
         /// Стоимость передачи.
@@ -61,7 +61,7 @@ namespace RelativeProxy
         /// <summary>
         /// Изменения после перезапуска туннеля.
         /// </summary>
-        readonly NoteItem preview = client.Pending ? new NoteItem("", "Sky") : null;
+        readonly DestinationCard preview = client.Pending ? new DestinationCard() : null;
 
         /// <summary>
         /// Последний наблюдавшийся ответ.
@@ -147,9 +147,10 @@ namespace RelativeProxy
         {
             Selected = null;
             sheet.CanApply = false;
-            forecast.Text = estimate.Text = "";
+            forecast.Value = null;
+            estimate.Text = "";
             if (preview != null)
-                preview.Text = "";
+                preview.Value = null;
             notes.Tone = "Muted";
             actual.Text = "Нет подходящих наблюдений.";
             notes.Text = "Достаточно одного поля. Введённый сайт не открывается.";
@@ -224,7 +225,7 @@ namespace RelativeProxy
             bool pool = group.Target == "pool" && choice.Alternatives.Length > 0;
             string target = pool ? RouteText.Target(nextPlan.Settings, group) : nextPlan.Describe(choice.Selected);
             string note = pool ? choice.Reason : nextPlan.Estimate(choice.Selected);
-            preview.Text = "ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ\n" + target + "\n" + group.Name + " · " + note;
+            preview.Value = new Destination("ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ", target, group.Name + " · " + note, "Sky");
         }
 
         /// <summary>
@@ -239,8 +240,7 @@ namespace RelativeProxy
             string heading = (running ? "СЕЙЧАС" : "ПРОГНОЗ") + "  /  " + group.Name;
             if (choice.Pending)
             {
-                forecast.Text = heading + "\nПроверка… " + choice.Reason;
-                forecast.Tone = "Sky";
+                forecast.Value = new Destination(heading, "Проверка…", choice.Reason, "Sky");
                 return;
             }
             var id = choice.Selected;
@@ -259,8 +259,7 @@ namespace RelativeProxy
             if (choice.Alternatives.Length > 0)
                 explanation += "\nДругие выходы · " + string.Join(", ", choice.Alternatives.Select(plan.Describe));
             var color = id == ExitRoute.Block ? "Gold" : "Mint";
-            forecast.Text = heading + "\n" + output + "\n" + explanation;
-            forecast.Tone = color;
+            forecast.Value = new Destination(heading, output, explanation, color, code);
             bool mixed = poolForecast && route.Servers.Select(key => plan.Servers[key].IsProxy).Distinct().Count() > 1;
             string cost = mixed ? "Из пакета уйдёт 0 или около 1 ГБ в зависимости от выбранного выхода." : plan.Estimate(id);
             estimate.Text = cost;

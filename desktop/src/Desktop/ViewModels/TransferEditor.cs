@@ -164,15 +164,24 @@ namespace RelativeProxy
                 { CanApply = false };
             var dispatcher = Dispatcher.CurrentDispatcher;
             var result = host.Open(panel);
-            var server = await Task.Run(() => new PairServer(networks[network.Index], approved.Extended));
+            PairServer server;
+            var selected = networks[network.Index];
+            try { server = await Task.Run(() => new PairServer(selected, approved.Extended)); }
+            catch (Exception)
+            {
+                if (panel.Closed) return;
+                host.Close(panel);
+                throw new DisplayError("Не удалось начать передачу. Проверьте выбранную частную сеть и повторите.");
+            }
             panel.Closing += server.Dispose;
             if (panel.Closed) server.Dispose();
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
             var countdown = new NoteItem("", "Mint");
             timer.Tick += (_, _) => countdown.Text = "Осталось " + server.Remaining + " с";
+            bool finished = false;
             void Code(string value)
             {
-                if (panel.Closed || server.Remaining == 0) return;
+                if (finished || panel.Closed || server.Remaining == 0) return;
                 panel.Items.Clear();
                 panel.Heading("Сверьте цифры на обоих устройствах");
                 panel.Heading(value[..3] + "  " + value[3..]);
@@ -207,6 +216,7 @@ namespace RelativeProxy
             }
             finally
             {
+                finished = true;
                 timer.Stop();
                 server.Dispose();
             }

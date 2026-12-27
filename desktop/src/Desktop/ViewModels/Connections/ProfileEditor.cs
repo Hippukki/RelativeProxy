@@ -152,7 +152,7 @@ internal sealed class ProfileEditor
         string id = entry == null ? next.ActiveId : next.Connections.Single(c => c.Slot == entry.Id).Id;
         if (!await RouteReview.Confirm(client, settings, next, null, id)) return false;
         if (connect) login = next;
-        else client.Save(next);
+        else await client.SaveAsync(next);
         return true;
     }
 }

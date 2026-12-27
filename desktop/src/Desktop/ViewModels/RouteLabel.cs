@@ -34,6 +34,11 @@ namespace RelativeProxy
         public string Country { get; }
 
         /// <summary>
+        /// Различает прокси и VPN для двух выходов в одной стране независимо от цвета темы.
+        /// </summary>
+        public bool IsProxy { get; }
+
+        /// <summary>
         /// Задержка последней успешной проверки в миллисекундах.
         /// </summary>
         public int? Milliseconds { get; }
@@ -57,8 +62,9 @@ namespace RelativeProxy
         /// <param name="accent">Цвет значка.</param>
         /// <param name="country">Страна, которую можно показать флагом.</param>
         /// <param name="milliseconds">Подтверждённое время ответа.</param>
+        /// <param name="proxy">Признак выбранного прокси.</param>
         public RouteLabel(string title, string detail, string icon, string accent, string country = null,
-            int? milliseconds = null)
+            int? milliseconds = null, bool proxy = false)
         {
             Title = title;
             Detail = detail;
@@ -66,6 +72,7 @@ namespace RelativeProxy
             Accent = accent;
             Country = country;
             Milliseconds = milliseconds;
+            IsProxy = proxy;
         }
 
         /// <summary>
@@ -85,6 +92,6 @@ namespace RelativeProxy
         /// <returns>Совпадение всех видимых значений.</returns>
         public bool Matches(RouteLabel other) =>
             other != null && Title == other.Title && Detail == other.Detail && Icon == other.Icon &&
-            Accent == other.Accent && Country == other.Country && Milliseconds == other.Milliseconds;
+            Accent == other.Accent && Country == other.Country && Milliseconds == other.Milliseconds && IsProxy == other.IsProxy;
     }
 }

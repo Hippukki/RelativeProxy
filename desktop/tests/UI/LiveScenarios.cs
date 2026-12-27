@@ -52,14 +52,19 @@ internal static partial class ClientScenarios
         work.Target = "direct";
         work.Reference = null;
         saved.Limits.Single().Day = DateTime.Today.AddDays(-8).Day;
-        model.Save(saved);
+        await model.SaveAsync(saved);
         Require(model.Pending && Output("work").Country == "NL" && model.Running.Revision != model.Settings.Revision, "Save while active");
         await Capture(view, "pending");
         home.Budgets.Single().Open.Execute(null);
         Require(((TrafficViewModel)model.Page).Days.Sum(p => p.Total) == 2400000000L, "Live cycle cannot change early");
         model.Navigate(DesktopPage.Routes);
         var inspect = model.VerifyRoute(work);
-        string Notes() => string.Join("\n", model.Sheets.Current.Items.OfType<NoteItem>().Select(item => item.Text));
+        string Notes() => string.Join("\n", model.Sheets.Current.Items.Select(item => item switch
+        {
+            NoteItem note => note.Text,
+            DestinationCard { Value: { } result } => result.Label + " " + result.Title + " " + result.Detail,
+            _ => ""
+        }));
         Require(Notes().Contains("СЕЙЧАС") && Notes().Contains("около 1 ГБ") && Notes().Contains("ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ") &&
             Notes().Contains("0 ГБ"), "Live and deferred costs shown separately");
         await Capture(view, "costs");
@@ -72,16 +77,16 @@ internal static partial class ClientScenarios
         model.Navigate(DesktopPage.Connections);
         var next = model.Settings.Copy();
         next.Active.Name = "Работа";
-        model.Save(next);
+        await model.SaveAsync(next);
         var connections = (ConnectionsViewModel)model.Page;
         Require(connections.Current.Status == "71 мс", "Labels keep a compatible reading");
         next = model.Settings.Copy();
         next.Active.Server = new ServerSpec("https", "paid.example", 443, "changed", "demo");
-        model.Save(next);
+        await model.SaveAsync(next);
         Require(!connections.Current.Available && connections.Current.Address == "—", "Changed credentials retire the old reading");
         next = model.Settings.Copy();
         next.Active.Server = new ServerSpec("https", "changed.example", 443, "fixture", "demo");
-        model.Save(next);
+        await model.SaveAsync(next);
         Require(!connections.Current.Available && model.Checks["paid"].Milliseconds == 71, "Actual exit remains measured independently");
         model.Navigate(DesktopPage.Home);
         home = (HomeViewModel)model.Page;
@@ -170,6 +175,26 @@ internal static partial class ClientScenarios
         timings.Sort();
         Console.WriteLine($"WPF navigation and layout ({timings.Count} samples) median {timings[timings.Count / 2]:F1} ms, " +
             $"max {timings[^1]:F1} ms, managed memory {GC.GetTotalMemory(true) / 1048576d:F1} MiB.");
+        view.MinWidth = 522;
+        view.MinHeight = 394;
+        view.Width = 522;
+        view.Height = 394;
+        foreach (var target in pages)
+        {
+            model.Navigate(target);
+            await Capture(view, "limited-" + target, 2);
+            Require(view.ActualWidth < 525 && view.ActualHeight < 397 && view.Viewport.ActualWidth >= 663 &&
+                view.Viewport.ActualHeight >= 559, $"Limited workspace {target} {view.ActualWidth} x {view.ActualHeight}");
+        }
+        var prefs = model.Preferences();
+        await Capture(view, "limited-Settings", 2);
+        var submit = Find<Button>(view).Single(b => b.IsVisible && b.Content as string == "Готово");
+        var bottom = submit.TranslatePoint(new Point(0, submit.ActualHeight), view).Y;
+        Require(bottom <= view.ActualHeight && bottom > 0, "Panel footer must stay within the limited workspace");
+        model.Sheets.Back();
+        await prefs;
+        view.MinWidth = 664;
+        view.MinHeight = 560;
         view.Width = 1140;
         view.Height = 814;
         model.Navigate(DesktopPage.Home);

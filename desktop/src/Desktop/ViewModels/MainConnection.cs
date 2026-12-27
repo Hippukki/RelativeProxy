@@ -56,7 +56,7 @@ namespace RelativeProxy
                 return;
             journal.Add(EventId.TrafficWarning);
             var message = "«" + profile.Name + "» · израсходовано не менее " + limit.Warn + "% пакета.";
-            Notification?.Invoke("Предупреждение о расходе", message);
+            UsageWarning?.Invoke(message);
         }
 
         /// <summary>
@@ -123,7 +123,7 @@ namespace RelativeProxy
                 case "PROBING":
                     decisions.Remove(message);
                     inspector?.RefreshDecision(message);
-                    (Page as RoutesViewModel)?.Refresh();
+                    (Page as RoutesViewModel)?.Refresh(message);
                     if (message == ExitRoute.Default && connection.Code == "ONLINE")
                         SetStatus("ONLINE", "Подключено", "Проверка общего маршрута…");
                     break;
@@ -149,6 +149,7 @@ namespace RelativeProxy
             capped.UnionWith(message.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
             foreach (var id in capped)
                 checks.Remove(id);
+            (Page as ConnectionsViewModel)?.UpdateChecks();
             if (capped.Count > 0)
                 journal.Add(EventId.TrafficStopped);
         }
@@ -164,9 +165,10 @@ namespace RelativeProxy
                 return;
             var id = fields[0];
             checks[id] = new ExitReading(milliseconds, ExitInfo.Decode(fields[2]));
-            (Page as ConnectionsViewModel)?.UpdateChecks();
+            (Page as ConnectionsViewModel)?.UpdateChecks(id);
+            inspector?.RefreshDecision();
             if (saveLoginOnSuccess && milliseconds > 0 && id == runningSettings.ActiveId)
-                SaveLogin();
+                _ = SaveLogin();
         }
 
         /// <summary>
@@ -196,7 +198,7 @@ namespace RelativeProxy
             var previous = previousDecision?.Selected;
             decisions[groupId] = decision;
             inspector?.RefreshDecision(groupId);
-            (Page as RoutesViewModel)?.Refresh();
+            (Page as RoutesViewModel)?.Refresh(groupId);
             if (groupId == ExitRoute.Default && connection.Code == "ONLINE")
                 SetStatus("ONLINE", "Подключено", SessionSummary("Общий маршрут проверяется"));
             if (stopped && previous != null && capped.Contains(previous))
@@ -349,10 +351,9 @@ namespace RelativeProxy
             checks.Clear();
             observed.Clear();
             foreach (var group in runningSettings.AllGroups)
-            {
                 decisions[group.Id] = new RouteDecision(ExitRoute.Block, "Сетевой модуль остановлен. Переподключитесь.");
-                (Page as RoutesViewModel)?.Refresh();
-            }
+            (Page as RoutesViewModel)?.Refresh();
+            (Page as ConnectionsViewModel)?.UpdateChecks();
             inspector?.RefreshDecision();
             RefreshOverview(true);
         }
@@ -364,7 +365,7 @@ namespace RelativeProxy
         [RelayCommand]
         public async Task Connect()
         {
-            if (Sheets.IsOpen || isDisconnecting)
+            if (Saving || Sheets.IsOpen || isDisconnecting)
                 return;
             if (session != null)
             {
@@ -408,7 +409,7 @@ namespace RelativeProxy
         /// <returns>Завершение проверки параметров запуска.</returns>
         internal async Task ConnectLogin(ClientSettings snapshot, bool saveLogin)
         {
-            if (isBusy || session != null || routesUnavailable || needsRecovery)
+            if (Saving || isBusy || session != null || routesUnavailable || needsRecovery)
                 return;
             ShowWindow();
             try
@@ -564,7 +565,7 @@ namespace RelativeProxy
             if (pendingSettings)
             {
                 pendingSettings = false;
-                LoadSettings();
+                if (!Saving) LoadSettings();
             }
             Navigate(Section, true);
             RefreshButtons();
@@ -621,7 +622,7 @@ namespace RelativeProxy
         [RelayCommand]
         internal async Task Exit()
         {
-            if (Sheets.IsOpen || isDisconnecting)
+            if (Saving || Sheets.IsOpen || isDisconnecting)
                 return;
             if (isBusy && session == null)
             {

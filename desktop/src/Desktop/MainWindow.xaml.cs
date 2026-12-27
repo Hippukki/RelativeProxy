@@ -85,9 +85,6 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = model = viewModel;
-        model.Activate += Restore;
-        model.ExitReady += ExitReady;
-        model.Notification += Notify;
         model.PropertyChanged += ModelChanged;
         SizeChanged += (_, _) => Fit();
         StateChanged += (_, _) =>
@@ -98,8 +95,11 @@ public partial class MainWindow : Window
         Closing += OnClosing;
         Closed += OnClosed;
         PreviewKeyDown += OnKey;
-        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
-        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        var area = SystemParameters.WorkArea;
+        MinWidth = Math.Min(MinWidth, area.Width);
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
     }
 
     /// <summary>
@@ -109,9 +109,14 @@ public partial class MainWindow : Window
     /// <param name="wake">Сигнал второго экземпляра.</param>
     internal void StartDesktop(bool minimized, EventWaitHandle wake)
     {
+        model.Activate += Restore;
+        model.ExitReady += ExitReady;
+        model.Notification += Notify;
+        model.UsageWarning += NotifyUsage;
         var handle = new WindowInteropHelper(this).EnsureHandle();
         source = HwndSource.FromHwnd(handle);
         source.AddHook(TrayMessage);
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded);
         tray = new NativeTray(handle, Program.Title);
         model.Start();
         tray.SetTitle("Relative Proxy · " + model.Status);
@@ -130,13 +135,18 @@ public partial class MainWindow : Window
     /// </summary>
     private void Fit()
     {
-        Compact = ActualWidth < 876;
+        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        // При высоком DPI рабочая область может оказаться меньше минимального макета в 664 × 560.
+        double scale = Math.Min(1, Math.Min(ActualWidth / 664, ActualHeight / 560));
+        Viewport.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
+        double width = ActualWidth / scale;
+        Compact = width < 876;
         Rail.Width = Compact ? 68 : 208;
         Navigation.Margin = new Thickness(Compact ? 10 : 14, 0, Compact ? 10 : 14, 12);
         Brand.Visibility = GuardDetail.Visibility = Compact ? Visibility.Collapsed : Visibility.Visible;
-        Shortcut.Visibility = ActualWidth < 986 ? Visibility.Collapsed : Visibility.Visible;
-        CheckText.Visibility = ActualWidth < 790 ? Visibility.Collapsed : Visibility.Visible;
-        double inset = ActualWidth < 790 ? 14 : 28;
+        Shortcut.Visibility = width < 986 ? Visibility.Collapsed : Visibility.Visible;
+        CheckText.Visibility = width < 790 ? Visibility.Collapsed : Visibility.Visible;
+        double inset = width < 790 ? 14 : 28;
         TitleBar.Margin = new Thickness(inset, 0, 17, 0);
         ContentArea.Margin = new Thickness(inset, 0, inset - 14, 0);
         TitleBar.Height = ActualHeight < 670 ? 62 : 78;
@@ -165,25 +175,35 @@ public partial class MainWindow : Window
     /// <param name="e">Клавиша и модификаторы.</param>
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (e.IsRepeat) return;
+        if (model.Saving) { e.Handled = true; return; }
+        if (!e.IsRepeat && HandleKey(e.Key, Keyboard.Modifiers)) e.Handled = true;
+    }
+
+    /// <summary>
+    /// Оставить управление открытой панели и стандартному раскрытому списку.
+    /// </summary>
+    /// <param name="key">Нажатая клавиша.</param>
+    /// <param name="modifiers">Модификаторы команды.</param>
+    /// <returns>Команда обработана оболочкой.</returns>
+    internal bool HandleKey(Key key, ModifierKeys modifiers)
+    {
         if (model.Sheets.IsOpen)
         {
-            if (e.Key == Key.Escape && Keyboard.FocusedElement is not ComboBox { IsDropDownOpen: true } &&
+            if (key == Key.Escape && Keyboard.FocusedElement is not ComboBox { IsDropDownOpen: true } &&
                 Keyboard.FocusedElement is not ComboBoxItem)
             {
                 model.Sheets.Back();
-                e.Handled = true;
+                return true;
             }
-            return;
+            return false;
         }
-        if (e.Key == Key.F11 || e.Key == Key.Escape && beforeFull != null)
-            ToggleFull(sender, e);
-        else if (Keyboard.Modifiers != ModifierKeys.Control) return;
-        else if (e.Key is >= Key.D1 and <= Key.D4) model.Navigate((DesktopPage)(e.Key - Key.D1));
-        else if (e.Key == Key.K) model.VerifyCommand.Execute(null);
-        else if (e.Key == Key.L) model.LogsCommand.Execute(null);
-        else return;
-        e.Handled = true;
+        if (key == Key.F11 || key == Key.Escape && beforeFull != null) ToggleFullScreen();
+        else if (modifiers != ModifierKeys.Control) return false;
+        else if (key is >= Key.D1 and <= Key.D4) model.Navigate((DesktopPage)(key - Key.D1));
+        else if (key == Key.K) model.VerifyCommand.Execute(null);
+        else if (key == Key.L) model.LogsCommand.Execute(null);
+        else return false;
+        return true;
     }
 
     /// <summary>
@@ -204,7 +224,7 @@ public partial class MainWindow : Window
     /// <param name="e">Событие ввода.</param>
     private void ToggleMaximized(object sender, RoutedEventArgs e)
     {
-        if (beforeFull != null) ToggleFull(sender, e);
+        if (beforeFull != null) ToggleFullScreen();
         else WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     }
 
@@ -213,7 +233,12 @@ public partial class MainWindow : Window
     /// </summary>
     /// <param name="sender">Инициатор.</param>
     /// <param name="e">Команда F11 или кнопки.</param>
-    private void ToggleFull(object sender, RoutedEventArgs e)
+    private void ToggleFull(object sender, RoutedEventArgs e) => ToggleFullScreen();
+
+    /// <summary>
+    /// Сохранить исходный режим при переходе из развёрнутого окна.
+    /// </summary>
+    private void ToggleFullScreen()
     {
         if (beforeFull is WindowState previous)
         {
@@ -249,7 +274,22 @@ public partial class MainWindow : Window
         notice?.Close();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
+        KeepVisible();
         Activate();
+    }
+
+    /// <summary>
+    /// Учитывать смену масштаба и отключение внешнего монитора, пока клиент скрыт в трее.
+    /// </summary>
+    private void KeepVisible()
+    {
+        if (source == null || source.IsDisposed || WindowState != WindowState.Normal) return;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        MonitorArea.Fit(source.Handle, (width, height) =>
+        {
+            MinWidth = Math.Min(664, width / dpi.DpiScaleX);
+            MinHeight = Math.Min(560, height / dpi.DpiScaleY);
+        });
     }
 
     /// <summary>
@@ -259,18 +299,18 @@ public partial class MainWindow : Window
     /// <param name="message">Публичное описание.</param>
     private void Notify(string title, string message)
     {
-        if (tray == null) return;
-        if (title == "Предупреждение о расходе")
-        {
-            tray.Notify(title, message);
-            return;
-        }
-        if (IsVisible) return;
+        if (tray == null || IsVisible) return;
         notice?.Close();
         notice = new TrayNotice(title, message, Restore);
         notice.Closed += (_, _) => notice = null;
         notice.Show();
     }
+
+    /// <summary>
+    /// Отдельный системный канал для предупреждений о расходе пакета.
+    /// </summary>
+    /// <param name="message">Название профиля и достигнутый порог.</param>
+    private void NotifyUsage(string message) => tray?.Notify("Предупреждение о расходе", message);
 
     /// <summary>
     /// Маршрутизировать действия оболочки Windows.
@@ -284,6 +324,7 @@ public partial class MainWindow : Window
     private IntPtr TrayMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
         if (msg == NativeTray.TaskbarCreated) tray?.Register();
+        if (msg == 0x007E) Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded); // WM_DISPLAYCHANGE
         if (msg != NativeTray.Callback) return IntPtr.Zero;
         handled = true;
         switch ((int)lParam)
@@ -294,7 +335,7 @@ public partial class MainWindow : Window
                 break;
             case 0x205: // Правая кнопка мыши.
                 NativeTray.SetForegroundWindow(hwnd);
-                OpenMenu();
+                CreateMenu().IsOpen = true;
                 break;
         }
         return IntPtr.Zero;
@@ -303,36 +344,40 @@ public partial class MainWindow : Window
     /// <summary>
     /// Построить актуальный список ручных профилей для трея.
     /// </summary>
-    private void OpenMenu()
+    /// <returns>Меню с текущей командой сеанса и отметкой активного профиля.</returns>
+    internal ContextMenu CreateMenu()
     {
         var menu = new ContextMenu
         {
-            Placement = PlacementMode.MousePoint, Background = (Brush)FindResource("Panel"),
+            Placement = PlacementMode.MousePoint, Style = (Style)FindResource("TrayMenu"), Background = (Brush)FindResource("Panel"),
             Foreground = (Brush)FindResource("Text"), FontFamily = FontFamily, FontSize = 14
         };
         MenuItem Item(string title, Action run)
         {
-            var item = new MenuItem { Header = title.Replace("_", "__"), Padding = new Thickness(9, 6, 9, 6) };
+            var item = new MenuItem { Header = title, Style = (Style)FindResource("TrayItem") };
             item.Click += (_, _) => run();
             return item;
         }
         menu.Items.Add(Item("Открыть Relative Proxy", Restore));
-        var profiles = new MenuItem { Header = "Профили", IsEnabled = model.CanSwitch && model.Sheets.IsIdle };
+        var profiles = new MenuItem
+        {
+            Header = "Профили", IsEnabled = model.CanSwitch && model.Sheets.IsIdle, Style = (Style)FindResource("TrayItem")
+        };
         if (model.Settings is { } data)
             foreach (var record in data.Connections.Where(c => c.Manual).OrderBy(c => c.Slot))
             {
-                var item = Item(record.Name, () => model.SelectProfile(record.Id));
+                var item = Item(record.Name, () => _ = model.SelectProfile(record.Id));
                 item.IsChecked = record.Id == data.ActiveId;
                 profiles.Items.Add(item);
             }
         profiles.Items.Add(Item("Управление профилями…", () => { Restore(); model.Navigate(DesktopPage.Connections); }));
         menu.Items.Add(profiles);
         var action = Item(model.ConnectionAction, () => model.ConnectCommand.Execute(null));
-        action.IsEnabled = model.CanConnect && model.Sheets.IsIdle;
+        action.IsEnabled = model.CanConnect && model.Sheets.IsIdle && !model.Saving;
         menu.Items.Add(action);
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Выйти", () => { if (model.Sheets.IsOpen) Restore(); else model.ExitCommand.Execute(null); }));
-        menu.IsOpen = true;
+        menu.Items.Add(Item("Выйти", () => { if (model.Sheets.IsOpen || model.Saving) Restore(); else model.ExitCommand.Execute(null); }));
+        return menu;
     }
 
     /// <summary>
@@ -371,6 +416,7 @@ public partial class MainWindow : Window
         model.Activate -= Restore;
         model.ExitReady -= ExitReady;
         model.Notification -= Notify;
+        model.UsageWarning -= NotifyUsage;
         model.PropertyChanged -= ModelChanged;
     }
 }

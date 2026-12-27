@@ -77,7 +77,7 @@ internal static partial class ClientScenarios
             {
                 try
                 {
-                    await Run();
+                    await Run().WaitAsync(TimeSpan.FromMinutes(3));
                     PresentationTraceSources.DataBindingSource.Flush();
                     Require(errors.ToString().Length == 0, errors.ToString());
                     Console.WriteLine($"WPF — {checks} assertions passed. No tray, TUN or user settings.");
@@ -185,6 +185,7 @@ internal static partial class ClientScenarios
         using var model = Create(ConnectedExample(), log, folder);
         var view = Open(model);
         await Capture(view, "idle");
+        Menu(view, false);
         Online(model);
         CheckGlobe(model);
         await Capture(view, "online");
@@ -199,14 +200,27 @@ internal static partial class ClientScenarios
         model.Sheets.Back();
         await settings;
         await Interaction(model, view);
+        await ShellCommands(model, view);
         await Layouts(model, view);
         model.EndConnection();
         await Editors(model, view);
+        await Legacy(model, view);
         view.Close();
         using var session = Create(ConnectedExample(), log, folder);
         var active = Open(session);
         Online(session);
         await LiveScenarios(session, active);
         active.Close();
+        using var editors = Create(Example(), log, folder);
+        var editorView = Open(editors);
+        await CatalogChanges(editors, editorView);
+        await Import(editors, editorView);
+        await Profiles(editors, editorView);
+        await Limits(editors, editorView);
+        await CancelTransfer(editors);
+        editorView.Close();
+        await LargeList(log, folder);
+        await DelayedSave(log, folder);
+        await ApplyRoutes(log, folder);
     }
 }

@@ -20,8 +20,8 @@
             </Style>
         </Border.Style>
         <Grid>
-            <Button Command="{Binding Open}" Style="{StaticResource Row}" Padding="18,9" MinHeight="74"
-                    AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Detail}">
+            <Button Command="{Binding Open}" Style="{StaticResource Row}" Padding="18,9" MinHeight="70"
+                    AutomationProperties.Name="{Binding Name}" AutomationProperties.HelpText="{Binding Description}" ToolTip="{Binding Description}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.16*" /><ColumnDefinition Width="1*" />

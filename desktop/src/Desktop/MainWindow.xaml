@@ -88,79 +88,85 @@
             </Style.Triggers>
         </Style>
     </Window.Resources>
-    <Grid ClipToBounds="True" Background="{StaticResource Ink}">
-        <DockPanel x:Name="Shell" IsEnabled="{Binding Sheets.IsIdle}">
-            <Border x:Name="Rail" Width="208" Background="{StaticResource Rail}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
-                <DockPanel x:Name="Navigation" Margin="14,0,14,14">
-                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="79" Background="Transparent"
-                                MouseLeftButtonDown="DragTitle">
-                        <Image Source="/RelativeProxy;component/Assets/mark.png" Width="32" Height="32" Margin="7,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" />
-                        <TextBlock x:Name="Brand" Text="Relative Proxy" FontWeight="Bold" FontSize="16" />
-                    </StackPanel>
-                    <StackPanel DockPanel.Dock="Top">
-                    <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Home}"
-                            Content="Обзор" Tag="LayoutGrid" ToolTip="Обзор · Ctrl+1" />
-                    <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Connections}"
-                            Content="Подключения" Tag="Server" ToolTip="Подключения · Ctrl+2" />
-                    <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Routes}"
-                            Content="Маршруты" Tag="Shuffle" ToolTip="Маршруты · Ctrl+3" />
-                    <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Traffic}"
-                            Content="Трафик" Tag="ChartNoAxesColumn" ToolTip="Трафик · Ctrl+4" />
-                    </StackPanel>
-                    <StackPanel VerticalAlignment="Bottom">
-                    <Button Style="{StaticResource Nav}" Command="{Binding LogsCommand}"
-                            Content="Журнал" Tag="ScrollText" ToolTip="Журнал · Ctrl+L" />
-                    <Button Style="{StaticResource Nav}" Command="{Binding TransferCommand}"
-                            Content="Перенос по QR" Tag="QrCode" ToolTip="Перенос по QR" />
-                    <Button Style="{StaticResource Nav}" Command="{Binding ChromeCommand}"
-                            Content="Регион Chrome" Tag="Globe" ToolTip="Регион Chrome" Foreground="{Binding ChromeTone, Converter={StaticResource Brush}}" />
-                    <Button Style="{StaticResource Nav}" Command="{Binding PreferencesCommand}"
-                            Content="Настройки" Tag="Settings2" ToolTip="Настройки" />
-                        <Border Background="{StaticResource Line}" Margin="0,8,0,12" Height="1" />
-                        <Button Style="{StaticResource Row}" Padding="6,5" MinHeight="53"
-                                Command="{Binding GuardInfoCommand}" Foreground="{Binding GuardTone, Converter={StaticResource Brush}}"
-                                ToolTip="{Binding GuardCaption}" AutomationProperties.Name="Защита при обрыве">
-                            <DockPanel>
-                                <Path Style="{StaticResource Glyph}" Data="{StaticResource Icon.ShieldCheck}" Width="17" Height="17" />
-                                <StackPanel x:Name="GuardDetail" Margin="9,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock FontWeight="Bold" Text="Защита при обрыве" FontSize="12" />
-                                    <TextBlock Text="{Binding GuardCaption}" FontSize="12" Margin="0,5,0,0" />
+    <Border ClipToBounds="True" Background="{StaticResource Ink}">
+        <Grid x:Name="Viewport">
+            <DockPanel x:Name="Shell" IsEnabled="{Binding Sheets.IsIdle}">
+                <Border x:Name="Rail" Width="208" Background="{StaticResource Rail}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
+                    <DockPanel x:Name="Navigation" Margin="14,0,14,14">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="79" Background="Transparent"
+                                    MouseLeftButtonDown="DragTitle">
+                            <Image Source="/RelativeProxy;component/Assets/mark.png" Width="32" Height="32" Margin="7,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock x:Name="Brand" Text="Relative Proxy" FontWeight="Bold" FontSize="16" />
+                        </StackPanel>
+                        <StackPanel DockPanel.Dock="Top">
+                        <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Home}"
+                                Content="Обзор" Tag="LayoutGrid" ToolTip="Обзор · Ctrl+1" />
+                        <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Connections}"
+                                Content="Подключения" Tag="Server" ToolTip="Подключения · Ctrl+2" />
+                        <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Routes}"
+                                Content="Маршруты" Tag="Shuffle" ToolTip="Маршруты · Ctrl+3" />
+                        <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Traffic}"
+                                Content="Трафик" Tag="ChartNoAxesColumn" ToolTip="Трафик · Ctrl+4" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Bottom">
+                        <Button Style="{StaticResource Nav}" Command="{Binding LogsCommand}"
+                                Content="Журнал" Tag="ScrollText" ToolTip="Журнал · Ctrl+L" />
+                        <Button Style="{StaticResource Nav}" Command="{Binding TransferCommand}"
+                                Content="Перенос по QR" Tag="QrCode" ToolTip="Перенос по QR" />
+                        <Button Style="{StaticResource Nav}" Command="{Binding ChromeCommand}"
+                                Content="Регион Chrome" Tag="Globe" ToolTip="Регион Chrome" Foreground="{Binding ChromeTone, Converter={StaticResource Brush}}" />
+                        <Button Style="{StaticResource Nav}" Command="{Binding PreferencesCommand}"
+                                Content="Настройки" Tag="Settings2" ToolTip="Настройки" />
+                            <Border Background="{StaticResource Line}" Margin="0,8,0,12" Height="1" />
+                            <Button Style="{StaticResource Row}" Padding="6,5" MinHeight="53"
+                                    Command="{Binding GuardInfoCommand}" Foreground="{Binding GuardTone, Converter={StaticResource Brush}}"
+                                    ToolTip="{Binding GuardCaption}" AutomationProperties.Name="Защита при обрыве">
+                                <DockPanel>
+                                    <Path Style="{StaticResource Glyph}" Data="{StaticResource Icon.ShieldCheck}" Width="17" Height="17" />
+                                    <StackPanel x:Name="GuardDetail" Margin="9,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock FontWeight="Bold" Text="Защита при обрыве" FontSize="12" />
+                                        <TextBlock Text="{Binding GuardCaption}" FontSize="12" Margin="0,5,0,0" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Button>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Height="78" x:Name="TitleBar" Background="Transparent" Margin="28,0,18,0" MouseLeftButtonDown="DragTitle">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                            <Button Visibility="{Binding CanVerify, Converter={StaticResource Show}}" Command="{Binding VerifyCommand}"
+                                    Tag="Search" Margin="0,0,10,0" ToolTip="Проверить маршрут · Ctrl+K" AutomationProperties.Name="Проверить маршрут">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock x:Name="CheckText" Text="Проверить маршрут" />
+                                    <Border x:Name="Shortcut" BorderThickness="1" BorderBrush="{StaticResource Edge}" CornerRadius="5"
+                                            Margin="8,0,0,0" Padding="5,2">
+                                        <TextBlock Text="Ctrl K" FontSize="12" FontWeight="Normal" Foreground="{StaticResource Muted}" />
+                                    </Border>
                                 </StackPanel>
-                            </DockPanel>
-                        </Button>
-                    </StackPanel>
+                            </Button>
+                            <Button Visibility="{Binding CanAdd, Converter={StaticResource Show}}" Style="{StaticResource Primary}"
+                                    Tag="Plus" Command="{Binding AddCommand}" Margin="0,0,10,0" Content="Добавить" />
+                            <Button Style="{StaticResource Bare}" Tag="Maximize" Click="ToggleFull" Width="32"
+                                    AutomationProperties.Name="На весь экран" ToolTip="На весь экран · F11" />
+                            <Button Style="{StaticResource Bare}" Tag="Minus" Click="HideWindow" Width="32"
+                                    AutomationProperties.Name="Свернуть в трей" ToolTip="Свернуть в трей" />
+                            <Button x:Name="Maximize" Style="{StaticResource Bare}" Tag="Square" Click="ToggleMaximized" Width="32"
+                                    AutomationProperties.Name="Развернуть или восстановить" ToolTip="Развернуть или восстановить" />
+                            <Button Style="{StaticResource Bare}" Tag="X" Click="HideWindow" Width="32"
+                                    AutomationProperties.Name="Закрыть в трей" ToolTip="Закрыть в трей" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="25" />
+                    </DockPanel>
+                    <ContentControl x:Name="ContentArea" Content="{Binding Page}" Margin="28,0,14,0" MaxWidth="1284"
+                                    Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
                 </DockPanel>
-            </Border>
-            <DockPanel>
-                <DockPanel DockPanel.Dock="Top" Height="78" x:Name="TitleBar" Background="Transparent" Margin="28,0,18,0" MouseLeftButtonDown="DragTitle">
-                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                        <Button Visibility="{Binding CanVerify, Converter={StaticResource Show}}" Command="{Binding VerifyCommand}"
-                                Tag="Search" Margin="0,0,10,0" ToolTip="Проверить маршрут · Ctrl+K" AutomationProperties.Name="Проверить маршрут">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="CheckText" Text="Проверить маршрут" />
-                                <Border x:Name="Shortcut" BorderThickness="1" BorderBrush="{StaticResource Edge}" CornerRadius="5"
-                                        Margin="8,0,0,0" Padding="5,2">
-                                    <TextBlock Text="Ctrl K" FontSize="12" FontWeight="Normal" Foreground="{StaticResource Muted}" />
-                                </Border>
-                            </StackPanel>
-                        </Button>
-                        <Button Visibility="{Binding CanAdd, Converter={StaticResource Show}}" Style="{StaticResource Primary}"
-                                Tag="Plus" Command="{Binding AddCommand}" Margin="0,0,10,0" Content="Добавить" />
-                        <Button Style="{StaticResource Bare}" Tag="Maximize" Click="ToggleFull" Width="32"
-                                AutomationProperties.Name="На весь экран" ToolTip="На весь экран · F11" />
-                        <Button Style="{StaticResource Bare}" Tag="Minus" Click="HideWindow" Width="32"
-                                AutomationProperties.Name="Свернуть в трей" ToolTip="Свернуть в трей" />
-                        <Button x:Name="Maximize" Style="{StaticResource Bare}" Tag="Square" Click="ToggleMaximized" Width="32"
-                                AutomationProperties.Name="Развернуть или восстановить" ToolTip="Развернуть или восстановить" />
-                        <Button Style="{StaticResource Bare}" Tag="X" Click="HideWindow" Width="32"
-                                AutomationProperties.Name="Закрыть в трей" ToolTip="Закрыть в трей" />
-                    </StackPanel>
-                    <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="25" />
-                </DockPanel>
-                <ContentControl x:Name="ContentArea" Content="{Binding Page}" Margin="28,0,14,0" MaxWidth="1284"
-                                Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </DockPanel>
-        </DockPanel>
-        <rp:SheetOverlay DataContext="{Binding Sheets}" />
-    </Grid>
+            <rp:SheetOverlay DataContext="{Binding Sheets}" />
+            <Grid Background="Transparent" Cursor="Wait" Visibility="{Binding Saving, Converter={StaticResource Show}}">
+                <ProgressBar Height="3" IsIndeterminate="True" Foreground="{StaticResource Mint}" Background="{StaticResource Rail}"
+                             VerticalAlignment="Top" AutomationProperties.Name="Сохраняем настройки" />
+            </Grid>
+        </Grid>
+    </Border>
 </Window>
