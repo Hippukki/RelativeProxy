@@ -128,12 +128,12 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Проверить скрытие ссылки и сохранение имени и расписания без запроса к поставщику.
+        /// Проверить скрытие ссылки и сохранение привязки при смене имени и расписания без запроса к поставщику.
         /// </summary>
         static void CheckSubscriptionEditor()
         {
             var initial = Example();
-            var source = new SubscriptionRecord { Name = "Север", Url = "https://provider.example/source" };
+            var source = new SubscriptionRecord { Name = "Север", Url = "https://provider.example/source", SendDeviceId = true };
             initial.Subscriptions.Add(source);
             initial.Subscriptions.Add(new SubscriptionRecord { Name = "Восток", Url = "https://another.example/source" });
             UserSettings.Sample = initial;
@@ -166,6 +166,10 @@ namespace RelativeProxy
                 if (form.DialogResult != DialogResult.OK || saved.Name != "Северный" || !saved.Auto ||
                     saved.Url != source.Url || saved.LastAttempt != 0 || source.Name != "Север")
                     throw new InvalidOperationException("Offline editing must retain the saved URL and never refresh");
+                using (var before = SubscriptionClient.Request(source, UserSettings.SubscriptionKey))
+                using (var after = SubscriptionClient.Request(saved, UserSettings.SubscriptionKey))
+                    if (before.Headers.GetValues("X-HWID").Single() != after.Headers.GetValues("X-HWID").Single())
+                        throw new InvalidOperationException("Offline editing must preserve the subscription device ID");
             }
         }
 

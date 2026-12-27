@@ -22,6 +22,12 @@ namespace RelativeProxy
         public static bool CleanupFailed => false;
 
         /// <summary>
+        /// Выдать тестовый ключ установки без обращения к профилю Windows.
+        /// </summary>
+        /// <returns>Новая копия одинаковых тестовых байтов для каждого запроса.</returns>
+        internal static byte[] SubscriptionKey() => Enumerable.Repeat((byte)1, 32).ToArray();
+
+        /// <summary>
         /// Получить независимый снимок примера.
         /// </summary>
         /// <returns>Данные тестовой конфигурации.</returns>
