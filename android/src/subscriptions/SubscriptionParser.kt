@@ -17,7 +17,7 @@ internal object SubscriptionParser {
     const val DAMAGED = "Неполная или повреждённая запись."
 
     /** Неподдерживаемый тип транспорта из некоторых подписок Happ. */
-    const val XHTTP = "VLESS XHTTP REALITY не поддерживается ядром 1.14.10."
+    const val XHTTP = "Транспорт XHTTP не поддерживается ядром 1.14.10."
 
     /** Проверить UTF-8 без автоматической подмены повреждённых символов. */
     fun decode(bytes: ByteArray) =
@@ -148,6 +148,14 @@ internal object SubscriptionParser {
                     )
                 }
                 "vless" -> {
+                    if (type == "grpc" && get("mode") == "multi")
+                        return ImportItem.create(
+                            name,
+                            country,
+                            null,
+                            null,
+                            "Режим gRPC multi не поддерживается. Нужен режим gun.",
+                        )
                     if (
                         type !in setOf("tcp", "grpc") ||
                             get("security") != "reality" ||

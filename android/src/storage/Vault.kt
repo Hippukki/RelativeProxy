@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import java.io.File
 import java.security.KeyStore
+import java.security.SecureRandom
 import java.time.LocalDate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -28,6 +29,23 @@ object Vault {
      * @return Файл с атомарной заменой содержимого.
      */
     private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "profiles.v1"))
+
+    /**
+     * Сохранить ключ привязки до первого запроса. При отмене предпросмотра ID останется прежним.
+     *
+     * @param context Контекст приложения.
+     * @return Отдельный буфер, который очищает вызывающий код.
+     */
+    @Synchronized
+    internal fun subscriptionKey(context: Context): ByteArray {
+        val file = AtomicFile(File(context.noBackupFilesDir, "subscriptions.key"))
+        val alias = "relative.subscriptions.v1"
+        return decrypt(file, alias, null)
+            ?: ByteArray(32).also {
+                SecureRandom().nextBytes(it)
+                encrypt(file, alias, null, it)
+            }
+    }
 
     /**
      * Получить ключ хранилища.

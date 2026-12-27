@@ -3,8 +3,12 @@
 
 package app.relativeproxy
 
-/** Результат проверки до любых изменений профилей. */
-internal class SubscriptionPreview {
+/**
+ * Результат проверки до любых изменений профилей.
+ *
+ * @property requiresDeviceId Поставщик запросил привязку устройства вместо списка серверов.
+ */
+internal class SubscriptionPreview(val requiresDeviceId: Boolean = false) {
     /** Строки предварительного просмотра в исходном порядке. */
     val items = mutableListOf<ImportItem>()
 
@@ -54,6 +58,7 @@ internal class SubscriptionPreview {
     /** Проверить срок доступа и наличие подключений. */
     fun error(now: Long): String? =
         when {
+            requiresDeviceId -> "Провайдер требует привязку устройства. Проверьте подписку вручную."
             expires?.let { it <= now } == true ->
                 "Срок действия подписки истёк. Проверьте доступ у поставщика."
             items.isEmpty() -> "Пустой ответ. Повторите проверку позже."

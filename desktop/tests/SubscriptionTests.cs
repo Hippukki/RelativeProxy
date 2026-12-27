@@ -3,9 +3,11 @@
 
 using RelativeProxy;
 using System;
-using System.IO;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 
@@ -32,12 +34,84 @@ internal partial class Runner
         var preview = CheckSubscriptionFormats(plain);
         var source = new SubscriptionRecord { Name = "Личный", Url = "https://provider.test/demo", Auto = true };
         var saved = PrepareSubscription(source, preview);
+        CheckSubscriptionDevice(source);
+        CheckDeviceResponses(saved, source, plain);
         CheckSubscriptionUpdates(saved, source, plain);
         CheckRetiredProfiles(saved, source, plain);
         CheckIndependentSources(saved, preview);
         CheckSubscriptionSafety();
         CheckAmbiguousAccounts(source);
         CheckDependencyRemoval(saved);
+    }
+
+    /// <summary>
+    /// Проверить изоляцию идентификаторов и отсутствие привязки в старых настройках.
+    /// </summary>
+    /// <param name="source">Подписка без согласия на отправку HWID.</param>
+    static void CheckSubscriptionDevice(SubscriptionRecord source)
+    {
+        var draft = SettingsCodec.Clone(source);
+        using (var normal = SubscriptionClient.Request(draft, () => throw new Exception("Unexpected key access")))
+            Check(!normal.Headers.Contains("X-HWID") && !normal.Headers.Contains("X-Device-OS"), "No device data by default");
+
+        draft.SendDeviceId = true;
+        var saved = SettingsCodec.Clone(draft);
+        string Id(SubscriptionRecord record, byte seed = 1)
+        {
+            using var request = SubscriptionClient.Request(record, () => Enumerable.Repeat(seed, 32).ToArray());
+            Check(request.Headers.GetValues("X-Device-OS").Single() == "Windows", "Platform for the approved provider");
+            return request.Headers.GetValues("X-HWID").Single();
+        }
+        string id = Id(draft);
+        Check(id.Length == 32 && id.All(Uri.IsHexDigit) && id == Id(saved), "Stable provider ID after saving");
+        Check(id != Id(saved, 2), "Independent installations");
+        draft.Url = "https://PROVIDER.test:443/reissued";
+        Check(id == Id(draft), "A reissued link does not consume another device slot after consent");
+        draft.Url = "https://another.test/demo";
+        Check(id != Id(draft), "Independent provider IDs");
+        Check(Rejected(() => SubscriptionClient.Request(saved, () => Array.Empty<byte>())),
+            "Do not replace an unreadable key or silently retry without HWID");
+    }
+
+    /// <summary>
+    /// Не заменять рабочие серверы служебными ссылками при ограничении устройств.
+    /// </summary>
+    /// <param name="saved">Рабочие подключения, активный выбор и группа.</param>
+    /// <param name="source">Подписка до первого разрешения на привязку.</param>
+    /// <param name="plain">Совместимые строки ответа, которые также могут служить заглушкой.</param>
+    static void CheckDeviceResponses(ClientSettings saved, SubscriptionRecord source, string plain)
+    {
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(string.Join("\n", plain.Split('\n').Skip(1).Take(2)))
+        };
+        SubscriptionPreview Read(bool sent = false) =>
+            SubscriptionClient.Read(response, sent, CancellationToken.None).GetAwaiter().GetResult();
+        response.Headers.Add("X-Hwid-Active", "true");
+        response.Headers.Add("X-Hwid-Limit", "true");
+        response.Headers.Add("X-Hwid-Not-Supported", "true");
+        var required = Read();
+        var failed = new SubscriptionChange(saved, source, required, 250);
+        Check(required.RequiresDeviceId && required.Items.Count == 0 && failed.Error != null &&
+            failed.Removed.Length == 0 && failed.Next.ActiveId == saved.ActiveId && failed.Next.Connections.Count == 3 &&
+            failed.Next.Subscriptions.Single().LastSuccess == 200, "HTTP 200 HWID challenge preserves working servers");
+        Check(Rejected(() => Read(true)), "No repeated prompt when HWID is rejected");
+        response.StatusCode = HttpStatusCode.Redirect;
+        Check(Rejected(() => Read()), "A redirect cannot request device information");
+        response.StatusCode = HttpStatusCode.NotFound;
+        Check(Read().RequiresDeviceId, "Explicit HWID challenge on HTTP 404");
+        response.Headers.Remove("X-Hwid-Not-Supported");
+        response.StatusCode = HttpStatusCode.OK;
+        Check(Rejected(() => Read(true)), "Legacy device limit");
+        response.Headers.Remove("X-Hwid-Limit");
+        response.Headers.Add("X-Hwid-Max-Devices-Reached", "TRUE");
+        Check(Rejected(() => Read(true)), "Explicit device limit");
+        response.Headers.Remove("X-Hwid-Max-Devices-Reached");
+        response.Headers.Add("X-Hwid-Not-Supported", "false");
+        response.Headers.Add("subscription-userinfo", "total=1000");
+        var accepted = Read(true);
+        Check(!accepted.RequiresDeviceId && accepted.Available == 2 && accepted.Total == 1000,
+            "A genuine two-server response with HWID active is valid");
     }
 
     /// <summary>
@@ -86,6 +160,9 @@ internal partial class Runner
         }
         Check(preview.Upload == 200 && preview.Download == 300 && preview.Total == 10000000000L, "64-bit provider counters");
         Check(SubscriptionParser.Parse(plain, "total=0; expire=0").Total == null, "Unknown provider quota");
+        var multi = SubscriptionParser.Parse(plain.Replace("type=grpc", "type=grpc&mode=multi")).Items[2];
+        Check(multi.Server == null && multi.Reason.Contains("multi") && multi.Country == "SE",
+            "Identify the unsupported gRPC mode without losing the label");
         Check(Rejected(() => SubscriptionClient.Address("http://provider.example/token")) &&
             Rejected(() => SubscriptionClient.Address("https://user:pass@provider.example/")) &&
             Rejected(() => SubscriptionClient.Address("https://127.0.0.1/token")), "Private subscription must use HTTPS");

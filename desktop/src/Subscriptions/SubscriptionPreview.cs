@@ -13,6 +13,20 @@ namespace RelativeProxy
     internal sealed class SubscriptionPreview
     {
         /// <summary>
+        /// Поставщик запросил привязку устройства вместо списка серверов.
+        /// </summary>
+        public bool RequiresDeviceId { get; }
+
+        /// <summary>
+        /// Отделить запрос привязки от пустого списка, в том числе при фоновом обновлении.
+        /// </summary>
+        /// <param name="requiresDeviceId">Для получения списка нужно согласие пользователя.</param>
+        public SubscriptionPreview(bool requiresDeviceId = false)
+        {
+            RequiresDeviceId = requiresDeviceId;
+        }
+
+        /// <summary>
         /// Записи в исходном порядке, в том числе причины пропуска.
         /// </summary>
         public readonly List<ImportItem> Items = new List<ImportItem>();
@@ -58,10 +72,18 @@ namespace RelativeProxy
                     continue;
                 switch (fields[0].Trim().ToLowerInvariant())
                 {
-                    case "upload": Upload = value; break;
-                    case "download": Download = value; break;
-                    case "total": Total = value > 0 ? (long?)value : null; break;
-                    case "expire": Expires = value > 0 && value <= 253402300799L ? (long?)value : null; break;
+                    case "upload":
+                        Upload = value;
+                        break;
+                    case "download":
+                        Download = value;
+                        break;
+                    case "total":
+                        Total = value > 0 ? (long?)value : null;
+                        break;
+                    case "expire":
+                        Expires = value > 0 && value <= 253402300799L ? (long?)value : null;
+                        break;
                 }
             }
         }
@@ -84,6 +106,8 @@ namespace RelativeProxy
         /// <returns>Пояснение или отсутствие ошибки.</returns>
         public string Error(long now)
         {
+            if (RequiresDeviceId)
+                return "Провайдер требует привязку устройства. Проверьте подписку вручную.";
             if (Expires <= now)
                 return "Срок действия подписки истёк. Проверьте доступ у поставщика.";
             if (Items.Count == 0)

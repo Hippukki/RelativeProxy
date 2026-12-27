@@ -95,9 +95,12 @@ private fun Main.submitSubscription(
     )
         throw DisplayIssue("Выберите другое название, чтобы различать поставщиков.")
     val source =
-        existing?.copy(name = title, url = url, auto = automatic)
-            ?: duplicate
-            ?: SubscriptionRecord(title, url, auto = automatic)
+        existing?.copy(
+            name = title,
+            url = url,
+            auto = automatic,
+            sendDeviceId = existing.sendDeviceId && existing.url == url,
+        ) ?: duplicate ?: SubscriptionRecord(title, url, auto = automatic)
     address.text.clear()
     if (duplicate != null && existing == null)
         confirm(
@@ -113,7 +116,7 @@ private fun Main.submitSubscription(
 /** Проверить состав без записи до согласия либо обновить по явно разрешённому расписанию. */
 internal fun Main.checkSubscription(source: SubscriptionRecord, automatic: Boolean = false) {
     val previous = data
-    val url = source.url ?: return
+    if (source.url == null) return
     val dialog =
         if (automatic) null
         else
@@ -126,7 +129,8 @@ internal fun Main.checkSubscription(source: SubscriptionRecord, automatic: Boole
     val now = System.currentTimeMillis() / 1000
     thread(name = "subscription") {
         val result = runCatching {
-            val preview = SubscriptionClient.check(url)
+            val preview =
+                SubscriptionClient.check(source) { Vault.subscriptionKey(applicationContext) }
             val change = SubscriptionChange.prepare(previous, source, preview, now)
             preview to change
         }
@@ -141,7 +145,18 @@ internal fun Main.checkSubscription(source: SubscriptionRecord, automatic: Boole
                     subscriptionFailed(source, error, now, automatic)
                     return@runOnUiThread
                 }
-            showSubscriptionResult(source, preview, change, now, automatic)
+            if (preview.requiresDeviceId && !automatic) {
+                confirm(
+                    "Привязать устройство?",
+                    "Провайдер запрашивает ID устройства (HWID). При проверке и обновлениях он получит " +
+                        "постоянный ID этой установки и название ОС. Проверка может занять место в подписке " +
+                        "ещё до сохранения списка.",
+                    "Привязать",
+                ) {
+                    if (canApplySubscription(previous, automatic = false))
+                        checkSubscription(source.copy(sendDeviceId = true))
+                }
+            } else showSubscriptionResult(source, preview, change, now, automatic)
         }
     }
 }

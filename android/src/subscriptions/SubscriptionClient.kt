@@ -7,6 +7,8 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.Proxy
 import java.net.URI
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 import javax.net.ssl.HttpsURLConnection
 
 /** Проверка списка по HTTPS без перенаправления личной ссылки на другой адрес. */
@@ -38,9 +40,68 @@ internal object SubscriptionClient {
             now - source.lastAttempt >=
                 if (source.lastAttempt > source.lastSuccess) 3600L else 86400L
 
+    /** Получить отдельный HWID для каждого поставщика без аппаратных данных и адреса подписки. */
+    private fun deviceId(uri: URI, readKey: () -> ByteArray): String {
+        try {
+            val key = readKey()
+            try {
+                require(key.size == 32)
+                val port = if (uri.port == -1 || uri.port == 443) "" else ":${uri.port}"
+                val origin = "https://${uri.host.lowercase()}$port"
+                val mac = Mac.getInstance("HmacSHA256")
+                mac.init(SecretKeySpec(key, "HmacSHA256"))
+                return mac.doFinal(origin.toByteArray()).take(16).joinToString("") {
+                    "%02X".format(it)
+                }
+            } finally {
+                key.fill(0)
+            }
+        } catch (_: Exception) {
+            throw DisplayIssue(
+                "Не удалось получить идентификатор устройства. Проверьте локальное хранилище."
+            )
+        }
+    }
+
+    /** Передавать ID и название ОС только после согласия для этой ссылки. */
+    fun requestHeaders(uri: URI, sendDeviceId: Boolean, readKey: () -> ByteArray) = buildMap {
+        put("User-Agent", "RelativeProxy/1")
+        if (sendDeviceId) {
+            put("X-HWID", deviceId(uri, readKey))
+            put("X-Device-OS", "Android")
+        }
+    }
+
+    /** Отличить отказ провайдера от списка серверов даже при HTTP 200 и корректных ссылках. */
+    fun readResponse(
+        code: Int,
+        sentDeviceId: Boolean,
+        header: (String) -> String?,
+        body: () -> String,
+    ): SubscriptionPreview {
+        if (code !in 200..299 && code != 403 && code != 404) throw DisplayIssue(explain(code))
+        fun flag(name: String) = header(name)?.trim().equals("true", ignoreCase = true)
+        val full = flag("x-hwid-max-devices-reached")
+        // Старый флаг limit приходит и при отсутствии HWID. Сначала проверяем точную причину.
+        if (!full && flag("x-hwid-not-supported")) {
+            if (sentDeviceId)
+                throw DisplayIssue(
+                    "Провайдер не принял идентификатор устройства. Обратитесь в поддержку подписки."
+                )
+            return SubscriptionPreview(requiresDeviceId = true)
+        }
+        if (full || flag("x-hwid-limit"))
+            throw DisplayIssue(
+                "Достигнут лимит устройств. Удалите старое устройство у провайдера и повторите проверку."
+            )
+        if (code !in 200..299) throw DisplayIssue(explain(code))
+        val usage = header("subscription-userinfo")
+        return SubscriptionParser.parse(body(), usage)
+    }
+
     /** Получить и разобрать ответ в фоновом потоке. */
-    fun check(url: String): SubscriptionPreview {
-        val uri = address(url)
+    fun check(source: SubscriptionRecord, readKey: () -> ByteArray): SubscriptionPreview {
+        val uri = address(requireNotNull(source.url))
         try {
             val req = uri.toURL().openConnection(Proxy.NO_PROXY) as HttpsURLConnection
             try {
@@ -48,15 +109,15 @@ internal object SubscriptionClient {
                 req.readTimeout = 12000
                 req.instanceFollowRedirects = false
                 req.useCaches = false
-                req.setRequestProperty("User-Agent", "RelativeProxy/1")
+                requestHeaders(uri, source.sendDeviceId, readKey).forEach { (name, value) ->
+                    req.setRequestProperty(name, value)
+                }
                 val deadline = System.nanoTime() + 25_000_000_000L
-                val code = req.responseCode
-                if (code !in 200..299) throw DisplayIssue(explain(code))
-                if (req.contentLengthLong > SubscriptionParser.MAX_BYTES)
-                    throw DisplayIssue("Ответ поставщика слишком большой.")
-                val usage = req.getHeaderField("subscription-userinfo")
-                val content = req.inputStream.use { read(it, deadline) }
-                return SubscriptionParser.parse(content, usage)
+                return readResponse(req.responseCode, source.sendDeviceId, req::getHeaderField) {
+                    if (req.contentLengthLong > SubscriptionParser.MAX_BYTES)
+                        throw DisplayIssue("Ответ поставщика слишком большой.")
+                    req.inputStream.use { read(it, deadline) }
+                }
             } finally {
                 req.disconnect()
             }

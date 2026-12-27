@@ -28,7 +28,7 @@ namespace RelativeProxy
         /// <summary>
         /// Отдельное пояснение для распространённого неподдерживаемого транспорта.
         /// </summary>
-        const string XHttp = "VLESS XHTTP REALITY не поддерживается ядром 1.14.10.";
+        const string XHttp = "Транспорт XHTTP не поддерживается ядром 1.14.10.";
 
         /// <summary>
         /// Разобрать ответ независимо от пользовательского профиля и активного подключения.
@@ -90,7 +90,8 @@ namespace RelativeProxy
         /// <returns>Результат проверки записи.</returns>
         static ImportItem TryRead(Func<ImportItem> parse)
         {
-            try { return parse(); }
+            try
+            { return parse(); }
             catch (Exception error) when (error is ArgumentException || error is InvalidDataException || error is FormatException ||
                 error is DisplayError || error is OverflowException || error is JsonException || error is InvalidOperationException)
             {
@@ -178,6 +179,8 @@ namespace RelativeProxy
             {
                 if (transport == "raw")
                     transport = "tcp";
+                if (transport == "grpc" && field("mode") == "multi")
+                    return new ImportItem(name, country, null, null, "Режим gRPC multi не поддерживается. Нужен режим gun.");
                 if (transport != "tcp" && transport != "grpc" || field("security") != "reality" ||
                     Set("encryption") && field("encryption") != "none" ||
                     Set("headerType") && field("headerType") != "none" || Set("mode") && field("mode") != "gun")

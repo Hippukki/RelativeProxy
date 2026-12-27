@@ -104,6 +104,8 @@ internal partial class Runner
         Check(SettingsCodec.Write(settings).SequenceEqual(before) && settings.Revision != bundle.Settings.Revision,
             "Projection does not change the original");
         var approved = new TransferBundle(settings, ids, false, new[] { "source" }, false);
+        Check(!approved.Settings.Subscriptions.Single().SendDeviceId && settings.Subscriptions.Single().SendDeviceId,
+            "The phone needs its own device binding consent even when receiving the URL");
         Check(approved.Settings.Groups.Count == 0 && approved.Settings.Pools.Count == 0 && approved.Settings.Limits.Count == 0 &&
             approved.Settings.Subscriptions.Single().Url == settings.Subscriptions.Single().Url && approved.Missing.Length == 0,
             "Explicit link access is independent from rules and caps");
@@ -163,6 +165,7 @@ internal partial class Runner
             Name = "Север",
             Url = "https://provider.example/private-source-token",
             Auto = true,
+            SendDeviceId = true,
             Result = "source-warning"
         });
         foreach (var connection in data.Connections.Where(record => record.Id != "paid"))
