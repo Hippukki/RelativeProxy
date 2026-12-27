@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,7 +28,8 @@ namespace RelativeProxy
             UseProxy = false,
             UseDefaultCredentials = false,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        }) { Timeout = Timeout.InfiniteTimeSpan };
+        })
+        { Timeout = Timeout.InfiniteTimeSpan };
 
         /// <summary>
         /// Проверить ссылку до обращения к сети, исключить локальные схемы и фрагмент браузера.
@@ -54,36 +56,103 @@ namespace RelativeProxy
             now - source.LastAttempt >= (source.LastAttempt > source.LastSuccess ? 3600 : 86400);
 
         /// <summary>
+        /// Сформировать запрос без аппаратных данных. Для каждого поставщика использовать отдельный HWID.
+        /// </summary>
+        /// <param name="source">Проверяемая ссылка и разрешение пользователя на привязку.</param>
+        /// <param name="readKey">Загрузка локального ключа только после согласия.</param>
+        /// <returns>Запрос без переноса заголовков на другие подписки.</returns>
+        internal static HttpRequestMessage Request(SubscriptionRecord source, Func<byte[]> readKey)
+        {
+            var address = Address(source.Url);
+            var request = new HttpRequestMessage(HttpMethod.Get, address);
+            request.Headers.UserAgent.ParseAdd("RelativeProxy/1");
+            if (!source.SendDeviceId)
+                return request;
+
+            byte[] key = null;
+            try
+            {
+                key = readKey();
+                if (key.Length != 32)
+                    throw new InvalidDataException();
+                using (var mac = new HMACSHA256(key))
+                {
+                    var origin = address.GetLeftPart(UriPartial.Authority).ToLowerInvariant();
+                    var hash = mac.ComputeHash(Encoding.UTF8.GetBytes(origin));
+                    request.Headers.Add("X-HWID", BitConverter.ToString(hash, 0, 16).Replace("-", ""));
+                }
+                request.Headers.Add("X-Device-OS", "Windows");
+                return request;
+            }
+            catch (Exception)
+            {
+                request.Dispose();
+                throw new DisplayError("Не удалось получить идентификатор устройства. Проверьте локальное хранилище.");
+            }
+            finally
+            {
+                if (key != null)
+                    Array.Clear(key, 0, key.Length);
+            }
+        }
+
+        /// <summary>
+        /// Отличить отказ провайдера от списка серверов, даже если получены HTTP 200 и корректные ссылки.
+        /// </summary>
+        /// <param name="response">Ответ поставщика до чтения тела.</param>
+        /// <param name="sentDeviceId">Для этого запроса уже использован HWID.</param>
+        /// <param name="cancel">Сигнал отмены чтения тела ответа.</param>
+        /// <returns>Запрос привязки устройства или проверенный список.</returns>
+        internal static async Task<SubscriptionPreview> Read(HttpResponseMessage response, bool sentDeviceId,
+            CancellationToken cancel)
+        {
+            int code = (int)response.StatusCode;
+            if (!response.IsSuccessStatusCode && code != 403 && code != 404)
+                throw new DisplayError(Explain(code));
+            bool Flag(string name) => response.Headers.TryGetValues(name, out var values) &&
+                values.Any(value => string.Equals(value.Trim(), "true", StringComparison.OrdinalIgnoreCase));
+
+            // Старый флаг limit приходит и при отсутствии HWID. Сначала проверяем точную причину.
+            bool full = Flag("x-hwid-max-devices-reached");
+            if (!full && Flag("x-hwid-not-supported"))
+            {
+                if (sentDeviceId)
+                    throw new DisplayError("Провайдер не принял идентификатор устройства. Обратитесь в поддержку подписки.");
+                return new SubscriptionPreview(requiresDeviceId: true);
+            }
+            if (full || Flag("x-hwid-limit"))
+                throw new DisplayError("Достигнут лимит устройств. Удалите старое устройство у провайдера и повторите проверку.");
+            if (!response.IsSuccessStatusCode)
+                throw new DisplayError(Explain(code));
+            string usage = response.Headers.TryGetValues("subscription-userinfo", out var fields)
+                ? fields.FirstOrDefault() : null;
+            if (response.Content.Headers.ContentLength > SubscriptionParser.MaxBytes)
+                throw new DisplayError("Ответ поставщика слишком большой.");
+            using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+            using (cancel.Register(input.Dispose))
+                return SubscriptionParser.Parse(await Read(input, cancel).ConfigureAwait(false), usage);
+        }
+
+        /// <summary>
         /// Проверить полный ответ с общим предельным временем чтения тела.
         /// </summary>
-        /// <param name="url">Ссылка подписки HTTPS.</param>
+        /// <param name="source">Подписка с разрешениями для её текущей ссылки.</param>
+        /// <param name="readKey">Загрузка ключа установки для разрешённой привязки.</param>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Проверенный список и метаданные подписки.</returns>
-        public static async Task<SubscriptionPreview> Check(string url, CancellationToken cancel)
+        public static async Task<SubscriptionPreview> Check(SubscriptionRecord source, Func<byte[]> readKey,
+            CancellationToken cancel)
         {
-            var address = Address(url);
+            cancel.ThrowIfCancellationRequested();
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel))
             {
                 deadline.CancelAfter(TimeSpan.FromSeconds(25));
                 try
                 {
-                    using (var request = new HttpRequestMessage(HttpMethod.Get, address))
-                    {
-                        request.Headers.UserAgent.ParseAdd("RelativeProxy/1");
-                        using (var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
-                            deadline.Token).ConfigureAwait(false))
-                        {
-                            if (!response.IsSuccessStatusCode)
-                                throw new DisplayError(Explain((int)response.StatusCode));
-                            string usage = response.Headers.TryGetValues("subscription-userinfo", out var fields)
-                                ? fields.FirstOrDefault() : null;
-                            if (response.Content.Headers.ContentLength > SubscriptionParser.MaxBytes)
-                                throw new DisplayError("Ответ поставщика слишком большой.");
-                            using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                            using (deadline.Token.Register(input.Dispose))
-                                return SubscriptionParser.Parse(await Read(input, deadline.Token).ConfigureAwait(false), usage);
-                        }
-                    }
+                    using (var request = Request(source, readKey))
+                    using (var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead,
+                        deadline.Token).ConfigureAwait(false))
+                        return await Read(response, source.SendDeviceId, deadline.Token).ConfigureAwait(false);
                 }
                 catch (DisplayError) { throw; }
                 catch (Exception)

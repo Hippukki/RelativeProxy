@@ -171,6 +171,8 @@ namespace RelativeProxy
                 source.Name = name;
                 source.Auto = automatic.Checked;
             }
+            if (source.Url != address)
+                source.SendDeviceId = false;
             source.Url = address;
             source.Validate();
             return source;
@@ -205,7 +207,24 @@ namespace RelativeProxy
                 }
 
                 status.Text = "Получаем список серверов…";
-                var preview = await Task.Run(() => SubscriptionClient.Check(source.Url, cancel), cancel);
+                Task<SubscriptionPreview> Fetch() => Task.Run(() =>
+                    SubscriptionClient.Check(source, UserSettings.SubscriptionKey, cancel), cancel);
+                var preview = await Fetch();
+                if (cancel.IsCancellationRequested || IsDisposed)
+                    return;
+                if (preview.RequiresDeviceId)
+                {
+                    if (!Prompt.Ask(this, "Привязать устройство?",
+                        "Провайдер запрашивает ID устройства (HWID). При проверке и обновлениях он получит " +
+                        "постоянный ID этой установки и название ОС. Проверка может занять место в подписке " +
+                        "ещё до сохранения списка.", "Привязать"))
+                    {
+                        status.Text = "Привязка отменена. Список не изменён.";
+                        return;
+                    }
+                    source.SendDeviceId = true;
+                    preview = await Fetch();
+                }
                 if (!cancel.IsCancellationRequested && !IsDisposed)
                     Review(source, preview);
             }
@@ -312,9 +331,11 @@ namespace RelativeProxy
                     var details = page.Note("Выберите запись для подробностей.", Theme.Hint, 13);
                     list.SelectedIndexChanged += (sender, args) => details.Text = list.SelectedItem?.ToString() ?? "";
                 }
-                var skipped = preview.Items.FirstOrDefault(item => item.Server == null);
-                if (skipped?.Reason != null)
-                    page.Info("Пропущено · " + (preview.Items.Count - preview.Available), skipped.Reason, Theme.Amber, Glyph.Warn);
+                var skipped = preview.Items.Where(item => item.Server == null).GroupBy(item => item.Reason);
+                if (preview.Available < preview.Items.Count)
+                    page.Info("Пропущено · " + (preview.Items.Count - preview.Available),
+                        string.Join(Environment.NewLine, skipped.Select(group => group.Count() + " · " + group.Key)),
+                        Theme.Amber, Glyph.Warn);
                 if (preview.Expires.HasValue)
                     page.Note("Срок действия · " + DateTimeOffset.FromUnixTimeSeconds(preview.Expires.Value).LocalDateTime.ToString("g"),
                         preview.Expires <= now ? Theme.Amber : Theme.Soft);

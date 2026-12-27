@@ -49,7 +49,7 @@ private constructor(
             require(
                 data.previousCatalog == null &&
                     data.excludedApps.isEmpty() &&
-                    data.subscriptions.none { it.auto }
+                    data.subscriptions.none { it.auto || it.sendDeviceId }
             )
             require(data.connections.isNotEmpty() || rules)
             val sent = data.connections.associateBy { it.id }

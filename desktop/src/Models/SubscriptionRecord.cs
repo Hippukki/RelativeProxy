@@ -37,6 +37,12 @@ namespace RelativeProxy
         public bool Auto { get; set; }
 
         /// <summary>
+        /// Разрешение отправлять идентификатор этой установки при обновлении по сохранённой ссылке.
+        /// </summary>
+        [DataMember(Name = "sendDeviceId", EmitDefaultValue = false)]
+        public bool SendDeviceId { get; set; }
+
+        /// <summary>
         /// Время последнего принятого списка или ноль до первого успеха.
         /// </summary>
         [DataMember(Name = "lastSuccess")]
@@ -93,7 +99,7 @@ namespace RelativeProxy
             ClientSettings.CheckId(Id);
             ClientSettings.CheckLabel(Name, 80);
             if (Url == null)
-                ClientSettings.Require(!Auto);
+                ClientSettings.Require(!Auto && !SendDeviceId);
             else
                 ClientSettings.Require(Url.Length <= 8192 && Uri.TryCreate(Url, UriKind.Absolute, out var address) &&
                     address.Scheme == "https" && address.UserInfo.Length == 0 && !address.IsLoopback && address.Host.Length > 0);

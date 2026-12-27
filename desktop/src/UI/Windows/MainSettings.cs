@@ -348,7 +348,8 @@ namespace RelativeProxy
                     ClientSettings next;
                     try
                     {
-                        var preview = await Task.Run(() => SubscriptionClient.Check(source.Url, CancellationToken.None));
+                        var preview = await Task.Run(() =>
+                            SubscriptionClient.Check(source, UserSettings.SubscriptionKey, CancellationToken.None));
                         var change = new SubscriptionChange(previous, source, preview, now);
                         next = change.Next;
                     }

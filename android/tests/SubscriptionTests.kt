@@ -14,6 +14,8 @@ internal fun checkSubscriptions() {
     val preview = checkSubscriptionFormats(directory, plain)
     val source = SubscriptionRecord("Личная", "https://provider.test/demo", auto = true)
     val saved = initialSubscription(source, preview)
+    checkSubscriptionDevice(source)
+    checkDeviceResponses(saved, source, plain)
     checkSubscriptionUpdates(saved, source, plain)
     checkRetiredServers(saved, source, plain)
     checkIndependentSources(saved, preview)
@@ -21,6 +23,68 @@ internal fun checkSubscriptions() {
     checkAmbiguousAccounts(source)
     checkSubscriptionRemoval(saved)
     println("Subscription formats, updates, limits and failure cases passed")
+}
+
+/** Проверить согласие на привязку, устойчивость ID и его изоляцию между провайдерами. */
+private fun checkSubscriptionDevice(source: SubscriptionRecord) {
+    val old = source.json().apply { remove("sendDeviceId") }
+    val uri = SubscriptionClient.address(requireNotNull(source.url))
+    val normal =
+        SubscriptionClient.requestHeaders(uri, SubscriptionRecord.read(old).sendDeviceId) {
+            error("Unexpected key access")
+        }
+    check("X-HWID" !in normal && "X-Device-OS" !in normal)
+    val approved = source.copy(sendDeviceId = true)
+    val saved = SubscriptionRecord.read(approved.json())
+    check(saved == approved)
+    fun id(url: String, seed: Byte = 1): String {
+        val headers =
+            SubscriptionClient.requestHeaders(SubscriptionClient.address(url), saved.sendDeviceId) {
+                ByteArray(32) { seed }
+            }
+        check(headers["X-Device-OS"] == "Android")
+        return headers.getValue("X-HWID")
+    }
+    val id = id(source.url)
+    check(Regex("[A-F0-9]{32}").matches(id))
+    check(id == id("https://PROVIDER.test:443/reissued"))
+    check(id != id("https://another.test/demo") && id != id(source.url, 2))
+    check(runCatching { SubscriptionClient.requestHeaders(uri, true) { byteArrayOf() } }.isFailure)
+}
+
+/** Отличить служебные строки в HTTP 200 от настоящей подписки с двумя серверами. */
+private fun checkDeviceResponses(saved: ClientSettings, source: SubscriptionRecord, plain: String) {
+    val flags =
+        mutableMapOf(
+            "x-hwid-active" to "true",
+            "x-hwid-limit" to "true",
+            "x-hwid-not-supported" to "true",
+        )
+    var reads = 0
+    fun read(code: Int = 200, sent: Boolean = false) =
+        SubscriptionClient.readResponse(code, sent, flags::get) {
+            reads++
+            plain.lines().drop(1).take(2).joinToString("\n")
+        }
+    val required = read()
+    val failed = SubscriptionChange.prepare(saved, source, required, 250)
+    check(required.requiresDeviceId && required.items.isEmpty() && failed.error != null)
+    check(failed.next.connections == saved.connections && failed.next.current == saved.current)
+    check(failed.next.subscriptions.single().lastSuccess == 200L)
+    check(runCatching { read(sent = true) }.exceptionOrNull() is DisplayIssue)
+    check(runCatching { read(302) }.exceptionOrNull() is DisplayIssue)
+    check(read(404).requiresDeviceId)
+    flags.remove("x-hwid-not-supported")
+    check(runCatching { read(sent = true) }.exceptionOrNull() is DisplayIssue)
+    flags.remove("x-hwid-limit")
+    flags["x-hwid-max-devices-reached"] = "TRUE"
+    check(runCatching { read(sent = true) }.exceptionOrNull() is DisplayIssue)
+    check(reads == 0)
+    flags.remove("x-hwid-max-devices-reached")
+    flags["x-hwid-not-supported"] = "false"
+    flags["subscription-userinfo"] = "total=1000"
+    val accepted = read(sent = true)
+    check(!accepted.requiresDeviceId && accepted.available == 2 && accepted.total == 1000L)
 }
 
 /** Сравнить поддерживаемые форматы и отклонить неподходящие источники. */
@@ -40,6 +104,9 @@ private fun checkSubscriptionFormats(directory: File, plain: String): Subscripti
     val preview = SubscriptionParser.parse(plain)
     check(preview.upload == 200L && preview.download == 300L && preview.total == 10_000_000_000L)
     check(SubscriptionParser.parse(plain, "total=0; expire=0").total == null)
+    val multi =
+        SubscriptionParser.parse(plain.replace("type=grpc", "type=grpc&mode=multi")).items[2]
+    check(multi.server == null && multi.reason?.contains("multi") == true && multi.country == "SE")
     for (link in
         listOf(
             "http://provider.test/",

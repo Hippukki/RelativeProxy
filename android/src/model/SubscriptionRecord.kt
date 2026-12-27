@@ -20,6 +20,7 @@ import org.json.JSONObject
  * @property upload Объём отправленных байтов по данным оператора.
  * @property download Объём полученных байтов по данным оператора.
  * @property total Размер пакета в байтах по данным оператора.
+ * @property sendDeviceId Разрешение отправлять ID этой установки по сохранённой ссылке.
  */
 internal data class SubscriptionRecord(
     val name: String,
@@ -33,11 +34,12 @@ internal data class SubscriptionRecord(
     val upload: Long? = null,
     val download: Long? = null,
     val total: Long? = null,
+    val sendDeviceId: Boolean = false,
 ) {
     init {
         checkId(id)
         checkLabel(name, 80)
-        if (url == null) require(!auto)
+        if (url == null) require(!auto && !sendDeviceId)
         else {
             val uri = URI(url)
             require(
@@ -66,6 +68,7 @@ internal data class SubscriptionRecord(
                 "id" to id,
                 "name" to name,
                 "auto" to auto,
+                "sendDeviceId" to sendDeviceId,
                 "lastSuccess" to lastSuccess,
                 "lastAttempt" to lastAttempt,
             )
@@ -95,6 +98,7 @@ internal data class SubscriptionRecord(
                     optionalNumber("upload"),
                     optionalNumber("download"),
                     optionalNumber("total"),
+                    has("sendDeviceId") && flag("sendDeviceId"),
                 )
             }
     }

@@ -26,6 +26,30 @@ namespace RelativeProxy
         static readonly ProtectedFile File = new ProtectedFile("client.v2.dpapi");
 
         /// <summary>
+        /// Локальный ключ установки. Отмена предпросмотра не должна занимать новое место при повторе.
+        /// </summary>
+        static readonly ProtectedFile DeviceKey = new ProtectedFile("subscriptions.key.dpapi");
+
+        /// <summary>
+        /// Получить ключ для привязки устройства, сохранив его до первого обращения к провайдеру.
+        /// </summary>
+        /// <returns>Отдельный буфер, который очищает вызывающий код.</returns>
+        internal static byte[] SubscriptionKey()
+        {
+            lock (DeviceKey)
+            {
+                var existing = DeviceKey.Read();
+                if (existing != null)
+                    return existing;
+                var key = new byte[32];
+                using (var random = RandomNumberGenerator.Create())
+                    random.GetBytes(key);
+                DeviceKey.Write(key);
+                return key;
+            }
+        }
+
+        /// <summary>
         /// Координатор сохранения профилей и правил.
         /// </summary>
         static readonly SettingsStore Store = new SettingsStore(File.Read, File.Write, Migrate,
@@ -64,7 +88,8 @@ namespace RelativeProxy
                     if (!(value is byte[] data) || data.Length > TrafficPlan.MaxBytes + 4096)
                         throw new InvalidDataException();
                     var plain = ProtectedData.Unprotect(data, null, DataProtectionScope.CurrentUser);
-                    try { plan = TrafficPlan.Decode(plain); }
+                    try
+                    { plan = TrafficPlan.Decode(plain); }
                     finally { Array.Clear(plain, 0, plain.Length); }
                 }
                 return ClientSettings.Migrate(Credentials.List(),

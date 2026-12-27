@@ -70,6 +70,7 @@ namespace RelativeProxy
                 if (!allowed.Contains(source.Id))
                     source.Url = null;
                 source.Auto = false;
+                source.SendDeviceId = false;
                 source.Result = null;
                 source.LastAttempt = source.LastSuccess;
             }
