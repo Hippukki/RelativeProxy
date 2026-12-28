@@ -12,220 +12,481 @@
     <script src="panel.js" defer></script>
   </head>
   <body>
-    <header>
-      <img src="icon48.png" width="30" height="30" alt="" />
-      Relative Proxy
-      <span>Chrome</span>
-    </header>
-    <div class="modes" role="group" aria-label="Режим работы">
-      <button id="desktop" aria-pressed="true">С Desktop</button>
-      <button id="solo" aria-pressed="false">Самостоятельно</button>
-    </div>
-    <p id="error" role="alert" hidden></p>
-    <main>
-      <section class="hero" aria-live="polite" aria-atomic="true">
-        <p id="source">Проверяем связь</p>
-        <div class="destination">
-          <span id="flag" aria-hidden="true" hidden></span>
-          <h1 id="title">Relative Proxy</h1>
-        </div>
-        <p id="detail">Ожидаем ответ клиента.</p>
-      </section>
-      <div id="siteRow" hidden>
-        <span
-          ><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 2a16 16 0 0 0 0 20 16 16 0 0 0 0-20M2 12h20"
-            ></path>
+    <div id="home">
+      <header>
+        <img src="icon48.png" width="30" height="30" alt="" />
+        <strong>Relative Proxy</strong>
+        <button id="help" class="quiet square" aria-label="О расширении">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <path d="M12 17h.01" />
           </svg>
-          Сайт</span
-        >
-        <strong id="site"></strong>
+        </button>
+      </header>
+      <div class="modes" role="group" aria-label="Режим работы">
+        <button id="desktop" aria-pressed="true">С Desktop</button>
+        <button id="solo" aria-pressed="false">Самостоятельно</button>
       </div>
-      <div class="card" id="projection">
-        <div class="line" id="route" hidden>
-          <span class="icon blue"
-            ><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M3 6h3c6 0 6 12 12 12h3M17 14l4 4-4 4M3 18h3q2 0 4-4M14 9q2-3 4-3h3M17 2l4 4-4 4"
-              ></path></svg
-          ></span>
-          <div>
-            <span class="label">Маршрут сайта</span>
-            <strong id="expected"></strong>
-            <p id="reason"></p>
+      <p class="alert" id="error" role="alert" hidden></p>
+      <main>
+        <section class="hero" aria-live="polite" aria-atomic="true">
+          <p id="source">Проверяем связь</p>
+          <div class="destination">
+            <span id="flag" aria-hidden="true" hidden></span>
+            <h1 id="title">Relative Proxy</h1>
           </div>
+          <div class="subtitle">
+            <span id="detail">Ожидаем ответ клиента.</span>
+            <span id="latency" title="Задержка проверочного запроса через выход Desktop" hidden></span>
+          </div>
+        </section>
+        <button id="siteRow" class="quiet" aria-haspopup="dialog" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+            <path d="M2 12h20" />
+          </svg>
+          Сайт <strong id="site"></strong
+          ><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+        </button>
+        <div class="card" id="projection" hidden>
+          <button class="line" id="route" aria-label="Маршрут сайта" aria-haspopup="dialog" hidden>
+            <span class="icon blue"
+              ><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m18 14 4 4-4 4" />
+                <path d="m18 2 4 4-4 4" />
+                <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22" />
+                <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" />
+                <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" /></svg
+            ></span>
+            <span class="copy"><strong id="expected"></strong><small id="reason"></small></span
+            ><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+          <button class="line" id="regionRow" aria-label="Регион страницы" aria-haspopup="dialog">
+            <span class="icon"
+              ><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+                <path d="M2 12h20" /></svg
+            ></span>
+            <span class="copy">
+              <strong id="regionLabel">Настройки браузера</strong>
+              <span id="region" hidden
+                ><strong id="country"></strong
+                ><small><span id="language"></span> · <span id="zone"></span></small
+              ></span> </span
+            ><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
         </div>
-        <div class="line" id="regionRow">
-          <span class="icon"
-            ><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 2a16 16 0 0 0 0 20 16 16 0 0 0 0-20M2 12h20"
-              ></path></svg
-          ></span>
-          <div>
-            <span class="label">Регион страницы</span>
-            <strong id="regionLabel">Настройки браузера</strong>
-            <div id="region" hidden>
-              <strong id="country"></strong>
-              <div class="attributes">
-                <span id="language" title="Язык сайтов"></span>
-                <span id="zone" title="Часовой пояс"></span>
-              </div>
-              <p>По IP, с вашего разрешения. Координаты приблизительны.</p>
+        <button id="retry" hidden>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
+          </svg>
+          Повторить
+        </button>
+        <div id="actions" class="row" hidden>
+          <button id="check">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m21 21-4.34-4.34" />
+              <circle cx="11" cy="11" r="8" />
+            </svg>
+            Проверить вкладку
+          </button>
+          <button id="refresh" class="sub">
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+              <path d="M21 3v5h-5" />
+              <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+              <path d="M8 16H3v5" />
+            </svg>
+            Обновить
+          </button>
+        </div>
+        <div id="standalone" hidden>
+          <div id="controls">
+            <div class="row" id="profileRow">
+              <select id="profiles" aria-label="Активный профиль"></select>
+              <button id="edit" class="sub square" aria-label="Изменить профиль">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+                  />
+                  <path d="m15 5 4 4" />
+                </svg>
+              </button>
+              <button id="add" class="sub square" aria-label="Добавить профиль">
+                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14" />
+                  <path d="M12 5v14" />
+                </svg>
+              </button>
+            </div>
+            <p id="server" class="hint"></p>
+            <button id="toggle">
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 2v10" />
+                <path d="M18.4 6.6a9 9 0 1 1-12.77.04" />
+              </svg>
+              <span id="connectLabel">Подключить</span>
+            </button>
+            <div class="card">
+              <button id="routing" class="line" aria-haspopup="dialog">
+                <span class="icon blue"
+                  ><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m18 14 4 4-4 4" />
+                    <path d="m18 2 4 4-4 4" />
+                    <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22" />
+                    <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" />
+                    <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" /></svg></span
+                ><span class="copy">
+                  <strong>Маршруты сайтов <span id="count"></span></strong>
+                  <small id="routingSummary"></small> </span
+                ><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+              <button id="options" class="line" aria-haspopup="dialog">
+                <span class="icon"
+                  ><svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+                    <path d="M2 12h20" /></svg></span
+                ><span class="copy"> <strong>Регион и WebRTC</strong><small id="regionSummary"></small> </span
+                ><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
             </div>
           </div>
         </div>
-      </div>
-      <button id="retry" hidden>
-        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 11a9 9 0 0 1 16-5l2 3M21 3v6h-6M21 13a9 9 0 0 1-16 5l-2-3M3 21v-6h6"></path>
-        </svg>
-        Повторить
-      </button>
-      <div id="actions" hidden>
-        <button id="check">
+      </main>
+      <footer>
+        <span id="footer">Подключением и маршрутами управляет Desktop.</span>
+        <button id="openWindow" class="quiet link" hidden>
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M18 10.5A7.5 7.5 0 1 1 3 10.5a7.5 7.5 0 1 1 15 0M16 16l5 5"></path>
+            <rect width="20" height="14" x="2" y="3" rx="2" />
+            <line x1="8" x2="16" y1="21" y2="21" />
+            <line x1="12" x2="12" y1="17" y2="21" />
           </svg>
-          Проверить вкладку
+          Открыть Desktop
         </button>
-        <button id="refresh" class="sub">
+      </footer>
+    </div>
+    <dialog id="about" aria-labelledby="aboutTitle">
+      <header>
+        <h2 id="aboutTitle">О расширении</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+        <p>Relative Proxy · <span id="version"></span></p>
+        <p>
+          В режиме «С Desktop» откройте «Регион Chrome» в клиенте Windows и включите связь. Расширение покажет
+          правило для сайта и подтверждённый регион выхода.
+        </p>
+        <p>
+          Проверка вкладки сравнивает язык и часовой пояс. Домен передаётся в Desktop только по вашей команде.
+          Адрес страницы целиком остаётся в Chrome.
+        </p>
+        <p>
+          В самостоятельном режиме прокси и правила работают только в текущем профиле Chrome. Авторизацию и
+          WebRTC можно настроить после выдачи разрешений.
+        </p>
+        <small>© 2026 Hippukki · GPL-3.0-or-later · Inter · Lucide</small>
+      </div>
+      <div class="buttons"><button data-close>Понятно</button></div>
+    </dialog>
+    <dialog id="sitePanel" aria-labelledby="sitePanelTitle">
+      <header>
+        <h2 id="sitePanelTitle">Маршрут сайта</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+
+        <dl class="card">
+          <div>
+            <dt>Сайт</dt>
+            <dd id="hostLabel"></dd>
+          </div>
+          <div>
+            <dt>Группа</dt>
+            <dd id="groupLabel"></dd>
+          </div>
+          <div>
+            <dt>Маршрут</dt>
+            <dd id="kindLabel"></dd>
+          </div>
+          <div>
+            <dt>Задержка</dt>
+            <dd id="probeLabel"></dd>
+          </div>
+        </dl>
+        <p id="ruleReason"></p>
+        <p class="hint" id="siteNotice"></p>
+        <p class="hint" id="shareNotice" hidden>
+          В проверку маршрута Desktop будет передано только имя сайта, без пути и параметров.
+        </p>
+      </div>
+      <div class="buttons">
+        <button class="sub" data-close>Назад</button>
+        <button id="inspectRoute" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <rect width="20" height="14" x="2" y="3" rx="2" />
+            <line x1="8" x2="16" y1="21" y2="21" />
+            <line x1="12" x2="12" y1="17" y2="21" />
+          </svg>
+          Проверить в Desktop
+        </button>
+        <button id="addCurrent" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m18 14 4 4-4 4" />
+            <path d="m18 2 4 4-4 4" />
+            <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22" />
+            <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" />
+            <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" />
+          </svg>
+          Правила сайтов
+        </button>
+      </div>
+    </dialog>
+    <dialog id="tabPanel" aria-labelledby="tabPanelTitle">
+      <header>
+        <h2 id="tabPanelTitle">Регион страницы</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+
+        <p class="hint" id="checkedSite"></p>
+        <p id="result" role="status" hidden></p>
+        <dl class="card" id="comparison">
+          <div>
+            <dt>Страна выхода</dt>
+            <dd id="exitName"></dd>
+          </div>
+          <div>
+            <dt>Язык</dt>
+            <dd><span id="localeExpected"></span><span id="localeActual" hidden></span></dd>
+          </div>
+          <div>
+            <dt>Часовой пояс</dt>
+            <dd><span id="zoneExpected"></span><span id="zoneActual" hidden></span></dd>
+          </div>
+        </dl>
+        <p class="hint" id="tabNotice"></p>
+      </div>
+      <div class="buttons">
+        <button class="sub" id="reloadTab">
           <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M3 11a9 9 0 0 1 16-5l2 3M21 3v6h-6M21 13a9 9 0 0 1-16 5l-2-3M3 21v-6h6"></path>
+            <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+            <path d="M8 16H3v5" />
           </svg>
           Обновить
         </button>
+        <button id="checkAgain">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m21 21-4.34-4.34" />
+            <circle cx="11" cy="11" r="8" />
+          </svg>
+          Проверить
+        </button>
       </div>
-      <p id="result" role="status" hidden></p>
-      <div id="standalone" hidden>
+    </dialog>
+    <dialog id="editor" aria-labelledby="editorTitle">
+      <header>
+        <h2 id="editorTitle">Новый профиль</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+
         <div class="row">
-          <select id="profiles" aria-label="Активный профиль"></select>
-          <button id="edit" class="sub">Изменить</button>
-          <button id="add" class="sub square" aria-label="Добавить профиль">＋</button>
+          <label>Профиль<input id="name" maxlength="28" placeholder="Рабочий профиль" autofocus /></label>
+          <label class="protocol"
+            >Прокси<select id="scheme">
+              <option value="https">HTTPS</option>
+              <option value="http">HTTP</option>
+            </select></label
+          >
         </div>
-        <div id="editor" hidden>
-          <h2 id="editorTitle">Новый профиль</h2>
-          <div class="row">
-            <label>
-              Профиль
-              <input id="name" maxlength="28" placeholder="Рабочий профиль" />
-            </label>
-            <label class="protocol">
-              Прокси
-              <select id="scheme">
-                <option value="https">HTTPS</option>
-                <option value="http">HTTP</option>
-              </select>
-            </label>
-          </div>
-          <p id="tip" class="hint"></p>
-          <div class="row">
-            <label>
-              Адрес сервера
-              <input
-                id="host"
-                autocomplete="off"
-                maxlength="253"
-                placeholder="proxy.example.com"
-                spellcheck="false"
-              />
-            </label>
-            <label class="port">
-              Порт
-              <input id="port" inputmode="numeric" maxlength="5" placeholder="8080" />
-            </label>
-          </div>
-          <div class="row">
-            <label>
-              Логин
-              <input id="login" type="password" maxlength="256" autocomplete="off" />
-            </label>
-            <label>
-              Пароль
-              <input id="password" type="password" maxlength="768" autocomplete="new-password" />
-            </label>
-          </div>
-          <p id="storage" class="hint"></p>
-          <div class="row editorActions">
-            <button id="remove" class="sub danger">Удалить</button>
-            <button id="cancel" class="sub">Отмена</button>
-            <button id="save">Сохранить</button>
-          </div>
+        <p id="tip" class="hint"></p>
+        <div class="row">
+          <label
+            >Адрес сервера<input
+              id="host"
+              autocomplete="off"
+              maxlength="253"
+              placeholder="proxy.example.com"
+              spellcheck="false"
+          /></label>
+          <label class="port"
+            >Порт<input id="port" inputmode="numeric" maxlength="5" placeholder="8080"
+          /></label>
         </div>
-        <div id="controls">
-          <p id="server" class="hint"></p>
-          <button id="toggle">Подключить</button>
-          <details id="routing">
-            <summary>
-              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M3 6h3c6 0 6 12 12 12h3M17 14l4 4-4 4M3 18h3q2 0 4-4M14 9q2-3 4-3h3M17 2l4 4-4 4"
-                ></path>
-              </svg>
-              Маршруты сайтов
-              <span id="count"></span>
-            </summary>
-            <label class="row">
-              По умолчанию
-              <select id="defaultRoute">
-                <option value="1">Через прокси</option>
-                <option value="0">Напрямую</option>
-              </select>
-            </label>
-            <div class="row">
-              <input
-                id="domain"
-                maxlength="2048"
-                placeholder="Домен"
-                title="Домен или ссылка"
-                aria-label="Домен сайта"
-              />
-              <select id="target" aria-label="Куда направлять">
-                <option value="1">Через прокси</option>
-                <option value="0">Напрямую</option>
-              </select>
-              <button id="insert" class="square" aria-label="Добавить правило">＋</button>
-            </div>
-            <div id="rules"></div>
-            <p class="hint">
-              Правило охватывает поддомены. Приоритет у более точного домена. Нажмите на маршрут, чтобы
-              сменить его.
-            </p>
-          </details>
-          <details id="options">
-            <summary>
-              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 2a16 16 0 0 0 0 20 16 16 0 0 0 0-20M2 12h20"
-                ></path>
-              </svg>
-              Регион и WebRTC
-            </summary>
-            <label class="row check">
-              <input type="checkbox" id="autoRegion" />
-              Регион сайтов по IP прокси
-            </label>
-            <p class="hint">
-              Для определения региона Chrome передаёт GeoJS IP прокси даже при прямом маршруте по умолчанию.
-              Сайту нужно разрешение на доступ к координатам.
-            </p>
-            <label class="row">
-              WebRTC
-              <select id="rtc">
-                <option value="udp">Без прямого UDP</option>
-                <option value="block">Блокировать</option>
-                <option value="off">Как в Chrome</option>
-              </select>
-            </label>
-            <p class="hint">
-              Настройка WebRTC действует во всём профиле Chrome. Обновите открытые вкладки после изменения
-              режима.
-            </p>
-          </details>
+        <div class="row credentials">
+          <label>Логин<input id="login" type="password" maxlength="256" autocomplete="off" /></label>
+          <label
+            >Пароль<input id="password" type="password" maxlength="768" autocomplete="new-password"
+          /></label>
         </div>
+        <p id="storage" class="hint"></p>
       </div>
-    </main>
-    <footer id="footer">Подключением управляет Desktop.</footer>
+      <div class="buttons">
+        <button id="remove" class="sub danger">Удалить</button
+        ><button id="cancel" class="sub" data-close>Отмена</button><button id="save">Сохранить</button>
+      </div>
+    </dialog>
+    <dialog id="ruleEditor" aria-labelledby="ruleEditorTitle">
+      <header>
+        <h2 id="ruleEditorTitle">Маршруты сайтов</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+
+        <p id="rulesLocked" class="notice" hidden>
+          Чтобы изменить правила сайтов, отключите прокси в Chrome.
+        </p>
+        <label class="row"
+          >По умолчанию<select id="defaultRoute">
+            <option value="1">Через прокси</option>
+            <option value="0">Напрямую</option>
+          </select></label
+        >
+        <div id="newRule">
+          <label
+            >Домен или URL<input
+              id="domain"
+              maxlength="2048"
+              placeholder="example.org"
+              aria-label="Домен сайта"
+              spellcheck="false"
+          /></label>
+          <div class="row">
+            <select id="target" aria-label="Куда направлять">
+              <option value="1">Через прокси</option>
+              <option value="0">Напрямую</option>
+            </select>
+            <button id="insert">
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h14" />
+                <path d="M12 5v14" />
+              </svg>
+              Добавить
+            </button>
+          </div>
+          <button class="quiet link" id="fillSite">Подставить текущий сайт</button>
+        </div>
+        <p class="hint">
+          Правило включает поддомены. Более точный домен имеет приоритет. Нажмите на направление, чтобы
+          изменить его.
+        </p>
+        <div id="rules" class="card"></div>
+        <p id="emptyRules" class="hint">Правил пока нет. Для всех сайтов действует маршрут по умолчанию.</p>
+      </div>
+      <div class="buttons">
+        <button class="sub" data-close>Отмена</button><button id="saveRules">Сохранить</button>
+      </div>
+    </dialog>
+    <dialog id="optionsEditor" aria-labelledby="optionsEditorTitle">
+      <header>
+        <h2 id="optionsEditorTitle">Регион и WebRTC</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+
+        <p id="optionsLocked" class="notice" hidden>
+          Чтобы изменить эти настройки, отключите прокси в Chrome.
+        </p>
+        <div class="card">
+          <label class="check">
+            <span class="copy"
+              ><strong>Регион по IP прокси</strong
+              ><small>Язык, часовой пояс и приблизительные координаты</small></span
+            >
+            <input type="checkbox" id="autoRegion" />
+          </label>
+        </div>
+        <p class="hint">
+          Для определения региона Chrome передаёт GeoJS IP прокси даже при прямом маршруте по умолчанию. Сайту
+          нужно разрешение на доступ к координатам.
+        </p>
+        <label
+          >WebRTC<select id="rtc">
+            <option value="udp">Без прямого UDP</option>
+            <option value="block">Блокировать</option>
+            <option value="off">Как в Chrome</option>
+          </select></label
+        >
+        <p class="hint">
+          Настройка WebRTC действует во всём профиле Chrome. После смены режима обновите открытые вкладки.
+        </p>
+      </div>
+      <div class="buttons">
+        <button class="sub" data-close>Отмена</button><button id="saveOptions">Сохранить</button>
+      </div>
+    </dialog>
+    <dialog id="confirmMode" aria-labelledby="confirmModeTitle">
+      <header>
+        <h2 id="confirmModeTitle">Перейти к Desktop?</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+        <p class="notice">
+          Самостоятельное подключение в Chrome отключится. Профили и правила сайтов сохранятся.
+        </p>
+      </div>
+      <div class="buttons">
+        <button class="sub" data-close>Отмена</button><button id="toDesktop">Перейти</button>
+      </div>
+    </dialog>
   </body>
 </html>

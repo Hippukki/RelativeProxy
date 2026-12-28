@@ -71,6 +71,8 @@ function Test-Client([string]$Directory) {
         'RelativeProxy.Application.dll', 'RelativeProxy.Infrastructure.dll', 'CommunityToolkit.Mvvm.dll',
         'PresentationFramework.dll', 'coreclr.dll', 'bridge/RelativeProxy.RegionHost.exe', 'bridge/coreclr.dll',
         'engine/sing-box.exe', 'extension/manifest.json', 'licenses/Inter.txt', 'licenses/Lucide.txt',
+        'extension/fonts/Inter-Regular.woff2', 'extension/fonts/Inter-Bold.woff2',
+        'extension/fonts/Inter.txt', 'extension/Lucide.txt',
         'licenses/CommunityToolkit.Mvvm.md', 'licenses/Dotnet.Notices.txt') {
         if ($files -notcontains $required) { throw "Missing $required" }
     }
@@ -78,6 +80,95 @@ function Test-Client([string]$Directory) {
     Invoke-PackageCheck "$Directory/RelativeProxy.exe" @('--verify-package')
     Invoke-PackageCheck "$Directory/bridge/RelativeProxy.RegionHost.exe" @('--verify-package') 2
     Write-Output "Verified $($files.Count) files and both executables in $Directory"
+}
+
+<#
+.SYNOPSIS
+Отправить один кадр Native Messaging и пропустить публикации региона до ответа на запрос.
+.PARAMETER Bridge
+Запущенный модуль из проверяемой поставки.
+.PARAMETER Site
+Тестовый домен или ошибочное значение для проверки отказа.
+#>
+function Invoke-InspectionRequest([Diagnostics.Process]$Bridge, [string]$Site) {
+    $request = [Text.Encoding]::UTF8.GetBytes((@{ inspect = $Site } | ConvertTo-Json -Compress))
+    $output = $Bridge.StandardInput.BaseStream
+    $output.Write([BitConverter]::GetBytes([int]$request.Length), 0, 4)
+    $output.Write($request, 0, $request.Length)
+    $output.Flush()
+
+    $stream = $Bridge.StandardOutput.BaseStream
+    $header = [byte[]]::new(4)
+    $timeout = [Threading.CancellationTokenSource]::new(20000)
+    try {
+        do {
+            $null = $stream.ReadExactlyAsync($header, 0, 4, $timeout.Token).AsTask().WaitAsync($timeout.Token).GetAwaiter().GetResult()
+            $size = [BitConverter]::ToInt32($header, 0)
+            if ($size -le 0 -or $size -gt 49152) { throw 'Unexpected frame length' }
+            $data = [byte[]]::new($size)
+            $null = $stream.ReadExactlyAsync($data, 0, $size, $timeout.Token).AsTask().WaitAsync($timeout.Token).GetAwaiter().GetResult()
+            $reply = [Text.Encoding]::UTF8.GetString($data) | ConvertFrom-Json
+        } until ($reply.inspectResult)
+        return $reply.inspectResult
+    } finally {
+        $timeout.Dispose()
+    }
+}
+
+<#
+.SYNOPSIS
+Проверить переход из Chrome в установленный WPF без запуска VPN, только на чистом агенте GitHub.
+.PARAMETER Directory
+Временный каталог только что установленного клиента.
+#>
+function Test-InstalledBridge([string]$Directory) {
+    $key = 'Software\Google\Chrome\NativeMessagingHosts\com.relativeproxy.region'
+    $user = [Microsoft.Win32.Registry]::CurrentUser
+    $manifest = (Resolve-Path -LiteralPath "$Directory/bridge/host.json").Path
+    $client = (Resolve-Path -LiteralPath "$Directory/RelativeProxy.exe").Path
+    if ($user.OpenSubKey($key) -or (Get-Process -Name RelativeProxy -ErrorAction SilentlyContinue)) {
+        throw 'The bridge test requires an unused runner'
+    }
+    $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path -LiteralPath "$Directory/bridge/RelativeProxy.RegionHost.exe").Path)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.ArgumentList.Add((Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json).allowed_origins[0])
+    $bridge = $null
+    $registration = $user.CreateSubKey($key)
+    try {
+        $registration.SetValue('', $manifest)
+        $bridge = [Diagnostics.Process]::Start($start)
+        if ((Invoke-InspectionRequest $bridge 'https://work.example/private') -ne 'unavailable') {
+            throw 'The native bridge accepted a URL instead of a hostname'
+        }
+        if ((Invoke-InspectionRequest $bridge 'work.example') -ne 'opened') {
+            throw 'Failed to launch the installed Desktop and show the route inspector'
+        }
+        if ((Invoke-InspectionRequest $bridge 'other.example') -ne 'busy') {
+            throw 'The second request replaced an active editor'
+        }
+        Write-Output 'Installed Native Messaging to WPF navigation verified'
+    } finally {
+        if ($bridge) {
+            $bridge.StandardInput.Close()
+            if (!$bridge.WaitForExit(3000)) { $bridge.Kill() }
+            $bridge.Dispose()
+        }
+        $ours = $registration.GetValue('') -eq $manifest
+        $registration.Dispose()
+        if ($ours) {
+            $user.DeleteSubKey($key, $false)
+        }
+        foreach ($process in Get-Process -Name RelativeProxy -ErrorAction SilentlyContinue) {
+            if ($process.Path -eq $client) {
+                $process.Kill()
+                $process.WaitForExit(5000) | Out-Null
+            }
+        }
+    }
 }
 
 $artifacts = @(Test-Manifest $root)
@@ -103,6 +194,9 @@ if ($Install) {
     try {
         Assert-FileHash "$installed/SHA256SUMS.txt" (Get-FileHash "$portable/SHA256SUMS.txt" -Algorithm SHA256).Hash
         Test-Client $installed
+        if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+            Test-InstalledBridge $installed
+        }
         foreach ($file in $legacy) {
             if (Test-Path -LiteralPath $file) { throw "Legacy file was retained: $file" }
         }

@@ -43,9 +43,10 @@ https://github.com/CommunityToolkit/dotnet
 Среда выполнения .NET и WPF — .NET Foundation and Contributors, MIT
 Условия и уведомления в комплекте — licenses/Dotnet.txt, licenses/WindowsDesktop.txt и licenses/Dotnet.Notices.txt
 Шрифт Inter (Regular, Bold) из макета Relative Proxy DesignLab — The Inter Project Authors
-SIL Open Font License 1.1 — licenses/Inter.txt
-Векторные значки Lucide и Feather из макета Relative Proxy DesignLab адаптированы для WPF.
-ISC и MIT — licenses/Lucide.txt
+TTF из shared/fonts используются в Windows и Android, WOFF2 из extension/fonts — в Chrome.
+SIL Open Font License 1.1 — licenses/Inter.txt и extension/fonts/Inter.txt
+Векторные значки Lucide и Feather из макета Relative Proxy DesignLab адаптированы для WPF и Chrome.
+ISC и MIT — licenses/Lucide.txt и Lucide.txt в отдельном пакете расширения
 
 Локальный протокол управления sing-box
 Контракт в src/Infrastructure/Networking/EngineApi.proto адаптирован из daemon/started_service.proto версии 1.14.10.

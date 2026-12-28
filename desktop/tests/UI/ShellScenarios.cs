@@ -52,6 +52,14 @@ internal static partial class ClientScenarios
         var inspector = await WaitForSheet(model.Sheets, "Проверить маршрут");
         Require(!view.HandleKey(Key.D1, ModifierKeys.Control) && model.Section == DesktopPage.Traffic, "Block background shortcut");
         Require(view.HandleKey(Key.Escape, ModifierKeys.None) && inspector.Closed, "Escape closes active panel");
+        await Layout(view);
+        Require(model.OpenFromChrome("www.youtube.com"), "Explicit Chrome navigation");
+        var browser = await WaitForSheet(model.Sheets, "Проверить маршрут");
+        Require(browser.Items.OfType<TextField>().Select(field => field.Value)
+            .SequenceEqual(new[] { "www.youtube.com", "chrome.exe" }), "Chrome host and application prefilled");
+        Require(!model.OpenFromChrome("example.org") && model.Sheets.Current == browser, "Preserve current editor");
+        model.Sheets.Back();
+        await Layout(view);
         Require(view.HandleKey(Key.L, ModifierKeys.Control), "Journal shortcut");
         await WaitForSheet(model.Sheets, "Журнал подключений");
         view.HandleKey(Key.Escape, ModifierKeys.None);

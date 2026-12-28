@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
-/** @file Фоновый обработчик региона браузера и односторонних сообщений Desktop. */
+/** @file Фоновый обработчик региона и явного перехода к проверке маршрута в Desktop. */
 /**
  * Область применения региона в Chrome.
  * @typedef {Object} RegionGroup
@@ -17,9 +17,6 @@ const ids = ["region-position", "region-page"];
 
 /** Начало диапазона правил заголовков расширения. */
 const ruleId = 1201;
-
-/** Размер прежнего списка доменных исключений Desktop. */
-const maxDomains = 128;
 
 /** Все прежние номера для очистки оставшихся правил при запуске. */
 const allRuleIds = Array.from({ length: maxDomains + 1 }, (_, index) => ruleId + index);
@@ -67,19 +64,6 @@ let generation = 0;
 
 /** Очередь последовательной регистрации и снятия правил Chrome. */
 let queue = Promise.resolve();
-
-/**
- * Проверить метки имени сервера или сайта.
- * @param {string} name Имя в ASCII.
- * @param {boolean} site Проверять доменный суффикс сайта.
- * @returns {boolean} Признак допустимого имени.
- */
-function validDnsName(name, site) {
-  if (name.length > 253) return false;
-  const labels = name.split(".");
-  if (site && (labels.length < 2 || /^\d+$/.test(labels.at(-1)))) return false;
-  return labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
-}
 
 /**
  * Преобразовать знаки маршрутов Desktop в правила доменов.
@@ -589,6 +573,59 @@ function receiveDesktopPacket(frame) {
   }
 }
 
+/** Новый мост объявляет поддержку перехода отдельно, старые версии только публикуют состояние. */
+let canInspect = false;
+
+/** Ровно один ответ для отправившей запрос панели. */
+let inspection;
+
+/**
+ * Завершить запрос без передачи данных страницы другим обработчикам.
+ * @param {string} result Ответ локального клиента.
+ */
+function finishInspection(result = "unavailable") {
+  if (!inspection) return;
+  const { resolve, timer } = inspection;
+  inspection = undefined;
+  clearTimeout(timer);
+  resolve({ result });
+}
+
+/**
+ * Удостовериться, что имя из панели по-прежнему соответствует активной обычной вкладке.
+ * @param {string} site Имя хоста, пустая строка только для открытия окна.
+ * @returns {Promise<Object>} Краткий статус без данных запроса.
+ */
+async function openDesktop(site) {
+  const channel = port;
+  if (!channel || !canInspect || typeof site !== "string") return { result: "unavailable" };
+  if (site !== "") {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!eligible(tab) || !tab.url || desktopRoutes.hostname(new URL(tab.url).hostname, true) !== site)
+      return { result: "changed" };
+  }
+  if (channel !== port || !canInspect || standalone) return { result: "unavailable" };
+  if (inspection) return { result: "busy" };
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      finishInspection();
+      // Запоздалое подтверждение не должно завершить новый запрос.
+      if (port === channel) {
+        port = null;
+        canInspect = false;
+        channel.disconnect();
+        connect();
+      }
+    }, 14000);
+    inspection = { resolve, timer };
+    try {
+      channel.postMessage({ inspect: site });
+    } catch {
+      finishInspection();
+    }
+  });
+}
+
 /** Открыть канал Native Messaging и начать контроль связи. */
 function connect() {
   if (port) return;
@@ -600,6 +637,7 @@ function connect() {
     return;
   }
   port = channel;
+  canInspect = false;
 
   /** Перезапустить таймер ожидания следующего сообщения. */
   const restartWatchdog = () => {
@@ -607,6 +645,8 @@ function connect() {
     watchdog = setTimeout(() => {
       if (port !== channel) return;
       port = null;
+      finishInspection();
+      canInspect = false;
       desktopEvent("unlinked");
       channel.disconnect();
       connect();
@@ -618,10 +658,19 @@ function connect() {
     if (port !== channel) return;
     clearTimeout(watchdog);
     port = null;
+    finishInspection();
+    canInspect = false;
     desktopEvent("unlinked");
   });
   channel.onMessage.addListener((packet) => {
     if (port !== channel) return;
+    if (packet?.inspectResult !== undefined) {
+      finishInspection(
+        ["opened", "busy"].includes(packet.inspectResult) ? packet.inspectResult : "unavailable",
+      );
+      return;
+    }
+    if (packet?.state === "desktop_off" && packet.canInspect === true) canInspect = true;
     restartWatchdog();
     receiveDesktopPacket(packet);
   });
@@ -657,6 +706,10 @@ function handleMessage(message, sender, reply) {
     return;
   }
   if (sender.url !== chrome.runtime.getURL("popup.html")) return;
+  if (message?.type === "inspect") {
+    openDesktop(message.site).then(reply, () => reply({ result: "unavailable" }));
+    return true;
+  }
   if (message?.type === "solo") {
     solo.request(message).then(reply, (error) =>
       reply({
@@ -666,7 +719,10 @@ function handleMessage(message, sender, reply) {
     return true;
   }
   if (message?.type === "retry") connect();
-  if (["status", "retry"].includes(message?.type)) reply(popupStatus(message.url));
+  if (["status", "retry"].includes(message?.type)) {
+    const state = popupStatus(message.url);
+    reply(canInspect && !standalone ? { ...state, canInspect: true } : state);
+  }
 }
 
 /**

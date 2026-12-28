@@ -21,7 +21,7 @@
     <InternalsVisibleTo Include="RelativeProxy.UITests" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
-    <Resource Include="Assets/*.ttf" />
+    <Resource Include="../../../shared/fonts/*.ttf" Link="Assets/%(Filename)%(Extension)" />
     <Resource Include="../mark.png;../relative.ico;../../extension/flags.png" Link="Assets/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../../shared/art/globe.txt" LogicalName="RelativeProxy.globe.txt" />
     <None Include="../../engine/sing-box.exe" Link="engine/sing-box.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never"

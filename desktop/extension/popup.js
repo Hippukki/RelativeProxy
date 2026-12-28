@@ -146,6 +146,8 @@ function showDestination(state) {
   byId("route").hidden = !expected;
   byId("expected").textContent = expected || "";
   byId("reason").textContent = reason || "";
+  byId("route").dataset.kind = state.kind || "";
+  byId("openWindow").hidden = !state.canInspect || mode.solo;
   byId("flag").hidden = !country;
   byId("flag").style.backgroundPosition = country ? flagPosition(code) : "";
   byId("title").textContent = country || title;
@@ -158,7 +160,7 @@ function showDestination(state) {
     byId("detail").textContent = rule ? "По правилу для " + rule.name : "По умолчанию для сайтов";
   } else if (status === "ready") {
     const source = expected ? "Прогноз по правилам Desktop" : "Регион из Desktop";
-    byId("detail").textContent = mode.solo ? mode.name || "Регион прокси" : source;
+    byId("detail").textContent = mode.solo ? mode.name || "Регион прокси" : state.group || source;
   }
 }
 
@@ -171,7 +173,7 @@ function showRegion(state) {
   const ready = status === "ready";
   const direct = status === "direct" || status === "bypass";
   const visible = ready || direct || Boolean(state.expected);
-  byId("projection").hidden = !visible;
+  byId("projection").hidden = mode.solo || !visible;
   byId("regionRow").hidden = !visible;
   byId("region").hidden = !ready;
   byId("regionLabel").hidden = ready;
@@ -179,7 +181,7 @@ function showRegion(state) {
   byId("country").textContent = ready ? countryName(country) : "";
   byId("language").textContent = ready ? locale : "";
   byId("zone").textContent = ready ? zone : "";
-  byId("actions").hidden = !ready;
+  byId("actions").hidden = !ready || !state.site;
   byId("retry").hidden = status !== "unlinked";
 }
 
@@ -188,15 +190,25 @@ function showRegion(state) {
  * @param {Object} state Ответ фонового обработчика.
  */
 function display(state) {
-  const key = JSON.stringify([state, mode]);
+  // Новый замер того же выхода не сбрасывает проверку языка открытой вкладки.
+  const { latencyMs, ...route } = state;
+  const key = JSON.stringify([route, mode]);
+  if (last === key && profile?.latencyMs === latencyMs) return;
+  profile = state;
+  byId("latency").hidden = !latencyMs;
+  byId("latency").textContent = latencyMs ? latencyMs + " мс" : "";
+  byId("probeLabel").parentElement.hidden = !latencyMs;
+  byId("probeLabel").textContent = byId("latency").textContent;
   if (last === key) return;
   last = key;
-  profile = state;
   ++revision;
   byId("result").hidden = true;
   byId("result").textContent = "";
   showDestination(state);
   showRegion(state);
+  showSiteInfo(state);
+  showTabInfo(state);
+  if (!state.site && byId("sitePanel").open) byId("sitePanel").close();
 }
 
 /**
@@ -208,9 +220,10 @@ async function check(type = "status") {
   const request = ++requestId;
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const url = /^https?:\/\//i.test(tab?.url || "") ? new URL(tab.url).origin : undefined;
-    const response = await chrome.runtime.sendMessage({ type, url });
-    if (request === requestId) display({ ...response, site: url ? new URL(url).hostname : undefined });
+    const url = !tab?.incognito && /^https?:\/\//i.test(tab?.url || "") ? new URL(tab.url) : null;
+    const response = await chrome.runtime.sendMessage({ type, url: url?.origin });
+    if (request === requestId)
+      display({ ...response, site: url?.hostname.toLowerCase().replace(/\.$/, ""), tabId: tab?.id });
   } catch {
     if (request === requestId) display({ status: "error" });
   }
@@ -232,73 +245,237 @@ function comparisonText([language, timeZone]) {
 }
 
 /**
- * Вернуть только два признака совпадения, не извлекая другие данные страницы.
- * @param {number} tabId Вкладка, для которой пользователь запросил проверку.
- * @param {Object} expected Ожидаемые язык и часовой пояс на момент запуска.
- * @returns {Promise<boolean[]>} Совпадение языка и времени в указанном порядке.
+ * Открыть панель в самом popup. Нативный dialog ограничивает фокус и обрабатывает Escape.
+ * @param {string} id Идентификатор панели.
  */
-async function compareRegion(tabId, expected) {
-  const [{ result: matches }] = await chrome.scripting.executeScript({
-    target: { tabId },
-    world: "MAIN",
-    args: [expected.locale, expected.zone],
-    func: (locale, zone) => {
-      const canonical = new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
-      return [
-        navigator.language === locale,
-        new Intl.DateTimeFormat().resolvedOptions().timeZone === canonical,
-      ];
-    },
-  });
-  if (
-    !Array.isArray(matches) ||
-    matches.length !== 2 ||
-    !matches.every((value) => typeof value === "boolean")
-  )
-    throw Error("Invalid region comparison");
-  return matches;
+function openPanel(id) {
+  const panel = byId(id);
+  if (panel.open) return;
+  byId("error").hidden = true;
+  panel.showModal();
+  panel.querySelector(".page").scrollTop = 0;
+  panel.querySelector(".alert").hidden = true;
 }
 
 /**
- * Сравнить регион активного документа с ожидаемым.
- * @returns {Promise<void>} Завершение проверки страницы.
+ * Показать ошибку рядом с действующей формой.
+ * @param {string} [message] Пустая строка снимает сообщение.
+ */
+function showError(message = "") {
+  const area = document.querySelector("dialog[open] .alert") || byId("error");
+  area.textContent = message;
+  area.hidden = !message;
+  if (message) area.scrollIntoView({ block: "nearest" });
+}
+
+/**
+ * Объяснить выбор назначения, сохранив различие между прогнозом и ответом сайта.
+ * @param {Object} state Публичное состояние текущей вкладки.
+ */
+function showSiteInfo(state) {
+  const { site, expected, group, reason, kind, status } = state;
+  byId("hostLabel").textContent = site || "";
+  const domain = site && desktopRoutes.hostname(site, true);
+  byId("addCurrent").hidden = !mode.solo || !domain;
+  byId("inspectRoute").hidden = mode.solo || !domain || !state.canInspect;
+  byId("shareNotice").hidden = byId("inspectRoute").hidden;
+  byId("fillSite").hidden = !domain;
+  byId("groupLabel").parentElement.hidden = mode.solo || !group;
+  byId("groupLabel").textContent = group || "";
+  if (mode.solo) {
+    const rule = desktopRoutes.matched(mode.domains, site);
+    const proxy = rule?.proxy ?? mode.defaultProxy;
+    byId("kindLabel").textContent = proxy ? "Прокси · " + (mode.name || "Профиль не выбран") : "Напрямую";
+    byId("ruleReason").textContent = rule
+      ? "Правило для " + rule.name + " и поддоменов."
+      : "Маршрут по умолчанию.";
+    byId("siteNotice").textContent = mode.enabled
+      ? "Прогноз по правилам Chrome. Обновите вкладку после смены режима."
+      : "Прокси выключен. Это прогноз после подключения.";
+    return;
+  }
+  const type = {
+    proxy: "Прокси",
+    vpn: "VPN",
+    direct: "Напрямую",
+    pending: "Проверка",
+    blocked: "Остановлено",
+  }[kind];
+  byId("kindLabel").textContent = type || expected || messages[status]?.[0] || "Нет данных";
+  byId("ruleReason").textContent = reason || messages[status]?.[1] || "";
+  byId("siteNotice").textContent = expected
+    ? "Это прогноз по правилам Desktop. Фактический выход может отличаться при собственном DNS сайта или повторном использовании соединения."
+    : "Подробные правила доступны при подключении Desktop с поддержкой маршрутов сайтов.";
+}
+
+/**
+ * Очистить значения предыдущего документа и описать ожидаемый регион.
+ * @param {Object} state Текущий прогноз.
+ */
+function showTabInfo(state) {
+  const ready = state.status === "ready" && Boolean(state.site);
+  byId("tabPanelTitle").textContent = "Регион страницы";
+  byId("checkedSite").textContent = state.site || "";
+  byId("exitName").textContent = ready ? countryName(state.country) : byId("regionLabel").textContent;
+  byId("localeExpected").textContent = ready ? state.locale : "—";
+  byId("zoneExpected").textContent = ready ? state.zone : "—";
+  for (const id of ["localeActual", "zoneActual"]) {
+    byId(id).hidden = true;
+    byId(id).textContent = "";
+  }
+  byId("checkAgain").hidden = !ready;
+  byId("checkAgain").disabled = false;
+  byId("reloadTab").hidden = !state.site;
+  byId("tabNotice").textContent = ready
+    ? "Сверяем только язык и часовой пояс этой вкладки. Координаты определяются приблизительно по IP и доступны странице с вашего разрешения."
+    : messages[state.status]?.[1] || "Регион браузера сохранён.";
+}
+
+/**
+ * Прочитать только два публичных значения по команде пользователя.
+ * @param {number} tabId Вкладка для проверки.
+ * @returns {Promise<string[]>} Язык и часовой пояс, проверенные в контексте расширения.
+ */
+async function readRegion(tabId) {
+  const [{ result }] = await chrome.scripting.executeScript({
+    target: { tabId },
+    world: "MAIN",
+    func: () => [navigator.language, new Intl.DateTimeFormat().resolvedOptions().timeZone],
+  });
+  if (
+    !Array.isArray(result) ||
+    result.length !== 2 ||
+    !result.every((value) => typeof value === "string" && value.length <= 80)
+  )
+    throw Error("Invalid region data");
+  return [
+    Intl.getCanonicalLocales(result[0])[0],
+    new Intl.DateTimeFormat("en", { timeZone: result[1] }).resolvedOptions().timeZone,
+  ];
+}
+
+/**
+ * Сверить текущую вкладку с той, для которой пользователь открыл панель.
+ * @returns {Promise<number>} Идентификатор вкладки после проверки.
+ */
+async function currentTab() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (
+    tab?.incognito ||
+    tab?.discarded ||
+    !/^https?:\/\//i.test(tab?.url || "") ||
+    tab.id !== profile?.tabId ||
+    new URL(tab.url).hostname.replace(/\.$/, "") !== profile?.site
+  )
+    throw Error("Restricted or changed tab");
+  return tab.id;
+}
+
+/**
+ * Сравнить регион вкладки с ожидаемым, отбросить ответ прежнего документа или выхода.
+ * @returns {Promise<void>} Завершение проверки.
  */
 async function inspectTab() {
   if (profile?.status !== "ready") return;
   const version = ++revision;
+  const expected = profile;
   const result = byId("result");
-  result.hidden = true;
-  let ok = false;
-  let text;
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (version !== revision) return;
-    if (tab?.incognito || !/^https?:\/\//.test(tab?.url || "")) throw new Error("Restricted tab");
-    if (new URL(tab.url).hostname !== profile.site) {
-      await check();
-      return;
-    }
-    const matches = await compareRegion(tab.id, profile);
-    ok = matches[0] && matches[1];
-    text = comparisonText(matches);
-  } catch {
-    text = "Нет доступа к странице. Откройте HTTP- или HTTPS-сайт и проверьте разрешения расширения.";
-  }
-  if (version !== revision) return;
-  result.textContent = text;
-  result.dataset.ok = String(ok);
+  showTabInfo(expected);
+  openPanel("tabPanel");
+  byId("tabPanelTitle").textContent = "Проверка вкладки";
+  byId("checkAgain").disabled = true;
+  result.textContent = "Проверяем вкладку…";
+  result.dataset.ok = "";
   result.hidden = false;
+  try {
+    const tabId = await currentTab();
+    if (version !== revision) return;
+    const values = await readRegion(tabId);
+    if (version !== revision) return;
+    if ((await currentTab()) !== tabId || version !== revision) return;
+    const canonical = new Intl.DateTimeFormat("en", { timeZone: expected.zone }).resolvedOptions().timeZone;
+    const matches = [values[0] === Intl.getCanonicalLocales(expected.locale)[0], values[1] === canonical];
+    for (const [index, id] of ["localeActual", "zoneActual"].entries()) {
+      byId(id).textContent = "Во вкладке · " + values[index];
+      byId(id).dataset.ok = String(matches[index]);
+      byId(id).hidden = false;
+    }
+    byId("localeExpected").textContent = "Ожидается · " + expected.locale;
+    byId("zoneExpected").textContent = "Ожидается · " + expected.zone;
+    result.textContent = comparisonText(matches);
+    result.dataset.ok = String(matches.every(Boolean));
+  } catch {
+    if (version !== revision) return;
+    result.dataset.ok = "false";
+    result.textContent =
+      "Нет доступа к странице. Откройте HTTP- или HTTPS-сайт и проверьте разрешения расширения.";
+  } finally {
+    if (version === revision) byId("checkAgain").disabled = false;
+  }
 }
 
-byId("check").addEventListener("click", inspectTab);
-byId("retry").addEventListener("click", () => check("retry"));
-byId("refresh").addEventListener("click", async () => {
+/**
+ * Обновить только вкладку, выбранную при открытии панели.
+ * @returns {Promise<void>} Завершение запроса к Chrome.
+ */
+async function reloadTab() {
   try {
-    await chrome.tabs.reload();
+    await chrome.tabs.reload(await currentTab());
     window.close();
   } catch {
-    byId("detail").textContent = "Обновите страницу вручную.";
+    showError("Обновите страницу вручную.");
   }
+}
+
+/**
+ * Только явная кнопка передаёт имя сайта через локальный мост. Окно можно открыть и без сайта.
+ * @param {boolean} withSite Открыть проверку текущего домена.
+ * @returns {Promise<void>} Подтверждение перехода или сообщение об ошибке.
+ */
+async function revealDesktop(withSite) {
+  if (!profile?.canInspect || mode.solo) return;
+  const site = withSite ? desktopRoutes.hostname(profile.site, true) : "";
+  if (withSite && !site) return;
+  const button = byId(withSite ? "inspectRoute" : "openWindow");
+  button.disabled = true;
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "inspect", site });
+    if (response?.result === "opened") window.close();
+    else if (response?.result === "busy") showError("Завершите открытую форму в Desktop и повторите.");
+    else if (response?.result === "changed") showError("Вкладка изменилась. Проверьте сайт ещё раз.");
+    else showError("Не удалось открыть Desktop. Проверьте связь и версию приложения.");
+  } catch {
+    showError("Desktop не ответил. Проверьте связь с приложением.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+for (const button of document.querySelectorAll("[data-close]"))
+  button.addEventListener("click", () => button.closest("dialog").close());
+byId("help").addEventListener("click", () => {
+  byId("version").textContent = chrome.runtime.getManifest().version;
+  openPanel("about");
 });
+byId("siteRow").addEventListener("click", () => openPanel("sitePanel"));
+byId("route").addEventListener("click", () => openPanel("sitePanel"));
+byId("regionRow").addEventListener("click", () => openPanel("tabPanel"));
+byId("check").addEventListener("click", inspectTab);
+byId("checkAgain").addEventListener("click", inspectTab);
+byId("refresh").addEventListener("click", reloadTab);
+byId("reloadTab").addEventListener("click", reloadTab);
+byId("openWindow").addEventListener("click", () => revealDesktop(false));
+byId("inspectRoute").addEventListener("click", () => revealDesktop(true));
+byId("retry").addEventListener("click", () => check("retry"));
 check();
 setInterval(check, 1000);
+// Новая страница того же сайта может получить другие параметры до следующей проверки.
+chrome.tabs.onUpdated?.addListener((id, change) => {
+  if (id !== profile?.tabId || change.status !== "loading") return;
+  last = undefined;
+  ++revision;
+  showTabInfo(profile);
+  byId("result").hidden = true;
+  byId("result").textContent = "";
+  void check();
+});

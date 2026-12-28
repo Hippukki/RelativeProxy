@@ -77,7 +77,7 @@ namespace RelativeProxy
         /// <summary>
         /// Связь с расширением текущего пользователя.
         /// </summary>
-        readonly ChromeRegion region = new();
+        readonly ChromeRegion region;
 
         /// <summary>
         /// Доставка сообщений сетевого процесса в поток интерфейса.
@@ -282,6 +282,8 @@ namespace RelativeProxy
             Catalog = catalog;
             SubscriptionKey = key;
             journal = events;
+            region = new ChromeRegion((site, token) =>
+                dispatcher.InvokeAsync(() => OpenFromChrome(site), DispatcherPriority.Normal, token).Task);
             SetStatus("OFF", "Отключено", "Для подключения Windows запросит права администратора.");
             LoadSettings();
             Navigate(DesktopPage.Home);
@@ -397,17 +399,33 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Показать окно без прерывания текущего редактора или изменения маршрутов.
+        /// </summary>
+        /// <param name="site">Проверенный домен текущей вкладки либо пустая строка.</param>
+        /// <returns>Переход выполнен или окно занято.</returns>
+        internal bool OpenFromChrome(string site)
+        {
+            if (disposed || exitRequested) return false;
+            ShowWindow();
+            if (site.Length == 0) return true;
+            if (Settings == null || !Sheets.IsIdle || Saving || inspector != null) return false;
+            _ = VerifyRoute(null, site);
+            return true;
+        }
+
+        /// <summary>
         /// Сравнить фактический маршрут с сохранённым прогнозом.
         /// </summary>
         /// <param name="sample">Выбранная группа или свободный ввод.</param>
         /// <returns>Завершение проверки.</returns>
-        internal async Task VerifyRoute(RouteGroup sample)
+        /// <param name="chromeSite">Домен вкладки из явного запроса расширения.</param>
+        internal async Task VerifyRoute(RouteGroup sample, string chromeSite = null)
         {
             if (Settings == null || inspector != null) return;
             try
             {
                 inspector = new RouteInspector(this, observed);
-                string edit = await inspector.Show(sample);
+                string edit = await inspector.Show(sample, chromeSite);
                 if (edit != null) await OpenGroup(edit);
             }
             catch (Exception ex) { Warn(Session.SafeMessage(ex)); }

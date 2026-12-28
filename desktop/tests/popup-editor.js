@@ -48,8 +48,8 @@ function installFixture() {
       case "choose":
         settings.active = message.index;
         break;
-      case "default":
-        settings.rules.defaultProxy = message.proxy;
+      case "rules":
+        settings.rules = structuredClone(message.rules);
         break;
       case "domain":
         settings.rules.items = settings.rules.items.filter((item) => item.name !== message.name);
@@ -72,7 +72,7 @@ function installFixture() {
   }
 
   window.chrome.runtime = {
-    getManifest: () => ({ optional_permissions: ["privacy"] }),
+    getManifest: () => ({ version: "0.7.0", optional_permissions: ["privacy"] }),
     sendMessage: async (message) => apply(message),
   };
   window.chrome.tabs = {
@@ -129,7 +129,7 @@ async function checkEditor(popup, capture) {
   await checkWidth(popup);
   await capture(popup, "chrome-editor");
   await popup.locator("#save").click();
-  await popup.locator("#error").waitFor({ state: "visible" });
+  await popup.locator("#editor .alert").waitFor({ state: "visible" });
   await popup.locator("#scheme").selectOption("http");
   assert.match(await popup.locator("#tip").innerText(), /без шифрования/);
   await popup.locator("#scheme").selectOption("https");
@@ -139,12 +139,16 @@ async function checkEditor(popup, capture) {
   await popup.locator("#login").fill("fixture-user");
   await popup.locator("#password").fill("fixture-password");
   await popup.locator("#password").press("Enter");
+  await popup.locator("#editor").waitFor({ state: "hidden" });
   await popup.locator("#controls").waitFor({ state: "visible" });
   await popup.locator("#edit").click();
   assert.equal(await popup.locator("#login").inputValue(), "");
   assert.equal(await popup.locator("#password").inputValue(), "");
   await capture(popup, "chrome-edit");
+  await popup.locator("#name").fill("Временная правка");
   await popup.locator("#name").press("Escape");
+  await popup.locator("#editor").waitFor({ state: "hidden" });
+  assert.equal(await popup.locator("#profiles option").first().innerText(), "Рабочий");
   assert.equal(await popup.locator("#controls").isVisible(), true);
 }
 
@@ -155,12 +159,18 @@ async function checkEditor(popup, capture) {
  * @returns {Promise<void>} Проверка переключения и удаления правил.
  */
 async function checkRules(popup, capture) {
-  await popup.locator("#routing summary").click();
-  await popup.locator("#domain").fill("work.example");
+  await popup.locator("#siteRow").click();
+  await popup.locator("#addCurrent").click();
+  assert.equal(await popup.locator("#domain").inputValue(), "work.example");
+  await popup.locator("#target").selectOption("1");
   await popup.locator("#domain").press("Enter");
   await popup.locator("#rules .route").first().waitFor();
   await popup.locator("#rules .route").first().click();
   await popup.waitForFunction(() => document.querySelector("#rules .route").textContent === "Напрямую");
+  await popup.locator("#fillSite").click();
+  await popup.locator("#insert").click();
+  await popup.locator("#ruleEditor .alert").waitFor({ state: "visible" });
+  assert.equal(await popup.locator("#rules .route").count(), 1);
   await popup.locator("#domain").fill("a".repeat(62) + ".long.example");
   await popup.locator("#insert").click();
   await popup.waitForFunction(() => document.querySelectorAll("#rules .route").length === 2);
@@ -169,9 +179,17 @@ async function checkRules(popup, capture) {
   await capture(popup, "chrome-rules");
   await popup.setViewportSize({ width: 320, height: 596 });
   await checkWidth(popup);
-  await popup.locator("#rules .square").last().click();
+  await popup.locator("#rules .square").first().click();
   await popup.waitForFunction(() => document.querySelectorAll("#rules .route").length === 1);
-  await popup.locator("#routing summary").click();
+  assert.equal(await popup.locator("#count").innerText(), "0");
+  await popup.locator("#saveRules").click();
+  await popup.locator("#ruleEditor").waitFor({ state: "hidden" });
+  assert.equal(await popup.locator("#count").innerText(), "1");
+  await popup.locator("#routing").click();
+  await popup.locator("#rules .square").click();
+  await popup.locator("#ruleEditor .buttons [data-close]").click();
+  await popup.locator("#ruleEditor").waitFor({ state: "hidden" });
+  assert.equal(await popup.locator("#count").innerText(), "1");
 }
 
 /**
@@ -181,12 +199,19 @@ async function checkRules(popup, capture) {
  * @returns {Promise<void>} Подтверждение скрытия реквизитов и корректной смены режима.
  */
 async function checkSolo(popup, capture) {
-  await popup.locator("#options summary").click();
+  await popup.locator("#options").click();
   await popup.locator("#rtc").selectOption("block");
   await checkWidth(popup);
   await popup.locator("#rtc").scrollIntoViewIfNeeded();
   await capture(popup, "chrome-options");
-  await popup.locator("#options summary").click();
+  await popup.locator("#saveOptions").click();
+  await popup.locator("#optionsEditor").waitFor({ state: "hidden" });
+  assert.match(await popup.locator("#regionSummary").innerText(), /блокировка/);
+  await popup.locator("#options").click();
+  await popup.locator("#rtc").selectOption("off");
+  await popup.keyboard.press("Escape");
+  await popup.locator("#optionsEditor").waitFor({ state: "hidden" });
+  assert.match(await popup.locator("#regionSummary").innerText(), /блокировка/);
   await popup.setViewportSize({ width: 384, height: 596 });
   await popup.locator("#toggle").click();
   await popup.waitForFunction(() => document.getElementById("toggle").dataset.active === "true");
@@ -196,6 +221,15 @@ async function checkSolo(popup, capture) {
   await popup.waitForFunction(() => document.getElementById("title").textContent === "Напрямую");
   assert.match(await popup.locator("#detail").innerText(), /work\.example/);
   await capture(popup, "chrome-solo");
+  await popup.locator("#routing").click();
+  assert.ok(await popup.locator("#defaultRoute").isDisabled());
+  assert.ok(await popup.locator("#rules .route").isDisabled());
+  assert.equal(await popup.locator("#insert").isVisible(), false);
+  await popup.keyboard.press("Escape");
+  await popup.locator("#desktop").click();
+  await popup.locator("#confirmMode").waitFor({ state: "visible" });
+  await popup.keyboard.press("Escape");
+  assert.equal(await popup.locator("#toggle").getAttribute("data-active"), "true");
   await popup.locator("#toggle").click();
   await popup.locator("#edit").click();
   await popup.locator("#remove").click();
@@ -234,8 +268,10 @@ async function checkDelayedSelection(popup) {
   assert.equal(await select.isDisabled(), true);
   await popup.evaluate(() => window.delay.save.resolve());
   await popup.waitForFunction(() => document.getElementById("server").textContent.includes("second.example"));
-  await popup.locator("#routing summary").click();
+  await popup.locator("#routing").click();
   await popup.locator("#defaultRoute").selectOption("0");
+  await popup.locator("#saveRules").click();
+  await popup.locator("#ruleEditor").waitFor({ state: "hidden" });
   await popup.locator("#toggle").click();
   const expected = await popup.evaluate(() => {
     window.delay.status.resolve();

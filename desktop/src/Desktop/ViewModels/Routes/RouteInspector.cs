@@ -78,11 +78,12 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="sample">Правило для начального примера.</param>
         /// <returns>Ключ группы при переходе к редактированию.</returns>
-        public async Task<string> Show(RouteGroup sample)
+        /// <param name="chromeSite">Имя хоста из панели Chrome без пути и параметров.</param>
+        public async Task<string> Show(RouteGroup sample, string chromeSite = null)
         {
             var first = sample?.Items.FirstOrDefault();
-            host.Value = InitialDomain(first);
-            application.Value = first?.Kind == "windows" ? first.Name : "";
+            host.Value = chromeSite ?? InitialDomain(first);
+            application.Value = chromeSite != null ? "chrome.exe" : first?.Kind == "windows" ? first.Name : "";
             sheet.Add(host);
             var examples = ServiceCatalog.Read(plan.Settings.Catalog).Services.Where(s => s.Sample != null).Take(4).ToArray();
             if (examples.Length > 0)

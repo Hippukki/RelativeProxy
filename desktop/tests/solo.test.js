@@ -659,6 +659,8 @@ function panelControls() {
       elements.set(id, {
         parentElement: {},
         dataset: {},
+        querySelectorAll: () => [],
+        querySelector: () => byId("node"),
         /** Подписки клавиатуры не участвуют в этом сценарии. */
         addEventListener() {},
         /** Принять атрибуты доступности редактора. */
@@ -702,6 +704,16 @@ async function delayedPanel(client) {
   vm.runInNewContext(read("panel.js"), {
     byId,
     document,
+    openPanel: (name) => {
+      byId(name).open = true;
+      byId(name).close = () => {
+        byId(name).open = false;
+      };
+    },
+    showError: (text = "") => {
+      byId("error").hidden = !text;
+      byId("error").textContent = text;
+    },
     Option: class {},
     window: { scrollTo: () => {} },
     chrome: { runtime, storage: { onChanged: event() } },
@@ -744,11 +756,12 @@ test("Choosing direct by default during a status check keeps explicit proxy exce
   const panel = await delayedPanel(client);
   const rule = panel.byId("defaultRoute");
   assert.equal(rule.disabled, false);
+  panel.byId("routing").onclick();
   rule.value = "0";
-  await rule.onchange();
+  await panel.byId("saveRules").onclick();
   panel.release();
   await panel.byId("toggle").onclick();
-  assert.deepEqual(panel.commands, ["info", "default", "start"]);
+  assert.deepEqual(panel.commands, ["info", "rules", "start"]);
   const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
   assert.equal(resolve("", "outside.test"), "DIRECT");
   assert.equal(resolve("", "work.test"), "HTTPS proxy.test:8443");
@@ -779,4 +792,39 @@ test("Rejected and stale selections cannot silently start a different upstream",
   const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
   assert.equal(resolve("", "work.test"), "HTTPS new.test:8443");
   assert.equal(resolve("", "outside.test"), "DIRECT");
+});
+
+test("Draft rules are validated together and a stale window cannot overwrite another one", async () => {
+  const client = env();
+  await client.create();
+  const before = await client.api("info");
+  const item = { kind: "domain", name: "work.test", proxy: true };
+  const draft = { defaultProxy: false, items: [item] };
+  const result = await client.api("rules", { before, rules: draft });
+  assert.deepEqual(result.rules, draft);
+  const old = await client.api("settings", { before, rtc: "off", autoRegion: true });
+  assert.match(old.error, /изменились/);
+  assert.equal(old.current.rtc, before.rtc);
+  for (const bad of [
+    { ...item, name: "https://user:pass@work.test" },
+    { ...item, name: "work.test." },
+    { ...item, name: "localhost" },
+    { ...item, kind: "windows" },
+    { ...item, proxy: "true" },
+  ]) {
+    const data = await client.api("rules", { rules: { defaultProxy: true, items: [item, bad] } });
+    assert.ok(data.error);
+    assert.deepEqual((await client.api("info")).rules, draft);
+  }
+  const rejected = await client.api("start", {
+    expected: {
+      profile: result.profiles[0],
+      defaultProxy: false,
+      items: [],
+      rtc: result.rtc,
+      autoRegion: result.autoRegion,
+    },
+  });
+  assert.match(rejected.error, /изменились/);
+  assert.equal(client.proxy.current(), null);
 });

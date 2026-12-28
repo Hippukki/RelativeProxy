@@ -3,6 +3,7 @@
 
 using System;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace RelativeProxy
 {
@@ -32,10 +33,21 @@ namespace RelativeProxy
         public readonly byte[] Heartbeat;
 
         /// <summary>
+        /// Идентификатор переданной таблицы, общий для последовательных замеров той же политики.
+        /// </summary>
+        readonly string batch;
+
+        /// <summary>
+        /// Только для крупных пакетов сравниваем все данные, кроме текущей задержки.
+        /// </summary>
+        readonly string policy;
+
+        /// <summary>
         /// Сохранить прежнее представление коротких сообщений и передать крупные только целиком.
         /// </summary>
         /// <param name="json">Проверенное представление для Chrome без данных авторизации.</param>
-        public BrowserMessage(string json)
+        /// <param name="previous">Последний пакет для этого подключения браузера.</param>
+        public BrowserMessage(string json, BrowserMessage previous = null)
         {
             if (Encoding.UTF8.GetByteCount(json) <= RegionWire.Limit)
             {
@@ -51,8 +63,16 @@ namespace RelativeProxy
                 Frames = new[] { Heartbeat };
                 return;
             }
-            var key = Guid.NewGuid().ToString("N");
-            Heartbeat = RegionWire.Frame("{\"state\":\"pending\",\"keep\":\"" + key + "\"}");
+            // При новом регионе или наборе правил Chrome снимает старую политику с первой части.
+            // Обновление одной задержки оставляет её в силе до получения всех частей.
+            var snapshot = JsonNode.Parse(data);
+            if (snapshot?["browser"]?["routes"] is JsonArray routes)
+            {
+                foreach (var route in routes) route.AsObject().Remove("latencyMs");
+                policy = snapshot.ToJsonString();
+            }
+            batch = policy != null && previous?.policy == policy ? previous.batch : Guid.NewGuid().ToString("N");
+            Heartbeat = RegionWire.Frame("{\"state\":\"pending\",\"keep\":\"" + batch + "\"}");
             Frames = new byte[count][];
             for (int index = 0; index < count; index++)
             {
@@ -60,7 +80,7 @@ namespace RelativeProxy
                 var encoded = Convert.ToBase64String(data, offset, Math.Min(ChunkBytes, data.Length - offset));
                 Frames[index] = RegionWire.Frame(string.Format(System.Globalization.CultureInfo.InvariantCulture,
                     "{{\"state\":\"pending\",\"batch\":\"{0}\",\"index\":{1},\"count\":{2},\"data\":\"{3}\"}}",
-                    key, index, count, encoded));
+                    batch, index, count, encoded));
             }
         }
     }
