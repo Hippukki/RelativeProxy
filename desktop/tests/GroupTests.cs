@@ -112,6 +112,7 @@ internal partial class Runner
         var data = BusinessPlan();
         var plan = new SessionPlan(data);
         CheckRulePriority(plan);
+        CheckSavedConditions(plan);
         CheckExitRecovery(plan);
         CheckPinnedCountry(data);
         CheckFailureOptions(data);
@@ -119,6 +120,51 @@ internal partial class Runner
         CheckFlowEvents();
         CheckProbeSchedule();
         CheckImmediateStop();
+    }
+
+    /// <summary>
+    /// Сравнить объявленные и раскрытые условия независимо от названия, порядка и выбранного сервера.
+    /// </summary>
+    /// <param name="active">Действующий план с группами сервисов и исключениями.</param>
+    static void CheckSavedConditions(SessionPlan active)
+    {
+        var data = active.Settings;
+        var edited = data.Copy();
+        var video = edited.Groups.Single(group => group.Id == "video");
+        video.Items.Reverse();
+        video.Name = "Медиа";
+        video.Target = "direct";
+        video.Reference = null;
+        Check(active.SameConditions(new SessionPlan(edited), "video"), "A different exit can still be compared");
+
+        var explicitRule = new RouteMember("domain", "youtu.be");
+        video.Items.Add(explicitRule);
+        Check(!active.SameConditions(new SessionPlan(edited), "video"),
+            "A new manual condition matters even when the service already covered the address");
+
+        var moved = data.Copy();
+        moved.Groups.Single(group => group.Id == "exception").Items.Add(explicitRule);
+        var overridden = new SessionPlan(moved);
+        Check(active.Index.Match(null, "youtu.be").Group.Id == "video" &&
+            overridden.Index.Match(null, "youtu.be").Group.Id == "exception" &&
+            !active.SameConditions(overridden, "video") && !active.SameConditions(overridden, "exception") &&
+            active.SameConditions(overridden, "work"), "A manual override changes both owners of the address");
+
+        var catalog = data.Copy();
+        catalog.Catalog = catalog.Catalog.Replace("youtu.be", "new.video.test");
+        var revised = new SessionPlan(catalog);
+        Check(!active.SameConditions(revised, "video") && active.SameConditions(revised, "work"),
+            "Catalog changes only invalidate groups with different effective conditions");
+
+        var mode = data.Copy();
+        mode.Single = true;
+        var single = new SessionPlan(mode);
+        Check(active.SameConditions(single, "bank") && !active.SameConditions(single, ExitRoute.Default) &&
+            !active.SameConditions(single, "video") && !single.SameConditions(active, "work"),
+            "Only unconditional exceptions retain their scope across modes");
+        mode = data.Copy();
+        mode.Groups.Single(group => group.Id == "bank").AlwaysDirect = false;
+        Check(!active.SameConditions(new SessionPlan(mode), "bank"), "Application priority is part of the rule");
     }
 
     /// <summary>

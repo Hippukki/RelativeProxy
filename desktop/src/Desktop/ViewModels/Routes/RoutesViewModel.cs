@@ -26,6 +26,16 @@ namespace RelativeProxy
         ClientSettings data;
 
         /// <summary>
+        /// План работающего сеанса, с которым сопоставлены сохранённые строки.
+        /// </summary>
+        SessionPlan active;
+
+        /// <summary>
+        /// Группы, для которых можно показывать решения ядра до переподключения.
+        /// </summary>
+        HashSet<string> liveGroups;
+
+        /// <summary>
         /// Одна предшествующая ревизия для отмены.
         /// </summary>
         ClientSettings undo;
@@ -81,11 +91,14 @@ namespace RelativeProxy
         /// <param name="changed">Ключ изменившегося назначения, если пришло одно событие.</param>
         public void Refresh(string changed = null)
         {
-            if (data != client.Settings)
+            if (data != client.Settings || active != client.Connection.Active)
             {
                 data = client.Settings;
+                active = client.Connection.Active;
                 Single = data.Single;
-                var catalog = ServiceCatalog.Read(data.Catalog);
+                var saved = client.Pending ? new SessionPlan(data) : active;
+                var catalog = saved?.Catalog ?? ServiceCatalog.Read(data.Catalog);
+                liveGroups = active?.Groups.Keys.Where(id => active.SameConditions(saved, id)).ToHashSet();
                 RouteRow Row(RouteGroup group, int index) => new(group, group.Id == ExitRoute.Default ?
                     "При отсутствии правила" : RouteText.Items(catalog, group), Host.Command(() => Edit(group)),
                     group.Id == ExitRoute.Default ? null : Host.Command(() => Menu(group)))
@@ -119,22 +132,22 @@ namespace RelativeProxy
                 (group.Target == "active" ? "Активный · " : "") + connection.Name;
             if (direct && !group.AlwaysDirect && !paused)
                 detail = "Обычная сеть";
+            if (active != null)
+            {
+                if (data.Single && !group.AlwaysDirect && !active.Groups.ContainsKey(group.Id))
+                    detail += " · Группа выключена";
+                else if (!liveGroups.Contains(group.Id))
+                    // При узком окне WPF обрезает правую часть подписи.
+                    detail = "После переподключения · " + detail;
+                else
+                    detail += " · Сейчас: " + (client.Decisions.TryGetValue(group.Id, out var decision)
+                        ? Current(decision.Selected) : "Проверка…");
+            }
             var target = paused
                 ? RouteLabel.Problem(title, detail)
                 : new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
                     RouteText.Accent(direct, proxy), connection?.Country);
             string summary = group.Id == ExitRoute.Default ? "" : "Правил · " + group.Items.Count;
-            if (client.Connection.Active is { } active)
-            {
-                string status;
-                if (!active.Groups.ContainsKey(group.Id))
-                    status = data.Single && !group.AlwaysDirect ? "Группа выключена" : "После переподключения";
-                else if (client.Decisions.TryGetValue(group.Id, out var decision))
-                    status = "Сейчас: " + Current(decision.Selected);
-                else
-                    status = "Сейчас: Проверка…";
-                target = new RouteLabel(target.Title, target.Detail + " · " + status, target.Icon, target.Accent, target.Country);
-            }
             row.Update(target, summary);
         }
 
@@ -172,7 +185,7 @@ namespace RelativeProxy
                 return "Напрямую";
             if (output == ExitRoute.Block)
                 return "Остановлено";
-            return client.Running.Connections.Find(server => server.Id == output)?.Name ?? "Сервер изменился";
+            return active.FindProfile(output)?.Name ?? "Сервер изменился";
         }
 
         /// <summary>
