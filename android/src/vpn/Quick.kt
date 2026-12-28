@@ -3,12 +3,12 @@
 
 package app.relativeproxy
 
-import android.app.PendingIntent
 import android.content.Intent
 import android.net.VpnService
-import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import androidx.core.service.quicksettings.PendingIntentActivityWrapper
+import androidx.core.service.quicksettings.TileServiceCompat
 
 /** Плитка быстрых настроек для управления VPN. */
 class Quick : TileService() {
@@ -33,29 +33,30 @@ class Quick : TileService() {
     /** Переключить VPN или открыть настройку подключения. */
     private fun tap() {
         val running = Tunnel.state.running
-        if (!running && VpnService.prepare(this) == null && canConnect()) {
-            Tunnel.start(this)
+        val revision = if (!running && VpnService.prepare(this) == null) quickRevision() else null
+        if (revision != null) {
+            Tunnel.start(this, revision)
         } else {
             val intent = Intent(this, Main::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (running) intent.action = Tunnel.REVIEW_STOP
-            if (Build.VERSION.SDK_INT >= 34)
-                startActivityAndCollapse(
-                    PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-                )
-            else startActivityAndCollapse(intent)
+            TileServiceCompat.startActivityAndCollapse(
+                this,
+                PendingIntentActivityWrapper(this, 0, intent, 0, false),
+            )
         }
     }
 
     /** Для незащищённого входа и системных исключений показывать предупреждение приложения. */
-    private fun canConnect() =
-        runCatching {
-                val settings = Vault.load(this)
-                val plan = SessionPlan(settings)
-                settings.excludedApps.isEmpty() &&
-                    plan.servers.values.none { it.scheme == "http" } &&
-                    plan.routes.none { it.servers.isEmpty() && !it.allowDirect } &&
-                    (settings.current != null || settings.managed) &&
-                    (!settings.single || settings.current != null)
-            }
-            .getOrDefault(false)
+    private fun quickRevision() = runCatching {
+        val settings = Vault.load(this)
+        val plan = SessionPlan(settings)
+        val ready =
+            settings.excludedApps.isEmpty() &&
+                plan.servers.values.none { it.scheme == "http" } &&
+                plan.routes.none { it.servers.isEmpty() && !it.allowDirect } &&
+                (settings.current != null || settings.managed) &&
+                (!settings.single || settings.current != null)
+        settings.revision.takeIf { ready }
+    }
+        .getOrNull()
 }

@@ -20,10 +20,94 @@ internal fun checkGroups() {
     checkCapRecovery(data)
     checkConfirmedStop(data)
     checkPinnedCountry(data)
+    checkGroupSelection(data)
     checkReplacedServers(data)
     checkCatalogConflicts(plan)
     checkTrackedConnections()
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** Ручной выбор отделяет только одну группу и соблюдает правила отказа и доступности. */
+private fun checkGroupSelection(data: ClientSettings) {
+    val (video, work, bank) = data.groups
+    val pool = data.pools.single()
+    val both = data.copy(groups = listOf(video, work.copy(target = "pool", ref = pool.id), bank))
+    val changed = both.selectGroupServer(video.id, "b")
+    val first = changed.groups.first()
+    check(changed.groups.drop(1) == both.groups.drop(1))
+    check(changed.pools.first() == pool && changed.pools.last().pin == "b" && first.ref != pool.id)
+    check(SessionPlan(changed).routes.first().servers == listOf("b"))
+    check(changed.selectGroupServer(video.id, "b") == changed)
+    val auto = changed.selectGroupServer(video.id, null)
+    check(auto.pools.size == 2 && auto.pools.last().pin == null)
+    check(SessionPlan(auto).routes.first().servers == pool.members)
+    check(ClientSettings.read(changed.json()) == changed)
+    val manual = data.selectGroupServer(work.id, "a")
+    check(manual.groups[1] == work.copy(ref = "a") && manual.pools == data.pools)
+    val narrowed =
+        data.copy(
+            connections =
+                data.connections.map { it.copy(country = if (it.id == "a") "DE" else "FI") },
+            pools = listOf(pool.copy(country = "DE")),
+        )
+    val fixed = narrowed.selectGroupServer(video.id, "a")
+    check(SessionPlan(fixed).poolFor(fixed.groups.first())?.country == "DE")
+    check(fixed.pools.size == narrowed.pools.size)
+    check(fixed.pools.single().pin == "a")
+    val reopened = ClientSettings.read(fixed.json())
+    check(reopened == fixed && reopened.selectGroupServer(video.id, null) == narrowed)
+    val legacy = fixed.pools.single().json().apply { remove("autoMembers") }
+    val restricted = ServerPool.read(legacy)
+    check(restricted.members == listOf("a") && restricted.country == "DE" && restricted.pin == null)
+    val alternate =
+        both.copy(
+            connections = both.connections.map { it.copy(country = "DE") },
+            pools = narrowed.pools,
+        )
+    val one = alternate.selectGroupServer(video.id, "a")
+    val two = ClientSettings.read(one.json()).selectGroupServer(video.id, "b")
+    check(two.pools.size == 2 && two.pools.first() == alternate.pools.single())
+    check(
+        two.groups[1] == alternate.groups[1] &&
+            SessionPlan(two).routes.first().servers == listOf("b")
+    )
+    val automatic = two.selectGroupServer(video.id, null)
+    check(SessionPlan(automatic).routes.first().servers == listOf("a", "b"))
+    val changedCountry = two.copy(connections = narrowed.connections)
+    check(SessionPlan(changedCountry).routes.first().servers.isEmpty())
+    check(changedCountry.planned(changedCountry.groups.first()) == null)
+    val current = SessionPlan(two)
+    val moved =
+        current.choose(
+            current.routes.first(),
+            mapOf("b" to 10),
+            null,
+            emptySet(),
+            1,
+            mapOf("b" to "FI"),
+        )
+    check(moved.selected == ExitRoute.BLOCK)
+    val invalid = one.pools.last().json().put("autoMembers", JSONArray(listOf("b")))
+    check(runCatching { ServerPool.read(invalid) }.isFailure)
+    val expired =
+        data.copy(
+            subscriptions = listOf(SubscriptionRecord("Нет доступа", null, "gone", expires = 1)),
+            connections =
+                data.connections.map { if (it.id == "a") it.copy(source = "gone") else it },
+        )
+    val backup = data.copy(groups = listOf(work.copy(failure = "backup", backup = "a")))
+    fun rejected(settings: ClientSettings, id: String, server: String?) {
+        check(
+            runCatching { settings.selectGroupServer(id, server) }.exceptionOrNull() is DisplayIssue
+        )
+    }
+    rejected(narrowed, video.id, "b")
+    rejected(data, video.id, "paid")
+    rejected(data, bank.id, "a")
+    rejected(data.copy(single = true), work.id, "a")
+    rejected(expired, work.id, "a")
+    rejected(backup, work.id, "a")
+    rejected(data, work.id, null)
 }
 
 /** Смена групп и системного VPN не должна оставлять метки старых проверок и прямого выхода. */
@@ -43,7 +127,12 @@ private fun checkGlobe(plan: SessionPlan) {
             ExitRoute.DIRECT to ExitReading(12, country = "US"),
         )
     val active =
-        Status(running = true, revision = plan.settings.revision, decisions = selections, checks = checks)
+        Status(
+            running = true,
+            revision = plan.settings.revision,
+            decisions = selections,
+            checks = checks,
+        )
     val routes = globe.active(plan, active)
     val exits = listOf(Globe.Exit("DE", false), Globe.Exit("NL", true))
     check(routes == Globe.Routes("US", exits))
@@ -73,7 +162,8 @@ private fun checkGlobe(plan: SessionPlan) {
     val upper = shared.links.single { !it.proxy }.at(.5f)
     check(hypot(lower.x, lower.y) < 1f && hypot(upper.x, upper.y) > hypot(lower.x, lower.y))
     check(shared.links.single { !it.proxy }.points.any { hypot(it.x, it.y) > 1f })
-    val split = globe.project(Globe.Routes("ES", listOf(Globe.Exit("US", true), Globe.Exit("TR", false))))
+    val split =
+        globe.project(Globe.Routes("ES", listOf(Globe.Exit("US", true), Globe.Exit("TR", false))))
     val west = split.links.single { it.proxy }
     val east = split.links.single { !it.proxy }
     check(west.start == east.start && west.end.x < west.start.x && east.end.x > east.start.x)
@@ -85,10 +175,11 @@ private fun checkGlobe(plan: SessionPlan) {
     check(globe.project(Globe.Routes("NL", exits.drop(1))).links.isEmpty())
 
     val single = SessionPlan(plan.settings.copy(single = true, groups = emptyList()))
-    val one = unknown.copy(
-        decisions = mapOf(ExitRoute.DEFAULT to selections.getValue("work")),
-        originCountry = "ES",
-    )
+    val one =
+        unknown.copy(
+            decisions = mapOf(ExitRoute.DEFAULT to selections.getValue("work")),
+            originCountry = "ES",
+        )
     val proxy = globe.project(globe.active(single, one))
     check(proxy.links.single().proxy && proxy.pins.size == 2)
     check(globe.active(single, one.copy(originCountry = "ZZ")).origin == null)
@@ -101,10 +192,22 @@ private fun checkGlobe(plan: SessionPlan) {
     check(distant.pins.size == 3 && distant.links.size == 2)
     val pacific = globe.project(Globe.Routes("US", listOf(Globe.Exit("JP", false))))
     check(pacific.links.size == 1)
-    for (frame in listOf(mixed, independent, shared, split, proxy, distant, pacific, nearby)) {
+    for (frame in
+        listOf(
+            globe.project(Globe.Routes()),
+            mixed,
+            independent,
+            shared,
+            split,
+            proxy,
+            distant,
+            pacific,
+            nearby,
+        )) {
         check(frame.land.size > 500 && frame.land.all { it.x * it.x + it.y * it.y <= 1.00001f })
         for ((width, height) in listOf(126f to 142f, 94f to 170f, 420f to 192f, 196f to 121f)) {
             val disc = frame.fit(width, height)
+            check(disc.y > disc.ry && disc.y - disc.ry < height)
             fun inside(pin: Globe.Pin) =
                 disc.x + pin.x * disc.rx in 0f..width && disc.y + pin.y * disc.ry in 0f..height
             check(frame.pins.all(::inside))

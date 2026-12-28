@@ -3,10 +3,7 @@
 
 package app.relativeproxy
 
-import android.view.Gravity
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.compose.ui.graphics.Color
 
 /**
  * Две строки назначения для списка правил и обзора.
@@ -22,7 +19,7 @@ internal data class RouteLabel(
     val title: String,
     val detail: String,
     val icon: Int,
-    val accent: Int,
+    val accent: Color,
     val failed: Boolean = false,
     val latency: Int? = null,
 )
@@ -49,7 +46,12 @@ internal fun ClientSettings.planned(group: RouteGroup): ConnectionRecord? {
         when (group.target) {
             "active" -> activeId
             "profile" -> group.ref
-            "pool" -> pools.find { it.id == group.ref }?.pin
+            "pool" -> {
+                val pool = pools.find { it.id == group.ref } ?: return null
+                return connections.find {
+                    it.id == pool.pin && (pool.country == null || it.country == pool.country)
+                }
+            }
             else -> null
         }
     return connections.find { it.id == profile }
@@ -80,10 +82,9 @@ internal fun ClientSettings.ruleLabel(group: RouteGroup): RouteLabel {
     val pool = pools.find { it.id == group.ref } ?: return interrupted("Нет серверов")
     if (pool.pin != null) return interrupted("Нет закреплённого сервера")
     val selected = pool.members.toSet()
-    val allowed =
-        connections.filter {
-            it.id in selected && (pool.country == null || it.country == pool.country)
-        }
+    val allowed = connections.filter {
+        it.id in selected && (pool.country == null || it.country == pool.country)
+    }
     if (allowed.isEmpty()) return interrupted("Нет серверов")
     val types = allowed.map { it.server.isProxy }.distinct()
     val title =
@@ -108,48 +109,3 @@ internal fun interrupted(reason: String, limited: Boolean = false) =
         if (limited) Rose else Amber,
         failed = true,
     )
-
-/**
- * Разместить группу и выход в двух колонках или друг под другом при крупном шрифте. Полный текст
- * остаётся доступен при открытии строки.
- *
- * @return Поле с текущим расходом группы или активным назначением.
- */
-internal fun Main.routeLine(
-    parent: LinearLayout,
-    group: RouteGroup,
-    members: String,
-    output: RouteLabel,
-    click: () -> Unit,
-): TextView {
-    val row = parent.listRow(click = click)
-    row.setPadding(dp(12), dp(8), dp(9), dp(8))
-    row.tile(output.icon, output.accent)
-    val columns = row.add(if (largeText) column() else row(), 0, left = 9, weight = 1f)
-    val labels =
-        columns.add(column(), if (largeText) Full else 0, weight = if (largeText) 0f else 1f)
-    val maxTitle = if (largeText) 3 else if (group.id == ExitRoute.DEFAULT) 2 else 1
-    labels.add(label(group.name, 14, Text, true).limitLines(maxTitle))
-    labels.add(label(members, 12, Soft).limitLines(if (largeText) 3 else 1), top = 2)
-    val usage = labels.add(label("", 11, Soft), top = 2)
-    usage.visibility = View.GONE
-
-    val right =
-        columns.add(
-            column(),
-            if (largeText) Full else 0,
-            left = if (largeText) 0 else 6,
-            top = if (largeText) 7 else 0,
-            weight = if (largeText) 0f else 1.12f,
-        )
-    val align = if (largeText) Gravity.START else Gravity.END
-    val accent = if (output.failed) output.accent else Text
-    right.add(label(output.title, 15, accent, true).apply { gravity = align }.limitLines(2))
-    right.add(label(output.detail, 12, Soft).apply { gravity = align }.limitLines(2), top = 2)
-    output.latency?.let { delay ->
-        right.gravity = align
-        right.add(label("$delay мс", 11, Mint).icon(R.drawable.ic_signal, Mint, 13), Auto, top = 2)
-    }
-    row.add(symbol(R.drawable.ic_chev, Hint), dp(13), dp(13), left = 3)
-    return usage
-}

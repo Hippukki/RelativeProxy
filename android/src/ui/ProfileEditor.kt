@@ -3,121 +3,114 @@
 
 package app.relativeproxy
 
-import android.text.InputType
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 
-/**
- * Открыть форму создания или изменения профиля.
- *
- * @param index Индекс записи или −1 для нового профиля.
- */
-internal fun Main.editProfile(index: Int) {
-    if (!editable()) return
-    ProfileEditor(this, index).show()
+/** Добавление через подписку, ручной прокси или защищённую одноразовую передачу. */
+internal suspend fun Client.addConnection() {
+    requireIdle()
+    sheets.show("Добавить подключение", "Закрыть") {
+        CardGroup(background = Field) {
+            Entry("По ссылке подписки", "Список серверов поставщика", R.drawable.ic_link, Sky) {
+                sheets.dismiss()
+                launch { subscription() }
+            }
+            DividerLine()
+            Entry("Прокси вручную", "HTTP или HTTPS", R.drawable.ic_box, Amber) {
+                sheets.dismiss()
+                launch { editProfile() }
+            }
+            DividerLine()
+            Entry("Сканировать QR с ПК", "Профили и правила", R.drawable.ic_qr) {
+                sheets.dismiss()
+                system(DeviceAction.Scan)
+            }
+        }
+    }
 }
 
-/**
- * Черновик ручного подключения. Данные попадают в настройки после проверки всех полей.
- *
- * @property screen Владелец защищённого диалога.
- * @property index Изменяемая запись или −1 при создании.
- */
-private class ProfileEditor(private val screen: Main, private val index: Int) {
-    /** Исходные данные для заполнения полей. */
-    private val profile = screen.data.profiles.getOrNull(index)
-
-    /** Поля в порядке клавиатурной навигации. */
-    private val fields = screen.column()
-
-    /** Видимое название профиля. */
-    private val name =
-        fields.field("Название", "Рабочий профиль", profile?.name.orEmpty(), Profile.NAME_LIMIT)
-
-    /** Для новых подключений по умолчанию выбран HTTPS. */
-    private var tls = profile?.scheme != "http"
-
-    init {
-        addProtocolChoice()
-    }
-
-    /** Адрес без схемы. */
-    private val host =
-        fields.field("Адрес сервера", "proxy.example.com", profile?.host.orEmpty(), 253)
-
-    /** Номер порта без знака и разделителей. */
-    private val port =
-        fields.field(
-            "Порт",
-            "8080",
-            profile?.port?.toString().orEmpty(),
-            5,
-            InputType.TYPE_CLASS_NUMBER,
-        )
-
-    /** Имя пользователя без подсказок клавиатуры. */
-    private val login =
-        fields.field(
-            "Логин",
-            "Имя пользователя",
-            profile?.username.orEmpty(),
-            256,
-            InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_VARIATION_PASSWORD or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-        )
-
-    /** Пароль без сохранения состояния компонента. */
-    private val password =
-        fields.field(
-            "Пароль",
-            "Пароль прокси",
-            profile?.password.orEmpty(),
-            768,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
-        )
-
-    /** Объяснить последствия переключения схемы до сохранения. */
-    private fun addProtocolChoice() =
-        with(screen) {
-            val help = label("", 13)
-            /** Показать последствия выбранного протокола до ввода реквизитов. */
-            fun showProtocolHint() {
-                help.text =
-                    if (tls) "Нужны TLS и действительный сертификат сервера."
-                    else "HTTP передаёт логин и пароль прокси без шифрования."
-                help.setTextColor(if (tls) Soft else Rose)
+/** Поля авторизации хранятся только в черновике защищённой панели. */
+internal suspend fun Client.editProfile(record: ConnectionRecord? = null): Boolean {
+    requireIdle()
+    val before = data
+    val index = if (record == null) -1 else before.manual.indexOfFirst { it.id == record.id }
+    if (record != null && index < 0) throw DisplayIssue("Профиль больше недоступен.")
+    if (index < 0 && before.manual.size >= BundleV1.PROFILE_LIMIT)
+        throw DisplayIssue("Нет места для нового профиля.")
+    val profile = before.profiles.getOrNull(index)
+    var name by mutableStateOf(profile?.name.orEmpty())
+    var tls by mutableStateOf(profile?.scheme != "http")
+    var host by mutableStateOf(profile?.host.orEmpty())
+    var port by mutableStateOf(profile?.port?.toString().orEmpty())
+    var login by mutableStateOf(profile?.username.orEmpty())
+    var password by mutableStateOf(profile?.password.orEmpty())
+    val changed =
+        sheets.show(
+            if (profile == null) "Новый профиль" else "Изменить профиль",
+            "Сохранить",
+            cancel = true,
+            secure = true,
+            commit = {
+                val title = name.trim()
+                if (before.nameTaken(title, index)) throw DisplayIssue("Это название уже занято.")
+                val value =
+                    try {
+                        Profile(
+                            title,
+                            if (tls) "https" else "http",
+                            server(host),
+                            port.toInt(),
+                            login,
+                            password,
+                        )
+                    } catch (_: Exception) {
+                        throw DisplayIssue(
+                            "Заполните все поля. Адрес без схемы, порт от 1 до 65535, логин без двоеточия."
+                        )
+                    }
+                save(before.withProfile(index, value))
+                true
+            },
+        ) {
+            Input("Название", name, "Рабочий профиль", limit = Profile.NAME_LIMIT) { name = it }
+            Segments(listOf("HTTP", "HTTPS"), if (tls) 1 else 0) { tls = it == 1 }
+            if (tls) Caption("Нужны TLS и действительный сертификат сервера.")
+            else Notice("HTTP передаёт логин и пароль прокси без шифрования.", Rose)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.weight(1f)) {
+                    Input(
+                        "Адрес сервера",
+                        host,
+                        "proxy.example.com",
+                        limit = 253,
+                        type = KeyboardType.Uri,
+                    ) {
+                        host = it
+                    }
+                }
+                Box(Modifier.width(100.dp)) {
+                    Input("Порт", port, "8080", limit = 5, type = KeyboardType.Number) { port = it }
+                }
             }
-            fields.segments(listOf("HTTP", "HTTPS"), if (tls) 1 else 0) { scheme ->
-                tls = scheme == 1
-                showProtocolHint()
-            }
-            fields.add(help, top = 8)
-            showProtocolHint()
-        }
-
-    /** Проверить имя и сохранить профиль в текущей конфигурации. */
-    fun show() =
-        with(screen) {
-            form(if (profile == null) "Новый профиль" else "Изменить профиль", fields) {
-                val title = name.text.toString().trim()
-                if (data.nameTaken(title, index)) throw DisplayIssue("Это название уже занято.")
-                if (save(data.withProfile(index, readProfile(title)))) navigate(HOME_PAGE)
+            Input("Логин", login, "Имя пользователя", secret = true, limit = 256) { login = it }
+            Input(
+                "Пароль",
+                password,
+                "Пароль прокси",
+                secret = true,
+                limit = 768,
+                revealable = true,
+            ) {
+                password = it
             }
         }
-
-    /** Преобразовать ввод в профиль без включения реквизитов в сообщение об ошибке. */
-    private fun readProfile(title: String): Profile =
-        try {
-            Profile(
-                title,
-                if (tls) "https" else "http",
-                server(host.text.toString()),
-                port.text.toString().toInt(),
-                login.text.toString(),
-                password.text.toString(),
-            )
-        } catch (_: Exception) {
-            throw DisplayIssue(
-                "Заполните все поля. Адрес без схемы, порт от 1 до 65535, логин без двоеточия."
-            )
-        }
+    password = ""
+    login = ""
+    if (changed) go(Section.Home)
+    return changed
 }

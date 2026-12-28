@@ -26,8 +26,11 @@ internal class SessionPlan(val settings: ClientSettings) {
     /** Поиск условий и названия по постоянному ключу без повторных обходов при каждом измерении. */
     val groupsById = groups.associateBy { it.id }
 
+    /** Принятая версия каталога для индекса и подписей этого сеанса. */
+    val catalog = ServiceCatalog.read(settings.catalog)
+
     /** Индекс приоритетов активного режима. */
-    val index = RuleIndex(groups, ServiceCatalog.read(settings.catalog))
+    val index = RuleIndex(groups, catalog)
 
     /** Нормализованные условия по группе для генератора ядра. */
     private val conditions = index.entries.groupBy { it.group.id }

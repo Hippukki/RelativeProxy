@@ -3,10 +3,9 @@
 
 <manifest
     xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.relativeproxy"
+    xmlns:tools="http://schemas.android.com/tools"
     android:versionCode="5"
     android:versionName="0.3.0">
-    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -24,8 +23,9 @@
     <application
         android:name=".JournalApp"
         android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false"
-        android:extractNativeLibs="true"
         android:theme="@style/Relative"
         android:icon="@drawable/icon"
         android:label="Relative Proxy"
@@ -43,8 +43,10 @@
         </activity>
         <activity android:name=".JournalActivity" android:exported="false"/>
         <activity android:name=".Scanner" android:exported="false"/>
+        <!-- Настроенный в Android VPN сам удовлетворяет systemExempted. Точные будильники не используются. -->
         <service
             android:name=".Tunnel"
+            tools:ignore="ForegroundServicePermission"
             android:exported="true"
             android:permission="android.permission.BIND_VPN_SERVICE"
             android:foregroundServiceType="systemExempted">

@@ -5,13 +5,22 @@
 
 package app.relativeproxy
 
-import android.app.Activity
 import android.content.Intent
 import android.graphics.ImageFormat
 import android.hardware.Camera
 import android.os.Bundle
 import android.view.*
 import android.widget.*
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
@@ -20,13 +29,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-/** Экран сканирования приглашения RP1. */
-class Scanner : Activity(), SurfaceHolder.Callback {
+/** Экран сканирования приглашений RP1 и RP2. */
+class Scanner : ComponentActivity(), SurfaceHolder.Callback {
     /** Открытая задняя камера. */
     private var camera: Camera? = null
 
     /** Поверхность предварительного просмотра. */
     private lateinit var preview: SurfaceView
+    private var aspect by mutableFloatStateOf(.75f)
 
     /** Последовательный исполнитель распознавания кадров. */
     private val worker = Executors.newSingleThreadExecutor()
@@ -40,33 +50,39 @@ class Scanner : Activity(), SurfaceHolder.Callback {
     /**
      * Создать защищённый экран сканирования.
      *
-     * @param state Сохранённое состояние экрана.
+     * @param savedInstanceState Сохранённое состояние экрана.
      */
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val root = column()
-        insets(root)
-        root.add(
-            label("Сканировать QR", 22, Text, true).apply { gravity = Gravity.CENTER },
-            top = 18,
-        )
-        root.add(
-            label(
-                    "В Desktop откройте «Профили прокси» → «Связать устройство». QR-код должен целиком попасть в кадр.",
-                    15,
-                )
-                .apply {
-                    setPadding(dp(20), dp(10), dp(20), dp(17))
-                    gravity = Gravity.CENTER
+        enableEdgeToEdge()
+        setContent {
+            RelativeTheme {
+                Column(
+                    Modifier.fillMaxSize().background(Ink).safeDrawingPadding().padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Title("Сканировать QR", size = 22)
+                    Caption(
+                        "В Desktop откройте «Перенос по QR». QR-код должен целиком попасть в кадр."
+                    )
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        // SurfaceView — поверхность камеры, всё управление сканером остаётся в
+                        // Compose.
+                        AndroidView(
+                            factory = { context ->
+                                SurfaceView(context).also {
+                                    preview = it
+                                    it.holder.addCallback(this@Scanner)
+                                }
+                            },
+                            modifier = Modifier.aspectRatio(aspect),
+                        )
+                    }
+                    Action("Отмена", Modifier.fillMaxWidth()) { finish() }
                 }
-        )
-        val frame = root.add(FrameLayout(this), Full, 0, weight = 1f)
-        preview = SurfaceView(this)
-        preview.holder.addCallback(this)
-        frame.addView(preview, FrameLayout.LayoutParams(Full, Full, Gravity.CENTER))
-        root.add(button("Отмена") { finish() }, top = 12)
-        setContentView(root)
+            }
+        }
     }
 
     /** Возобновить захват изображения. */
@@ -127,7 +143,10 @@ class Scanner : Activity(), SurfaceHolder.Callback {
 
     /** Подготовить камеру и вписать изображение в область просмотра. */
     private fun open() {
-        if (!active || camera != null || !preview.holder.surface.isValid) return
+        if (
+            !active || camera != null || !::preview.isInitialized || !preview.holder.surface.isValid
+        )
+            return
         try {
             val info = Camera.CameraInfo()
             val id =
@@ -148,15 +167,9 @@ class Scanner : Activity(), SurfaceHolder.Callback {
             if (Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE in param.supportedFocusModes)
                 param.focusMode = Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE
             openedCamera.parameters = param
-            val frame = preview.parent as FrameLayout
-            frame.post {
-                val aspect =
-                    if (degrees % 180 == 0) size.width.toFloat() / size.height
-                    else size.height.toFloat() / size.width
-                val width = minOf(frame.width, (frame.height * aspect).toInt())
-                preview.layoutParams =
-                    FrameLayout.LayoutParams(width, (width / aspect).toInt(), Gravity.CENTER)
-            }
+            aspect =
+                if (degrees % 180 == 0) size.width.toFloat() / size.height
+                else size.height.toFloat() / size.width
             openedCamera.setPreviewDisplay(preview.holder)
             openedCamera.setPreviewCallback { buffer, _ -> scanFrame(buffer, size) }
             openedCamera.startPreview()

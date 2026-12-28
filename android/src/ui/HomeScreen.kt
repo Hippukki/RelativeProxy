@@ -3,173 +3,373 @@
 
 package app.relativeproxy
 
-import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
-import android.widget.Chronometer
-import android.widget.LinearLayout
-import android.widget.TextView
-import java.text.DateFormat
+import android.os.SystemClock
+import android.text.format.DateUtils
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.LocalDate
-import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
- * Показать действующие выходы и бюджеты без подмены сохранённым черновиком. Команда подключения
- * переносится над навигацией, когда её исходное место пропадает из вида.
+ * Дневные суммы и пакеты берутся из единого среза архива.
+ *
+ * @property today Местная дата чтения.
+ * @property overall Суммы за день и история профилей.
+ * @property totals Остатки и признаки доступности для выбранных лимитов.
  */
-internal fun Main.renderHome(body: LinearLayout, action: TextView): TextView? {
-    val status = Tunnel.state
-    val current = applied
-    val plan = SessionPlan(current)
-    val counter = hero(body, plan, status, action)
-    if (status.detail.isNotEmpty() && (!status.running || status.detail.length > 82))
-        body.notice(status.detail, Rose)
-    if (current.revision == data.revision)
-        catalogs.notice(data)?.let { body.notice("$it Маршруты → Каталог.", Sky) }
-    if (current.revision != data.revision)
-        body.notice(
-            "Действует прежний сеанс. Изменения вступят в силу после переподключения.",
-            Amber,
-        )
-    if (current.excludedApps.isNotEmpty() && status.lockdown == true)
-        body.notice(status.exclusionNotice(), Rose)
+internal data class HomeUsage(
+    val today: LocalDate,
+    val overall: TrafficOverview,
+    val totals: List<TrafficSeed>,
+)
 
-    if (current.connections.isEmpty() && current.groups.isEmpty() && !status.running) {
-        body.section("Первое подключение")
-        body.note(
-            "Вставьте ссылку на подписку, добавьте HTTP/HTTPS-прокси или перенесите подключения с компьютера."
-        )
-        body.item("Сканировать QR с ПК", "Оба устройства должны быть в одной частной сети.") {
-            scan()
+/** Показать карту, действующие выходы и расход. Скрыть старый план при смене ревизии. */
+@Composable
+internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
+    val data = client.applied
+    val plan = client.plan
+    if (plan == null || plan.settings.revision != data.revision) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
         }
-    } else {
-        val readings = renderDestinations(body, plan, status)
-        budgetSummary(body, current, readings)
-        val links = body.add(if (largeText) column() else row(), top = 2)
-        links.gravity = Gravity.CENTER
-        links.add(link("Проверить маршрут", R.drawable.ic_search) { verifyRoute() }, Auto)
-        if (!largeText) links.add(android.view.View(this), 0, height = 1, weight = 1f)
-        links.add(link("Сканировать QR", R.drawable.ic_qr) { scan() }, Auto)
+        return
     }
-    showExclusions(body, current, status)
-    current.current?.let { active ->
-        body.item("Активный профиль", current.display(active)) { navigate(PROFILES_PAGE) }
-    }
-    body.item("Журнал подключений", "События сети и сохранение журнала") { openJournal() }
-    return counter
-}
-
-/** Отделить исключения системы от правил прямого выхода внутри VPN. */
-private fun Main.showExclusions(body: LinearLayout, settings: ClientSettings, status: Status) {
-    if (settings.excludedApps.isEmpty()) return
-    val names = settings.excludedApps.joinToString { installed[it] ?: it }
-    val title =
-        if (status.lockdown == true) "Проверьте системную блокировку" else "Вне системного VPN"
-    body.item(title, names + "\n" + status.exclusionNotice()) { editExclusions() }
-    if (status.inactiveExclusions.isNotEmpty())
-        body.notice(
-            "Не найдены при запуске · " +
-                status.inactiveExclusions.joinToString() +
-                ". После установки переподключите VPN.",
-            Amber,
-        )
-}
-
-/** Показать сеанс и общий маршрут. При сбое пиктограмма, цвет и текст меняются вместе. */
-private fun Main.hero(
-    body: LinearLayout,
-    plan: SessionPlan,
-    status: Status,
-    action: TextView,
-): TextView? {
-    val warning = status.detail.isNotEmpty()
-    val hero = body.add(column(), top = 5)
-    hero.background = heroBackground(status.running, warning)
-    hero.clipToOutline = true
-    hero.setPadding(dp(16), dp(14), if (largeText) dp(13) else 0, 0)
-    val counter = addSessionTime(hero, status, warning)
-    if (!largeText) counter?.setPadding(0, 0, dp(13), 0)
-    // Скорость занимает всю ширину. Для увеличенного текста оставляем всю карточку под подписи.
-    val content = hero.add(row())
-    val box = content.add(column(), 0, weight = 1f)
-    box.setPadding(0, 0, 0, dp(13))
-    if (!largeText) {
-        val layer = globeLayer
-        // На узком экране оставляем место заголовку и кнопке с учётом системного шрифта.
-        val wide = resources.configuration.screenWidthDp >= 360 && resources.configuration.fontScale <= 1f
-        content.add(Orbit(this, layer, layer.globe.active(plan, status)), 0, Full, weight = if (wide) .86f else .62f)
-    }
-    box.add(label(status.title, if (status.title.length > 20) 21 else 24, Text, true), top = 8)
-    val summary = homeSummary(plan, status)
-    val info = box.add(label(summary, 13, if (warning) Amber else Soft), Auto, top = 5)
-    val fallback = plan.groupsById[ExitRoute.DEFAULT]
-    if (fallback != null) {
-        info.isFocusable = true
-        info.setOnClickListener {
-            val stopped =
-                status.decisions.filterValues { it.selected == ExitRoute.BLOCK }.keys.singleOrNull()
-            val affected = plan.groupsById[stopped]
-            when {
-                !warning -> routeActions(fallback)
-                affected != null -> routeActions(affected)
-                else -> navigate(ROUTES_PAGE)
+    val status = client.status
+    val servers = remember(data.revision) { data.connections.associateBy { it.id } }
+    val limits = remember(data.revision) { data.limits.filter { it.profile in servers } }
+    val groups =
+        remember(plan, status) {
+            val directShown =
+                plan.groups.any { it.id != ExitRoute.DEFAULT && it.target == "direct" }
+            plan.groups
+                .filterNot { group ->
+                    group.id == ExitRoute.DEFAULT &&
+                        directShown &&
+                        group.target == "direct" &&
+                        !liveLabel(plan, group, status).failed &&
+                        (!status.running || status.selections[group.id] == ExitRoute.DIRECT)
+                }
+                .sortedBy { it.id == ExitRoute.DEFAULT }
+        }
+    val usage by
+        whileVisible<HomeUsage?>(null, data.revision, status.running, client.refreshTraffic) {
+            while (true) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        val today = LocalDate.now()
+                        val summary = TrafficOverview(today)
+                        HomeUsage(
+                            today,
+                            summary,
+                            Vault.traffic(client.context).seed(limits, today, summary),
+                        )
+                    }
+                delay(if (status.running) 1500L else 30000L)
+            }
+        }
+    val list = rememberLazyListState()
+    val docked by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = list,
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(17.dp, 3.dp, 17.dp, 16.dp),
+        ) {
+            item { Hero(client, plan, status, globe) }
+            if (client.pending) block { PendingChanges(client) }
+            else
+                client.catalogNotice?.let { message ->
+                    block {
+                        Notice(message, Sky, "Сравнить") {
+                            client.launch { client.compareRelease(catalogs.directory) }
+                        }
+                    }
+                }
+            if (status.detail.isNotEmpty() && (!status.running || status.detail.length > 82))
+                block { Notice(status.detail, Rose) }
+            if (data.connections.isEmpty() && data.groups.isEmpty() && !status.running) {
+                block {
+                    Heading("Первое подключение")
+                    Spacer(Modifier.height(8.dp))
+                    CardGroup {
+                        Entry(
+                            "Добавить подписку или прокси",
+                            "Ссылка HTTPS или ручная настройка",
+                            R.drawable.ic_plus,
+                        ) {
+                            client.launch { client.addConnection() }
+                        }
+                        DividerLine()
+                        Entry(
+                            "Сканировать QR с ПК",
+                            "Устройства должны быть в одной частной сети",
+                            R.drawable.ic_qr,
+                            Sky,
+                        ) {
+                            client.system(DeviceAction.Scan)
+                        }
+                    }
+                }
+            } else {
+                block {
+                    Heading(if (data.single) "Подключение" else "Маршруты") {
+                        Action("Настроить", icon = R.drawable.ic_arrow, flat = true) {
+                            client.go(Section.Routes)
+                        }
+                    }
+                    Spacer(Modifier.height(5.dp))
+                }
+                routeRows(groups) { group ->
+                    val members =
+                        if (group.id == ExitRoute.DEFAULT) "Без отдельных правил"
+                        else client.members(group, plan.catalog)
+                    RouteLine(
+                        group,
+                        members,
+                        liveLabel(plan, group, status),
+                        usage?.overall?.total(group.id)?.let {
+                            "Сегодня · " + TrafficDates.format(it)
+                        },
+                        click = { client.launch { client.routeInfo(group.id) } },
+                    )
+                }
+                usage?.let { summary ->
+                    limits.forEach { limit ->
+                        val seed =
+                            summary.totals.find { it.profile == limit.profile } ?: return@forEach
+                        val record = servers.getValue(limit.profile)
+                        block(key = "limit-" + record.id) {
+                            BudgetPanel(
+                                record.name,
+                                limit,
+                                seed,
+                                summary.overall.days(record.id),
+                                status,
+                            ) {
+                                client.openPackage(
+                                    TrafficPeriod(limit, summary.today, data.revision)
+                                )
+                            }
+                        }
+                    }
+                }
+                block {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Action("Проверить маршрут", icon = R.drawable.ic_search, flat = true) {
+                            client.launch { client.inspect() }
+                        }
+                        Action("Сканировать QR", icon = R.drawable.ic_qr, flat = true) {
+                            client.system(DeviceAction.Scan)
+                        }
+                    }
+                }
+            }
+            block {
+                CardGroup {
+                    if (data.excludedApps.isNotEmpty()) {
+                        Entry(
+                            if (status.lockdown == true) "Проверьте системную блокировку"
+                            else "Вне системного VPN",
+                            data.excludedApps.joinToString { client.installed[it] ?: it } +
+                                "\n" +
+                                status.exclusionNotice(),
+                            R.drawable.ic_shield,
+                            Amber,
+                        ) {
+                            client.launch { client.editExclusions() }
+                        }
+                        DividerLine()
+                    }
+                    data.current?.let {
+                        Entry("Активный профиль", data.display(it), R.drawable.ic_box, Sky) {
+                            client.go(Section.Profiles)
+                        }
+                        DividerLine()
+                    }
+                    Entry("Журнал подключений", "События сети и экспорт", R.drawable.ic_doc) {
+                        client.system(DeviceAction.Journal)
+                    }
+                }
+            }
+            if (status.inactiveExclusions.isNotEmpty())
+                block {
+                    Notice(
+                        "Не найдены при запуске · " +
+                            status.inactiveExclusions.joinToString() +
+                            ". После установки переподключите VPN.",
+                        Amber,
+                    )
+                }
+        }
+        AnimatedVisibility(docked) {
+            Box(
+                Modifier.fillMaxWidth().background(Rail).padding(5.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                ConnectButton(client)
             }
         }
     }
-    box.add(row(), top = 10).add(action, Auto)
-    return counter
 }
 
-/** Разместить время текущего сеанса и оставить место для показаний трафика. */
-private fun Main.addSessionTime(box: LinearLayout, status: Status, warning: Boolean): TextView? {
-    val tint =
-        when {
-            warning -> Amber
-            status.running -> Mint
-            else -> Soft
+/** Вертикальный интервал отделяет секции, внутри карточки строки соприкасаются. */
+internal fun LazyListScope.block(key: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    item(key = key) { Column(Modifier.fillMaxWidth().padding(top = 12.dp), content = content) }
+}
+
+/** Ленивая отрисовка строк общей карточки с непрерывной границей. */
+internal fun LazyListScope.routeRows(
+    groups: List<RouteGroup>,
+    content: @Composable (RouteGroup) -> Unit,
+) {
+    itemsIndexed(
+        groups,
+        key = { _, group -> "route/" + group.id },
+        contentType = { _, _ -> "route" },
+    ) { index, group ->
+        val top = if (index == 0) 16.dp else 0.dp
+        val bottom = if (index == groups.lastIndex) 16.dp else 0.dp
+        val shape = RoundedCornerShape(top, top, bottom, bottom)
+        Box(
+            Modifier.fillMaxWidth()
+                .clip(shape)
+                .background(Line)
+                .padding(
+                    start = 1.dp,
+                    end = 1.dp,
+                    top = if (index == 0) 1.dp else 0.dp,
+                    bottom = 1.dp,
+                )
+                .clip(shape)
+                .background(Panel)
+        ) {
+            content(group)
         }
-    val kicker = box.add(row())
-    kicker.add(android.view.View(this).apply { background = shape(tint, 6, 0) }, dp(7), dp(7))
-    kicker.add(label("VPN", 11, tint, true).apply { letterSpacing = .09f }, Auto, left = 8)
-    if (status.running && Tunnel.startedAt > 0) {
-        kicker.add(
-            Chronometer(this).apply {
-                base = Tunnel.startedAt
-                format = " /   %s"
-                includeFontPadding = false
-                textSize = 11f
-                setTextColor(tint)
-                start()
-            },
-            Auto,
-            left = 6,
-        )
     }
-    if (!status.running) return null
-    return kicker.add(label("", 11, Text), 0, left = 10, weight = 1f)
 }
 
-/** Подобрать фон состояния независимо от иллюстрации и размеров текста. */
-private fun Main.heroBackground(active: Boolean, warning: Boolean): GradientDrawable {
-    val colors =
+/** Показать состояние общего маршрута и действие подключения. */
+@Composable
+private fun Hero(client: Client, plan: SessionPlan, status: Status, globe: GlobeLayer?) {
+    val warning = status.detail.isNotEmpty()
+    val background =
         when {
-            warning -> intArrayOf(0xff302628.toInt(), 0xff142833.toInt())
-            active -> intArrayOf(0xff152b3c.toInt(), 0xff0b484f.toInt())
-            else -> intArrayOf(0xff1d2a3c.toInt(), 0xff182333.toInt())
+            warning -> listOf(Color(0xFF30272B), Color(0xFF283342))
+            status.running -> listOf(Color(0xFF182B3C), Color(0xFF123442), Color(0xFF0A4B4C))
+            else -> listOf(Color(0xFF182539), Color(0xFF213348))
         }
-    val edge =
-        when {
-            warning -> 0xff664e3e.toInt()
-            active -> 0xff24515c.toInt()
-            else -> Outline
+    val shape = RoundedCornerShape(19.dp)
+    val spacious = LocalDensity.current.fontScale <= 1.18f
+    Box(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 174.dp)
+            .clip(shape)
+            .background(Brush.linearGradient(background))
+            .border(1.dp, if (status.running) Color(0xFF24515C) else Outline, shape)
+    ) {
+        if (globe != null)
+            Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomEnd) {
+                Orbit(
+                    globe,
+                    plan,
+                    status,
+                    client.sheets.current == null,
+                    Modifier.fillMaxWidth(if (spacious) .56f else .38f)
+                        .fillMaxHeight(if (spacious) .69f else .39f),
+                )
+            }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SessionTime(status)
+            Title(status.title, size = if (status.title.length <= 17) 25 else 20)
+            val summary = homeSummary(plan, status)
+            val selected =
+                status.decisions.filterValues { it.selected == ExitRoute.BLOCK }.keys.singleOrNull()
+            Row(
+                Modifier.fillMaxWidth(if (spacious) .56f else 1f).clickable {
+                    val key = if (warning) selected else ExitRoute.DEFAULT
+                    if (key in plan.groupsById)
+                        client.launch { client.routeInfo(checkNotNull(key)) }
+                    else client.go(Section.Routes)
+                },
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                Column(Modifier.weight(1f, fill = false)) {
+                    Caption(summary.substringBefore('\n'), tone = if (warning) Amber else Soft)
+                    if ('\n' in summary)
+                        Title(summary.substringAfter('\n'), size = 14, color = Color(0xFFC5F8EE))
+                }
+                Symbol(R.drawable.ic_chev, Soft, 14)
+            }
+            Spacer(Modifier.height(1.dp))
+            ConnectButton(client)
         }
-    return GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
-        cornerRadius = dp(17).toFloat()
-        setStroke(dp(1), edge)
+    }
+}
+
+/** Отсчитывать время от старта службы монотонными часами Android. */
+@Composable
+private fun SessionTime(status: Status) {
+    val color = if (status.detail.isNotEmpty()) Amber else if (status.running) Mint else Soft
+    val reading by
+        whileVisible("", status.running) {
+            if (status.running)
+                while (true) {
+                    val elapsed =
+                        (SystemClock.elapsedRealtime() - Tunnel.startedAt).coerceAtLeast(0) / 1000
+                    val meter = Tunnel.meter
+                    value =
+                        if (Tunnel.startedAt == 0L) ""
+                        else
+                            " /   " +
+                                DateUtils.formatElapsedTime(elapsed) +
+                                (meter?.let {
+                                    "    ↓ " +
+                                        TrafficDates.format(it.down) +
+                                        "   ↑ " +
+                                        TrafficDates.format(it.up)
+                                } ?: "")
+                    delay(1000)
+                }
+            else value = ""
+        }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Box(Modifier.size(9.dp).background(color, CircleShape))
+        Title("VPN", size = 11, color = color)
+        if (reading.isNotBlank()) Caption(reading, tone = Fore, size = 11)
     }
 }
 
 /** Подписать общий маршрут только после подтверждения ядром. */
-private fun Main.homeSummary(plan: SessionPlan, status: Status): String {
+private fun homeSummary(plan: SessionPlan, status: Status): String {
     if (!status.running) return "Обычная сеть устройства"
     val stopped = status.decisions.values.singleOrNull { it.selected == ExitRoute.BLOCK }
     if (stopped?.accountingUnavailable == true) return "Учёт недоступен · проверьте хранилище"
@@ -179,41 +379,7 @@ private fun Main.homeSummary(plan: SessionPlan, status: Status): String {
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"
     val name = plan.settings.connections.find { it.id == output }?.name ?: plan.describe(output)
     val title = if (plan.settings.single) "Подключение" else "Остальной трафик"
-    // В узкой колонке переносим назначение целиком, не оставляя разделитель в конце строки.
-    val stacked = !largeText && resources.configuration.screenWidthDp < 420
-    return if (stacked) "$title\n$name" else "$title · $name"
-}
-
-/**
- * Разместить активные направления над шкалой, повторяя общий маршрут только при отдельном выходе.
- */
-private fun Main.renderDestinations(
-    body: LinearLayout,
-    plan: SessionPlan,
-    status: Status,
-): Map<String, TextView> {
-    val settings = plan.settings
-    val catalog = ServiceCatalog.read(settings.catalog)
-    val title = if (settings.single) "Подключение" else "Маршруты"
-    body.heading(title, link("Настроить", R.drawable.ic_arrow) { navigate(ROUTES_PAGE) })
-    val rows = body.card(top = 0)
-    val usage = mutableMapOf<String, TextView>()
-    val directShown = plan.groups.any { it.id != ExitRoute.DEFAULT && it.target == "direct" }
-    for (group in plan.groups.sortedBy { it.id == ExitRoute.DEFAULT }) {
-        val output = liveLabel(plan, group, status)
-        val fallback = group.id == ExitRoute.DEFAULT
-        if (
-            fallback &&
-                directShown &&
-                group.target == "direct" &&
-                !output.failed &&
-                (!status.running || status.selections[group.id] == ExitRoute.DIRECT)
-        )
-            continue
-        val subtitle = if (fallback) "Без отдельных правил" else members(group, catalog)
-        usage[group.id] = routeLine(rows, group, subtitle, output) { routeActions(group) }
-    }
-    return usage
+    return "$title\n$name"
 }
 
 /**
@@ -281,47 +447,80 @@ private fun measuredLabel(
     )
 }
 
-/** Показать подробности проверки с отметкой времени и команды восстановления выбранной группы. */
-private fun Main.routeActions(group: RouteGroup) {
-    val status = Tunnel.state
-    val plan = SessionPlan(applied)
-    val current = plan.groupsById[group.id] ?: return
-    val decision = status.decisionFor(plan.settings, group.id)
-    val output = decision?.selected
-    val measurement = status.checks[output]
-    val unavailable = output == ExitRoute.BLOCK || measurement?.available == false || current.paused
-    val editable = data.allGroups.find { it.id == group.id }
-    val choices = mutableListOf<Pair<String, () -> Unit>>()
-    choices += "Проверить маршрут" to { verifyRoute(current) }
-    if (editable != null && (!applied.single || current.alwaysDirect))
-        choices += "Изменить назначение" to { editGroup(editable) }
-    if (unavailable) {
-        val limit = plan.settings.limits.find { it.profile == decision?.limitedProfile }
-        if (limit != null) {
-            val period = TrafficPeriod(limit, LocalDate.now(), plan.settings.revision)
-            choices += "Лимиты и расход" to { openPackage(period) }
-        } else choices += "Проверить подключения" to { navigate(PROFILES_PAGE) }
-    }
-    choices += "Все маршруты" to { navigate(ROUTES_PAGE) }
-
-    val details = buildString {
-        if (current.items.isNotEmpty())
-            appendLine(members(current, ServiceCatalog.read(applied.catalog)))
-        appendLine(
-            if (status.running && output != null) plan.describe(output) else applied.target(current)
+/** Общая строка обзора и редактора. При крупном шрифте колонки располагаются друг под другом. */
+@Composable
+internal fun RouteLine(
+    group: RouteGroup,
+    detail: String,
+    output: RouteLabel,
+    usage: String? = null,
+    more: (() -> Unit)? = null,
+    click: () -> Unit,
+) {
+    val wideText = LocalDensity.current.fontScale > 1.22f
+    val left: @Composable () -> Unit = {
+        Text(
+            group.name,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = if (wideText) 4 else 2,
+            overflow = TextOverflow.Ellipsis,
         )
-        if (decision != null && output == ExitRoute.BLOCK)
-            appendLine(plan.settings.stopReason(decision))
-        if (measurement != null) {
-            val time = DateFormat.getDateTimeInstance().format(Date(measurement.time * 1000))
-            if (measurement.available) {
-                val country = Status(countryCode = measurement.country).countryWithFlag
-                appendLine("$country · ${measurement.milliseconds} мс")
-                appendLine(measurement.ip ?: "IP неизвестен")
-            } else appendLine(measurement.failure ?: "Нет ответа")
-            appendLine("Проверено · $time")
-        }
-        append(applied.failure(current))
+        Caption(detail, size = 12, lines = if (wideText) 4 else 2)
+        if (!usage.isNullOrEmpty()) Caption(usage, size = 11, lines = 2)
     }
-    menu(current.name, choices, details)
+    val right: @Composable () -> Unit = {
+        Text(
+            output.title,
+            color = if (output.failed) output.accent else Fore,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Caption(output.detail, size = 12, lines = if (wideText) 4 else 2)
+        output.latency?.let { DelayLabel(it) }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f)
+                .clickable(onClick = click)
+                .padding(
+                    start = 12.dp,
+                    top = 10.dp,
+                    end = if (more == null) 9.dp else 0.dp,
+                    bottom = 10.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Tile(output.icon, output.accent)
+            if (wideText)
+                Column(Modifier.weight(1f)) {
+                    left()
+                    Spacer(Modifier.height(5.dp))
+                    right()
+                }
+            else {
+                Column(Modifier.weight(1f)) { left() }
+                Column(Modifier.weight(1.16f), horizontalAlignment = Alignment.End) { right() }
+            }
+            if (more == null) Symbol(R.drawable.ic_chev, Hint, 13)
+        }
+        if (more != null) IconAction(R.drawable.ic_dots, "Действия · " + group.name, action = more)
+    }
+}
+
+/** Подписать измеренную задержку выхода в миллисекундах. */
+@Composable
+internal fun DelayLabel(milliseconds: Int) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Symbol(R.drawable.ic_signal, Mint, 13)
+        Caption("$milliseconds мс", tone = Mint, size = 11)
+    }
 }

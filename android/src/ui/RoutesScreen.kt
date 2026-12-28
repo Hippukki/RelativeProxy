@@ -3,94 +3,142 @@
 
 package app.relativeproxy
 
-import android.net.Uri
-import android.widget.LinearLayout
-import kotlin.concurrent.thread
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
-/** Показать общий маршрут, явно связанные сервисы и состояние назначений в текущей сессии. */
-internal fun Main.renderRoutes(body: LinearLayout) =
-    with(body) {
-        val snapshot = editing
-        val catalog = ServiceCatalog.read(snapshot.catalog)
-        val state = Tunnel.state
-        showRuleChanges(body, snapshot, state)
-        val names = applied.connections.associate { it.id to it.name }
-        /** Различить запланированное назначение и фактически работающий сервер. */
-        fun showRules(groups: List<RouteGroup>) {
-            if (groups.isEmpty()) return
-            val list = card(7)
-            for (group in groups) {
-                val current = state.selections[group.id]
-                val subtitle =
-                    if (group.id == ExitRoute.DEFAULT) "Без своего правила"
-                    else members(group, catalog)
-                val badge =
-                    routeLine(list, group, subtitle, snapshot.ruleLabel(group)) {
-                        if (group.id == ExitRoute.DEFAULT) editGroup(group)
-                        else showRouteActions(snapshot, group)
+/** Сохранённое направление и реально действующий выбор ядра показываются отдельно. */
+@Composable
+internal fun RoutesScreen(client: Client) {
+    val data = client.data
+    val prepared = client.plan
+    val catalog =
+        remember(data.catalog, prepared) {
+            prepared?.takeIf { it.settings.catalog == data.catalog }?.catalog
+                ?: ServiceCatalog.read(data.catalog)
+        }
+    val status = client.status
+    val names =
+        remember(client.applied.revision) {
+            client.applied.connections.associate { it.id to it.name }
+        }
+    val (exceptions, groups) = remember(data.revision) { data.groups.partition { it.alwaysDirect } }
+    fun LazyListScope.savedRoutes(list: List<RouteGroup>) {
+        routeRows(list) { group ->
+            val fallback = group.id == ExitRoute.DEFAULT
+            val live = status.decisionFor(client.applied, group.id)?.selected
+            val detail = if (fallback) "Без отдельных правил" else client.members(group, catalog)
+            RouteLine(
+                group,
+                detail,
+                data.ruleLabel(group),
+                live?.let { "Сейчас · " + activeExit(it, names) },
+                more =
+                    if (fallback) null
+                    else {
+                        { client.launch { client.routeMenu(group) } }
+                    },
+            ) {
+                client.launch { client.editGroup(group) }
+            }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp, 6.dp, 17.dp, 20.dp)) {
+        if (client.pending)
+            item {
+                PendingChanges(client)
+                Spacer(Modifier.height(12.dp))
+            }
+        if (data.single)
+            item {
+                Notice("Одно подключение · группы выключены", Amber, "К правилам") {
+                    client.launch { client.reviewRoutes(data.copy(single = false)) }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        savedRoutes(listOf(data.rest))
+        block {
+            Heading("Группы сервисов") {
+                Action("Каталог", icon = R.drawable.ic_layers, flat = true) {
+                    client.launch { client.showCatalog() }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (groups.isEmpty())
+                Caption("Нажмите «Добавить», чтобы выбрать сервисы с общим выходом.")
+        }
+        savedRoutes(groups)
+        block {
+            Heading("Особые правила") {
+                Action("Исключения", icon = R.drawable.ic_shield, flat = true) {
+                    client.launch { client.editExclusions() }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (exceptions.isEmpty()) Caption("Нет отдельных исключений")
+        }
+        savedRoutes(exceptions)
+        if (data.excludedApps.isNotEmpty())
+            block {
+                CardGroup {
+                    Entry(
+                        "Вне системного VPN",
+                        data.excludedApps.joinToString { client.installed[it] ?: it },
+                        R.drawable.ic_shield,
+                        Amber,
+                    ) {
+                        client.launch { client.editExclusions() }
                     }
-                if (current != null) {
-                    badge.visibility = android.view.View.VISIBLE
-                    badge.text = "Сейчас · " + activeExit(current, names)
-                    badge.setTextColor(if (current == ExitRoute.BLOCK) Rose else Soft)
+                }
+                if (status.lockdown == true) Notice(status.exclusionNotice(), Rose)
+            }
+        block {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Action("Группы серверов", icon = R.drawable.ic_layers) {
+                    client.launch { client.pools() }
+                }
+                Action("Проверить маршрут", icon = R.drawable.ic_search) {
+                    client.launch { client.inspect() }
+                }
+            }
+            Action("Порядок правил", icon = R.drawable.ic_info, flat = true) {
+                client.launch { client.priority() }
+            }
+            client.undoRoutes?.let { old ->
+                Action(
+                    "Отменить последнее изменение",
+                    Modifier.fillMaxWidth(),
+                    R.drawable.ic_refresh,
+                ) {
+                    client.launch {
+                        client.reviewRoutes(
+                            data.copy(
+                                single = old.single,
+                                groups = old.groups,
+                                rest = old.rest,
+                                pools = old.pools,
+                                catalog = old.catalog,
+                                previousCatalog = old.previousCatalog,
+                                excludedApps = old.excludedApps,
+                            )
+                        )
+                    }
                 }
             }
         }
-        showRules(listOf(snapshot.rest))
-        heading("Группы сервисов", link("Каталог", R.drawable.ic_layers) { showCatalog() })
-        val groups = snapshot.groups.filterNot { it.alwaysDirect }
-        if (groups.isEmpty()) note("Нажмите «Добавить», чтобы выбрать сервисы с общим выходом.")
-        showRules(groups)
-        val exceptions = snapshot.groups.filter { it.alwaysDirect }
-        if (exceptions.isNotEmpty()) {
-            section("Особые правила")
-            showRules(exceptions)
-        }
-        exclusions(body, snapshot)
-        showUndo(body, snapshot)
-        notice(
-            "Всегда напрямую → самый точный домен → приложение → остальной трафик. " +
-                "При невозможности определить программу защищённое соединение может быть остановлено."
-        )
     }
-
-/** Объяснить, чем сохранённые изменения и режим одного подключения отличаются от текущих правил. */
-private fun Main.showRuleChanges(body: LinearLayout, snapshot: ClientSettings, state: Status) =
-    with(body) {
-        if (state.running)
-            note(
-                if (applied.revision == snapshot.revision)
-                    "Изменения вступят в силу при следующем подключении."
-                else "Ожидает переподключения. Текущая сессия использует прежние правила."
-            )
-        if (snapshot.single) {
-            note("Сейчас выбран режим одного подключения. Группы сохранены.")
-            add(
-                button("Вернуться к правилам") { reviewRoutes(snapshot.copy(single = false)) },
-                top = 6,
-            )
-        }
-    }
-
-/** Восстановить только правила и исключения, сохранив актуальные профили и лимиты. */
-private fun Main.showUndo(body: LinearLayout, snapshot: ClientSettings) {
-    val old = undoRoutes ?: return
-    body.add(
-        button("Отменить последнее изменение") {
-            reviewRoutes(
-                snapshot.copy(
-                    single = old.single,
-                    groups = old.groups,
-                    rest = old.rest,
-                    pools = old.pools,
-                    catalog = old.catalog,
-                    previousCatalog = old.previousCatalog,
-                    excludedApps = old.excludedApps,
-                )
-            )
-        },
-        top = 10,
-    )
 }
 
 /** Определить подпись выхода по снимку действующего сеанса. */
@@ -101,126 +149,162 @@ private fun activeExit(id: String, names: Map<String, String>): String =
         else -> names[id] ?: "Сервер изменился"
     }
 
-/** Применять изменения только к версии, из которой пользователь открыл меню группы. */
-private fun Main.showRouteActions(snapshot: ClientSettings, group: RouteGroup) {
-    menu(
-        group.name,
-        listOf(
-            "Изменить" to { editGroup(group) },
-            "Проверить маршрут" to { verifyRoute(group) },
-            "Удалить" to
-                {
-                    val draft = snapshot.copy(groups = snapshot.groups - group)
-                    reviewRoutes(draft.copy(catalog = catalogs.directory.pin(draft)))
-                },
-        ),
-        members(group, ServiceCatalog.read(snapshot.catalog)) +
-            "\n" +
-            snapshot.target(group) +
-            "\n" +
-            snapshot.failure(group),
-        listOf(R.drawable.ic_edit, R.drawable.ic_search, R.drawable.ic_close),
-    )
+/** Пояснить порядок разрешения противоречий на примере адреса и приложения. */
+private suspend fun Client.priority() {
+    sheets.show("Порядок правил") {
+        CardGroup(background = Field) {
+            Property("1 · Всегда напрямую", "Исключение для приложения")
+            DividerLine()
+            Property("2 · Самый точный домен", "Ручная запись важнее каталога")
+            DividerLine()
+            Property("3 · Приложение", "Если у сайта нет своего правила")
+            DividerLine()
+            Property("4 · Остальной трафик", "Общий маршрут")
+        }
+        Caption(
+            "full:example.org охватывает только указанный хост. Обычная запись включает поддомены. Если приложение не распознано, защищённое соединение может быть остановлено."
+        )
+        Action("Проверить маршрут", Modifier.fillMaxWidth(), R.drawable.ic_search) {
+            launch { inspect() }
+        }
+    }
 }
 
-/** Прочитать ограниченное обновление только из выбранного пользователем документа. */
-internal fun Main.importCatalog(uri: Uri) {
-    if (uri.scheme != "content") {
-        say("Выберите документ JSON.")
-        return
+/** Предложить действия над одной группой и проверить актуальность черновика. */
+private suspend fun Client.routeMenu(group: RouteGroup) {
+    val old = data
+    sheets.show(group.name) {
+        Caption(members(group, ServiceCatalog.read(old.catalog)))
+        Caption(old.target(group), tone = Mint)
+        Caption(old.failure(group))
+        CardGroup(background = Field) {
+            Entry("Изменить назначение", icon = R.drawable.ic_edit) {
+                sheets.dismiss()
+                launch { editGroup(group) }
+            }
+            if (!group.alwaysDirect && !old.single) {
+                DividerLine()
+                Entry("Сменить сервер", "Только для этой группы", R.drawable.ic_router, Sky) {
+                    sheets.dismiss()
+                    launch { quickServer(group.id) }
+                }
+            }
+            DividerLine()
+            Entry("Проверить маршрут", icon = R.drawable.ic_search) {
+                sheets.dismiss()
+                launch { inspect(group) }
+            }
+            DividerLine()
+            Entry("Удалить", icon = R.drawable.ic_close, tone = Rose) {
+                launch {
+                    val draft = old.copy(groups = old.groups - group)
+                    if (reviewRoutes(draft.copy(catalog = catalogs.directory.pin(draft))))
+                        sheets.dismiss()
+                }
+            }
+        }
     }
-    thread(name = "catalog") {
-        val value =
-            runCatching {
-                    requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val block = ByteArray(8192)
-                        while (true) {
-                            val bytesRead = input.read(block)
-                            if (bytesRead < 0) break
-                            require(out.size() + bytesRead <= ServiceCatalog.MAX_BYTES)
-                            out.write(block, 0, bytesRead)
+}
+
+/** Импорт и изменения маршрутов используют одну проверку ядра в очереди службы. */
+internal suspend fun Client.validate(plan: SessionPlan): Boolean =
+    suspendCancellableCoroutine { continuation ->
+        Tunnel.validatePlan(context, plan) { ok ->
+            if (continuation.isActive) continuation.resume(ok)
+        }
+    }
+
+/** Проверить перекрытия и назначение, а затем передать полностью проверенный черновик ядру. */
+internal suspend fun Client.reviewRoutes(change: ClientSettings, focus: String? = null): Boolean {
+    val before = data
+    if (change.revision != before.revision)
+        throw DisplayIssue("Настройки изменились. Откройте редактор заново.")
+    if (change == before) return true
+    var draft = change
+    val catalog = ServiceCatalog.read(draft.catalog)
+    var plan: SessionPlan
+    while (true) {
+        try {
+            plan =
+                withContext(Dispatchers.Default) {
+                    if (draft.single) RuleIndex(draft.allGroups, catalog)
+                    SessionPlan(draft)
+                }
+            break
+        } catch (conflict: RuleConflict) {
+            val note =
+                if (conflict.first.services.isNotEmpty())
+                    "Для общего адреса будет добавлено ручное исключение."
+                else "Запись перейдёт в выбранную группу. Пустая группа удалится."
+            val options =
+                listOf(conflict.first, conflict.second).map {
+                    it.group.id to ("Оставить в «" + it.group.name + "»")
+                }
+            val winner =
+                sheets.choose(conflict.message.orEmpty() + "\n" + note, options) ?: return false
+            draft = conflict.resolve(draft, winner)
+        }
+    }
+    draft.allGroups
+        .firstOrNull { !it.paused && draft.overlapsBackup(it) }
+        ?.let {
+            throw DisplayIssue(
+                "В группе «${it.name}» резерв совпадает с основным выходом. Выберите другой сервер."
+            )
+        }
+    val impact = withContext(Dispatchers.Default) { CatalogImpact.compare(before, draft) }
+    val summary = routeChanges(before, plan, catalog, focus)
+    val action = if (status.running) "Сохранить на следующий запуск" else "Применить"
+    val result =
+        sheets.show(
+            "Перед применением",
+            action,
+            cancel = true,
+            secure = true,
+            commit = {
+                if (!validate(plan))
+                    throw DisplayIssue(
+                        "Сетевой модуль отклонил изменения. Старые правила сохранены."
+                    )
+                save(plan.settings, deferred = true)
+                undoRoutes = before
+                if (
+                    before.previousCatalog != null &&
+                        plan.settings.catalog != before.catalog &&
+                        plan.settings.previousCatalog == null
+                ) {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            catalogs.configure(dismiss = catalogs.directory.release.tag)
                         }
-                        SubscriptionParser.decode(out.toByteArray())
+                    }
+                        .onFailure { say("Сохранено. Не удалось скрыть предложение обновления.") }
+                }
+                true
+            },
+        ) {
+            if (impact.details.isNotEmpty()) {
+                if (impact.risks > 0) Notice("Проверьте смену выхода · ${impact.risks}", Amber)
+                impact.summary.forEach { Caption(it, tone = Fore) }
+                CardGroup(background = Field) {
+                    Entry(
+                        "Все изменения",
+                        "Добавлено · ${impact.added}   Удалено · ${impact.removed}",
+                        R.drawable.ic_doc,
+                    ) {
+                        launch {
+                            sheets.info(
+                                "Изменения каталога",
+                                impact.details.joinToString("\n"),
+                                true,
+                            )
+                        }
                     }
                 }
-                .getOrNull()
-        runOnUiThread {
-            if (isDestroyed || isFinishing) return@runOnUiThread
-            if (value == null) say("Не удалось прочитать каталог. Максимальный размер — 1 МиБ.")
-            else compareCatalog(value)
+            }
+            Caption(summary.trim(), tone = Fore, size = 14)
         }
-    }
-}
-
-/** Проверить текущие ссылки и перечислить изменения перед сохранением. */
-private fun Main.compareCatalog(text: String) {
-    try {
-        val before = editing
-        val combined = ServiceCatalog.read(before.catalog).importLocal(ServiceCatalog.read(text))
-        reviewRoutes(before.copy(catalog = combined, previousCatalog = before.catalog))
-    } catch (error: DisplayIssue) {
-        say(error.message.orEmpty())
-    }
-}
-
-/** Предложить выбор между равноценными назначениями и явно подтвердить последствия применения. */
-internal fun Main.reviewRoutes(change: ClientSettings, focus: String? = null) {
-    val before = editing
-    if (change.revision != before.revision) {
-        say("Настройки изменились. Сравните наборы заново.")
-        return
-    }
-    val draft = change
-    val catalog: ServiceCatalog
-    val plan: SessionPlan
-    try {
-        catalog = ServiceCatalog.read(draft.catalog)
-        // В режиме одного подключения проверить и сохранённые правила для будущего включения.
-        if (draft.single) RuleIndex(draft.allGroups, catalog)
-        plan = SessionPlan(draft)
-    } catch (conflict: RuleConflict) {
-        resolveRouteConflict(conflict, draft, focus)
-        return
-    } catch (error: Exception) {
-        say((error as? DisplayIssue)?.message ?: "Проверьте правила и каталог.")
-        return
-    }
-    val conflict = draft.allGroups.find { !it.paused && draft.overlapsBackup(it) }
-    if (conflict != null) {
-        say(
-            "В группе «${conflict.name}» резерв совпадает с основным выходом. Выберите другой сервер."
-        )
-        return
-    }
-    val impact = CatalogImpact.compare(before, draft)
-    val message = routeChanges(before, plan, catalog, focus)
-    val action = if (Tunnel.state.running) "Сохранить на следующий запуск" else "Применить"
-    val accept = { validateAndSaveRoutes(before, plan) }
-    if (impact.details.isEmpty()) confirm("Перед применением", message, action, accept)
-    else confirmCatalog(impact, message, action, accept)
-}
-
-/** Предложить только конфликтующие группы и повторить проверку после явного выбора. */
-private fun Main.resolveRouteConflict(
-    conflict: RuleConflict,
-    draft: ClientSettings,
-    focus: String?,
-) {
-    val note =
-        if (conflict.first.services.isNotEmpty())
-            "Для общего адреса будет добавлено ручное исключение."
-        else "Запись перейдёт в выбранную группу. Пустая группа удалится."
-    val options =
-        listOf(conflict.first, conflict.second).map { option ->
-            "Оставить в «${option.group.name}»" to
-                {
-                    runCatching { reviewRoutes(conflict.resolve(draft, option.group.id), focus) }
-                        .onFailure { say("Проверьте состав групп.") }
-                    Unit
-                }
-        }
-    menu(conflict.message.orEmpty() + "\n" + note, options + ("Отмена" to {}))
+    return result
 }
 
 /** Найти изменения состава, назначения, общего набора серверов и каталога. */
@@ -239,7 +323,7 @@ private fun ClientSettings.changedGroups(before: ClientSettings, focus: String?)
 }
 
 /** Составить краткий список последствий с отдельным предупреждением о переподключении. */
-private fun Main.routeChanges(
+private fun Client.routeChanges(
     before: ClientSettings,
     plan: SessionPlan,
     catalog: ServiceCatalog,
@@ -268,7 +352,7 @@ private fun Main.routeChanges(
 }
 
 /** Пояснить исключения, платные выходы и невозможность подключения для одной группы. */
-private fun Main.groupChanges(
+private fun Client.groupChanges(
     group: RouteGroup,
     route: ExitRoute?,
     plan: SessionPlan,
@@ -291,37 +375,4 @@ private fun Main.groupChanges(
         appendLine("Может расходоваться платный пакет прокси.")
     if (route.servers.isEmpty() && !route.allowDirect)
         appendLine("Нет разрешённого выхода. Передача остановится.")
-}
-
-/** Принять новую ревизию после проверки конфигурации ядром, сохранив возможность отмены. */
-private fun Main.validateAndSaveRoutes(before: ClientSettings, plan: SessionPlan) {
-    Tunnel.validatePlan(applicationContext, plan) { success ->
-        runOnUiThread {
-            if (isDestroyed || isFinishing) return@runOnUiThread
-            if (!success) {
-                say("Сетевой модуль отклонил изменения. Старые правила сохранены.")
-                return@runOnUiThread
-            }
-            if (data.revision != before.revision) {
-                say("Настройки изменились. Проверьте направления ещё раз.")
-                if (
-                    plan.settings.catalog != before.catalog &&
-                        plan.settings.previousCatalog == before.catalog
-                )
-                    compareRelease(catalogs.directory)
-                return@runOnUiThread
-            }
-            if (save(plan.settings, true)) {
-                if (
-                    before.previousCatalog != null &&
-                        plan.settings.catalog != before.catalog &&
-                        plan.settings.previousCatalog == null
-                )
-                    runCatching { catalogs.configure(dismiss = catalogs.directory.release.tag) }
-                        .onFailure { say("Сохранено. Не удалось скрыть предложение обновления.") }
-                undoRoutes = before
-                navigate(ROUTES_PAGE)
-            }
-        }
-    }
 }

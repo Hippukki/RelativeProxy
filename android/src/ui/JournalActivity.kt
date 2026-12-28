@@ -3,320 +3,307 @@
 
 package app.relativeproxy
 
-import android.app.Activity
-import android.app.AlertDialog
-import android.content.Intent
-import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.Gravity
-import android.widget.*
-import kotlin.concurrent.thread
+import android.view.WindowManager
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
-/** Код запроса системного выбора файла. */
-private const val EXPORT = 1
-
-/** Экран просмотра и экспорта журнала подключений. */
-class JournalActivity : Activity() {
-    /** Планировщик обновлений интерфейса. */
-    private val handler = Handler(Looper.getMainLooper())
-
-    /** Адаптер событий выбранного уровня. */
-    private val adapter = EventsAdapter()
-
-    /** Кнопки выбора уровня с числом событий. */
-    private val filters = mutableListOf<TextView>()
-
-    /** Список записей журнала. */
-    private lateinit var list: ListView
-
-    /** Кнопка сохранения всех событий. */
-    private lateinit var export: TextView
-
-    /** Предупреждение о содержимом или сбое записи. */
-    private lateinit var hint: TextView
-
-    /** Индекс выбранного уровня. */
-    private var selected = 0
-
-    /** Одна команда выбора уровня для узкого экрана или крупного шрифта. */
-    private var compactFilter: TextView? = null
-
-    /** Уровни в том же порядке, что у пользовательских подписей. */
-    private val levels = listOf(null, Severity.INFO, Severity.WARNING, Severity.ERROR)
-
-    /** Последнее событие в отображённом снимке. */
-    private var latest: LogRow? = null
-
-    /** Подписи фильтров в порядке уровней. */
-    private val labels = listOf("Все", "Инфо", "Внимание", "Ошибки")
-
-    /** Периодическое обновление начала списка. */
-    private val refresh =
-        object : Runnable {
-            /** Обновить начало списка без смещения при чтении старых событий. */
-            override fun run() {
-                if (list.firstVisiblePosition == 0) update(false)
-                handler.postDelayed(this, 1200)
-            }
-        }
-
-    /**
-     * Построить экран и восстановить выбранный фильтр.
-     *
-     * @param state Сохранённое состояние экрана.
-     */
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
-        selected = state?.getInt("filter") ?: 0
-        val root = FrameLayout(this)
-        insets(root)
-        val body = column()
-        body.setPadding(dp(18), dp(12), dp(18), dp(18))
-        root.addView(
-            body,
-            FrameLayout.LayoutParams(
-                minOf(resources.displayMetrics.widthPixels, dp(650)),
-                Full,
-                Gravity.CENTER_HORIZONTAL,
-            ),
-        )
-        val header = body.add(row())
-        header.add(
-            iconAction(R.drawable.ic_chev, "Назад") { finish() }.apply { rotation = 180f },
-            dp(48),
-            dp(48),
-        )
-        header.add(
-            label(if (largeText) "Журнал" else "Журнал подключений", 20, Text, true),
-            0,
-            left = 5,
-            weight = 1f,
-        )
-        body.add(label("До 300 последних событий  ·  Время в UTC", 13, Hint), top = 10)
-        addFilters(body)
-        addEventList(body)
-        hint = body.add(label("", 13, Soft), top = 10)
-        export =
-            body.add(
-                button("Сохранить журнал", true) { chooseFile() }.icon(R.drawable.ic_doc, Deep),
-                top = 10,
-            )
-        setContentView(root)
-        update(true)
-    }
-
-    /**
-     * Создать кнопки уровней событий.
-     *
-     * @param body Контейнер журнала.
-     */
-    private fun addFilters(body: LinearLayout) {
-        if (largeText) {
-            compactFilter =
-                body.add(
-                    button("Уровень событий") { chooseLevel() }.icon(R.drawable.ic_settings, Mint),
-                    top = 10,
-                )
-            return
-        }
-        val tabs = body.add(row(), top = 14)
-        labels.forEachIndexed { index, text ->
-            val filter =
-                button(text) {
-                        selected = index
-                        update(true)
+/** Просмотр событий и экспорт всех уровней. Если пользователь прокрутил список, он не смещается. */
+class JournalActivity : ComponentActivity() {
+    private var exporting by mutableStateOf(false)
+    private val destination =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+            if (uri?.scheme != "content") return@registerForActivityResult
+            exporting = true
+            lifecycleScope.launch {
+                val ok =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            checkNotNull(contentResolver.openOutputStream(uri)).use {
+                                journal.export(it)
+                            }
+                        }
+                            .isSuccess
                     }
-                    .apply {
-                        textSize = 12f
-                        setPadding(dp(1), dp(6), dp(1), dp(6))
-                    }
-            filters.add(
-                tabs.add(
-                    filter,
-                    0,
-                    left = if (index == 0) 0 else 5,
-                    weight =
-                        when (index) {
-                            0 -> 0.8f
-                            2 -> 1.32f
-                            else -> 1f
-                        },
-                )
-            )
+                exporting = false
+                Toast.makeText(
+                        this@JournalActivity,
+                        if (ok) "Журнал сохранён." else "Ошибка сохранения. Выберите другой файл.",
+                        Toast.LENGTH_LONG,
+                    )
+                    .show()
+            }
         }
+
+    /** Защитить окно журнала от захвата экрана и показать список событий. */
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setContent { RelativeTheme { Journal() } }
     }
 
-    /** Сохранить доступ к счётчику каждого уровня без переноса названия внутри слова. */
-    private fun chooseLevel() {
-        val records = journal.entries()
-        val options =
-            labels.mapIndexed { index, text ->
-                val count =
-                    if (index == 0) records.size else records.count { it.level == levels[index] }
-                "$text · $count"
-            }
-        secureDialog(
-            AlertDialog.Builder(this).setTitle("Уровень событий").setItems(
-                options.toTypedArray()
-            ) { _, index ->
-                selected = index
-                update(true)
-            }
-        )
-    }
-
-    /**
-     * Разместить список событий и пояснение для пустой выборки.
-     *
-     * @param body Контейнер журнала.
-     */
-    private fun addEventList(body: LinearLayout) {
-        val panel = body.add(FrameLayout(this), Full, 0, top = 14, weight = 1f)
-        panel.background = shape()
-        panel.setPadding(dp(10), dp(5), dp(10), dp(5))
-        val empty = label("Нет событий этого уровня", 15, Soft).apply { gravity = Gravity.CENTER }
-        panel.addView(empty)
-        list =
-            ListView(this).apply {
-                divider = ColorDrawable(Border)
-                dividerHeight = dp(1)
-                selector = ColorDrawable(Selected)
-                emptyView = empty
-                adapter = this@JournalActivity.adapter
-                setOnItemClickListener { _, _, index, _ ->
-                    showDetails(this@JournalActivity.adapter.rows[index])
+    /** Обновлять записи только у начала видимого списка, не сбивая чтение истории. */
+    @Composable
+    private fun Journal() {
+        var selected by rememberSaveable { mutableIntStateOf(0) }
+        val list = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val host = remember { Sheets(scope) }
+        val levels = listOf(null, Severity.INFO, Severity.WARNING, Severity.ERROR)
+        val labels = listOf("Все", "Инфо", "Внимание", "Ошибки")
+        var records by remember { mutableStateOf(journal.entries()) }
+        var failed by remember { mutableStateOf(journal.failed) }
+        LaunchedEffect(selected) {
+            list.scrollToItem(0)
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    if (list.firstVisibleItemIndex == 0 && host.current == null)
+                        records = journal.entries()
+                    failed = journal.failed
+                    delay(1200)
                 }
             }
-        panel.addView(list)
-    }
-
-    /**
-     * Обновить выборку и счётчики.
-     *
-     * @param force Перейти к началу списка после смены фильтра.
-     */
-    private fun update(force: Boolean) {
-        hint.text =
-            if (journal.failed) "Не все события записаны. Проверьте свободное место."
-            else "Файл содержит домены и IP. Экспорт включает все уровни."
-        val records = journal.entries()
-        if (!force && latest == records.firstOrNull()) return
-        latest = records.firstOrNull()
-        filters.forEachIndexed { index, button ->
-            val color = levels[index]?.accent ?: Mint
-            val count =
-                if (index == 0) records.size else records.count { it.level == levels[index] }
-            button.text = labels[index] + "\n" + count
-            button.setTextColor(if (index == 0 && selected != 0) Soft else color)
-            button.background =
-                if (selected == index) shape(Selected, 12, color) else shape(Panel, 12)
-            button.isSelected = selected == index
         }
-        adapter.rows = records.filter { selected == 0 || it.level == levels[selected] }
-        compactFilter?.text = "Фильтр · " + labels[selected] + " · " + adapter.rows.size
-        adapter.notifyDataSetChanged()
-        if (force) list.setSelection(0)
-    }
-
-    /**
-     * Показать все поля выбранного события.
-     *
-     * @param record Запись для подробного просмотра.
-     */
-    private fun showDetails(record: LogRow) {
-        val content =
-            label(
-                record.utc +
-                    "\n" +
-                    record.level +
-                    "\n" +
-                    record.event +
-                    "\n" +
-                    record.fields.replace(" ", "\n") +
-                    "\nsession=" +
-                    record.session,
-                14,
-                Soft,
-            )
-        content.typeface = Typeface.MONOSPACE
-        content.setPadding(dp(22), dp(12), dp(22), dp(8))
-        secureDialog(
-            AlertDialog.Builder(this)
-                .setTitle(record.title())
-                .setView(ScrollView(this).apply { addView(content) })
-                .setPositiveButton("Закрыть", null)
-        )
-    }
-
-    /** Открыть системный выбор документа для экспорта. */
-    private fun chooseFile() {
-        val save =
-            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TITLE, "RelativeProxy-Android.txt")
-            }
-        runCatching { startActivityForResult(save, EXPORT) }
-            .onFailure { toast("Не удалось открыть выбор файла.") }
-    }
-
-    /**
-     * Сохранить журнал в выбранный документ в фоновом потоке.
-     *
-     * @param request Код запроса.
-     * @param result Результат выбора.
-     * @param intent Данные выбранного документа.
-     */
-    override fun onActivityResult(request: Int, result: Int, intent: Intent?) {
-        super.onActivityResult(request, result, intent)
-        if (request != EXPORT || result != RESULT_OK) return
-        val uri = intent?.data?.takeIf { it.scheme == "content" } ?: return
-        export.isEnabled = false
-        thread {
-            val saved =
-                runCatching {
-                        checkNotNull(contentResolver.openOutputStream(uri)).use {
-                            journal.export(it)
-                        }
+        val counters = labels.mapIndexed { i, label ->
+            label + " · " + if (i == 0) records.size else records.count { it.level == levels[i] }
+        }
+        Box(
+            Modifier.fillMaxSize().background(Ink).safeDrawingPadding(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier.widthIn(max = 650.dp).fillMaxHeight().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.rotate(180f)) {
+                        IconAction(R.drawable.ic_chev, "Назад") { finish() }
                     }
-                    .isSuccess
-            runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                export.isEnabled = true
-                toast(if (saved) "Журнал сохранён." else "Ошибка сохранения. Выберите другой файл.")
+                    Title("Журнал подключений", Modifier.weight(1f), 20)
+                }
+                Picker("Уровень событий", counters[selected]) {
+                    scope.launch {
+                        host
+                            .choose(
+                                "Уровень",
+                                counters.mapIndexed { i, text -> i to text },
+                                selected,
+                            )
+                            ?.let { selected = it }
+                    }
+                }
+                val rows =
+                    if (selected == 0) records else records.filter { it.level == levels[selected] }
+                if (rows.isEmpty()) Caption("Нет событий этого уровня")
+                LazyColumn(Modifier.weight(1f).clip(Corners).background(Panel), state = list) {
+                    items(rows) { record ->
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clickable {
+                                    scope.launch {
+                                        host.show(record.title(), "Закрыть", secure = true) {
+                                            SelectionContainer {
+                                                Text(
+                                                    record.utc +
+                                                        "\n" +
+                                                        record.level +
+                                                        "\n" +
+                                                        record.event +
+                                                        "\n" +
+                                                        record.fields.replace(" ", "\n") +
+                                                        "\nsession=" +
+                                                        record.session,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 13.sp,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Caption(record.level.name, tone = record.level.accent, size = 12)
+                                Caption(record.utc, size = 12)
+                            }
+                            Title(record.title(), size = 15)
+                            Caption(record.detail(), lines = 2)
+                        }
+                        DividerLine()
+                    }
+                }
+                Caption(
+                    if (failed) "Не все события записаны. Проверьте свободное место."
+                    else "Время UTC. Файл содержит домены и IP. Экспорт включает все уровни.",
+                    tone = if (failed) Rose else Soft,
+                )
+                Action(
+                    "Сохранить журнал",
+                    Modifier.fillMaxWidth(),
+                    R.drawable.ic_doc,
+                    primary = true,
+                    enabled = !exporting,
+                ) {
+                    runCatching { destination.launch("RelativeProxy-Android.txt") }
+                        .onFailure {
+                            Toast.makeText(
+                                    this@JournalActivity,
+                                    "Не удалось открыть выбор файла.",
+                                    Toast.LENGTH_SHORT,
+                                )
+                                .show()
+                        }
+                }
             }
         }
+        SheetHost(host)
+    }
+}
+
+/** Цвет выделения уровня события. */
+internal val Severity.accent
+    get() =
+        when (this) {
+            Severity.INFO -> Mint
+            Severity.WARNING -> Amber
+            Severity.ERROR -> Rose
+        }
+
+/**
+ * Подобрать заголовок события.
+ *
+ * @return Русская подпись или исходный код неизвестного события.
+ */
+internal fun LogRow.title() =
+    when (event) {
+        "AppStart" -> "Клиент запущен"
+        "Connecting" -> "Подключение"
+        "GroupStopped" -> "Маршрут остановлен"
+        "TrafficWarning" -> "Достигнут порог расхода"
+        "TrafficStopped" -> "Профиль остановлен по лимиту"
+        "TrafficWriteFailed" -> "Статистика недоступна"
+        "GroupChanged" -> "Выход маршрута изменён"
+        "SubscriptionFailed" -> "Проверьте подписку"
+        "SubscriptionUpdated" -> "Список серверов обновлён"
+        "VpnStart" -> "Настройки VPN"
+        "VpnStartFailed" -> "Ошибка подключения"
+        "ConfigChecked" -> "Конфигурация проверена"
+        "TunnelReady" -> "Туннель запущен"
+        "NetworkChanged" -> "Смена сети"
+        "NetworkLost" -> "Нет сети"
+        "NetworkUpdateFailed" -> "Ошибка смены сети"
+        "PermissionDenied",
+        "PermissionRevoked" -> "Нет разрешения на VPN"
+        "ProbeOk" -> "Проверка связи пройдена"
+        "ProbeFailed" -> "Связь не подтверждена"
+        "Traffic" -> "Статистика соединений"
+        "Stopped" -> "Отключено"
+        "HttpStatus" -> "Ответ прокси  ·  " + field("code")
+        "Timeout" -> "Время ожидания истекло"
+        "Reset",
+        "Aborted" -> "Соединение прервано"
+        "BrokenPipe",
+        "Closed" -> "Соединение закрыто"
+        "Unreachable" -> "Адрес недоступен"
+        "Refused" -> "Соединение отклонено"
+        "Certificate" -> "Ошибка сертификата"
+        "DnsFailure" -> "Ошибка DNS"
+        "TlsHandshake" -> "Ошибка согласования TLS"
+        "MissingDnsMapping" -> "Адрес устарел"
+        "EngineMessage",
+        "Failed" -> "Событие сетевого модуля"
+        "RouteRejected" -> "Блокировка по правилу"
+        "MeterDisconnected",
+        "MeterStartFailed" -> "Счётчики недоступны"
+        "VaultWriteFailed",
+        "VaultReadFailed" -> "Ошибка хранилища"
+        "ImportComplete" -> "Импорт завершён"
+        "ImportFailed",
+        "ImportRejected" -> "Ошибка импорта"
+        "LatencyUnavailable" -> "Пинг недоступен"
+        "LogOverflow",
+        "LogReadFailed" -> "Журнал неполный"
+        else -> event
     }
 
-    /**
-     * Сообщить результат экспорта.
-     *
-     * @param text Текст уведомления.
-     */
-    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-
-    /**
-     * Сохранить номер активного фильтра.
-     *
-     * @param out Системный контейнер состояния.
-     */
-    override fun onSaveInstanceState(out: Bundle) {
-        out.putInt("filter", selected)
-        super.onSaveInstanceState(out)
+/**
+ * Составить пояснение к строке журнала.
+ *
+ * @return Данные соединения, показатели проверки или идентификатор сеанса.
+ */
+private fun LogRow.detail(): String {
+    localDetail?.let {
+        return it
     }
-
-    /** Возобновить обновление списка событий. */
-    override fun onResume() {
-        super.onResume()
-        handler.post(refresh)
-    }
-
-    /** Остановить таймер при скрытии экрана. */
-    override fun onPause() {
-        handler.removeCallbacks(refresh)
-        super.onPause()
+    val endpoint = field("domain") ?: field("target")
+    val route =
+        when (field("route")) {
+            "proxy" -> "Прокси"
+            "vpn" -> "VPN"
+            "direct" -> "Напрямую"
+            else -> null
+        }
+    return when (event) {
+        "AppStart" -> "Версия " + field("version") + "  ·  Android API " + field("api")
+        "VpnStart" -> "Сайтов " + field("domains") + "  ·  Приложений " + field("apps")
+        "Traffic" ->
+            field("vpnAttempts")?.let { "VPN " + it + "  ·  " }.orEmpty() +
+                "Прокси " +
+                field("proxyAttempts") +
+                "  ·  Напрямую " +
+                field("directAttempts") +
+                "  ·  Со сбоями " +
+                field("affectedFlows")
+        "NetworkChanged" -> field("type").orEmpty()
+        "ProbeOk",
+        "ProbeFailed" ->
+            field("ms") +
+                " мс  ·  Успешно " +
+                field("probesOk") +
+                "  ·  Сбоев " +
+                field("probesFailed")
+        else ->
+            listOfNotNull(
+                    endpoint,
+                    route,
+                    field("network")?.uppercase(),
+                    field("query"),
+                    field("age"),
+                    field("cause"),
+                )
+                .joinToString("  ·  ")
+                .ifEmpty { "Сеанс  ·  $session" }
     }
 }

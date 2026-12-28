@@ -25,16 +25,13 @@ private constructor(
     val damaged: Boolean,
 ) {
     companion object {
-        /** Допустимые коды стран и территорий. */
-        private val codes by lazy { Locale.getISOCountries().toSet() + "XK" }
-
         /** Названия в начале метки сервера от длинных к коротким. */
         private val labels by lazy {
-            codes
+            countryCodes
                 .flatMap { code ->
                     val place = Locale.forLanguageTag("und-$code")
                     listOf(
-                        place.getDisplayCountry(Locale.forLanguageTag("ru")) to code,
+                        countryName(code).orEmpty() to code,
                         place.getDisplayCountry(Locale.ENGLISH) to code,
                     )
                 }
@@ -46,7 +43,7 @@ private constructor(
         private fun country(name: String, hint: String?): String? {
             hint
                 ?.uppercase()
-                ?.takeIf { it in codes }
+                ?.takeIf { it in countryCodes }
                 ?.let {
                     return it
                 }
@@ -55,11 +52,11 @@ private constructor(
                 val secondLetter = name.codePointAt(index + 2) - 0x1f1e6
                 if (firstLetter in 0..25 && secondLetter in 0..25) {
                     val code = ('A' + firstLetter).toString() + ('A' + secondLetter)
-                    if (code in codes) return code
+                    if (code in countryCodes) return code
                 }
             }
             val prefix = Regex("""^\[?([A-Z]{2})(?:\]|$|[\s_·-])""").find(name)?.groupValues?.get(1)
-            if (prefix in codes) return prefix
+            if (prefix in countryCodes) return prefix
             return labels
                 .firstOrNull { (label, _) ->
                     name.startsWith(label, true) && name.getOrNull(label.length)?.isLetter() != true
@@ -97,13 +94,11 @@ private constructor(
             val code = country(name, hint)
             val key = external?.takeUnless { it.isBlank() }
             key?.let { checkLabel(it, 256) }
-            val display =
-                name.ifBlank {
-                    code?.let {
-                        Locale.forLanguageTag("und-$it")
-                            .getDisplayCountry(Locale.forLanguageTag("ru"))
-                    } ?: spec?.description ?: "Запись"
-                }
+            val display = name.ifBlank {
+                code?.let {
+                    Locale.forLanguageTag("und-$it").getDisplayCountry(Locale.forLanguageTag("ru"))
+                } ?: spec?.description ?: "Запись"
+            }
             return ImportItem(display, spec, code, key, reason, damaged)
         }
     }

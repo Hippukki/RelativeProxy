@@ -36,7 +36,10 @@ internal class Globe(input: BufferedReader) {
     /** Положение страны на сфере или направление камеры. */
     private class Point3(val x: Double, val y: Double, val z: Double) {
         /** Перевести широту и долготу в градусах в координаты на единичной сфере. */
-        constructor(lat: Double, lon: Double) : this(
+        constructor(
+            lat: Double,
+            lon: Double,
+        ) : this(
             cos(lat * PI / 180) * sin(lon * PI / 180),
             sin(lat * PI / 180),
             cos(lat * PI / 180) * cos(lon * PI / 180),
@@ -98,24 +101,26 @@ internal class Globe(input: BufferedReader) {
             // Управляющие точки в долях хорды: вдоль неё и наружу от центра Земли.
             // Разводим близкие направления по высоте. У коротких дуг ограничиваем вынос вершины.
             val reach = minOf(.75f / length, .26f + 2.9f * length, 1.55f)
-            val (first, second) = when {
-                paired && proxy -> Pin(.26f, .11f) to Pin(.78f, .19f)
-                paired -> Pin(.01f, .42f) to Pin(.64f, .44f)
-                proxy -> Pin(.01f, .49f) to Pin(.66f, .31f)
-                else -> Pin(.17f, .87f * reach) to Pin(1.06f, 1.15f * reach)
-            }
+            val (first, second) =
+                when {
+                    paired && proxy -> Pin(.26f, .11f) to Pin(.78f, .19f)
+                    paired -> Pin(.01f, .42f) to Pin(.64f, .44f)
+                    proxy -> Pin(.01f, .49f) to Pin(.66f, .31f)
+                    else -> Pin(.17f, .87f * reach) to Pin(1.06f, 1.15f * reach)
+                }
             val steps = 64
-            points = List(steps + 1) { index ->
-                if (index == 0) return@List start
-                if (index == steps) return@List end
-                val t = (if (reverse) steps - index else index).toFloat() / steps
-                val u = 1 - t
-                val a = 3 * u * u * t
-                val b = 3 * u * t * t
-                val along = a * first.x + b * second.x + t * t * t
-                val lift = side * (a * first.y + b * second.y)
-                Pin(left.x + dx * along + dy * lift, left.y + dy * along - dx * lift)
-            }
+            points =
+                List(steps + 1) { index ->
+                    if (index == 0) return@List start
+                    if (index == steps) return@List end
+                    val t = (if (reverse) steps - index else index).toFloat() / steps
+                    val u = 1 - t
+                    val a = 3 * u * u * t
+                    val b = 3 * u * t * t
+                    val along = a * first.x + b * second.x + t * t * t
+                    val lift = side * (a * first.y + b * second.y)
+                    Pin(left.x + dx * along + dy * lift, left.y + dy * along - dx * lift)
+                }
             distance = FloatArray(points.size)
             for (i in 1..steps) {
                 val p = points[i - 1]
@@ -168,8 +173,9 @@ internal class Globe(input: BufferedReader) {
             val points = pins + links.flatMap { it.points }
             val left = (points.minOfOrNull { it.x } ?: 0f) - .10f
             val right = (points.maxOfOrNull { it.x } ?: 0f) + .10f
-            val top = (points.minOfOrNull { it.y } ?: 0f) - .10f
-            val bottom = (points.maxOfOrNull { it.y } ?: 0f) + .10f
+            // Оставляем место под ореол над горизонтом даже без активных направлений.
+            val top = minOf(-1.04f, (points.minOfOrNull { it.y } ?: -1f) - .10f)
+            val bottom = (points.maxOfOrNull { it.y } ?: -.45f) + .10f
             // В широкой карточке виден горизонт, в узкой сохраняем округлость Земли.
             val radius = minOf(width * .607f, height * 1.35f)
             val aspect = minOf(.94f, height * 1.023f / radius)
@@ -262,11 +268,16 @@ internal class Globe(input: BufferedReader) {
         val start = routes.origin?.let { pins[it] }
         val links = mutableListOf<Link>()
         if (start != null) {
-            val exits = routes.exits.mapNotNull { exit ->
-                pins[exit.country]?.takeIf { it != start }?.let { it to exit.proxy }
-            }.take(6)
+            val exits =
+                routes.exits
+                    .mapNotNull { exit ->
+                        pins[exit.country]?.takeIf { it != start }?.let { it to exit.proxy }
+                    }
+                    .take(6)
             for ((end, proxy) in exits) {
-                val paired = exits.any { (other, type) -> type != proxy && sameDirection(start, end, other) }
+                val paired = exits.any { (other, type) ->
+                    type != proxy && sameDirection(start, end, other)
+                }
                 links += Link(start, end, proxy, paired)
             }
         }
@@ -303,11 +314,12 @@ internal class Globe(input: BufferedReader) {
         val side = if (normal.y > 0) -1 else 1
         for (step in 12 downTo 1) {
             val offset = side * step * .145 * distance / width
-            val view = Point3(
-                middle.x + offset * normal.x,
-                middle.y + offset * normal.y,
-                middle.z + offset * normal.z,
-            )
+            val view =
+                Point3(
+                    middle.x + offset * normal.x,
+                    middle.y + offset * normal.y,
+                    middle.z + offset * normal.z,
+                )
             val margin = minOf(.18, .3 * distance) * sqrt(view.dot(view))
             if (points.all { it.dot(view) >= margin }) return view
         }

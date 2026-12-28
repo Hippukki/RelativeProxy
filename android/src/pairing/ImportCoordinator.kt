@@ -3,79 +3,56 @@
 
 package app.relativeproxy
 
-import android.app.AlertDialog
-import kotlin.concurrent.thread
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 
-/**
- * Координатор получения и подтверждения импортируемых профилей.
- *
- * @property activity Экран, на котором пользователь проверяет пакет.
- */
-internal class ImportCoordinator(private val activity: Main) {
-    /** Текущая попытка обмена. */
-    private var pending: PairClient? = null
-
-    /** Закрыть соединение и исключить обработку запоздавшего ответа. */
-    fun cancel() {
-        pending?.close()
-        pending = null
-    }
-
-    /**
-     * Начать получение пакета по отсканированному коду.
-     *
-     * @param qr Содержимое приглашения RP1 или RP2.
-     */
-    fun receive(qr: String) {
-        val client = PairClient()
-        pending = client
-        val dialog =
-            activity.secureDialog(
-                AlertDialog.Builder(activity)
-                    .setTitle("Связь с Desktop")
-                    .setMessage("Проверяем QR-код и связь с ПК…")
-                    .setNegativeButton("Отмена") { _, _ -> cancel() }
-                    .setOnCancelListener { cancel() }
-            )
-
-        thread {
-            val payload =
-                runCatching {
-                        client.use {
-                            it.receiveTransfer(qr) { code -> displayCode(client, dialog, code) }
-                        }
+/** Отмена панели закрывает сокет даже в ожидании подтверждения от компьютера. */
+internal suspend fun Client.receive(ticket: String) = coroutineScope {
+    requireIdle()
+    val peer = PairClient()
+    val code = MutableStateFlow("")
+    val panel =
+        launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                sheets.show("Связь с Desktop", accept = null, secure = true) {
+                    val digits by code.collectAsState()
+                    if (digits.isBlank()) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        Caption("Проверяем QR-код и связь с ПК…")
+                    } else {
+                        Title(digits.chunked(3).joinToString("  "), size = 38, color = Mint)
+                        Caption(
+                            "Сверьте код на экранах телефона и ПК. Подтвердите передачу на ПК, только если все шесть цифр совпадают."
+                        )
                     }
-                    .getOrNull()
-
-            activity.runOnUiThread {
-                if (pending !== client || activity.isDestroyed) return@runOnUiThread
-                pending = null
-                dialog.dismiss()
-                if (payload == null) {
-                    journal.warning("ImportFailed")
-                    activity.info(
-                        "Передача прервана",
-                        "Проверьте время на обоих устройствах и подключение к одной сети. Убедитесь, что Desktop доступен в частной сети, и создайте новый QR-код.",
-                    )
-                } else activity.reviewTransfer(payload)
+                }
+            } finally {
+                peer.close()
             }
         }
-    }
-
-    /**
-     * Показать код сравнения для действующего обмена.
-     *
-     * @param client Источник кода.
-     * @param dialog Окно ожидания.
-     * @param code Шесть цифр для сравнения.
-     */
-    private fun displayCode(client: PairClient, dialog: AlertDialog, code: String) {
-        activity.runOnUiThread {
-            if (pending !== client || activity.isDestroyed) return@runOnUiThread
-            dialog.setTitle("Код   " + code.chunked(3).joinToString("  "))
-            dialog.setMessage(
-                "Сверьте код на экранах телефона и ПК. Подтвердите передачу на ПК, только если все шесть цифр совпадают."
-            )
+    val incoming =
+        try {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    peer.use { it.receiveTransfer(ticket) { value -> code.value = value } }
+                }
+                    .getOrNull()
+            }
+        } finally {
+            code.value = ""
         }
-    }
+    if (!panel.isActive) return@coroutineScope
+    panel.cancelAndJoin()
+    if (incoming == null) {
+        journal.warning("ImportFailed")
+        sheets.info(
+            "Передача прервана",
+            "Проверьте время на обоих устройствах и подключение к одной частной сети. Создайте новый QR-код на ПК.",
+        )
+    } else reviewTransfer(incoming)
 }
