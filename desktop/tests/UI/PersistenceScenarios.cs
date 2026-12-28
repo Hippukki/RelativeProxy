@@ -13,6 +13,58 @@ namespace RelativeProxy;
 internal static partial class ClientScenarios
 {
     /// <summary>
+    /// Проверить границы сброса на временных файлах и моделях без доступа на запись к настройкам Windows.
+    /// </summary>
+    /// <param name="log">Изолированный журнал.</param>
+    /// <param name="folder">Временный каталог сценария.</param>
+    /// <returns>Отмена и отдельное подтверждение удаления завершены.</returns>
+    private static async Task ResetConfirmation(Journal log, string folder)
+    {
+        string root = Path.Combine(folder, "Reset");
+        string[] owned = ["client.v2.dpapi", "subscriptions.key.dpapi", @"Traffic\20260101.dpapi",
+            @"Logs\relative-proxy.log", @"Logs\relative-proxy.previous.log", @"catalog\state.json",
+            @"catalog\20261228120000-" + new string('b', 64) + ".yml", "client.v2.dpapi." + new string('a', 32) + ".new"];
+        string[] other = [@"Logs\export.log", @"Traffic\notes.dpapi", @"catalog\custom.yml", "other.txt"];
+        foreach (var name in owned.Concat(other))
+        {
+            var file = Path.Combine(root, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllText(file, "sample");
+        }
+        var files = DesktopReset.Files(root).ToArray();
+        Require(files.ToHashSet().SetEquals(owned.Select(name => Path.Combine(root, name))), "Only Desktop files selected");
+        foreach (var file in files) File.Delete(file);
+        Require(!DesktopReset.Files(root).Any() && other.All(name => File.Exists(Path.Combine(root, name))),
+            "Reset retains exports and is repeatable");
+        var key = "v2-" + new string('a', 32);
+        Require(Credentials.OwnedKey(ProfileSlot.Prefix + "1") == "1" &&
+            Credentials.OwnedKey(ProfileSlot.Prefix + key) == key && Credentials.OwnedKey("Other/" + key) == null &&
+            Credentials.OwnedKey(ProfileSlot.Prefix + key + "-extra") == null, "Recognize current and legacy credentials");
+
+        using var model = Create(ConnectedExample(), log, folder);
+        Online(model);
+        try { await model.ResetDesktop(); throw new Exception("Reset while connected"); }
+        catch (DisplayError) { Require(!model.ResetOnExit && model.Sheets.IsIdle, "Preserve the live tunnel"); }
+        await Offline(model);
+        bool exit = false;
+        model.ExitReady += () => exit = true;
+        var cancelled = model.ResetDesktop();
+        var sheet = await WaitForSheet(model.Sheets, "Сбросить все данные?");
+        await sheet.Accept(model.Sheets);
+        Require(!sheet.Closed && !exit, "Default action cannot erase data");
+        sheet.Items.OfType<ToggleField>().Single().Value = true;
+        model.Sheets.Back();
+        await cancelled;
+        Require(!exit && !model.ResetOnExit, "Cancel reset");
+        var confirmed = model.ResetDesktop();
+        sheet = await WaitForSheet(model.Sheets, "Сбросить все данные?");
+        sheet.Items.OfType<ToggleField>().Single().Value = true;
+        await sheet.Accept(model.Sheets);
+        await confirmed;
+        Require(exit && model.ResetOnExit, "Cleanup requested only after explicit confirmation");
+    }
+
+    /// <summary>
     /// Приостановить реальную запись на границе фиктивной файловой системы и завершить сеанс в этот момент.
     /// </summary>
     /// <param name="log">Изолированный журнал.</param>

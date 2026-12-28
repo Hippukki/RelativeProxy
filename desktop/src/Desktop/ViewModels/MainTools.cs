@@ -40,6 +40,8 @@ internal sealed partial class MainViewModel
         sheet.Add(Sheets.Action("О приложении", "Info", () => Sheets.Tell(Program.Title,
             "Версия " + version + "\nCopyright © 2026 Hippukki\n\nGPL-3.0-or-later. Условия распространения и сторонние компоненты описаны в LICENSE, NOTICE.txt и THIRD_PARTY.txt."),
             "Версия и лицензия", "Sky"));
+        sheet.Add(Sheets.Action("Сбросить все данные", "Trash2", ResetDesktop,
+            "Удалить профили, правила и историю на этом ПК", "Rose"));
         sheet.Submit = () =>
         {
             if (auto.HasValue && auto.Value != startup.Value)
@@ -55,6 +57,42 @@ internal sealed partial class MainViewModel
             return Task.FromResult(true);
         };
         await Sheets.Open(sheet);
+    }
+
+    /// <summary>
+    /// Разрешение на очистку хранилищ после завершения клиента.
+    /// </summary>
+    internal bool ResetOnExit { get; private set; }
+
+    /// <summary>
+    /// Подтвердить локальный сброс отдельно от отключения туннеля и восстановления защиты.
+    /// </summary>
+    /// <returns>Закрытие подтверждения или запрос на выход.</returns>
+    internal async Task ResetDesktop()
+    {
+        void CheckIdle()
+        {
+            if (Connection.NeedsRecovery)
+                throw new DisplayError("Сначала восстановите сеть в разделе «Защита при обрыве».");
+            if (Connection.Busy)
+                throw new DisplayError("Сначала отключите туннель и дождитесь завершения сеанса.");
+            if (Saving || refreshing || checkingCatalog || Catalog.Busy)
+                throw new DisplayError("Дождитесь сохранения или обновления данных и повторите сброс.");
+        }
+
+        CheckIdle();
+        var confirmation = new SheetViewModel("Сбросить все данные?", "Удалить и выйти") { CanApply = false };
+        confirmation.Note("Для вашей учётной записи Windows будут удалены профили и пароли Desktop, подписки, " +
+            "правила, лимиты, история трафика, журнал и загруженный каталог. Автозапуск и связь с Chrome отключатся.", "Gold");
+        confirmation.Note("Настройки общие для установленной и переносной версий. Данные расширения, телефона и " +
+            "ваши экспорты сохранятся. Подписки у поставщика останутся действующими.");
+        confirmation.Note("Приложение закроется. При следующем запуске его можно настроить с нуля.");
+        var consent = confirmation.Add(new ToggleField("Понимаю, что отменить удаление нельзя"));
+        consent.Changed = () => confirmation.CanApply = consent.Value;
+        if (!await Sheets.Open(confirmation) || !consent.Value || disposed) return;
+        CheckIdle();
+        ResetOnExit = true;
+        ExitReady?.Invoke();
     }
 
     /// <summary>

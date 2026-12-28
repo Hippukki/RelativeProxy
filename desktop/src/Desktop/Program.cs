@@ -171,6 +171,33 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Освободить данные до разрешения повторного запуска. Диспетчер WPF уже остановлен.
+        /// </summary>
+        /// <returns>Ноль только после полной очистки.</returns>
+        private static int ResetDesktop()
+        {
+            string message;
+            try
+            {
+                var failed = DesktopReset.Run();
+                if (failed.Length == 0)
+                {
+                    MessageBox.Show("Данные Desktop удалены. Откройте приложение, чтобы настроить его заново.",
+                        Title, MessageBoxButton.OK, MessageBoxImage.Information);
+                    return 0;
+                }
+                message = "Часть данных осталась. Проверьте разделы «" + string.Join("», «", failed) + "».";
+            }
+            catch (Exception)
+            {
+                message = "Не удалось выполнить сброс. Проверьте доступ к хранилищу Windows и закройте другие копии клиента.";
+            }
+            MessageBox.Show(message + " Затем снова откройте настройки и повторите сброс.",
+                Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return 1;
+        }
+
+        /// <summary>
         /// Открыть главное окно или активировать ранее запущенный клиент.
         /// </summary>
         /// <param name="minimized">Признак запуска в области уведомлений.</param>
@@ -185,6 +212,7 @@ namespace RelativeProxy
                     wake.Set();
                     return 0;
                 }
+                bool reset;
                 using (var journal = new Journal(Journal.DefaultDirectory()))
                 {
                     journal.Add(EventId.AppStart);
@@ -199,6 +227,7 @@ namespace RelativeProxy
                         Application.Current.MainWindow = window;
                         window.StartDesktop(minimized, wake);
                         Application.Current.Run();
+                        reset = model.ResetOnExit;
                     }
                     catch (Exception ex)
                     {
@@ -207,6 +236,7 @@ namespace RelativeProxy
                     }
                     finally { journal.Add(EventId.AppExit); }
                 }
+                if (reset) return ResetDesktop();
             }
             return 0;
         }

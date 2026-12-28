@@ -246,6 +246,7 @@ internal static partial class ClientScenarios
         editorView.Close();
         await LargeList(log, folder);
         await DelayedSave(log, folder);
+        await ResetConfirmation(log, folder);
         await FavoriteAndGroups(log, folder);
         await MovedService(log, folder);
         await SlowHistory(log, folder);
