@@ -76,6 +76,9 @@ internal static partial class ClientScenarios
         connections.Current = connections.Rows.Single(r => r.Id == "paid");
         await Click(view, "Другие действия");
         await Capture(view, "connection-menu");
+        var surface = Find<Border>(view).Single(border => border.Name == "ListSurface");
+        Require(!surface.IsEnabled && surface.Background is SolidColorBrush { Color.A: 0 },
+            "Disabled connection list stays transparent under the panel");
         model.Sheets.Back();
         await Click(view, "Режим подключения");
         await Capture(view, "select");
@@ -140,13 +143,17 @@ internal static partial class ClientScenarios
         await Capture(view, "limit");
         model.Sheets.Back();
         await Click(view, "Журнал");
-        await Capture(view, "journal");
-        var log = model.Sheets.Current;
-        log.Items.OfType<ActionItem>().First().Command.Execute(null);
-        Require(model.Sheets.Current != log, "Journal event details");
-        await Capture(view, "journal-entry");
-        model.Sheets.Back();
-        model.Sheets.Back();
+        var log = view.OwnedWindows.OfType<JournalWindow>().Single();
+        await Capture(log, "journal");
+        var journal = (JournalViewModel)log.DataContext;
+        journal.Filter = 3;
+        Require(journal.Events.Cast<JournalEntry>().All(entry => entry.Level == "ERROR") &&
+            journal.Levels.All(label => !label.Any(char.IsDigit)), "Counts are separate from level names");
+        model.LogsCommand.Execute(null);
+        Require(view.OwnedWindows.OfType<JournalWindow>().Single() == log && journal.Filter == 3, "Reuse journal window");
+        journal.Filter = 0;
+        Require(journal.Selected != null && !string.IsNullOrEmpty(journal.Selected.Raw), "Journal event details");
+        log.Close();
         await Click(view, "Регион Chrome");
         await Capture(view, "chrome");
         model.Sheets.Back();

@@ -185,17 +185,30 @@ internal sealed partial class MainViewModel
     }
 
     /// <summary>
-    /// Открыть журнал по Ctrl+L или с боковой панели.
+    /// Запрос к оболочке на открытие единственного окна журнала.
     /// </summary>
-    /// <returns>Завершение просмотра.</returns>
-    [RelayCommand]
-    private Task Logs() => ShowJournal();
+    internal event Action<Journal, string> JournalRequested;
 
     /// <summary>
-    /// Показать тот же журнал из предупреждений и настроек.
+    /// Открыть журнал по Ctrl+L или с боковой панели.
     /// </summary>
-    /// <returns>Закрытие просмотра.</returns>
-    internal Task ShowJournal() => new JournalViewModel(Sheets, journal).Show();
+    [RelayCommand]
+    private void Logs() => JournalRequested?.Invoke(journal, null);
+
+    /// <summary>
+    /// Показать тот же журнал из настроек и редакторов.
+    /// </summary>
+    /// <returns>Запрос передан оболочке.</returns>
+    internal Task ShowJournal()
+    {
+        Logs();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Передать в журнал актуальное сообщение, не теряя страницу обзора.
+    /// </summary>
+    internal void ShowIssue() => JournalRequested?.Invoke(journal, Detail);
 
     /// <summary>
     /// Открыть выбор данных для переноса на Android.

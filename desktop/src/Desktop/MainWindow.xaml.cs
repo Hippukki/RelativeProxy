@@ -58,6 +58,11 @@ public partial class MainWindow : Window
     private TrayNotice notice;
 
     /// <summary>
+    /// Окно наблюдения за событиями существует только во время просмотра.
+    /// </summary>
+    private JournalWindow journalWindow;
+
+    /// <summary>
     /// Обработчик сообщений значка.
     /// </summary>
     private HwndSource source;
@@ -91,6 +96,7 @@ public partial class MainWindow : Window
             source.AddHook(TrayMessage);
         };
         model.PropertyChanged += ModelChanged;
+        model.JournalRequested += PresentJournal;
         SizeChanged += (_, _) => Fit();
         StateChanged += (_, _) =>
         {
@@ -169,6 +175,24 @@ public partial class MainWindow : Window
         }
         if (e.PropertyName == nameof(model.Page) && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             ContentArea.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(155)));
+    }
+
+    /// <summary>
+    /// Повторный вызов восстанавливает окно с текущим выделением и фильтром.
+    /// </summary>
+    /// <param name="journal">События текущего запуска.</param>
+    /// <param name="issue">Текст ошибки, если переход сделан из статуса.</param>
+    private void PresentJournal(Journal journal, string issue)
+    {
+        if (journalWindow == null)
+        {
+            journalWindow = new JournalWindow(new JournalViewModel(journal))
+            {
+                Owner = this, ShowActivated = ShowActivated, Opacity = Opacity
+            };
+            journalWindow.Closed += (_, _) => journalWindow = null;
+        }
+        journalWindow.Present(issue);
     }
 
     /// <summary>
@@ -426,5 +450,6 @@ public partial class MainWindow : Window
         model.Notification -= Notify;
         model.UsageWarning -= NotifyUsage;
         model.PropertyChanged -= ModelChanged;
+        model.JournalRequested -= PresentJournal;
     }
 }

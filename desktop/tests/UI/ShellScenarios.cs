@@ -61,8 +61,9 @@ internal static partial class ClientScenarios
         model.Sheets.Back();
         await Layout(view);
         Require(view.HandleKey(Key.L, ModifierKeys.Control), "Journal shortcut");
-        await WaitForSheet(model.Sheets, "Журнал подключений");
-        view.HandleKey(Key.Escape, ModifierKeys.None);
+        var journal = view.OwnedWindows.OfType<JournalWindow>().Single();
+        Require(journal.IsVisible && model.Sheets.IsIdle, "Journal opens in a separate window");
+        ApplicationCommands.Close.Execute(null, journal);
         view.HandleKey(Key.D1, ModifierKeys.Control);
         await Layout(view);
         var button = Find<Button>(view).First(b => AutomationProperties.GetName(b) == "Видео");
