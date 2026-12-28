@@ -6,6 +6,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Text.Json;
 using System.Text;
 
 /// <remarks>Проверки протокола используют потоки в памяти.</remarks>
@@ -16,12 +19,44 @@ internal partial class Runner
     /// </summary>
     static void CheckSessionProtocol()
     {
+        CheckTunnelName();
         CheckWorkerSignals();
         var originalProfile = Sample();
         var originalPlan = TrafficPlan.Sample();
         CheckLegacyWorker(originalProfile, originalPlan);
         CheckManagedWorker(originalProfile, originalPlan);
         CheckWorkerReports();
+    }
+
+    /// <summary>
+    /// Проверить выбор свободного имени и одинаковую настройку обоих режимов ядра.
+    /// </summary>
+    static void CheckTunnelName()
+    {
+        const string name = TunnelConfig.Adapter;
+        Check(TunnelAdapter.ChooseName([]) == name, "Use the default name when available");
+        foreach (var state in new[] { OperationalStatus.Down, OperationalStatus.NotPresent })
+        {
+            string alternate = TunnelAdapter.ChooseName([(name.ToLowerInvariant(), state), (name + "-2", OperationalStatus.Up)]);
+            Check(alternate == name + "-3", "Do not touch inactive or occupied adapters");
+            using var managed = JsonDocument.Parse(TunnelConfig.Managed(DemoServers(), DemoRoutes(true), new EnginePorts(), alternate));
+            using var legacy = JsonDocument.Parse(TunnelConfig.Build(Sample(), IPAddress.Parse("192.0.2.35"), adapterName: alternate));
+            foreach (var config in new[] { managed, legacy })
+                Check(config.RootElement.GetProperty("inbounds")[0].GetProperty("interface_name").GetString() == alternate,
+                    "The worker passes the selected name to the TUN inbound");
+        }
+        foreach (var state in new[] { OperationalStatus.Up, OperationalStatus.Unknown, OperationalStatus.Dormant })
+        {
+            try
+            {
+                TunnelAdapter.ChooseName([(name, OperationalStatus.Down), (name, state)]);
+                Check(false, "Do not override an existing tunnel");
+            }
+            catch (DisplayError error)
+            {
+                Check(error.Diagnostic.Id == EventId.AdapterBusy, "Report the name conflict before starting the engine");
+            }
+        }
     }
 
     /// <summary>

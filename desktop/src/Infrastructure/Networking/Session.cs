@@ -292,16 +292,15 @@ namespace RelativeProxy
                         report("RECOVER", "Действует блокировка. Нажмите «Восстановить сеть».");
                         return 6;
                     }
+                    string adapterName = TunnelAdapter.ChooseName();
                     var managed = settings == null ? null : new SessionPlan(settings);
                     var ports = managed == null ? null : new EnginePorts();
-                    var ip = managed == null ? CheckConfiguration(profile, plan, report) : null;
+                    var ip = managed == null ? CheckConfiguration(profile, plan, report, adapterName) : null;
                     if (managed != null)
                     {
-                        if (Engine.AdapterExists())
-                            throw new DisplayError("Адаптер RelativeProxy уже используется.", EventId.AdapterBusy);
                         report("STAGE", "Проверяем настройки подключений…");
                         using (var check = new Engine())
-                            check.Start(TunnelConfig.Managed(managed.Servers, managed.Routes, ports), true);
+                            check.Start(TunnelConfig.Managed(managed.Servers, managed.Routes, ports, adapterName), true);
                     }
                     if (stop.IsCompleted)
                     {
@@ -314,9 +313,9 @@ namespace RelativeProxy
                         Guard.Arm(ip, profile.Port);
                     armed = true;
                     if (managed != null)
-                        RunManaged(managed, ports, budgets, stop, report, signals);
+                        RunManaged(managed, ports, budgets, stop, report, signals, adapterName);
                     else
-                        RunProtected(profile, ip, plan, stop, report);
+                        RunProtected(profile, ip, plan, stop, report, adapterName);
                     if (stop.Result != SessionProtocol.Stop)
                         return 7;
                     Guard.Remove();
@@ -341,8 +340,9 @@ namespace RelativeProxy
         /// <param name="plan">Правила маршрутизации.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
+        /// <param name="adapterName">Свободное имя TUN для этого сеанса.</param>
         static void RunProtected(Profile profile, IPAddress ip, TrafficPlan plan, Task<int> stop,
-            Action<string, string> report)
+            Action<string, string> report, string adapterName)
         {
             try
             {
@@ -351,7 +351,7 @@ namespace RelativeProxy
                 if (!stop.IsCompleted)
                 {
                     report("AUTH", "Вход выполнен. Запускаем виртуальный адаптер…");
-                    Forward(profile, ip, plan, timing, stop, report);
+                    Forward(profile, ip, plan, timing, stop, report, adapterName);
                 }
             }
             catch (Exception ex)
@@ -370,17 +370,15 @@ namespace RelativeProxy
         /// <param name="plan">Правила маршрутизации.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
         /// <returns>Зафиксированный на сеанс IP-адрес прокси.</returns>
-        static IPAddress CheckConfiguration(Profile profile, TrafficPlan plan, Action<string, string> report)
+        /// <param name="adapterName">Свободное имя TUN для этого сеанса.</param>
+        static IPAddress CheckConfiguration(Profile profile, TrafficPlan plan, Action<string, string> report, string adapterName)
         {
-            if (Engine.AdapterExists())
-                throw new DisplayError("Имя RelativeProxy занято сетевым адаптером. Проверьте другие запущенные копии.",
-                    EventId.AdapterBusy);
             report("STAGE", "Определяем адрес прокси и проверяем ядро…");
             var clock = Stopwatch.StartNew();
             var ip = Probe.Resolve(profile);
             report("TRACE", new Diagnostic(EventId.ProxyResolved, 0, clock.ElapsedMilliseconds).Encode());
             clock.Restart();
-            using (var check = new Engine(report))
+            using (var check = new Engine(report, adapterName))
                 check.Start(profile, ip, true, plan);
             report("TRACE", new Diagnostic(EventId.ConfigChecked, 0, clock.ElapsedMilliseconds).Encode());
             return ip;
@@ -422,11 +420,12 @@ namespace RelativeProxy
         /// <param name="timing">Результат измерения TCP при входе на прокси.</param>
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Обработчик кода и данных сообщения.</param>
+        /// <param name="adapterName">Свободное имя TUN для этого сеанса.</param>
         static void Forward(Profile profile, IPAddress ip, TrafficPlan plan, ProxyTiming timing,
-            Task<int> stop, Action<string, string> report)
+            Task<int> stop, Action<string, string> report, string adapterName)
         {
             using (var verified = plan.Split ? Engine.OpenVerified() : null)
-            using (var engine = new Engine(report))
+            using (var engine = new Engine(report, adapterName))
             {
                 engine.Start(profile, ip, false, plan);
                 ulong luid = engine.WaitAdapter(() => stop.IsCompleted);
@@ -462,7 +461,7 @@ namespace RelativeProxy
             {
                 var token = cancel.Token;
                 var readings = new ConnectionReadings(timing.Milliseconds,
-                    ct => ExitLookup.Run(luid, ct), ct => timing.Measure(ip, profile.Port, ct), token);
+                    ct => ExitLookup.Run(luid, ct), ct => timing.Measure(ip, profile.Port, engine.AdapterName, ct), token);
                 try
                 {
                     while (!stop.Wait(200))
@@ -474,7 +473,7 @@ namespace RelativeProxy
                         if (now >= nextGuard || (health != null && health.IsCompleted))
                         {
                             nextGuard = now + 2500;
-                            VerifyProtection(luid);
+                            VerifyProtection(engine.AdapterName, luid);
                         }
                         if (health != null && health.IsCompleted)
                         {
@@ -501,12 +500,13 @@ namespace RelativeProxy
         /// <summary>
         /// Проверить наличие блокировки и исходного адаптера.
         /// </summary>
+        /// <param name="name">Имя запущенного адаптера.</param>
         /// <param name="luid">Идентификатор интерфейса TUN.</param>
-        static void VerifyProtection(ulong luid)
+        static void VerifyProtection(string name, ulong luid)
         {
             if (!Guard.Protected())
                 throw new DisplayError("Фильтры Windows недоступны. Проверьте службу BFE и восстановите сеть.", EventId.WfpUnavailable);
-            if (Engine.AdapterLuid() != luid)
+            if (TunnelAdapter.ReadyLuid(name) != luid)
                 throw new DisplayError("Адаптер TUN недоступен. Требуется повторное подключение.", EventId.AdapterLost);
         }
 

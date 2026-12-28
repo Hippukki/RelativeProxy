@@ -64,9 +64,10 @@ namespace RelativeProxy
         /// <param name="servers">Только используемые профили, включая явный резерв.</param>
         /// <param name="routes">Проверенные назначения вместе с обязательным общим маршрутом.</param>
         /// <param name="ports">Параметры локального управления этого запуска.</param>
+        /// <param name="adapterName">Имя интерфейса этого сеанса.</param>
         /// <returns>Конфигурация ядра в UTF-8 с реквизитами текущей сессии.</returns>
         public static byte[] Managed(IReadOnlyDictionary<string, ServerSpec> servers, IReadOnlyList<ExitRoute> routes,
-            EnginePorts ports)
+            EnginePorts ports, string adapterName = Adapter)
         {
             var rest = routes.Single(route => route.Id == ExitRoute.Default);
             if (routes.Select(route => route.Id).Distinct().Count() != routes.Count ||
@@ -93,8 +94,9 @@ namespace RelativeProxy
             if (TcpOnly(rest, servers))
                 rules.Add(Obj("network", "udp", "action", "reject", "no_drop", true));
 
+            var tunnel = TunInbound(adapterName);
             return Encode(Obj("log", Obj("level", "info", "timestamp", false),
-                "inbounds", probe == null ? new[] { TunInbound() } : new[] { TunInbound(), probe },
+                "inbounds", probe == null ? new[] { tunnel } : new[] { tunnel, probe },
                 "outbounds", outbounds, "services", new[] { ports.Service() },
                 "dns", dns,
                 "route", Obj("auto_detect_interface", true, "rules", rules.ToArray(), "final", rest.Tag)));
