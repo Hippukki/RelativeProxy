@@ -20,6 +20,9 @@ internal static partial class ClientScenarios
     /// <returns>Отмена и отдельное подтверждение удаления завершены.</returns>
     private static async Task ResetConfirmation(Journal log, string folder)
     {
+        var sampleLog = new Journal(Path.Combine(folder, "ResetJournal"));
+        using (sampleLog) sampleLog.Add(EventId.AppExit);
+        Require(sampleLog.Closed, "File writer has stopped before deletion");
         string root = Path.Combine(folder, "Reset");
         string[] owned = ["client.v2.dpapi", "subscriptions.key.dpapi", @"Traffic\20260101.dpapi",
             @"Logs\relative-proxy.log", @"Logs\relative-proxy.previous.log", @"catalog\state.json",
@@ -31,8 +34,17 @@ internal static partial class ClientScenarios
             Directory.CreateDirectory(Path.GetDirectoryName(file));
             File.WriteAllText(file, "sample");
         }
-        var files = DesktopReset.Files(root).ToArray();
+        var files = DesktopReset.Files(root).ToList();
         Require(files.ToHashSet().SetEquals(owned.Select(name => Path.Combine(root, name))), "Only Desktop files selected");
+        var snapshot = Path.Combine(root, "client.v2.dpapi");
+        int removed = 0;
+        using (File.OpenRead(snapshot))
+        {
+            try { DesktopReset.ClearProfiles(files, ["1"], _ => removed++); throw new Exception("Open settings file"); }
+            catch (IOException) { Require(removed == 0 && files.All(File.Exists), "Keep passwords while settings are locked"); }
+        }
+        DesktopReset.ClearProfiles(files, ["1"], _ => removed++);
+        Require(removed == 1 && !File.Exists(snapshot) && !files.Contains(snapshot), "Delete settings before credentials");
         foreach (var file in files) File.Delete(file);
         Require(!DesktopReset.Files(root).Any() && other.All(name => File.Exists(Path.Combine(root, name))),
             "Reset retains exports and is repeatable");

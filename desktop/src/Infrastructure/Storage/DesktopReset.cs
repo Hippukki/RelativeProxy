@@ -26,7 +26,7 @@ internal static class DesktopReset
         using var session = new Exclusive();
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (!Path.IsPathFullyQualified(local)) throw new IOException();
-        var files = Files(Path.Combine(local, "RelativeProxy")).ToArray();
+        var files = Files(Path.Combine(local, "RelativeProxy")).ToList();
         var keys = Credentials.SavedKeys();
         var failed = new HashSet<string>();
         void Remove(string category, Action remove)
@@ -35,6 +35,7 @@ internal static class DesktopReset
             catch (Exception) { failed.Add(category); }
         }
 
+        ClearProfiles(files, keys, key => Remove("Записи входа", () => Credentials.Forget(key)));
         Remove("Автозапуск", () => WindowsStartup.Auto = false);
         Remove("Связь с Chrome", ChromeRegion.Unregister);
         Remove("Прежние настройки", () =>
@@ -43,11 +44,27 @@ internal static class DesktopReset
             legacy?.DeleteValue("Profile", false);
             legacy?.DeleteValue("Routes", false);
         });
-        foreach (var key in keys)
-            Remove("Записи входа", () => Credentials.Forget(key));
         foreach (var file in files)
             Remove("Локальные файлы", () => File.Delete(file));
         return failed.ToArray();
+    }
+
+    /// <summary>
+    /// Удалить снимок до его паролей. Если файл занят, все данные останутся пригодными для следующего запуска.
+    /// </summary>
+    /// <param name="files">Проверенные пути. Удалённый снимок исключается из дальнейшей очистки.</param>
+    /// <param name="keys">Имена записей Desktop в диспетчере учётных данных.</param>
+    /// <param name="forget">Удаление одной записи с учётом возможных ошибок хранилища.</param>
+    internal static void ClearProfiles(List<string> files, string[] keys, Action<string> forget)
+    {
+        var snapshot = files.Find(path => string.Equals(Path.GetFileName(path), "client.v2.dpapi", StringComparison.OrdinalIgnoreCase));
+        if (snapshot != null)
+        {
+            File.Delete(snapshot);
+            files.Remove(snapshot);
+        }
+        foreach (var key in keys)
+            forget(key);
     }
 
     /// <summary>

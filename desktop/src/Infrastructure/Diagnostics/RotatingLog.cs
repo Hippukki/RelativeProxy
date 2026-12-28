@@ -72,6 +72,11 @@ namespace RelativeProxy
         public bool Failed => failed;
 
         /// <summary>
+        /// Поток больше не может создать файл журнала после очистки.
+        /// </summary>
+        internal bool WriterStopped => writer == null || !writer.IsAlive;
+
+        /// <summary>
         /// Подготовить каталог и поток обслуживания журнала.
         /// </summary>
         /// <param name="folder">Локальная папка для файлов.</param>
@@ -248,7 +253,7 @@ namespace RelativeProxy
             if (Interlocked.Exchange(ref disposed, 1) != 0)
                 return;
             pending.CompleteAdding();
-            if (writer == null || !writer.IsAlive || writer.Join(1500))
+            if (WriterStopped || writer.Join(1500))
                 pending.Dispose();
         }
     }

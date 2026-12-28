@@ -213,7 +213,8 @@ namespace RelativeProxy
                     return 0;
                 }
                 bool reset;
-                using (var journal = new Journal(Journal.DefaultDirectory()))
+                var journal = new Journal(Journal.DefaultDirectory());
+                using (journal)
                 {
                     journal.Add(EventId.AppStart);
                     try
@@ -236,7 +237,13 @@ namespace RelativeProxy
                     }
                     finally { journal.Add(EventId.AppExit); }
                 }
-                if (reset) return ResetDesktop();
+                if (reset)
+                {
+                    if (journal.Closed) return ResetDesktop();
+                    MessageBox.Show("Сброс отменён. Журнал ещё занят. Откройте приложение и повторите сброс.",
+                        Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return 1;
+                }
             }
             return 0;
         }
