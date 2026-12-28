@@ -314,9 +314,11 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         {
             var subscription = record.Source == null ? null : sources.GetValueOrDefault(record.Source);
             string source = subscription?.Name ?? "Свои подключения";
-            string text = $"{record.Name} {source} {record.Country} {Countries.Name(record.Country)} {record.Server.Description}";
-            if (!text.Contains(query, StringComparison.OrdinalIgnoreCase))
-                continue;
+            if (query.Length > 0)
+            {
+                string text = $"{record.Name} {source} {record.Country} {Countries.Name(record.Country)} {record.Server.Description}";
+                if (!text.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+            }
             bool first = next.Count == 0 || next[^1].Record.Source != record.Source;
             next.Add(new ConnectionLine(Data, record, source, first,
                 Host.Command(() => Favorite(record)), subscription == null || !first ? null : Host.Command(() => Subscription(subscription))));

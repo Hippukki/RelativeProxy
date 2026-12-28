@@ -11,7 +11,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
@@ -36,6 +35,16 @@ public partial class MainWindow : Window
         get => (bool)GetValue(CompactProperty);
         private set => SetValue(CompactProperty, value);
     }
+
+    /// <summary>
+    /// Положение раздела в меню определяет направление перехода.
+    /// </summary>
+    private DesktopPage lastPage;
+
+    /// <summary>
+    /// Смещение текущей страницы не меняет расположение меню и заголовка.
+    /// </summary>
+    private readonly TranslateTransform pagePosition = new();
 
     /// <summary>
     /// Команды и данные активной сессии.
@@ -90,6 +99,9 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = model = viewModel;
+        lastPage = model.Section;
+        ContentArea.RenderTransform = pagePosition;
+        WheelScroll.Attach(this);
         SourceInitialized += (_, _) =>
         {
             source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
@@ -173,8 +185,10 @@ public partial class MainWindow : Window
             notice?.Close();
             tray?.SetTitle("Relative Proxy · " + model.Status);
         }
-        if (e.PropertyName == nameof(model.Page) && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
-            ContentArea.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(155)));
+        if (e.PropertyName != nameof(model.Page) || model.Section == lastPage) return;
+        int direction = model.Section.CompareTo(lastPage);
+        lastPage = model.Section;
+        if (IsVisible) Transitions.Enter(ContentArea, pagePosition, Math.Sign(direction) * 12, 180, .67);
     }
 
     /// <summary>

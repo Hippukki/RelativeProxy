@@ -83,6 +83,7 @@
             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,6" />
             <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}" />
             <ItemsControl ItemsSource="{Binding Matches}" MaxHeight="184" Margin="0,5,0,3" VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.ScrollUnit="Pixel"
                           VirtualizingPanel.VirtualizationMode="Recycling">
                 <ItemsControl.Template>
                     <ControlTemplate TargetType="ItemsControl">

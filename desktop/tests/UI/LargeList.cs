@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 
 namespace RelativeProxy;
@@ -42,6 +43,32 @@ internal static partial class ClientScenarios
         int realized = Find<ListBoxItem>(window).Count();
         Require(page.Rows.Length == ClientSettings.MaxConnections && realized is > 0 and < 100,
             $"List virtualization is required, actual visual rows {realized}");
+        var list = Find<ListBox>(window).Single();
+        var scroll = Find<ScrollViewer>(list).First();
+        Require(scroll.ScrollableHeight > 0 && VirtualizingPanel.GetScrollUnit(list) == ScrollUnit.Pixel,
+            "Long lists scroll in pixels");
+        if (Transitions.Enabled && System.Windows.SystemParameters.WheelScrollLines > 0)
+        {
+            var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
+                { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+            scroll.RaiseEvent(wheel);
+            Require(wheel.Handled, "Wheel routed to the scrollable list");
+            await Task.Delay(220);
+            await Layout(window);
+            Require(scroll.VerticalOffset > 0, "Mouse wheel advances the list");
+        }
+        double slowest = 0;
+        foreach (double part in new[] { .05, .25, .6, .9, 1, .75, .1, 0 })
+        {
+            watch.Restart();
+            scroll.ScrollToVerticalOffset(part * scroll.ScrollableHeight);
+            await Layout(window);
+            slowest = Math.Max(slowest, watch.Elapsed.TotalMilliseconds);
+            Require(Find<ListBoxItem>(list).Count() is > 0 and < 100, "Recycling while scrolling");
+            if (part > 0) Require(scroll.VerticalOffset > 0, "Scroll below the initial viewport");
+        }
+        Require(scroll.VerticalOffset == 0, "Return to the first record");
+        Console.WriteLine($"WPF — slowest list jump including layout {slowest:F1} ms");
         watch.Restart();
         page.Query = "Подключение 4095";
         await Layout(window);

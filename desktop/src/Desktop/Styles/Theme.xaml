@@ -135,6 +135,10 @@
                         </DockPanel>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="Tag" Value="X">
+                            <Setter TargetName="icon" Property="Width" Value="13" />
+                            <Setter TargetName="icon" Property="Height" Value="13" />
+                        </Trigger>
                         <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="icon" Property="Visibility" Value="Collapsed" /></Trigger>
                         <Trigger Property="Content" Value="{x:Null}"><Setter TargetName="icon" Property="Margin" Value="0" /></Trigger>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="over" Property="Opacity" Value="1" /></Trigger>

@@ -215,6 +215,7 @@ internal static partial class ClientScenarios
         log.Add(EventId.AdapterBusy);
         model.SetStatus("ERROR", "Ошибка подключения", "Имя туннеля занято.");
         await Layout(view);
+        await Capture(view, "connection-error");
         await Click(view, model.Detail);
         var journal = view.OwnedWindows.OfType<JournalWindow>().Single();
         Require(model.Section == DesktopPage.Home && journal.DataContext is JournalViewModel { Selected.Title: "Имя туннеля занято" },

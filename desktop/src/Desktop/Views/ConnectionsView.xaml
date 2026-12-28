@@ -30,7 +30,7 @@
                     </Button.Style>
                 </Button>
                 <Grid>
-                    <TextBox x:Name="Search" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Padding="39,8,12,8" Height="45"
+                    <TextBox x:Name="Search" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged, Delay=110}" Padding="39,8,12,8" Height="45"
                              AutomationProperties.Name="Поиск по названию, стране или подписке" />
                     <Path Style="{StaticResource Glyph}" IsHitTestVisible="False" Margin="14,0,0,0" HorizontalAlignment="Left"
                           Stroke="{StaticResource Muted}" Width="15" Height="15" Data="{StaticResource Icon.Search}" />

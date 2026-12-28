@@ -27,6 +27,7 @@ public partial class JournalWindow : Window
     {
         InitializeComponent();
         DataContext = model;
+        WheelScroll.Attach(this);
         timer.Tick += (_, _) => { if (IsVisible && WindowState != WindowState.Minimized) model.Refresh(); };
         SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(ConstrainBounds);
         Loaded += (_, _) => timer.Start();

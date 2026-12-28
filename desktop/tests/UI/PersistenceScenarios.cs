@@ -48,8 +48,10 @@ internal static partial class ClientScenarios
         await Offline(model);
         bool exit = false;
         model.ExitReady += () => exit = true;
+        var window = Open(model);
         var cancelled = model.ResetDesktop();
         var sheet = await WaitForSheet(model.Sheets, "Сбросить все данные?");
+        await Capture(window, "reset");
         await sheet.Accept(model.Sheets);
         Require(!sheet.Closed && !exit, "Default action cannot erase data");
         sheet.Items.OfType<ToggleField>().Single().Value = true;
@@ -62,6 +64,7 @@ internal static partial class ClientScenarios
         await sheet.Accept(model.Sheets);
         await confirmed;
         Require(exit && model.ResetOnExit, "Cleanup requested only after explicit confirmation");
+        window.Close();
     }
 
     /// <summary>
