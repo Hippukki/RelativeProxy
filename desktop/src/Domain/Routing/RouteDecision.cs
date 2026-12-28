@@ -39,6 +39,25 @@ namespace RelativeProxy
         public readonly bool AccountingUnavailable;
 
         /// <summary>
+        /// Пояснить остановку именно по действующему тарифу. Ошибка учёта не означает исчерпания пакета.
+        /// </summary>
+        /// <param name="data">Снимок активной конфигурации.</param>
+        /// <returns>Причина и дата возобновления, если она известна.</returns>
+        public string StopReason(ClientSettings data)
+        {
+            if (LimitedProfile == null)
+                return Reason;
+            var record = data.Connections.Find(item => item.Id == LimitedProfile);
+            var limit = data.Limits.Find(item => item.Profile == LimitedProfile);
+            if (record == null || limit == null)
+                return Reason;
+            if (AccountingUnavailable)
+                return record.Name + " · " + Reason;
+            var date = TrafficDates.NextPeriod(System.DateTime.Today, limit.Day);
+            return record.Name + " · лимит исчерпан. Новый период с " + date.ToString("dd.MM.yyyy") + ".";
+        }
+
+        /// <summary>
         /// Различить потерю учёта и исчерпание конкретного пакета в том же цикле контроллера.
         /// </summary>
         /// <param name="unavailable">Профили, для которых архив недоступен.</param>

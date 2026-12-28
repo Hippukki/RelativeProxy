@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -19,13 +20,18 @@ import kotlinx.coroutines.withContext
 /** Сохранённое направление и реально действующий выбор ядра показываются отдельно. */
 @Composable
 internal fun RoutesScreen(client: Client) {
+    val scroll = rememberLazyListState()
     val data = client.data
-    val prepared = client.plan
+    val saved = client.savedPlan
+    // При изменении условий можно сразу показать сохранённые строки с тем же каталогом.
+    // До готовности нового индекса не подписываем их выходами предыдущей редакции.
     val catalog =
-        remember(data.catalog, prepared) {
-            prepared?.takeIf { it.settings.catalog == data.catalog }?.catalog
-                ?: ServiceCatalog.read(data.catalog)
-        }
+        saved?.catalog ?: client.plan?.takeIf { it.settings.catalog == data.catalog }?.catalog
+    if (catalog == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val active = client.plan?.takeIf { it.settings.revision == client.snapshot?.revision }
     val status = client.status
     val names =
         remember(client.applied.revision) {
@@ -35,7 +41,11 @@ internal fun RoutesScreen(client: Client) {
     fun LazyListScope.savedRoutes(list: List<RouteGroup>) {
         routeRows(list) { group ->
             val fallback = group.id == ExitRoute.DEFAULT
-            val live = status.decisionFor(client.applied, group.id)?.selected
+            val matches =
+                remember(active, saved, group.id) {
+                    saved != null && active?.sameConditions(saved, group.id) == true
+                }
+            val live = if (matches) status.decisionFor(client.applied, group.id)?.selected else null
             val detail = if (fallback) "Без отдельных правил" else client.members(group, catalog)
             RouteLine(
                 group,
@@ -45,14 +55,18 @@ internal fun RoutesScreen(client: Client) {
                 more =
                     if (fallback) null
                     else {
-                        { client.launch { client.routeMenu(group) } }
+                        { client.launch { client.routeMenu(group, catalog) } }
                     },
             ) {
                 client.launch { client.editGroup(group) }
             }
         }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp, 6.dp, 17.dp, 20.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        state = scroll,
+        contentPadding = PaddingValues(17.dp, 6.dp, 17.dp, 20.dp),
+    ) {
         if (client.pending)
             item {
                 PendingChanges(client)
@@ -171,10 +185,10 @@ private suspend fun Client.priority() {
 }
 
 /** Предложить действия над одной группой и проверить актуальность черновика. */
-private suspend fun Client.routeMenu(group: RouteGroup) {
+private suspend fun Client.routeMenu(group: RouteGroup, catalog: ServiceCatalog) {
     val old = data
     sheets.show(group.name) {
-        Caption(members(group, ServiceCatalog.read(old.catalog)))
+        Caption(members(group, catalog))
         Caption(old.target(group), tone = Mint)
         Caption(old.failure(group))
         CardGroup(background = Field) {
@@ -192,7 +206,7 @@ private suspend fun Client.routeMenu(group: RouteGroup) {
             DividerLine()
             Entry("Проверить маршрут", icon = R.drawable.ic_search) {
                 sheets.dismiss()
-                launch { inspect(group) }
+                launch { inspect(group, catalog) }
             }
             DividerLine()
             Entry("Удалить", icon = R.drawable.ic_close, tone = Rose) {

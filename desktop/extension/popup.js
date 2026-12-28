@@ -87,10 +87,7 @@ function updateMode(state) {
     solo,
     enabled: solo && state.enabled,
     name: solo ? (state.profiles[state.active]?.name ?? "") : "",
-    defaultProxy: solo && state.rules.defaultProxy,
-    domains: new Map(
-      solo ? state.rules.items.filter((rule) => rule.kind === "domain").map((rule) => [rule.name, rule]) : [],
-    ),
+    policy: solo ? desktopRoutes.soloPolicy(state) : null,
   };
 }
 
@@ -154,10 +151,9 @@ function showDestination(state) {
   byId("detail").textContent = country ? title + ". " + detail : detail;
   if (mode.solo && mode.enabled && site && status === "proxy") {
     // Без геопривязки служба сообщает только об активном PAC. Выбор сайта остаётся прогнозом.
-    const rule = desktopRoutes.matched(mode.domains, site.toLowerCase().replace(/\.$/, ""));
-    const viaProxy = rule?.proxy ?? mode.defaultProxy;
-    byId("title").textContent = viaProxy ? mode.name : "Напрямую";
-    byId("detail").textContent = rule ? "По правилу для " + rule.name : "По умолчанию для сайтов";
+    const route = desktopRoutes.soloRoute(mode.policy, site);
+    byId("title").textContent = route.proxy ? mode.name : "Напрямую";
+    byId("detail").textContent = route.reason;
   } else if (status === "ready") {
     const source = expected ? "Прогноз по правилам Desktop" : "Регион из Desktop";
     byId("detail").textContent = mode.solo ? mode.name || "Регион прокси" : state.group || source;
@@ -285,12 +281,9 @@ function showSiteInfo(state) {
   byId("groupLabel").parentElement.hidden = mode.solo || !group;
   byId("groupLabel").textContent = group || "";
   if (mode.solo) {
-    const rule = desktopRoutes.matched(mode.domains, site);
-    const proxy = rule?.proxy ?? mode.defaultProxy;
+    const { proxy, reason } = desktopRoutes.soloRoute(mode.policy, site || "");
     byId("kindLabel").textContent = proxy ? "Прокси · " + (mode.name || "Профиль не выбран") : "Напрямую";
-    byId("ruleReason").textContent = rule
-      ? "Правило для " + rule.name + " и поддоменов."
-      : "Маршрут по умолчанию.";
+    byId("ruleReason").textContent = reason;
     byId("siteNotice").textContent = mode.enabled
       ? "Прогноз по правилам Chrome. Обновите вкладку после смены режима."
       : "Прокси выключен. Это прогноз после подключения.";

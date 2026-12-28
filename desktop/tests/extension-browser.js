@@ -345,6 +345,67 @@ async function verifyCleanup(worker, tab, popup, url) {
 }
 
 /**
+ * Проверить смену региона в загруженных документах с разными правилами и после навигации.
+ * @param {Object} worker Служба временного расширения.
+ * @param {Object} tab Вкладка без активной эмуляции.
+ * @param {Function} url Адрес сайта на локальном стенде.
+ * @returns {Promise<void>} Подтверждение выбора для фреймов, страницы и заголовков.
+ */
+async function verifyScopedRegion(worker, tab, url) {
+  await verifyPage(tab, url("outside.test"), "en-US", "UTC");
+  await tab.evaluate(
+    (sources) => {
+      return Promise.all(
+        sources.map(
+          (source) =>
+            new Promise((resolve) => {
+              const frame = document.createElement("iframe");
+              frame.onload = () => resolve();
+              frame.src = source;
+              document.body.append(frame);
+            }),
+        ),
+      );
+    },
+    [url("work.test"), url("direct.work.test")],
+  );
+  const frames = [tab, tab.frame({ url: url("work.test") }), tab.frame({ url: url("direct.work.test") })];
+  const locale = () =>
+    Promise.all(
+      frames.map((frame) =>
+        frame.evaluate(() => [navigator.language, new Intl.DateTimeFormat().resolvedOptions().timeZone]),
+      ),
+    );
+  const normal = ["en-US", "UTC"];
+  for (const region of [video, work, null]) {
+    await worker.evaluate(async (value) => {
+      standalone = true;
+      const scope = desktopRoutes.soloPolicy({
+        autoRegion: true,
+        rules: {
+          defaultProxy: false,
+          items: [
+            { kind: "domain", name: "work.test", proxy: true },
+            { kind: "domain", name: "direct.work.test", proxy: false },
+          ],
+        },
+      });
+      select(value ? "ready" : "standby", value && validateRegion(value, scope));
+      await queue;
+    }, region);
+    const expected =
+      region === video ? ["nl-NL", video.zone] : region === work ? ["ja-JP", work.zone] : normal;
+    assert.deepEqual(await locale(), [normal, expected, normal]);
+    if (region) {
+      const page = await tab.context().newPage();
+      await verifyPage(page, url("new.work.test"), ...expected);
+      await verifyPage(page, url("direct.work.test"), ...normal);
+      await page.close();
+    }
+  }
+}
+
+/**
  * Запустить локальные проверки без регистрации Native Messaging и без личного профиля Chrome.
  * @param {string} extension Абсолютный путь одноразовой копии расширения.
  * @param {number} port Порт локального HTTP-стенда.
@@ -385,6 +446,8 @@ async function checkBrowser(extension, port) {
     await verifyDirectException(tab, popup, url);
     await verifyStoppedRoute(worker, tab, popup, url);
     await verifyCleanup(worker, tab, popup, url);
+    await popup.close();
+    await verifyScopedRegion(worker, tab, url);
     await verifyEditor(context, extension, capture);
     console.log(
       "Chromium MV3 passed: real DNR, isolated page scripts, popup, direct exceptions, stop and disconnect",

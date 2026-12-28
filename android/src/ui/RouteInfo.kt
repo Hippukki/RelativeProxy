@@ -34,6 +34,8 @@ internal suspend fun Client.routeInfo(id: String) {
         val output = decision?.selected
         val reading = state.checks[output]
         val destination = plan.settings.connections.find { it.id == output }
+        val saved = savedPlan
+        val same = remember(plan, saved, id) { saved != null && plan.sameConditions(saved, id) }
         val editable = data.allGroups.find { it.id == id }
         val limit = plan.settings.limits.find { it.profile == (decision?.limitedProfile ?: output) }
         val blocked = output == ExitRoute.BLOCK || reading?.available == false || group.paused
@@ -64,12 +66,16 @@ internal suspend fun Client.routeInfo(id: String) {
         Caption(plan.settings.failure(group))
         if (pending)
             Notice(
-                "Здесь показан действующий сеанс. Редактор откроет сохранённые настройки.",
+                if (saved != null && !same)
+                    "Состав группы изменился. Здесь показан действующий сеанс. Сохранённые правила доступны в «Маршрутах»."
+                else "Здесь показан действующий сеанс. Редактор откроет сохранённые настройки.",
                 Amber,
             )
         CardGroup(background = Field) {
             if (
-                editable != null &&
+                current &&
+                    same &&
+                    editable != null &&
                     !editable.alwaysDirect &&
                     id != ExitRoute.DEFAULT &&
                     !data.single
@@ -80,9 +86,11 @@ internal suspend fun Client.routeInfo(id: String) {
                 DividerLine()
             }
             Entry("Проверить маршрут", "Прогноз и текущий выход", R.drawable.ic_search) {
-                launch { inspect(group) }
+                launch { inspect(group, plan.catalog) }
             }
-            if (editable != null && (!plan.settings.single || group.alwaysDirect)) {
+            if (
+                current && same && editable != null && (!plan.settings.single || group.alwaysDirect)
+            ) {
                 DividerLine()
                 Entry("Изменить назначение", "Условия, серверы и резерв", R.drawable.ic_settings) {
                     launch { if (editGroup(editable)) sheets.dismiss() }

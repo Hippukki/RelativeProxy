@@ -482,7 +482,7 @@ private suspend fun Client.removeProfile(item: ConnectionRecord): Boolean {
 private suspend fun Client.measure(records: List<ConnectionRecord>) {
     requireIdle()
     val before = data
-    val blocked = withContext(Dispatchers.IO) { Vault.traffic(context).closed(before) }
+    val blocked = withContext(Dispatchers.IO) { Vault.traffic(context).restrictions(before).closed }
     val allowed = before.eligible().mapTo(hashSetOf()) { it.id } - blocked
     val rows = records.filter { it.id in allowed }
     if (rows.isEmpty())

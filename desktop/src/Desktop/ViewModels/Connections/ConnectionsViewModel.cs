@@ -285,7 +285,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             return;
         }
         var expired = Expired();
-        foreach (var row in Rows) row.Update(Reading(row.Record), row.Record.Source != null && expired.Contains(row.Record.Source));
+        foreach (var row in Rows)
+            row.Update(Reading(row.Record), row.Record.Source != null && expired.Contains(row.Record.Source));
     }
 
     /// <summary>
@@ -314,7 +315,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             var subscription = record.Source == null ? null : sources.GetValueOrDefault(record.Source);
             string source = subscription?.Name ?? "Свои подключения";
             string text = $"{record.Name} {source} {record.Country} {Countries.Name(record.Country)} {record.Server.Description}";
-            if (!text.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!text.Contains(query, StringComparison.OrdinalIgnoreCase))
+                continue;
             bool first = next.Count == 0 || next[^1].Record.Source != record.Source;
             next.Add(new ConnectionLine(Data, record, source, first,
                 Host.Command(() => Favorite(record)), subscription == null || !first ? null : Host.Command(() => Subscription(subscription))));
@@ -360,7 +362,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             form.Add(Host.Action("Обновить и настроить", "RefreshCw", () => { Host.Close(form); return Subscription(source); }));
             form.Add(Host.Action("Удалить источник", "Trash2", async () =>
             {
-                if (await RemoveSource(source)) Host.Close(form);
+                if (await RemoveSource(source))
+                    Host.Close(form);
             }, tone: "Rose"));
         }
         await Host.Open(form);
@@ -378,8 +381,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// </summary>
     /// <param name="item">Подключение.</param>
     /// <returns>Завершение изменения отметки.</returns>
-    private Task Favorite(ConnectionRecord item) => Client.EditAsync(next =>
-        next.Connections.Single(record => record.Id == item.Id).Favorite = !item.Favorite);
+    private Task Favorite(ConnectionRecord item) => Client.SetFavorite(item.Id, !item.Favorite);
 
     /// <summary>
     /// Изменить отметку текущей строки с клавиатуры.
@@ -395,7 +397,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     [RelayCommand]
     internal async Task Select()
     {
-        if (Current == null) return;
+        if (Current == null)
+            return;
         var item = Current.Record;
         var data = Data;
         if (Expired().Contains(item.Source))
@@ -415,13 +418,16 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             next.ActiveId = item.Id;
             next.Single = mode.Index == 1;
             if (resume?.Value == true)
-                foreach (var group in next.AllGroups.Where(g => g.Target == "active")) group.Paused = false;
+                foreach (var group in next.AllGroups.Where(g => g.Target == "active"))
+                    group.Paused = false;
             if ((data.ActiveId != item.Id || data.Single != next.Single || resume?.Value == true) &&
-                !await RouteReview.Confirm(Client, data, next, null)) return false;
+                !await RouteReview.Confirm(Client, data, next, null))
+                return false;
             await Client.SaveAsync(next);
             return true;
         };
-        if (await Host.Open(sheet)) Client.Navigate(DesktopPage.Home);
+        if (await Host.Open(sheet))
+            Client.Navigate(DesktopPage.Home);
     }
 
     /// <summary>
@@ -431,7 +437,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     [RelayCommand]
     internal Task Edit()
     {
-        if (Current == null) return Task.CompletedTask;
+        if (Current == null)
+            return Task.CompletedTask;
         var item = Current.Record;
         return item.Manual ? new ProfileEditor(Client, item).Show() :
             Subscription(Data.Subscriptions.Single(s => s.Id == item.Source));
@@ -444,7 +451,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     [RelayCommand]
     private Task Details()
     {
-        if (Current == null) return Task.CompletedTask;
+        if (Current == null)
+            return Task.CompletedTask;
         var sheet = new SheetViewModel(Current.Name, "Закрыть") { ShowCancel = false };
         sheet.Note(RouteText.Profile(Data, Current.Record), "Mint");
         sheet.Note(Current.Protocol);
@@ -461,7 +469,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     [RelayCommand]
     internal Task More()
     {
-        if (Current == null) return Task.CompletedTask;
+        if (Current == null)
+            return Task.CompletedTask;
         var form = new SheetViewModel(Current.Name, "Закрыть") { ShowCancel = false };
         void AddAction(string label, string icon, Func<Task> run, string tone = "Mint")
             => form.Add(Host.Action(label, icon, () => { Host.Close(form); return run(); }, tone: tone));
@@ -470,8 +479,10 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         AddAction("Сведения", "Info", Details);
         AddAction(Current.Favorite ? "Убрать из избранного" : "В избранное", "Star",
             Star, "Gold");
-        if (Current.Record.Manual) AddAction("Удалить", "Trash2", Remove, "Rose");
-        else AddAction("Управление подписками", "Layers", Sources);
+        if (Current.Record.Manual)
+            AddAction("Удалить", "Trash2", Remove, "Rose");
+        else
+            AddAction("Управление подписками", "Layers", Sources);
         return Host.Open(form);
     }
 
@@ -486,7 +497,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         var affected = ConnectionActions.Affected(Data, ids).Select(group => group.Name).ToArray();
         string message = "Будут удалены серверы «" + source.Name + "» (" + ids.Length + ")." +
             (affected.Length == 0 ? "" : " Будут приостановлены группы «" + string.Join("», «", affected) + "».");
-        if (!await Host.Ask("Удалить подписку?", message, "Удалить")) return false;
+        if (!await Host.Ask("Удалить подписку?", message, "Удалить"))
+            return false;
         await Client.EditAsync(next =>
         {
             ConnectionActions.Apply(next, ids.ToDictionary(id => id, _ => (string)null));
@@ -540,7 +552,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// <returns>Окончание измерений или отмена при навигации.</returns>
     private async Task Measure(bool all)
     {
-        if (Measuring || Current == null) return;
+        if (Measuring || Current == null)
+            return;
         if (Running)
         {
             UpdateChecks();
@@ -550,16 +563,22 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         var token = stop.Token;
         try
         {
-            var blocked = Client.Archive.Closed(Data);
-            var expired = Expired();
+            Measuring = true;
+            var source = Data;
             var candidates = all ? Rows : [Current];
+            var blocked = await Task.Run(() => Client.Archive.Closed(source), token);
+            if (token.IsCancellationRequested || source != Data || Running)
+                return;
+            var expired = Expired();
             var items = candidates.Where(c => !blocked.Contains(c.Id) && !expired.Contains(c.Record.Source)).ToArray();
             if (items.Any(c => c.Record.Server.Scheme == "http") && !await Host.Ask("Проверка HTTP",
-                "Данные входа HTTP передаются до прокси без шифрования.", "Проверить")) return;
-            Measuring = true;
+                "Данные входа HTTP передаются до прокси без шифрования.", "Проверить"))
+                return;
             int done = 0;
             foreach (var row in items)
             {
+                if (source != Data || Running)
+                    return;
                 var server = row.Record.Server;
                 Message = "Проверяем " + (++done) + " из " + items.Length + " · " + row.Name;
                 var reading = await Task.Run(() => ExitReading.Check(server, token), token);
@@ -568,10 +587,11 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
                 row.Update(reading, false);
             }
             Refresh();
-            if (items.Length < candidates.Length) Message = "Профили с истёкшей подпиской или остановленные по лимиту пропущены.";
+            if (items.Length < candidates.Length)
+                Message = "Профили с истёкшей подпиской или остановленные по лимиту пропущены.";
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Message = Session.SafeMessage(ex); }
+        catch (Exception ex) { Message = DisplayError.SafeMessage(ex); }
         finally { Measuring = false; }
     }
 

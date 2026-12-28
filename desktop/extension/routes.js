@@ -358,5 +358,32 @@ const desktopRoutes = (() => {
     return { ...card, status: "ready", country, locale, zone };
   }
 
-  return { assemble, clear, parse, resolve, describe, matched, hostname };
+  /**
+   * Подготовить одинаковые приоритеты для PAC, прогноза и эмуляции региона.
+   * @param {Object} settings Настройки самостоятельного режима без необходимости читать профили.
+   * @returns {Object} Правила от наиболее точного к общему и служебное исключение для одного хоста.
+   */
+  function soloPolicy({ rules, autoRegion }) {
+    const domains = rules.items
+      .filter((rule) => rule.kind === "domain")
+      .sort((a, b) => b.name.length - a.name.length);
+    return { defaultProxy: rules.defaultProxy, domains, lookupHost: autoRegion ? "get.geojs.io" : null };
+  }
+
+  /**
+   * Объяснить выбор PAC до подключения и во время работы.
+   * @param {Object} policy Правила самостоятельного режима.
+   * @param {string} site Имя хоста из URL вкладки.
+   * @returns {{proxy: boolean, reason: string}} Назначение и причина выбора.
+   */
+  function soloRoute({ defaultProxy, domains, lookupHost }, site) {
+    const host = site.toLowerCase().replace(/\.$/, "");
+    if (host === lookupHost) return { proxy: true, reason: "Проверка региона через прокси по IP (GeoJS)." };
+    const rule = domains.find(({ name }) => host === name || host.endsWith("." + name));
+    return rule
+      ? { proxy: rule.proxy, reason: "Правило для " + rule.name + " и поддоменов." }
+      : { proxy: defaultProxy, reason: "Маршрут по умолчанию." };
+  }
+
+  return { assemble, clear, parse, resolve, describe, soloPolicy, soloRoute, hostname };
 })();

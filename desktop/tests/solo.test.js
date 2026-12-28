@@ -320,6 +320,7 @@ function runStandalone(chrome, state) {
      */
     async fetch() {
       state.fetches++;
+      if (state.lookup) return state.lookup();
       return {
         ok: true,
 
@@ -408,6 +409,31 @@ function env() {
   return {
     api,
     auth,
+    /**
+     * Запустить периодическую проверку без ожидания ответа GeoJS.
+     * @param {Function} lookup Ответ или имитация задержки сервиса.
+     * @returns {Promise<void>} Подтверждение обработки события будильника.
+     */
+    async refresh(lookup) {
+      state.lookup = lookup;
+      chrome.alarms.onAlarm.emit({ name: "relative-solo-refresh" });
+      await api("info");
+      await new Promise((resume) => setImmediate(resume));
+    },
+    /**
+     * Прочитать состояние для одного сайта без передачи пути.
+     * @param {string} host Имя хоста.
+     * @returns {Object} Ответ фоновой службы панели.
+     */
+    status(host) {
+      let state;
+      chrome.runtime.onMessage.emit(
+        { type: "status", url: "https://" + host },
+        { id: "test", url: origin + "popup.html" },
+        (reply) => (state = reply),
+      );
+      return state;
+    },
     chrome,
     proxy: state.proxy,
     rtc: state.rtc,
@@ -601,6 +627,135 @@ test("Standalone PAC and region agree on nested exceptions without reordering sa
   assert.equal(resolve("", "get.geojs.io"), "HTTPS proxy.test:8443");
   await client.api("stop");
   assert.equal((await client.api("start")).enabled, true);
+});
+
+test("GeoIP refresh preserves a scoped page and applies changes only to matching live documents", async () => {
+  const client = env();
+  await client.create();
+  await client.api("settings", { rtc: "off", autoRegion: true });
+  await client.api("default", { proxy: false });
+  await client.api("domain", { name: "work.test", proxy: true });
+  await client.api("domain", { name: "outside.work.test", proxy: false });
+  const tab = { id: 8, url: "https://outside.work.test" };
+  client.chrome.tabs.query = async () => [tab, { ...tab, id: 9, incognito: true }];
+  const calls = [];
+  client.chrome.scripting.executeScript = async ({ target, world, files, func }) => {
+    calls.push({ target, world, files });
+    if (func && world === "ISOLATED")
+      return [
+        { documentId: "main", result: tab.url },
+        { documentId: "frame", result: "https://docs.work.test" },
+        { documentId: "blank", result: "null" },
+        { documentId: "missing" },
+      ];
+  };
+  await client.api("start");
+  await new Promise((resume) => setImmediate(resume));
+  const injected = () =>
+    calls
+      .filter((call) => call.files)
+      .map(({ target, world, files }) => [target.tabId, ...target.documentIds, world, files[0]]);
+  assert.deepEqual(injected(), [
+    [8, "frame", "ISOLATED", "position.js"],
+    [8, "frame", "MAIN", "data/country/JP.js"],
+  ]);
+  calls.length = 0;
+  const waiting = Promise.withResolvers();
+  await client.refresh(() => waiting.promise);
+  assert.equal(client.status("work.test").country, "JP");
+  assert.equal(client.status("outside.work.test").status, "bypass");
+  assert.equal(calls.length, 0);
+  waiting.resolve({
+    ok: true,
+    json: async () => ({
+      country_code: "JP",
+      timezone: "Asia/Tokyo",
+      latitude: 35,
+      longitude: 140,
+      accuracy: 10,
+    }),
+  });
+  await new Promise((resume) => setImmediate(resume));
+  assert.equal(calls.length, 0);
+  await client.refresh(async () => ({
+    ok: true,
+    json: async () => ({ country_code: "JP", timezone: "Asia/Tokyo", latitude: 36, longitude: 139 }),
+  }));
+  assert.equal(calls.length, 0, "A new position does not reinstall the page scripts");
+  let coordinates;
+  client.chrome.runtime.onMessage.emit(
+    { type: "position" },
+    { id: "test", tab, url: "https://docs.work.test" },
+    (reply) => (coordinates = reply),
+  );
+  assert.equal(coordinates.latitude, 36);
+  await client.refresh(async () => ({
+    ok: true,
+    json: async () => ({ country_code: "NL", timezone: "Europe/Amsterdam", latitude: 52, longitude: 4 }),
+  }));
+  assert.equal(client.status("work.test").country, "NL");
+  assert.deepEqual(injected(), [
+    [8, "frame", "ISOLATED", "position.js"],
+    [8, "frame", "MAIN", "data/country/NL.js"],
+  ]);
+  const late = Promise.withResolvers();
+  await client.refresh(() => late.promise);
+  await client.api("stop");
+  late.resolve({
+    ok: true,
+    json: async () => ({ country_code: "JP", timezone: "Asia/Tokyo", latitude: 35, longitude: 140 }),
+  });
+  await new Promise((resume) => setImmediate(resume));
+  assert.equal(client.status("work.test").status, "standby");
+  assert.equal(client.scripts.size + client.rules.length, 0);
+});
+
+test("A failed lookup or changed PAC invalidates a previously confirmed region", async () => {
+  const client = env();
+  await client.create();
+  await client.api("settings", { rtc: "off", autoRegion: true });
+  await client.api("domain", { name: "direct.test", proxy: false });
+  await client.api("start");
+  await new Promise((resume) => setImmediate(resume));
+  assert.equal(client.status("work.test").status, "ready");
+  await client.refresh(async () => ({ ok: false }));
+  assert.equal(client.status("work.test").status, "unavailable");
+  assert.equal(client.scripts.size + client.rules.length, 0);
+  await client.refresh();
+  assert.equal(client.status("work.test").status, "ready");
+  const late = Promise.withResolvers();
+  await client.refresh(() => late.promise);
+  await client.proxy.clear();
+  late.resolve({
+    ok: true,
+    json: async () => ({ country_code: "JP", timezone: "Asia/Tokyo", latitude: 35, longitude: 140 }),
+  });
+  await new Promise((resume) => setImmediate(resume));
+  assert.equal(client.status("work.test").status, "unavailable");
+  assert.equal(client.scripts.size + client.rules.length, 0);
+});
+
+test("Only the exact GeoJS host overrides a direct PAC rule while automatic region is on", async () => {
+  const client = env();
+  await client.create();
+  await client.api("domain", { name: "geojs.io", proxy: false });
+  await client.api("domain", { name: "get.geojs.io", proxy: false });
+  for (const autoRegion of [true, false]) {
+    await client.api("settings", { rtc: "off", autoRegion });
+    await client.api("start");
+    await new Promise((resume) => setImmediate(resume));
+    const resolve = vm.runInNewContext(client.proxy.current().pacScript.data + ";FindProxyForURL");
+    for (const host of ["geojs.io", "GET.GEOJS.IO.", "child.get.geojs.io", "other.test"]) {
+      const proxy = resolve("", host) !== "DIRECT";
+      assert.equal(proxy, host === "other.test" || (autoRegion && host === "GET.GEOJS.IO."));
+      if (autoRegion) assert.equal(client.status(host).status, proxy ? "ready" : "bypass");
+    }
+    if (autoRegion) {
+      assert.deepEqual([...client.rules[1].condition.requestDomains], ["get.geojs.io"]);
+      assert.deepEqual([...client.scripts.get("region-page-1").matches], ["*://get.geojs.io/*"]);
+    }
+    await client.api("stop");
+  }
 });
 
 test("Replacing and removing a normalized domain preserves the standalone activation gate", async () => {

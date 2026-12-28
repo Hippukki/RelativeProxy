@@ -37,7 +37,8 @@ internal static partial class ClientScenarios
     /// <param name="message">Название сценария.</param>
     private static void Require(bool condition, string message)
     {
-        if (!condition) throw new InvalidOperationException(message);
+        if (!condition)
+            throw new InvalidOperationException(message);
         checks++;
     }
 
@@ -61,7 +62,8 @@ internal static partial class ClientScenarios
                 Compatibility(Path.GetFullPath(directory));
                 return 0;
             }
-            if (args.Length != 0) output = Directory.CreateDirectory(Path.GetFullPath(args[0])).FullName;
+            if (args.Length != 0)
+                output = Directory.CreateDirectory(Path.GetFullPath(args[0])).FullName;
             var app = new App();
             app.InitializeComponent();
             var errors = new StringWriter();
@@ -105,9 +107,11 @@ internal static partial class ClientScenarios
     /// <returns>Видимые и свёрнутые элементы заданного типа.</returns>
     private static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {
-        if (root is T match) yield return match;
+        if (root is T match)
+            yield return match;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-            foreach (var child in Find<T>(VisualTreeHelper.GetChild(root, i))) yield return child;
+            foreach (var child in Find<T>(VisualTreeHelper.GetChild(root, i)))
+                yield return child;
     }
 
     /// <summary>
@@ -118,6 +122,13 @@ internal static partial class ClientScenarios
     private static async Task Layout(MainWindow window)
     {
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        if (window.DataContext is MainViewModel model)
+        {
+            if (model.Page is HomeViewModel home)
+                await home.UsageReady;
+            if (model.Page is TrafficViewModel traffic)
+                await traffic.Ready;
+        }
         window.UpdateLayout();
     }
 
@@ -131,7 +142,8 @@ internal static partial class ClientScenarios
     private static async Task Capture(MainWindow window, string name, double scale = 1)
     {
         await Layout(window);
-        if (output != null) await Task.Delay(260);
+        if (output != null)
+            await Task.Delay(260);
         var content = (FrameworkElement)window.Content;
         // Размер в DIP зависит от DPI хост-монитора. Округление вверх захватит часть пикселя вне окна.
         int w = (int)Math.Floor(content.ActualWidth * scale + 1e-6);
@@ -145,7 +157,8 @@ internal static partial class ClientScenarios
             image.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
             Require(pixel[3] >= 250, $"Transparent edge in {name} at {scale:P0}, pixel {x},{y}");
         }
-        if (output == null) return;
+        if (output == null)
+            return;
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(image));
         using var file = File.Create(Path.Combine(output, name + "-" + (int)(100 * scale) + ".png"));
@@ -161,9 +174,14 @@ internal static partial class ClientScenarios
     {
         var window = new MainWindow(model)
         {
-            ShowInTaskbar = false, Opacity = 0, ShowActivated = false,
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = -16000, Top = -16000,
-            Width = 1140, Height = 814
+            ShowInTaskbar = false,
+            Opacity = 0,
+            ShowActivated = false,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -16000,
+            Top = -16000,
+            Width = 1140,
+            Height = 814
         };
         window.Show();
         return window;
@@ -209,7 +227,7 @@ internal static partial class ClientScenarios
         await Interaction(model, view);
         await ShellCommands(model, view);
         await Layouts(model, view);
-        model.EndConnection();
+        await Offline(model);
         await Editors(model, view);
         await Legacy(model, view);
         view.Close();
@@ -228,6 +246,9 @@ internal static partial class ClientScenarios
         editorView.Close();
         await LargeList(log, folder);
         await DelayedSave(log, folder);
+        await FavoriteAndGroups(log, folder);
+        await SlowHistory(log, folder);
+        await PinWaves();
         await ApplyRoutes(log, folder);
     }
 }

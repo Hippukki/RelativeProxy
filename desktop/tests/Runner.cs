@@ -634,6 +634,7 @@ internal partial class Runner
         CheckHealth();
         CheckSessionStatus();
         CheckSessionProtocol();
+        CheckConnectionService().GetAwaiter().GetResult();
         CheckJournal();
         CheckNetworkTrace();
         Guard.ValidateLayout();

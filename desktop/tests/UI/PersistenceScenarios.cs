@@ -25,10 +25,13 @@ internal static partial class ClientScenarios
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Write()
         {
-            if (fail) throw new IOException("Full disk");
-            if (!delay) return;
+            if (fail)
+                throw new IOException("Full disk");
+            if (!delay)
+                return;
             started.TrySetResult();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
         }
         using var model = Create(ConnectedExample(), log, folder, Write);
         Online(model);
@@ -36,7 +39,7 @@ internal static partial class ClientScenarios
         var old = model.Settings;
         var active = model.Running;
         delay = true;
-        var first = model.EditAsync(next => next.Active.Favorite = true);
+        var first = model.SetFavorite(old.ActiveId, true);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -47,9 +50,9 @@ internal static partial class ClientScenarios
                 throw new Exception("Second save must be rejected");
             }
             catch (DisplayError) { Require(model.Settings == old, "Reject overlap"); }
-            model.UpdateSession("HELD", "Сеть остановлена");
+            model.Connection.Report("HELD", "Сеть остановлена");
             Require(!((ConnectionsViewModel)model.Page).Current.Available, "Held session resets the open server card");
-            model.EndConnection();
+            await Offline(model);
             Require(model.Running == null && !active.Active.Favorite && model.Saving, "Worker exit does not mutate its snapshot");
         }
         finally { release.Set(); }
@@ -59,7 +62,7 @@ internal static partial class ClientScenarios
         fail = true;
         try
         {
-            await model.EditAsync(next => next.Active.Favorite = false);
+            await model.SetFavorite(old.ActiveId, false);
             throw new Exception("Failed replace must propagate");
         }
         catch (IOException)
@@ -68,7 +71,7 @@ internal static partial class ClientScenarios
                 "Rollback restores commands and leaves the screen unchanged");
         }
         delay = fail = false;
-        await model.EditAsync(next => next.Active.Favorite = false);
+        await model.SetFavorite(old.ActiveId, false);
         Require(!model.Settings.Active.Favorite && model.Settings.Revision != revision, "Next edit works after rollback");
     }
 

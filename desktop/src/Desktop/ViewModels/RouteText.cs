@@ -19,32 +19,13 @@ namespace RelativeProxy
         /// <returns>Подробности измерения для карточек сервера и маршрута.</returns>
         public static string Reading(ExitReading reading)
         {
-            if (reading == null) return "Нет измерений";
+            if (reading == null)
+                return "Нет измерений";
             string result = reading.Available ? reading.Milliseconds + " мс" : "Выход не ответил";
             result += " · " + DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("g");
             if (reading.Exit != null)
                 result += " · " + reading.Exit.Address + " · " + (Countries.Name(reading.Exit.Country) ?? "Страна неизвестна");
             return result;
-        }
-
-        /// <summary>
-        /// Пояснить остановку именно по действующему тарифу. Ошибка учёта не означает исчерпания пакета.
-        /// </summary>
-        /// <param name="data">Снимок активной конфигурации.</param>
-        /// <param name="decision">Подтверждённое решение.</param>
-        /// <returns>Причина и дата возобновления, если она известна.</returns>
-        public static string StopReason(ClientSettings data, RouteDecision decision)
-        {
-            if (decision.LimitedProfile == null)
-                return decision.Reason;
-            var record = data.Connections.Find(item => item.Id == decision.LimitedProfile);
-            var limit = data.Limits.Find(item => item.Profile == decision.LimitedProfile);
-            if (record == null || limit == null)
-                return decision.Reason;
-            if (decision.AccountingUnavailable)
-                return record.Name + " · " + decision.Reason;
-            var date = TrafficDates.NextPeriod(DateTime.Today, limit.Day);
-            return record.Name + " · лимит исчерпан. Новый период с " + date.ToString("dd.MM.yyyy") + ".";
         }
 
         /// <summary>

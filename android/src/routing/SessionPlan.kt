@@ -35,6 +35,28 @@ internal class SessionPlan(val settings: ClientSettings) {
     /** Нормализованные условия по группе для генератора ядра. */
     private val conditions = index.entries.groupBy { it.group.id }
 
+    /**
+     * Проверить, относится ли действующее решение к тем же условиям в сохранённой группе. Смена
+     * выхода допускает сравнение. Перенос правила и обновление состава сервиса меняют адресатов
+     * даже при прежнем ключе группы.
+     */
+    fun sameConditions(saved: SessionPlan, id: String): Boolean {
+        val active = groupsById[id] ?: return false
+        val next = saved.groupsById[id] ?: return false
+        if (settings.single != saved.settings.single && !active.alwaysDirect) return false
+        if (active.alwaysDirect != next.alwaysDirect) return false
+        if (this === saved) return true
+        if (active.items.toSet() != next.items.toSet()) return false
+        val current = conditions[id].orEmpty().mapNotNull { it.member }.toSet()
+        val future = saved.conditions[id].orEmpty().mapNotNull { it.member }.toSet()
+        if (current != future) return false
+        if (settings.excludedApps == saved.settings.excludedApps) return true
+        return current.none {
+            it.kind == "android" &&
+                (it.name in settings.excludedApps) != (it.name in saved.settings.excludedApps)
+        }
+    }
+
     /** Назначения, подготовленные для сетевого ядра. */
     val routes = groups.map(::build)
 

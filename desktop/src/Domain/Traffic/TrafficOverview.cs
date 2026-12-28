@@ -17,6 +17,11 @@ namespace RelativeProxy
         readonly DateTime today;
 
         /// <summary>
+        /// Не удалось получить хотя бы один день. Повторить загрузку даже при отсутствии лимитов.
+        /// </summary>
+        public bool Unavailable { get; set; }
+
+        /// <summary>
         /// Расход группы по всем её выходам за сегодня.
         /// </summary>
         readonly Dictionary<string, long> totals = new Dictionary<string, long>();

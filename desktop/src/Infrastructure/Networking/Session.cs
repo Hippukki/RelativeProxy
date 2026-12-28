@@ -22,7 +22,7 @@ namespace RelativeProxy
     /// </summary>
     /// <remarks>Перед передачей профиля обе стороны сверяют идентификаторы процессов.</remarks>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    internal sealed partial class Session
+    internal sealed partial class Session : ISessionWorker
     {
         /// <summary>
         /// Путь к исполняемому файлу клиента.
@@ -328,7 +328,7 @@ namespace RelativeProxy
             catch (Exception ex)
             {
                 report("TRACE", Diagnostic.FromException(ex).Encode());
-                report(armed ? "RECOVER" : "ERROR", SafeMessage(ex));
+                report(armed ? "RECOVER" : "ERROR", DisplayError.SafeMessage(ex));
                 return 8;
             }
         }
@@ -406,7 +406,7 @@ namespace RelativeProxy
                 }
                 catch { verified = false; }
                 if (verified != previous)
-                    report(verified ? "HELD" : "UNSAFE", verified ? SafeMessage(error) : "Нельзя подтвердить блокировку. " +
+                    report(verified ? "HELD" : "UNSAFE", verified ? DisplayError.SafeMessage(error) : "Нельзя подтвердить блокировку. " +
                         "Проверьте службу BFE и восстановите сеть.");
                 previous = verified;
             }
@@ -527,22 +527,6 @@ namespace RelativeProxy
             if (changed)
                 report(status.Code, status.Message);
             readings.Checked(result == RouteResult.Ready);
-        }
-
-        /// <summary>
-        /// Подготовить пояснение к ошибке без раскрытия технических данных.
-        /// </summary>
-        /// <param name="ex">Перехваченное исключение.</param>
-        /// <returns>Сообщение для пользователя.</returns>
-        internal static string SafeMessage(Exception ex)
-        {
-            if (ex is DisplayError)
-                return ex.Message;
-            if (ex is Win32Exception windowsError)
-                return "Ошибка Windows " + windowsError.NativeErrorCode + ".";
-            if (ex is UnauthorizedAccessException)
-                return "Windows отказала в доступе. Проверьте права.";
-            return "Не удалось выполнить операцию (" + ex.GetType().Name + ").";
         }
     }
 }

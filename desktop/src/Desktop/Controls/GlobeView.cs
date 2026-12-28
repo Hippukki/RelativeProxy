@@ -43,6 +43,16 @@ internal sealed class GlobeView : FrameworkElement
     private readonly List<(Globe.Link Link, TranslateTransform Position, PathGeometry Curve, SolidColorBrush Highlight)> pulses = new();
 
     /// <summary>
+    /// Одна волна на видимую страну, в том числе без известной исходной сети и без дуг.
+    /// </summary>
+    private readonly List<(EllipseGeometry Circle, SolidColorBrush Ink, bool Origin)> rings = new();
+
+    /// <summary>
+    /// Радиус проекции в логических единицах WPF.
+    /// </summary>
+    private double radius;
+
+    /// <summary>
     /// Область реального просмотра страницы с учётом прокрутки.
     /// </summary>
     private bool inViewport = true;
@@ -53,7 +63,8 @@ internal sealed class GlobeView : FrameworkElement
     /// <param name="visible">Есть ли видимая часть карты.</param>
     internal void SetViewport(bool visible)
     {
-        if (inViewport == visible) return;
+        if (inViewport == visible)
+            return;
         inViewport = visible;
         Animate();
     }
@@ -65,11 +76,13 @@ internal sealed class GlobeView : FrameworkElement
     /// <param name="proxy">Отличает прокси от VPN в той же стране.</param>
     internal void Trace(string country, bool proxy)
     {
-        if (!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
+        if (!CanAnimate)
+            return;
         foreach (var pulse in pulses)
             if (pulse.Link.Country == country && pulse.Link.Proxy == proxy)
                 pulse.Highlight.BeginAnimation(Brush.OpacityProperty, new DoubleAnimation(.8, 0,
-                    TimeSpan.FromMilliseconds(1100)) { FillBehavior = FillBehavior.Stop });
+                    TimeSpan.FromMilliseconds(1100))
+                { FillBehavior = FillBehavior.Stop });
     }
 
     /// <summary>
@@ -83,16 +96,20 @@ internal sealed class GlobeView : FrameworkElement
         Loaded += (_, _) =>
         {
             owner = Window.GetWindow(this);
-            if (owner == null) return;
+            if (owner == null)
+                return;
             owner.Activated += ActivityChanged;
             owner.Deactivated += ActivityChanged;
+            SystemParameters.StaticPropertyChanged += MotionChanged;
             Animate();
         };
         Unloaded += (_, _) =>
         {
-            if (owner == null) return;
+            if (owner == null)
+                return;
             owner.Activated -= ActivityChanged;
             owner.Deactivated -= ActivityChanged;
+            SystemParameters.StaticPropertyChanged -= MotionChanged;
             owner = null;
             Animate();
         };
@@ -108,20 +125,65 @@ internal sealed class GlobeView : FrameworkElement
     private void ActivityChanged(object sender, EventArgs e) => Animate();
 
     /// <summary>
-    /// Движение по длине пути выполняют часы WPF, максимум для шести дуг.
+    /// Сразу реагировать на смену системного режима анимации.
+    /// </summary>
+    /// <param name="sender">Источник системного изменения.</param>
+    /// <param name="e">Имя изменённого параметра.</param>
+    private void MotionChanged(object sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SystemParameters.ClientAreaAnimation) or nameof(SystemParameters.HighContrast))
+            Animate();
+    }
+
+    /// <summary>
+    /// Активное окно с видимой картой и разрешёнными системными эффектами.
+    /// </summary>
+    private bool CanAnimate => IsVisible && IsEnabled && inViewport && owner?.IsActive == true &&
+        SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+
+    /// <summary>
+    /// Две волны за 3,4 секунды, как на Android. Меняются только радиус и прозрачность кольца.
+    /// </summary>
+    /// <param name="circle">Кольцо страны на проекции.</param>
+    /// <param name="ink">Отдельная кисть волны.</param>
+    /// <param name="radius">Радиус проекции в логических единицах.</param>
+    /// <param name="origin">Признак исходной сети для сдвига фаз.</param>
+    /// <param name="play">Запустить или снять часы анимации.</param>
+    internal static void Pulse(EllipseGeometry circle, SolidColorBrush ink, double radius, bool origin, bool play)
+    {
+        var duration = TimeSpan.FromSeconds(1.7);
+        DoubleAnimation Wave(double from, double to) => play ? new DoubleAnimation(from, to, duration)
+        {
+            BeginTime = origin ? TimeSpan.Zero : duration * -.46,
+            RepeatBehavior = RepeatBehavior.Forever
+        } : null;
+        var grow = Wave(radius * .025, radius * .09);
+        circle.BeginAnimation(EllipseGeometry.RadiusXProperty, grow);
+        circle.BeginAnimation(EllipseGeometry.RadiusYProperty, grow);
+        ink.BeginAnimation(Brush.OpacityProperty, Wave(190d / 255, 0));
+    }
+
+    /// <summary>
+    /// Согласовать кольца и движение вдоль путей без пересчёта точек суши.
     /// </summary>
     private void Animate()
     {
-        bool play = IsVisible && IsEnabled && inViewport && owner?.IsActive == true &&
-            SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+        bool play = CanAnimate;
+        foreach (var (circle, ink, origin) in rings)
+            Pulse(circle, ink, radius, origin, play);
         int index = 0;
-        foreach (var (_, position, curve, _) in pulses)
+        foreach (var (_, position, curve, highlight) in pulses)
         {
+            if (!play)
+                highlight.BeginAnimation(Brush.OpacityProperty, null);
             var offset = TimeSpan.FromMilliseconds(-650 - index++ * 480);
             DoubleAnimationUsingPath Motion(PathAnimationSource axis) => new()
             {
-                PathGeometry = curve, Source = axis, Duration = TimeSpan.FromSeconds(3.4),
-                BeginTime = offset, RepeatBehavior = RepeatBehavior.Forever
+                PathGeometry = curve,
+                Source = axis,
+                Duration = TimeSpan.FromSeconds(3.4),
+                BeginTime = offset,
+                RepeatBehavior = RepeatBehavior.Forever
             };
             position.BeginAnimation(TranslateTransform.XProperty, play ? Motion(PathAnimationSource.X) : null);
             position.BeginAnimation(TranslateTransform.YProperty, play ? Motion(PathAnimationSource.Y) : null);
@@ -148,7 +210,9 @@ internal sealed class GlobeView : FrameworkElement
     protected override void OnRender(DrawingContext dc)
     {
         pulses.Clear();
-        if (Frame is not { } frame || ActualWidth < 2 || ActualHeight < 2) return;
+        rings.Clear();
+        if (Frame is not { } frame || ActualWidth < 2 || ActualHeight < 2)
+            return;
         var disc = frame.Fit(new RectangleF(0, 0, (float)ActualWidth, (float)ActualHeight));
         var center = new Point(disc.Left + disc.Width / 2, disc.Top + disc.Height / 2);
         Point Pixel(PointF p) => new(center.X + disc.Width * p.X / 2, center.Y + disc.Height * p.Y / 2);
@@ -165,9 +229,12 @@ internal sealed class GlobeView : FrameworkElement
                 bool start = true;
                 foreach (var point in line)
                 {
-                    if (point is not PointF p) { start = true; continue; }
-                    if (start) stream.BeginFigure(Pixel(p), false, false);
-                    else stream.LineTo(Pixel(p), true, false);
+                    if (point is not PointF p)
+                    { start = true; continue; }
+                    if (start)
+                        stream.BeginFigure(Pixel(p), false, false);
+                    else
+                        stream.LineTo(Pixel(p), true, false);
                     start = false;
                 }
             }
@@ -208,10 +275,16 @@ internal sealed class GlobeView : FrameworkElement
             dc.Pop();
         }
         var halo = Glow(mint.Color);
+        var origin = frame.Links.FirstOrDefault()?.Start;
+        radius = disc.Width / 2;
         foreach (var pin in frame.Pins)
         {
             Point p = Pixel(pin);
             dc.DrawEllipse(halo, null, p, 20, 20);
+            var circle = new EllipseGeometry(p, 0, 0);
+            var ink = new SolidColorBrush(mint.Color) { Opacity = 0 };
+            rings.Add((circle, ink, pin == origin));
+            dc.DrawGeometry(null, new Pen(ink, Math.Max(1, radius * .007)), circle);
             dc.DrawEllipse(sea, new Pen(mint, 1.2), p, 6, 6);
             dc.DrawEllipse(Brushes.White, null, p, 3, 3);
         }

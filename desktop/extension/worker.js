@@ -7,6 +7,7 @@
  * @typedef {Object} RegionGroup
  * @property {?string} include Домен с поддоменами или null для всех узлов.
  * @property {string[]} exclude Поддеревья с прямым подключением.
+ * @property {string[]} [hosts] Только точные имена без поддоменов.
  */
 "use strict";
 
@@ -90,9 +91,10 @@ function desktopScope({ state, defaultProxy, domains }) {
  * @param {Object} scope Правила региона.
  * @param {boolean} scope.defaultProxy Выбор прокси по умолчанию.
  * @param {Object[]} scope.domains Доменные правила.
+ * @param {?string} [scope.lookupHost] Точный хост проверки региона из PAC.
  * @returns {RegionGroup[]} Группы включений с прямыми исключениями.
  */
-function scopeFor({ defaultProxy, domains }) {
+function scopeFor({ defaultProxy, domains, lookupHost }) {
   if (typeof defaultProxy !== "boolean" || !domains.length || domains.length > maxDomains)
     throw Error("Scope");
   const names = new Set();
@@ -109,6 +111,9 @@ function scopeFor({ defaultProxy, domains }) {
     if (!current && proxy) groups.push({ include: name, exclude: [] });
   }
   if (!groups.length) throw Error("Empty region scope");
+  if (lookupHost && !groups.some((group) => inGroup(group, lookupHost))) {
+    groups.push({ hosts: [lookupHost], labels: lookupHost.split(".").length, exclude: [] });
+  }
   return groups;
 }
 
@@ -127,6 +132,7 @@ const under = (name, root) => name === root || name.endsWith("." + root);
  * @returns {boolean} Признак применения региона.
  */
 function inGroup(group, name) {
+  if (group.hosts) return group.hosts.includes(name);
   return (
     (!group.include || under(name, group.include)) &&
     !group.exclude.some((exception) => under(name, exception))
@@ -222,7 +228,7 @@ function languageRule(geo, group, index) {
     "media",
     "other",
   ];
-  if (group.hosts && !group.geo)
+  if (geo.multi && group.hosts && !group.geo)
     return { id: ruleId + index, priority: 2, action: { type: "allow" }, condition };
   return {
     id: ruleId + index,
@@ -292,7 +298,7 @@ function eligible(tab) {
  */
 function scripts(geo) {
   return geo.groups.flatMap((group, index) => {
-    if (group.hosts && !group.geo) return [];
+    if (geo.multi && group.hosts && !group.geo) return [];
     const region = group.geo || geo;
     const common = {
       matches: group.hosts
@@ -308,20 +314,27 @@ function scripts(geo) {
       matchOriginAsFallback: true,
       persistAcrossSessions: false,
     };
-    return [
-      { ...common, id: scriptId(ids[0], index), world: "ISOLATED", js: ["position.js"] },
-      {
-        ...common,
-        id: scriptId(ids[1], index),
-        world: "MAIN",
-        js: [
-          "data/country/" + region.country + ".js",
-          "data/zone/" + region.zone.replaceAll("/", "~") + ".js",
-          "page-region.js",
-        ],
-      },
-    ];
+    return regionScripts(region).map((script, i) => ({ ...common, id: scriptId(ids[i], index), ...script }));
   });
+}
+
+/**
+ * Подготовить два скрипта для одного документа независимо от числа совпадающих доменных правил.
+ * @param {Object} region Регион разрешённого выхода.
+ * @returns {Object[]} Файлы и контексты в порядке установки.
+ */
+function regionScripts(region) {
+  return [
+    { world: "ISOLATED", js: ["position.js"] },
+    {
+      world: "MAIN",
+      js: [
+        "data/country/" + region.country + ".js",
+        "data/zone/" + region.zone.replaceAll("/", "~") + ".js",
+        "page-region.js",
+      ],
+    },
+  ];
 }
 
 /**
@@ -338,7 +351,7 @@ async function updateOpenTabs(geo, version) {
 }
 
 /**
- * Снять прежние настройки и применить общий регион к вкладке.
+ * Снять прежние настройки и применить регион ко всей вкладке или к отдельным документам.
  * @param {chrome.tabs.Tab} tab Целевая вкладка.
  * @param {?Object} geo Выбранный регион.
  * @param {number} version Номер изменения настроек.
@@ -361,33 +374,31 @@ async function updateTab(tab, geo, version) {
       ),
     );
   }
-  if (geo?.multi && browserPolicy && version === generation) {
-    await applyDocuments(tab.id, browserPolicy, version);
-    return;
-  }
-  // Для старого формата с доменными правилами ждём навигации.
-  if (geo && !geo.scoped) {
-    for (const script of scripts(geo)) {
-      if (version !== generation) return;
-      await chrome.scripting.executeScript({
-        target,
-        world: script.world,
-        files: script.js,
-        injectImmediately: true,
-      });
-    }
-  }
+  if (!geo || version !== generation) return;
+  if (geo.scoped) await applyDocuments(tab.id, geo, version);
+  else await injectRegion(target, geo, version);
+}
+
+/**
+ * Выбрать регион документа для уже открытой страницы и её запросов геолокации.
+ * @param {Object} geo Подтверждённая конфигурация.
+ * @param {string} url Адрес или источник документа.
+ * @returns {?Object} Регион или null для прямого выхода и недоступных документов.
+ */
+function documentRegion(geo, url) {
+  if (geo.multi) return browserPolicy && desktopRoutes.resolve(browserPolicy, url)?.route.geo;
+  return usesRegion(geo, url) ? geo : null;
 }
 
 /**
  * Применить настройки к уже открытым документам по их собственным адресам.
  * Идентификатор документа исключает перенос региона на сменившуюся страницу.
  * @param {number} tabId Обычная вкладка.
- * @param {Object} policy Текущий набор правил браузера.
+ * @param {Object} geo Текущий набор правил браузера.
  * @param {number} version Номер изменения настроек.
  * @returns {Promise<void>} Завершение обновления доступных документов.
  */
-async function applyDocuments(tabId, policy, version) {
+async function applyDocuments(tabId, geo, version) {
   const documents = await chrome.scripting.executeScript({
     target: { tabId, allFrames: true },
     world: "ISOLATED",
@@ -396,21 +407,30 @@ async function applyDocuments(tabId, policy, version) {
   });
   const targets = new Map();
   for (const { documentId, result } of documents || []) {
-    const region = desktopRoutes.resolve(policy, result)?.route.geo;
+    const region = documentRegion(geo, result);
     if (!documentId || !region) continue;
     if (!targets.has(region)) targets.set(region, []);
     targets.get(region).push(documentId);
   }
-  for (const [region, documentIds] of targets) {
-    for (const script of scripts(region)) {
-      if (version !== generation) return;
-      await chrome.scripting.executeScript({
-        target: { tabId, documentIds },
-        world: script.world,
-        files: script.js,
-        injectImmediately: true,
-      });
-    }
+  for (const [region, documentIds] of targets) await injectRegion({ tabId, documentIds }, region, version);
+}
+
+/**
+ * Установить регион только в проверенные документы текущей версии правил.
+ * @param {Object} target Вкладка или её документы.
+ * @param {Object} region Выбранный регион.
+ * @param {number} version Номер изменения настроек.
+ * @returns {Promise<void>} Завершение установки либо отмена при смене правил.
+ */
+async function injectRegion(target, region, version) {
+  for (const script of regionScripts(region)) {
+    if (version !== generation) return;
+    await chrome.scripting.executeScript({
+      target,
+      world: script.world,
+      files: script.js,
+      injectImmediately: true,
+    });
   }
 }
 
@@ -476,6 +496,20 @@ function select(state, geo = null) {
   const key = JSON.stringify([state, geo]);
   if (selected === key) return;
   selected = key;
+  // Координаты запрашиваются у службы при каждом обращении. Для их уточнения
+  // не нужно снимать обработчики страницы и прерывать ожидающие запросы геолокации.
+  if (
+    standalone &&
+    state === "ready" &&
+    active &&
+    geo &&
+    active.country === geo.country &&
+    active.zone === geo.zone &&
+    JSON.stringify(active.groups) === JSON.stringify(geo.groups)
+  ) {
+    active = geo;
+    return;
+  }
   // Сразу прекращаем выдачу координат, пока Chrome меняет правила.
   active = null;
   const version = ++generation;
@@ -684,9 +718,7 @@ function connect() {
 function positionFor(url) {
   const secure = /^https:\/\/|^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?\//i.test(url || "");
   if (!secure || !active) return null;
-  const region = active.multi
-    ? browserPolicy && desktopRoutes.resolve(browserPolicy, url)?.route.geo
-    : usesRegion(active, url) && active;
+  const region = documentRegion(active, url);
   return region
     ? { latitude: region.latitude, longitude: region.longitude, accuracy: region.accuracy }
     : null;

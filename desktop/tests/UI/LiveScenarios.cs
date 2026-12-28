@@ -23,7 +23,7 @@ internal static partial class ClientScenarios
     {
         var home = (HomeViewModel)model.Page;
         RouteLabel Output(string id) => home.Rows.Single(r => r.Group.Id == id).Output;
-        void Status(string tag, string detail = "Проверено") => model.UpdateSession(tag, detail);
+        void Status(string tag, string detail = "Проверено") => model.Connection.Report(tag, detail);
         Require(Output("video").Detail.Contains("Франкфурт") && Output("work").Detail.Contains("Рабочий"), "Per-group selection");
         var projection = home.Frame;
         home.Refresh(true, true, null);
@@ -56,6 +56,7 @@ internal static partial class ClientScenarios
         Require(model.Pending && Output("work").Country == "NL" && model.Running.Revision != model.Settings.Revision, "Save while active");
         await Capture(view, "pending");
         home.Budgets.Single().Open.Execute(null);
+        await ((TrafficViewModel)model.Page).Ready;
         Require(((TrafficViewModel)model.Page).Days.Sum(p => p.Total) == 2400000000L, "Live cycle cannot change early");
         model.Navigate(DesktopPage.Routes);
         var inspect = model.VerifyRoute(work);
@@ -65,6 +66,7 @@ internal static partial class ClientScenarios
             DestinationCard { Value: { } result } => result.Label + " " + result.Title + " " + result.Detail,
             _ => ""
         }));
+        await model.InspectorReady;
         Require(Notes().Contains("СЕЙЧАС") && Notes().Contains("около 1 ГБ") && Notes().Contains("ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ") &&
             Notes().Contains("0 ГБ"), "Live and deferred costs shown separately");
         await Capture(view, "costs");
@@ -94,13 +96,17 @@ internal static partial class ClientScenarios
         var meter = new TrafficMeter(new SessionPlan(model.Running), model.Archive.Seed(model.Running.Limits, today), today);
         var flow = ConnectionTracker.Flow(new EngineApi.Connection
         {
-            Inbound = "tun-in", Outbound = "out-paid", Domain = "chatgpt.com", ChainList = { "via-work" }
+            Inbound = "tun-in",
+            Outbound = "out-paid",
+            Domain = "chatgpt.com",
+            ChainList = { "via-work" }
         });
         Require(meter.Add(flow, 0, 5600000000L, today), "One threshold at 80%");
         var warning = meter.Drain().Single();
         Require(warning.Alerts.Count == 1, "One alert per warning");
         model.Archive.Add(warning);
         home.Refresh(true, true, null);
+        await home.UsageReady;
         Require(home.Budgets.Single().Message.Contains("80%"), "Warning visible on the overview");
         await Capture(view, "warning");
         Require(meter.Add(flow, 0, 2000000000L, today), "Stop at 100%");
@@ -111,6 +117,7 @@ internal static partial class ClientScenarios
         var blocked = new RouteDecision(ExitRoute.Block, "Исчерпан лимит подключения.", limitedProfile: "paid");
         Status("ROUTE", RouteReport.Encode("work", model.Running.Revision, blocked));
         Status("PARTIAL", "work");
+        await home.UsageReady;
         Require(home.Budgets.Single().Message.Contains("Приостановлено") && model.Decisions["video"].Selected == "de" &&
             model.Decisions["bank"].Selected == ExitRoute.Direct, "Only the paid group must close");
         Require(model.Detail.Contains("Рабочий") && model.Detail.Contains("Новый период"), "Cap shows profile and renewal");
@@ -122,7 +129,7 @@ internal static partial class ClientScenarios
         Require(model.GuardTone == "Mint" && model.Checks.Count == 0 && Output("video").Title == "Остановлено" &&
             home.Frame.Links.Length == 0, "Retire all readings after held failure");
         await Capture(view, "held");
-        model.EndConnection();
+        await Offline(model);
         Require(model.Running == null && !model.Pending && model.Settings.Active.Server.Host == "changed.example",
             "Session stopped, deferred snapshot applied");
     }

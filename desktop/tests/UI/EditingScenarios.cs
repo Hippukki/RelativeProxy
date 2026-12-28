@@ -171,7 +171,8 @@ internal static partial class ClientScenarios
         await cancel;
         Require(model.Settings.Limits.Single().Bytes == before.Bytes && field.Value == "12", "Cancel preserves limit draft");
         var confirm = editor.Accept(host);
-        await host.Current.Accept(host);
+        var confirmation = await WaitForSheet(host, "Применить лимит?");
+        await confirmation.Accept(host);
         await confirm;
         await task;
         Require(model.Settings.Limits.Single().Bytes == 12000000000L, "Limit committed after confirmation");
@@ -179,7 +180,8 @@ internal static partial class ClientScenarios
         editor = host.Current;
         editor.Items.OfType<ToggleField>().Last().Value = true;
         var remove = editor.Accept(host);
-        await host.Current.Accept(host);
+        var deletion = await WaitForSheet(host, "Применить лимит?");
+        await deletion.Accept(host);
         await remove;
         await task;
         Require(model.Settings.Limits.Count == 0 && model.Archive.Read(DateTime.Today, DateTime.Today).Single().Rows.Count > 0,
@@ -203,7 +205,8 @@ internal static partial class ClientScenarios
         await confirm.Accept(host);
         await review;
         var pair = await WaitForSheet(host, "Перенос на Android · RP2");
-        for (int i = 0; i < 250 && !pair.Items.OfType<PairImage>().Any(); i++) await Task.Delay(20);
+        for (int i = 0; i < 250 && !pair.Items.OfType<PairImage>().Any(); i++)
+            await Task.Delay(20);
         Require(pair.Items.OfType<PairImage>().Any() && !pair.CanApply && !sent, "QR generated, no credentials sent");
         host.Back();
         await transfer.WaitAsync(TimeSpan.FromSeconds(5));

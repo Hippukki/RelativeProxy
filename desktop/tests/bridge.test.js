@@ -646,7 +646,7 @@ async function openPopup() {
       },
     },
   };
-  vm.runInNewContext(read("extension/routes.js") + "\n" + read("extension/popup.js"), {
+  const context = {
     chrome,
     document,
     URL,
@@ -657,11 +657,13 @@ async function openPopup() {
     setInterval(callback) {
       tick = callback;
     },
-  });
+  };
+  vm.runInNewContext(read("extension/routes.js") + "\n" + read("extension/popup.js"), context);
   await settle();
   return {
     elements,
     chrome,
+    updateMode: context.updateMode,
     inspections: () => count,
     /**
      * Передать новое состояние через зарегистрированный обработчик.
@@ -674,6 +676,29 @@ async function openPopup() {
     },
   };
 }
+
+test("Solo popup predicts the PAC host override before activation and after a region change", async () => {
+  const { elements, chrome, update, updateMode } = await openPopup();
+  const rules = { defaultProxy: false, items: [{ kind: "domain", name: "geojs.io", proxy: false }] };
+  let host = "GET.GEOJS.IO.";
+  chrome.tabs.query = async () => [{ id: 2, url: "https://" + host + "/private" }];
+  for (const enabled of [false, true]) {
+    const config = { mode: "solo", enabled, profiles: [{ name: "Test" }], active: 0, rules };
+    updateMode({ ...config, autoRegion: true });
+    await update({ status: enabled ? "ready" : "standby" });
+    assert.equal(elements.kindLabel.textContent, "Прокси · Test");
+    assert.match(elements.ruleReason.textContent, /GeoJS/);
+    host = "child.get.geojs.io";
+    await update({ status: enabled ? "bypass" : "standby" });
+    assert.equal(elements.kindLabel.textContent, "Напрямую");
+    assert.match(elements.ruleReason.textContent, /geojs\.io/);
+    host = "get.geojs.io";
+    updateMode({ ...config, autoRegion: false });
+    await update({ status: enabled ? "proxy" : "standby" });
+    assert.equal(elements.kindLabel.textContent, "Напрямую");
+    if (enabled) assert.equal(elements.title.textContent, "Напрямую");
+  }
+});
 
 test("A newly unpacked popup detects an old worker without depending on the Desktop version", async () => {
   const { elements, update } = await openPopup();

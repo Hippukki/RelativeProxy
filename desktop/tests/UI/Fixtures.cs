@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
@@ -19,8 +20,10 @@ namespace RelativeProxy
         /// <param name="log">Изолированный журнал.</param>
         /// <param name="folder">Место тестового каталога.</param>
         /// <param name="beforeWrite">Имитация задержки или ошибки перед заменой файла.</param>
+        /// <param name="history">Замена архива для проверок медленного чтения.</param>
         /// <returns>Продуктовая модель клиента без регистрации служб Windows.</returns>
-        private static MainViewModel Create(ClientSettings data, Journal log, string folder, Action beforeWrite = null)
+        private static MainViewModel Create(ClientSettings data, Journal log, string folder, Action beforeWrite = null,
+            TrafficArchive history = null)
         {
             var credentials = data.Connections.Where(item => item.Manual)
                 .ToDictionary(item => item.Slot.ToString(), item => item.Server.Proxy());
@@ -32,10 +35,14 @@ namespace RelativeProxy
             }
             var store = new SettingsStore(() => stored?.ToArray(), Replace, data.Copy,
                 key => credentials.GetValueOrDefault(key), (server, key, _) => credentials.Add(key, server), key => credentials.Remove(key));
-            var archive = new TrafficArchive(_ => null, (_, _) => { });
-            archive.Add(SampleToday());
-            SeedHistory(archive);
-            return new MainViewModel(store, archive, new CatalogStore(folder), () => Enumerable.Repeat((byte)1, 32).ToArray(), log);
+            var archive = history ?? new TrafficArchive(_ => null, (_, _) => { });
+            if (history == null)
+            {
+                archive.Add(SampleToday());
+                SeedHistory(archive);
+            }
+            var connection = new ConnectionService(archive, log, () => new Session(), () => throw new InvalidOperationException());
+            return new MainViewModel(store, connection, new CatalogStore(folder), () => Enumerable.Repeat((byte)1, 32).ToArray(), log);
         }
 
         /// <summary>
@@ -47,7 +54,8 @@ namespace RelativeProxy
             var data = Example();
             var source = new SubscriptionRecord { Name = "Моя подписка", Url = "https://provider.example/source", SendDeviceId = true };
             data.Subscriptions.Add(source);
-            foreach (var item in data.Connections.Where(r => !r.Server.IsProxy)) item.Source = source.Id;
+            foreach (var item in data.Connections.Where(r => !r.Server.IsProxy))
+                item.Source = source.Id;
             return data;
         }
 
@@ -57,14 +65,27 @@ namespace RelativeProxy
         /// <param name="model">Тестируемая модель.</param>
         private static void Online(MainViewModel model)
         {
-            model.BeginConnection(model.Settings.Copy(), false);
-            model.UpdateSession("READING", "de|34|192.0.2.41,DE");
-            model.UpdateSession("READING", "fi|52|192.0.2.42,FI");
-            model.UpdateSession("READING", "paid|71|203.0.113.8,NL");
-            model.UpdateSession("READING", "direct|12|198.51.100.12,US");
+            model.Connection.Begin(new SessionPlan(model.Settings.Copy()), false);
+            model.Connection.Report("READING", "de|34|192.0.2.41,DE");
+            model.Connection.Report("READING", "fi|52|192.0.2.42,FI");
+            model.Connection.Report("READING", "paid|71|203.0.113.8,NL");
+            model.Connection.Report("READING", "direct|12|198.51.100.12,US");
             foreach (var route in new[] { "video|de", "work|paid", "bank|direct", "default|direct" })
-                model.UpdateSession("ROUTE", route + "|Проверено");
-            model.UpdateSession("ONLINE", "Выбранные подключения проверены.");
+                model.Connection.Report("ROUTE", route + "|Проверено");
+            model.Connection.Report("ONLINE", "Выбранные подключения проверены.");
+        }
+
+        /// <summary>
+        /// Подтвердить штатную остановку тем же сообщением, которое присылает сетевой процесс.
+        /// </summary>
+        /// <param name="model">Модель с тестовым сеансом.</param>
+        /// <returns>Очистка состояния после завершения последних записей.</returns>
+        private static async Task Offline(MainViewModel model)
+        {
+            model.Connection.Report("STOPPED", "Туннель отключён.");
+            await model.Connection.EndAsync();
+            Require(!model.Connected && model.Status == "Отключено" && model.GuardTone == "Muted" &&
+                model.GuardCaption == "Туннель отключён", "A confirmed stop clears the guard indicator");
         }
 
         /// <summary>
@@ -89,7 +110,8 @@ namespace RelativeProxy
                     "Atomic replacement leaves one file");
                 System.IO.File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
                 bool rejected = false;
-                try { store.Read(); }
+                try
+                { store.Read(); }
                 catch (System.Security.Cryptography.CryptographicException) { rejected = true; }
                 Require(rejected && System.IO.File.ReadAllBytes(path).Length == 3, "Corrupt file retained");
             }

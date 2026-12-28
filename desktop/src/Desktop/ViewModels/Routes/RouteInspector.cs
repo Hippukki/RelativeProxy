@@ -16,7 +16,7 @@ namespace RelativeProxy
         /// <summary>
         /// План сеанса или текущей конфигурации.
         /// </summary>
-        readonly SessionPlan plan = new(client.Running ?? client.Settings);
+        readonly SessionPlan plan = client.Connection.Active ?? new SessionPlan(client.Settings);
 
         /// <summary>
         /// Прогноз после переподключения.
@@ -27,6 +27,21 @@ namespace RelativeProxy
         /// Есть ли реальные решения от ядра.
         /// </summary>
         readonly bool running = client.Running != null;
+
+        /// <summary>
+        /// Последний расчёт запретов для прогноза. У действующего выхода своё решение ядра.
+        /// </summary>
+        private (HashSet<string> Closed, HashSet<string> Unavailable) limits;
+
+        /// <summary>
+        /// День и ревизия последнего запроса истории.
+        /// </summary>
+        private (DateTime Date, long Revision) requested;
+
+        /// <summary>
+        /// Завершение текущего чтения без блокировки полей ввода.
+        /// </summary>
+        internal Task Ready { get; private set; } = Task.CompletedTask;
 
         /// <summary>
         /// Содержимое боковой панели.
@@ -91,7 +106,8 @@ namespace RelativeProxy
                 var choice = sheet.Add(new ChoiceField("Примеры", examples.Select(s => s.Name).Prepend("Свой адрес").ToArray()));
                 choice.Changed = () =>
                 {
-                    if (choice.Index <= 0) return;
+                    if (choice.Index <= 0)
+                        return;
                     application.Value = "";
                     host.Value = examples[choice.Index - 1].Sample;
                 };
@@ -100,7 +116,8 @@ namespace RelativeProxy
             sheet.Add(notes);
             sheet.Add(forecast);
             sheet.Add(estimate);
-            if (preview != null) sheet.Add(preview);
+            if (preview != null)
+                sheet.Add(preview);
             sheet.Heading("Последний ответ в сеансе");
             sheet.Add(actual);
             sheet.Add(client.Sheets.Action("Обновить", "Activity", () => { Check(); return Task.CompletedTask; }));
@@ -146,6 +163,14 @@ namespace RelativeProxy
         /// </summary>
         void Check()
         {
+            var prediction = running ? nextPlan : plan;
+            var revision = (DateTime.Today, client.Archive.Revision);
+            if (prediction != null && Ready.IsCompleted && requested != revision)
+            {
+                requested = revision;
+                limits = default;
+                Ready = LoadLimits(prediction.Settings);
+            }
             Selected = null;
             sheet.CanApply = false;
             forecast.Value = null;
@@ -209,7 +234,25 @@ namespace RelativeProxy
         /// <param name="route">Маршрут выбранного правила.</param>
         /// <returns>Разрешённый выход или запрет.</returns>
         RouteDecision Forecast(SessionPlan snapshot, ExitRoute route) =>
-            snapshot.Choose(route, null, null, client.Archive.Closed(snapshot.Settings), DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            limits.Closed == null
+                ? new RouteDecision(ExitRoute.Block, "Загружаем историю…", pending: true)
+                : snapshot.Choose(route, null, null, limits.Closed, DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+                    .WithAccounting(limits.Unavailable);
+
+        /// <summary>
+        /// Рассчитать действующие запреты один раз на ревизию архива для любых введённых адресов.
+        /// </summary>
+        /// <param name="settings">Настройки для следующего запуска.</param>
+        /// <returns>Обновление прогноза с последним текстом полей.</returns>
+        private async Task LoadLimits(ClientSettings settings)
+        {
+            var unavailable = new HashSet<string>();
+            var closed = await Task.Run(() => client.Archive.Closed(settings, unavailable));
+            if (sheet.Closed)
+                return;
+            limits = (closed, unavailable);
+            Check();
+        }
 
         /// <summary>
         /// Сопоставить тот же ввод с отложенными настройками независимо от действующей группы.
@@ -224,8 +267,10 @@ namespace RelativeProxy
             var route = nextPlan.Routes.Single(item => item.Id == group.Id);
             var choice = Forecast(nextPlan, route);
             bool pool = group.Target == "pool" && choice.Alternatives.Length > 0;
-            string target = pool ? RouteText.Target(nextPlan.Settings, group) : nextPlan.Describe(choice.Selected);
-            string note = pool ? choice.Reason : nextPlan.Estimate(choice.Selected);
+            string target = choice.Pending ? "Проверка…" :
+                pool ? RouteText.Target(nextPlan.Settings, group) : nextPlan.Describe(choice.Selected);
+            string note = pool || choice.Pending ? choice.Reason :
+                choice.Selected == ExitRoute.Block ? choice.StopReason(nextPlan.Settings) : nextPlan.Estimate(choice.Selected);
             preview.Value = new Destination("ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ", target, group.Name + " · " + note, "Sky");
         }
 
@@ -249,7 +294,7 @@ namespace RelativeProxy
             string output = poolForecast ? RouteText.Target(plan.Settings, group) : plan.Describe(id);
             string code = null;
             var server = plan.FindProfile(id);
-            var reason = id == ExitRoute.Block ? RouteText.StopReason(plan.Settings, choice) : choice.Reason;
+            var reason = id == ExitRoute.Block ? choice.StopReason(plan.Settings) : choice.Reason;
             string explanation = match.Reason() + " " + reason;
             if (running && server != null && client.Checks.TryGetValue(id, out var reading) && reading.Available && reading.Exit?.Country != null)
             {

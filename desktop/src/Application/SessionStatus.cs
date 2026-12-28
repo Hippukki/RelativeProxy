@@ -23,9 +23,15 @@ namespace RelativeProxy
         /// <summary>
         /// Признак состояния, требующего внимания пользователя.
         /// </summary>
-        public bool IsWarning =>
-            Code == "ERROR" || Code == "HELD" || Code == "UNSAFE" || Code == "RECOVER" || Code == "DEGRADED" ||
-            Code == "PARTIAL";
+        public bool IsWarning => IsWarningCode(Code);
+
+        /// <summary>
+        /// Определить необходимость предупреждения, в том числе для локальной ошибки настроек.
+        /// </summary>
+        /// <param name="code">Код состояния.</param>
+        /// <returns>Требуется обратить внимание пользователя на состояние сети или ошибку.</returns>
+        public static bool IsWarningCode(string code) =>
+            code is "ERROR" or "HELD" or "UNSAFE" or "RECOVER" or "DEGRADED" or "PARTIAL";
 
         /// <summary>
         /// Признак отображения активной блокировки в интерфейсе.

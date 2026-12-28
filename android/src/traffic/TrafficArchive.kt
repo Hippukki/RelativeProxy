@@ -21,12 +21,15 @@ internal class TrafficArchive(
     /** Дни, требующие повторной записи после ошибки хранилища. */
     private val pending = mutableSetOf<LocalDate>()
 
-    /** Получить профили, которые нельзя использовать даже для ручной проверки. */
-    fun closed(settings: ClientSettings): Set<String> {
+    /** Рассчитать прогноз без записи. До повторного сохранения дня архив ненадёжен. */
+    @Synchronized
+    fun restrictions(
+        settings: ClientSettings,
+        today: LocalDate = LocalDate.now(),
+    ): TrafficRestrictions {
         val limits = settings.limits.filter { it.stop }.associateBy { it.profile }
-        return seed(limits.values.toList(), LocalDate.now())
-            .filter { it.unavailable || it.used >= limits.getValue(it.profile).bytes }
-            .mapTo(mutableSetOf()) { it.profile }
+        val seeds = seed(limits.values.toList(), today)
+        return TrafficRestrictions.calculate(seeds, limits, pending.isNotEmpty())
     }
 
     /** Отличить отсутствие файла от повреждённой записи. */

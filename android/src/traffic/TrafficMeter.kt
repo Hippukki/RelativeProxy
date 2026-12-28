@@ -97,16 +97,10 @@ internal class TrafficMeter(
         storageFailed: Boolean = false,
         unavailable: MutableSet<String>? = null,
     ): Set<String> {
-        val closed = mutableSetOf<String>()
-        for (seed in budgets.values) {
-            val limit = limits.getValue(seed.profile)
-            evaluate(seed, limit, today, 0)
-            if (!limit.stop) continue
-            val failed = storageFailed || seed.unavailable
-            if (failed) unavailable?.add(seed.profile)
-            if (failed || seed.used >= limit.bytes) closed += seed.profile
-        }
-        return closed
+        for (seed in budgets.values) evaluate(seed, limits.getValue(seed.profile), today, 0)
+        val restrictions = TrafficRestrictions.calculate(budgets.values, limits, storageFailed)
+        unavailable?.addAll(restrictions.unavailable)
+        return restrictions.closed
     }
 
     /** Отдать новые значения для фонового сохранения вне обработки событий libbox. */

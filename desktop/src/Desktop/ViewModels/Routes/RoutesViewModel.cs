@@ -88,14 +88,16 @@ namespace RelativeProxy
                 var catalog = ServiceCatalog.Read(data.Catalog);
                 RouteRow Row(RouteGroup group, int index) => new(group, group.Id == ExitRoute.Default ?
                     "При отсутствии правила" : RouteText.Items(catalog, group), Host.Command(() => Edit(group)),
-                    group.Id == ExitRoute.Default ? null : Host.Command(() => Menu(group))) { First = index == 0 };
+                    group.Id == ExitRoute.Default ? null : Host.Command(() => Menu(group)))
+                { First = index == 0 };
                 Rest = Row(data.Rest, 0);
                 Groups = data.Groups.Where(group => !group.AlwaysDirect).Select(Row).ToArray();
                 Exceptions = data.Groups.Where(group => group.AlwaysDirect).Select(Row).ToArray();
                 changed = null;
             }
             foreach (var row in Groups.Concat(Exceptions).Prepend(Rest))
-                if (changed == null || row.Group.Id == changed) UpdateRow(row);
+                if (changed == null || row.Group.Id == changed)
+                    UpdateRow(row);
             CanUndo = undo != null;
         }
 
@@ -122,10 +124,16 @@ namespace RelativeProxy
                 : new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
                     RouteText.Accent(direct, proxy), connection?.Country);
             string summary = group.Id == ExitRoute.Default ? "" : "Правил · " + group.Items.Count;
-            if (client.Running != null)
+            if (client.Connection.Active is { } active)
             {
-                string live = client.Decisions.TryGetValue(group.Id, out var decision) ? Current(decision.Selected) : "Проверка…";
-                target = new RouteLabel(target.Title, target.Detail + " · Сейчас: " + live, target.Icon, target.Accent, target.Country);
+                string status;
+                if (!active.Groups.ContainsKey(group.Id))
+                    status = data.Single && !group.AlwaysDirect ? "Группа выключена" : "После переподключения";
+                else if (client.Decisions.TryGetValue(group.Id, out var decision))
+                    status = "Сейчас: " + Current(decision.Selected);
+                else
+                    status = "Сейчас: Проверка…";
+                target = new RouteLabel(target.Title, target.Detail + " · " + status, target.Icon, target.Accent, target.Country);
             }
             row.Update(target, summary);
         }
@@ -183,7 +191,8 @@ namespace RelativeProxy
                 var next = data.Copy();
                 next.Groups.RemoveAll(item => item.Id == group.Id);
                 next.Catalog = client.Catalog.Directory.Pin(next);
-                if (await Apply(next, null)) Host.Close(sheet);
+                if (await Apply(next, null))
+                    Host.Close(sheet);
             }, tone: "Rose"));
             await Host.Open(sheet);
         }
@@ -207,8 +216,9 @@ namespace RelativeProxy
         /// <returns>Завершение работы с черновиком.</returns>
         public async Task Edit(RouteGroup group)
         {
-            try { await Host.Open(new GroupEditor(client, group, Apply).Sheet); }
-            catch (Exception ex) { client.Warn(Session.SafeMessage(ex)); }
+            try
+            { await Host.Open(new GroupEditor(client, group, Apply).Sheet); }
+            catch (Exception ex) { client.Warn(DisplayError.SafeMessage(ex)); }
         }
 
         /// <summary>
@@ -221,7 +231,8 @@ namespace RelativeProxy
         {
             var editor = Host.Current;
             var previous = data;
-            if (!await RouteReview.Confirm(client, previous, next, focus)) return false;
+            if (!await RouteReview.Confirm(client, previous, next, focus))
+                return false;
             try
             {
                 await Task.Run(() =>
@@ -233,9 +244,10 @@ namespace RelativeProxy
             }
             catch (Exception error)
             {
-                throw new DisplayError("Сетевой модуль не принял изменения. Прежние правила сохранены. " + Session.SafeMessage(error));
+                throw new DisplayError("Сетевой модуль не принял изменения. Прежние правила сохранены. " + DisplayError.SafeMessage(error));
             }
-            if (editor?.Closed == true || client.Settings != previous) return false;
+            if (editor?.Closed == true || client.Settings != previous)
+                return false;
             await client.SaveAsync(next);
             undo = previous;
             CanUndo = true;
@@ -261,7 +273,8 @@ namespace RelativeProxy
         [RelayCommand]
         private Task Undo()
         {
-            if (undo == null) return Task.CompletedTask;
+            if (undo == null)
+                return Task.CompletedTask;
             var earlier = undo.Copy();
             earlier.Revision = data.Revision;
             return Host.Command(() => Apply(earlier, null)).ExecuteAsync(null);
@@ -327,14 +340,16 @@ namespace RelativeProxy
             {
                 var editor = new ServerPoolEditor(data, ServerPoolEditor.Eligible(data), pool, "");
                 var form = new SheetViewModel("Группа серверов", "Проверить изменения", true);
-                foreach (var item in editor.Fields) form.Add(item);
+                foreach (var item in editor.Fields)
+                    form.Add(item);
                 form.Submit = () =>
                 {
                     var next = data.Copy();
                     editor.ApplyTo(next);
                     return Apply(next, null);
                 };
-                if (await Host.Open(form)) List();
+                if (await Host.Open(form))
+                    List();
             }
             List();
             await Host.Open(sheet);

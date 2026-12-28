@@ -47,10 +47,44 @@ namespace RelativeProxy
         readonly Func<string, CancellationToken, Task<bool>> inspect;
 
         /// <summary>
+        /// Источник состояний туннеля и получатель запроса региона.
+        /// </summary>
+        readonly ConnectionService connection;
+
+        /// <summary>
         /// Настроить явные переходы по домену из всплывающей панели Chrome.
         /// </summary>
+        /// <param name="connection">Служба текущего подключения.</param>
         /// <param name="inspect">Обработчик запроса в потоке интерфейса.</param>
-        public ChromeRegion(Func<string, CancellationToken, Task<bool>> inspect) => this.inspect = inspect;
+        public ChromeRegion(ConnectionService connection, Func<string, CancellationToken, Task<bool>> inspect)
+        {
+            this.connection = connection;
+            this.inspect = inspect;
+            connection.BrowserMessage += Accept;
+            connection.StatusChanged += OnStatus;
+            connection.Ended += OnEnd;
+        }
+
+        /// <summary>
+        /// Обновить доступность моста и снять устаревшие назначения при потере связи.
+        /// </summary>
+        /// <param name="code">Состояние сетевой защиты.</param>
+        /// <param name="title">Название этапа подключения.</param>
+        /// <param name="detail">Пояснение к состоянию.</param>
+        void OnStatus(string code, string title, string detail)
+        {
+            SetTunnel(connection.Active != null && !SessionStatus.IsTerminal(code) && code != "OFF");
+            if (code is "HELD" or "UNSAFE" or "DEGRADED" || connection.Disconnecting)
+                Reset();
+            if (online)
+                connection.RequestBrowser(Connected);
+        }
+
+        /// <summary>
+        /// Не оставлять регион остановленного сеанса до следующего запуска.
+        /// </summary>
+        /// <param name="next">Запрошенное действие клиента.</param>
+        void OnEnd(AfterDisconnect next) => SetTunnel(false);
 
         /// <summary>
         /// Состояние регионов браузера, полученное от сетевого процесса.
@@ -271,6 +305,7 @@ namespace RelativeProxy
         /// </summary>
         public void Tick()
         {
+            connection.RequestBrowser(Connected);
             if (Enabled && !Connected)
                 Reset();
         }
@@ -280,6 +315,9 @@ namespace RelativeProxy
         /// </summary>
         public void Dispose()
         {
+            connection.BrowserMessage -= Accept;
+            connection.StatusChanged -= OnStatus;
+            connection.Ended -= OnEnd;
             Reset();
             publisher?.Dispose();
             publisher = null;

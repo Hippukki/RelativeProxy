@@ -6,6 +6,7 @@ using RelativeProxy.EngineApi;
 using System;
 using System.Collections.Generic;
 using System.Collections.Concurrent;
+using System.Threading;
 using System.Threading.Tasks;
 using System.IO;
 using System.Linq;
@@ -14,6 +15,91 @@ using System.Text;
 /// <remarks>Фиксированные даты и объёмы для границ расчётного месяца и сохранения расхода.</remarks>
 internal partial class Runner
 {
+    /// <summary>
+    /// Сформировать приращение и одну метку за весь период для проверки повторов.
+    /// </summary>
+    /// <param name="date">Местная дата.</param>
+    /// <param name="bytes">Число полученных байтов.</param>
+    /// <returns>Данные одного платного выхода.</returns>
+    static TrafficDay ArchivePacket(DateTime date, long bytes) => new()
+    {
+        Day = TrafficDates.Key(date),
+        Alerts = { "paid/" + TrafficDates.Key(date) },
+        Rows = { new TrafficRow { Direction = "proxy", Profile = "paid", Group = "work", Down = bytes } }
+    };
+
+    /// <summary>
+    /// Остановить запись в середине замены файла. Читатель уже видит новые суммы, следующий писатель ждёт.
+    /// </summary>
+    /// <param name="date">Первый день расчётного периода.</param>
+    /// <param name="limit">Обязательная остановка платного профиля.</param>
+    static void CheckSlowArchive(DateTime date, TrafficLimit limit)
+    {
+        using var writing = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var persisted = new ConcurrentQueue<long>();
+        var archive = new TrafficArchive(_ => null, (_, bytes) =>
+        {
+            writing.Set();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
+            persisted.Enqueue(SettingsCodec.Read<TrafficDay>(bytes).Rows.Single().Total);
+        });
+        var first = Task.Run(() => archive.Add(ArchivePacket(date, 10)));
+        try
+        {
+            Check(writing.Wait(TimeSpan.FromSeconds(5)), "Writer reached the storage boundary");
+            var snapshot = Task.Run(() => archive.Read(date, date).Single());
+            Check(snapshot.Wait(TimeSpan.FromSeconds(3)), "A slow write does not lock the overview");
+            var day = snapshot.Result;
+            Check(day.Rows.Single().Total == 10 && archive.Revision == 1, "Publish before disk commit");
+            day.Rows.Clear();
+            day.Alerts.Clear();
+            var seed = archive.Seed([limit], date).Single();
+            Check(seed.Used == 10 && seed.Warned, "Snapshots cannot mutate archived rows or alerts");
+        }
+        finally { release.Set(); }
+        first.GetAwaiter().GetResult();
+        Parallel.For(0, 20, _ => archive.Add(ArchivePacket(date, 1)));
+        Check(persisted.SequenceEqual(Enumerable.Range(10, 21).Select(value => (long)value)),
+            "No stale write can overwrite a later packet");
+        Check(archive.Read(date, date).Single().Alerts.Count == 1, "Keep one marker per billing period");
+    }
+
+    /// <summary>
+    /// Повторить чтение прежней истории и запись итогов без потери или повторного учёта пакетов.
+    /// </summary>
+    /// <param name="date">Начало периода.</param>
+    /// <param name="limit">Параметры защищённого выхода.</param>
+    static void CheckArchiveRetry(DateTime date, TrafficLimit limit)
+    {
+        int key = TrafficDates.Key(date);
+        bool readFailed = true, writeFailed = false;
+        var files = new Dictionary<int, byte[]> { [key] = SettingsCodec.Write(ArchivePacket(date, 100)) };
+        var archive = new TrafficArchive(day => day == key && readFailed
+            ? throw new IOException("read") : files.GetValueOrDefault(day)?.ToArray(), (day, bytes) =>
+        {
+            if (writeFailed)
+                throw new IOException("write");
+            files[day] = bytes.ToArray();
+        });
+        Check(Rejected(() => archive.Add(ArchivePacket(date, 10))), "Preserve the delta if yesterday cannot load");
+        Check(Rejected(() => archive.Add(ArchivePacket(date, 20))), "Keep multiple deltas until recovery");
+        Check(Rejected(() => archive.Add(ArchivePacket(date.AddDays(1), 5))) && files.Count == 2,
+            "An unreadable day does not prevent saving other days");
+        Check(SettingsCodec.Read<TrafficDay>(files[key]).Rows.Single().Total == 100, "Never replace unreadable history");
+        readFailed = false;
+        writeFailed = true;
+        Check(archive.Prepare([limit], date).Single().Unavailable, "A failed retry closes protected outputs");
+        Check(Rejected(() => archive.Add(ArchivePacket(date, 3))), "New bytes during a write failure");
+        writeFailed = false;
+        var recovered = archive.Prepare([limit], date).Single();
+        Check(!recovered.Unavailable && recovered.Used == 133 && recovered.Warned, "Restore before preparing a new session");
+        archive.Flush();
+        var reopened = new TrafficArchive(day => files[day].ToArray(), (_, _) => throw new Exception());
+        Check(reopened.Seed([limit], date).Single().Used == 133, "Retries must not add traffic twice");
+    }
+
     /// <summary>
     /// Проверить перевод размера пакета в байты без скрытого округления и границы полей формы.
     /// </summary>
@@ -53,6 +139,8 @@ internal partial class Runner
         var paid = SampleFlow("paid", "work", "chatgpt.com");
         var video = SampleFlow("a", "video", "delivery.googlevideo.com");
         CheckTrafficStorage(plan, date, paid, video);
+        CheckSlowArchive(date, limit);
+        CheckArchiveRetry(date, limit);
         CheckConcurrentTraffic(paid, video, date);
         MeasureTrafficAllocations(paid, video, date);
     }
@@ -237,6 +325,14 @@ internal partial class Runner
                     throw new IOException("Test write failure");
                 files[key] = bytes.ToArray();
             });
+
+        var damaged = new TrafficArchive(day => day == TrafficDates.Key(date) ? [0] : null, (_, _) => { });
+        var overview = new TrafficOverview(date);
+        damaged.Seed([], date, overview);
+        Check(overview.Unavailable, "A day without limits also reports a failed read");
+        Check(damaged.Prepare(data.Limits, date).Single().Unavailable &&
+            !damaged.Prepare(data.Limits, new DateTime(2028, 3, 31)).Single().Unavailable,
+            "A failed empty probe must not block an unrelated new period");
 
         var checkStorage = Load();
         writeFailed = true;

@@ -22,11 +22,13 @@ internal sealed partial class MainViewModel
     internal async Task Preferences()
     {
         bool? auto = null;
-        try { auto = WindowsStartup.Auto; }
+        try
+        { auto = WindowsStartup.Auto; }
         catch (Exception) { journal.Add(EventId.SettingsUnavailable); }
         var sheet = new SheetViewModel("Настройки") { ShowCancel = false };
         var startup = sheet.Add(new ToggleField("Запускать вместе с Windows", auto == true,
-            auto.HasValue ? "Открывать в трее без подключения" : "Windows не предоставила доступ к автозапуску.") { Enabled = auto.HasValue });
+            auto.HasValue ? "Открывать в трее без подключения" : "Windows не предоставила доступ к автозапуску.")
+        { Enabled = auto.HasValue });
         sheet.Add(Sheets.Action("Защита при обрыве", "ShieldCheck", GuardInfo, "Фильтры и восстановление сети"));
         sheet.Add(Sheets.Action("Регион Chrome", "Globe", Chrome, region.Title, "Sky"));
         if (Settings != null)
@@ -42,7 +44,8 @@ internal sealed partial class MainViewModel
         {
             if (auto.HasValue && auto.Value != startup.Value)
             {
-                try { WindowsStartup.Auto = startup.Value; }
+                try
+                { WindowsStartup.Auto = startup.Value; }
                 catch (Exception)
                 {
                     journal.Add(EventId.SettingsUnavailable);
@@ -67,8 +70,10 @@ internal sealed partial class MainViewModel
             "Для HTTP и HTTPS недоступна передача UDP. При отказе сервера действует выбранный порядок замены.");
         sheet.Note("После сбоя сетевого процесса блокировка может сохраниться. Ручное отключение снимает блокировку. " +
             "После перезагрузки подключитесь заново.");
-        if (isBusy) sheet.Note("Перед восстановлением сети отключите туннель.", "Gold");
-        else sheet.Add(Sheets.Action("Восстановить сеть", "Undo2", async () =>
+        if (Connection.Busy)
+            sheet.Note("Перед восстановлением сети отключите туннель.", "Gold");
+        else
+            sheet.Add(Sheets.Action("Восстановить сеть", "Undo2", async () =>
         {
             Sheets.Close(sheet);
             await Restore();
@@ -91,7 +96,8 @@ internal sealed partial class MainViewModel
         var feedback = sheet.Note("", "Sky");
         Task Copy(string value, string success)
         {
-            try { Clipboard.SetText(value); feedback.Text = success; }
+            try
+            { Clipboard.SetText(value); feedback.Text = success; }
             catch (Exception) { feedback.Text = "Буфер обмена занят. Повторите копирование."; }
             return Task.CompletedTask;
         }
@@ -115,8 +121,10 @@ internal sealed partial class MainViewModel
                     "Desktop зарегистрирует модуль связи для текущего пользователя Windows. " +
                     "При подключении к туннелю и расширению GeoJS получит IP каждого используемого браузером прокси и VPN.\n\n" +
                     "Chrome получит названия групп, правила сайтов, регион и примерные координаты. " +
-                    "Сайтам потребуется разрешение на геолокацию. Связь можно отключить здесь.", "Включить связь")) return;
-                try { region.SetEnabled(add); }
+                    "Сайтам потребуется разрешение на геолокацию. Связь можно отключить здесь.", "Включить связь"))
+                    return;
+                try
+                { region.SetEnabled(add); }
                 catch (Exception)
                 {
                     throw new DisplayError("Проверьте, что рядом с программой есть папки bridge и extension, а настройки Chrome доступны для записи.");
@@ -158,7 +166,8 @@ internal sealed partial class MainViewModel
     [RelayCommand]
     internal async Task Transfer()
     {
-        if (Settings == null) return;
+        if (Settings == null)
+            return;
         try
         {
             var networks = PairNetwork.List();
@@ -166,6 +175,6 @@ internal sealed partial class MainViewModel
                 throw new DisplayError("Нет частной сети IPv4. Подключите телефон и компьютер к одной сети Wi-Fi.");
             await new TransferEditor(Sheets, Settings, networks).Show(store.Load);
         }
-        catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+        catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
     }
 }

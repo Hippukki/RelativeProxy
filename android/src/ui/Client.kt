@@ -88,6 +88,15 @@ internal class Client(private val app: Application, private val saved: SavedStat
     var plan by mutableStateOf<SessionPlan?>(null)
         private set
 
+    /** Индекс следующего запуска нужен только при отложенных изменениях. */
+    private var nextPlan by mutableStateOf<SessionPlan?>(null)
+
+    /** Не показывать решение от предыдущей редакции, пока готовится новый индекс. */
+    val savedPlan: SessionPlan?
+        get() =
+            if (pending) nextPlan?.takeIf { it.settings.revision == data.revision }
+            else plan?.takeIf { it.settings.revision == applied.revision }
+
     /** Избранное не меняет трафик. Отмена всех правок возвращает прежний план с новой ревизией. */
     val pending by derivedStateOf {
         val active = snapshot
@@ -104,9 +113,13 @@ internal class Client(private val app: Application, private val saved: SavedStat
         reload()
         // Один план на ревизию, в том числе при возврате на обзор из других разделов.
         viewModelScope.launch {
-            snapshotFlow { applied }
-                .collectLatest { settings ->
-                    plan = withContext(Dispatchers.Default) { SessionPlan(settings) }
+            snapshotFlow { applied to data.takeIf { pending } }
+                .collectLatest { (active, next) ->
+                    if (plan?.settings?.revision != active.revision)
+                        plan =
+                            nextPlan?.takeIf { it.settings.revision == active.revision }
+                                ?: withContext(Dispatchers.Default) { SessionPlan(active) }
+                    nextPlan = next?.let { withContext(Dispatchers.Default) { SessionPlan(it) } }
                 }
         }
         viewModelScope.launch {
@@ -359,7 +372,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
         )
             throw DisplayIssue("Подписка истекла. Обновите её или выберите другое подключение.")
         val plan =
-            plan?.takeIf { it.settings.revision == next.revision }
+            savedPlan?.takeIf { it.settings.revision == next.revision }
                 ?: withContext(Dispatchers.Default) { SessionPlan(next) }
         if (sheets.current != null || next.revision != data.revision) return
         val text = (if (restart) "Текущие соединения прервутся. " else "") + connectionPrompt(plan)

@@ -98,6 +98,16 @@ namespace RelativeProxy
         long nextTick;
 
         /// <summary>
+        /// Номер запроса защищает новый фильтр от запоздавшего ответа по предыдущему периоду.
+        /// </summary>
+        private long request;
+
+        /// <summary>
+        /// Завершение запроса выбранного периода с обновлением привязок.
+        /// </summary>
+        internal Task Ready { get; private set; } = Task.CompletedTask;
+
+        /// <summary>
         /// Управление интервалом.
         /// </summary>
         [ObservableProperty] private Segment[] periods;
@@ -125,7 +135,7 @@ namespace RelativeProxy
         /// <summary>
         /// Суточные значения для интерактивного графика.
         /// </summary>
-        [ObservableProperty] private DayPoint[] days;
+        [ObservableProperty] private DayPoint[] days = [];
 
         /// <summary>
         /// Название графика.
@@ -164,7 +174,6 @@ namespace RelativeProxy
         public TrafficViewModel(MainViewModel owner)
         {
             client = owner;
-            Refresh();
         }
 
         /// <summary>
@@ -172,8 +181,10 @@ namespace RelativeProxy
         /// </summary>
         public void Tick()
         {
-            if (client.Sheets.IsOpen || nextTick > Environment.TickCount64) return;
-            if (rendered != DateTime.Today || revision != client.Archive.Revision) Refresh();
+            if (!Ready.IsCompleted || client.Sheets.IsOpen || nextTick > Environment.TickCount64)
+                return;
+            if (rendered != DateTime.Today || revision != client.Archive.Revision)
+                Refresh();
         }
 
         /// <summary>
@@ -242,19 +253,40 @@ namespace RelativeProxy
         /// Обновить график и итоговые строки по одному чтению архива.
         /// </summary>
         [RelayCommand]
-        public void Refresh()
+        public void Refresh() => Ready = LoadPeriod(++request);
+
+        /// <summary>
+        /// Прочитать защищённые файлы и подготовить данные графика вне потока окна.
+        /// </summary>
+        /// <param name="id">Номер выбора периода и фильтра.</param>
+        /// <returns>Отображение только последнего запроса активной страницы.</returns>
+        private async Task LoadPeriod(long id)
         {
             nextTick = Environment.TickCount64 + 3000;
             rendered = DateTime.Today;
             revision = client.Archive.Revision;
+            var end = rendered;
+            var applied = Applied;
+            bool Current() => id == request && client.Page == this && Applied == applied;
             try
             {
-                if (opened?.End != rendered) opened = null;
+                if (opened?.End != rendered)
+                    opened = null;
                 var names = Applied.Connections.ToDictionary(s => s.Id, s => s.Name);
                 var budgets = Applied.Limits.Where(limit => names.ContainsKey(limit.Profile)).ToArray();
                 var start = SelectPeriod(rendered, budgets, names);
-                var days = client.Archive.Read(start, rendered);
-                var rows = days.SelectMany(day => day.Rows).ToArray();
+                // Переход из пакета может сразу уточнить период. Не читать уже заменённый запрос.
+                await Task.Yield();
+                if (!Current())
+                    return;
+                var (days, rows, seeds) = await Task.Run(() =>
+                {
+                    var history = client.Archive.Read(start, end);
+                    var usage = client.Archive.Seed(budgets, end).ToDictionary(seed => seed.Profile);
+                    return (history, history.SelectMany(day => day.Rows).ToArray(), usage);
+                });
+                if (!Current())
+                    return;
                 Directions = [Card(rows, "proxy", "Gold"), Card(rows, "vpn", "Sky"), Card(rows, "direct", "Mint")];
                 Tone = Directions.First(item => item.Selected).Tone;
                 var matching = rows.Where(row => row.Direction == direction).ToArray();
@@ -268,14 +300,18 @@ namespace RelativeProxy
                     return new DayPoint(TrafficDates.Date(day.Day).ToString("d MMM", CultureInfo.GetCultureInfo("ru-RU")),
                         all.Length == 0 ? null : all.Sum(row => row.Total), all.Sum(row => row.Down), all.Sum(row => row.Up));
                 }).ToArray();
-                if (Days == null || !Days.SequenceEqual(points)) Days = points;
-                ShowBudgets(budgets);
+                if (Days == null || !Days.SequenceEqual(points))
+                    Days = points;
+                ShowBudgets(budgets, seeds);
                 ShowTotals(selected);
                 Sources = Data.Subscriptions.Select(s => client.Sheets.Action(s.Name, "Layers",
                     () => client.Sheets.Tell(s.Name, SubscriptionEditor.Summary(s)), "Данные провайдера отдельно от счётчика устройства", "Sky")).ToArray();
             }
             catch (Exception)
             {
+                if (!Current())
+                    return;
+                revision = -1;
                 Days = [];
                 Totals = [];
                 Directions = [];
@@ -311,14 +347,17 @@ namespace RelativeProxy
             Periods = new[] { "Сегодня", "7 дней", period }.Select((label, i) =>
                 Tab(label, range == i, () => { opened = null; range = i; })).ToArray();
             BillingChoice = null;
-            if (range == 0) return today;
-            if (range == 1) return today.AddDays(-6);
+            if (range == 0)
+                return today;
+            if (range == 1)
+                return today.AddDays(-6);
             if (budgets.Length > 1)
             {
                 var choice = new ChoiceField("Расчётный период профиля", budgets.Select(b => names[b.Profile]).ToArray(), position);
                 choice.Changed = () =>
                 {
-                    if (choice != BillingChoice || choice.Index == position) return;
+                    if (choice != BillingChoice || choice.Index == position)
+                        return;
                     opened = null;
                     billing = budgets[choice.Index].Profile;
                     profile = null;
@@ -353,16 +392,20 @@ namespace RelativeProxy
         void SelectProfile(TrafficRow[] rows, IReadOnlyDictionary<string, string> names)
         {
             var keys = rows.Select(row => row.Profile).Distinct().ToList();
-            if (profile != null && !keys.Contains(profile) && names.ContainsKey(profile)) keys.Add(profile);
-            if (!keys.Contains(profile)) profile = null;
+            if (profile != null && !keys.Contains(profile) && names.ContainsKey(profile))
+                keys.Add(profile);
+            if (!keys.Contains(profile))
+                profile = null;
             ProfileChoice = null;
-            if (keys.Count <= 1) return;
+            if (keys.Count <= 1)
+                return;
             string Label(string id) => names.TryGetValue(id, out var name) ? name :
                 "Прежний профиль · " + id[..Math.Min(6, id.Length)];
             var choice = new ChoiceField("Подключение", keys.Select(Label).Prepend("Все подключения").ToArray(), keys.IndexOf(profile) + 1);
             choice.Changed = () =>
             {
-                if (ProfileChoice != choice) return;
+                if (ProfileChoice != choice)
+                    return;
                 profile = choice.Index <= 0 ? null : keys[choice.Index - 1];
                 Refresh();
             };
@@ -393,16 +436,17 @@ namespace RelativeProxy
         /// Сопоставить работающие ограничения с отложенными изменениями.
         /// </summary>
         /// <param name="budgets">Лимиты текущего сеанса.</param>
-        private void ShowBudgets(TrafficLimit[] budgets)
+        /// <param name="seeds">Счётчики и отметки из фонового запроса.</param>
+        private void ShowBudgets(TrafficLimit[] budgets, IReadOnlyDictionary<string, TrafficSeed> seeds)
         {
-            var seeds = client.Archive.Seed(budgets, rendered).ToDictionary(seed => seed.Profile);
             Limits = Data.Connections.Where(server => server.Server.IsProxy).OrderByDescending(server => server.Id == profile).Select(proxy =>
             {
                 var limit = budgets.FirstOrDefault(b => b.Profile == proxy.Id);
                 string title = limit == null ? "Задать лимит" : "Лимит · " + TrafficDates.Format(limit.Bytes);
                 string detail = limit == null ? "Предупреждение и остановка" : Summary(limit, seeds[proxy.Id]);
                 var editable = Data.Limits.Find(item => item.Profile == proxy.Id);
-                if (client.Running != null && LimitChanged(limit, editable)) detail += " · Изменения после переподключения";
+                if (client.Running != null && LimitChanged(limit, editable))
+                    detail += " · Изменения после переподключения";
                 return client.Sheets.Action(proxy.Name + " · " + title, "ChartNoAxesColumn", () => EditLimit(proxy, editable), detail, "Gold");
             }).ToArray();
         }
@@ -413,24 +457,33 @@ namespace RelativeProxy
         /// <param name="connection">Подключение.</param>
         /// <param name="current">Сохранённое ограничение.</param>
         /// <returns>Закрытие редактора.</returns>
-        internal Task EditLimit(ConnectionRecord connection, TrafficLimit current)
+        internal async Task EditLimit(ConnectionRecord connection, TrafficLimit current)
         {
             var form = new SheetViewModel("Лимит прокси", "Проверить и сохранить", true);
             form.Heading(connection.Name);
-            form.Note(current == null ? "Лимит пока не задан" : Summary(current, client.Archive.Seed([current], DateTime.Today).Single()));
+            var summary = form.Note(current == null ? "Лимит пока не задан" : "Загружаем историю…");
             var number = form.Add(new TextField("Объём пакета в ГБ · 1 ГБ = 1 000 000 000 байт",
                 ((current?.Bytes ?? 10 * TrafficLimit.BytesPerGigabyte) / (decimal)TrafficLimit.BytesPerGigabyte)
-                    .ToString(CultureInfo.CurrentCulture)) { MaxLength = 18 });
+                    .ToString(CultureInfo.CurrentCulture))
+            { MaxLength = 18 });
             var start = form.Add(new TextField("День начала периода · от 1 до 31", (current?.Day ?? 1).ToString()) { MaxLength = 2 });
             var percent = form.Add(new TextField("Предупредить при расходе, %", (current?.Warn ?? 80).ToString()) { MaxLength = 3 });
             var stop = form.Add(new ToggleField("Остановить все передачи профиля при 100%", current?.Stop ?? true));
             var remove = current == null ? null : form.Add(new ToggleField("Удалить ограничение, оставить статистику"));
             var groups = ConnectionActions.Affected(Data, [connection.Id]).Select(group => group.Name).ToArray();
-            if (groups.Length > 0) form.Note("Затронуты группы · " + string.Join(", ", groups));
+            if (groups.Length > 0)
+                form.Note("Затронуты группы · " + string.Join(", ", groups));
             form.Note("Остановка действует на весь профиль. Данные в пути и задержка измерения могут дать небольшой перерасход.", "Gold");
             form.Submit = () => SaveLimit(connection.Id, remove?.Value == true ? null :
                 TrafficLimit.FromInput(connection.Id, number.Value, start.Value, percent.Value, stop.Value));
-            return client.Sheets.Open(form);
+            var open = client.Sheets.Open(form);
+            if (current != null)
+            {
+                var seed = await Task.Run(() => client.Archive.Seed([current], DateTime.Today).Single());
+                if (!form.Closed)
+                    summary.Text = Summary(current, seed);
+            }
+            await open;
         }
 
         /// <summary>
@@ -446,7 +499,7 @@ namespace RelativeProxy
             string effect = "Лимит будет снят. История сохранится.";
             if (limit != null)
             {
-                var seed = client.Archive.Seed(new[] { limit }, DateTime.Today).Single();
+                var seed = await Task.Run(() => client.Archive.Seed([limit], DateTime.Today).Single());
                 effect = Summary(limit, seed) + ". " + (limit.Stop ?
                     "При исчерпании остановятся все передачи этого профиля." : "Только предупреждение. Прокси продолжит работу.");
                 next.Limits.Add(limit);

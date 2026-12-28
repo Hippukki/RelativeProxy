@@ -51,6 +51,7 @@ internal fun checkTraffic() {
     checkTrafficDates(leap)
     val data = trafficSample()
     checkLegacyTrafficRules(data)
+    checkForecast(data)
     checkTrafficStorage(data, leap)
     checkConcurrentTraffic(data, leap)
     println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
@@ -237,6 +238,39 @@ private fun checkLegacyTrafficRules(data: ClientSettings) {
     check(modern.routes.none { it.legacyFallback })
 }
 
+/** Не называть недоступный архив исчерпанным пакетом и не писать при построении прогноза. */
+private fun checkForecast(data: ClientSettings) {
+    val today = LocalDate.of(2028, 3, 20)
+    val settings =
+        data.copy(
+            limits =
+                listOf(
+                    TrafficLimit("paid", 100, 5, 80, true),
+                    TrafficLimit("later", 100, 12, 80, true),
+                    TrafficLimit("notice", 100, 5, 80, false),
+                )
+        )
+    val plan = SessionPlan(settings)
+    val route = plan.routes.single { it.id == "work" }
+    val archive =
+        TrafficArchive(
+            { if (it.dayOfMonth == 10) error("Read failed") else null },
+            { _, _ -> error("Read-only forecast") },
+        )
+    val restrictions = archive.restrictions(settings, today)
+    check(restrictions.closed == setOf("paid") && restrictions.unavailable == setOf("paid"))
+    val failed = plan.forecast(route, restrictions, 0)
+    check(failed.selected == ExitRoute.BLOCK && failed.accountingUnavailable)
+    check("Учёт недоступен" in settings.stopReason(failed))
+    check(
+        "исчерпан" !in settings.stopReason(failed) && "Новый период" !in settings.stopReason(failed)
+    )
+    val next = settings.copy(limits = listOf(settings.limits.first().copy(day = 12)))
+    check(
+        SessionPlan(next).forecast(route, archive.restrictions(next, today), 0).selected == "paid"
+    )
+}
+
 /** Проверить обработку отказов при запуске, выгрузке и повторном чтении расхода. */
 private fun checkTrafficStorage(data: ClientSettings, leap: LocalDate) {
     val plan = SessionPlan(data)
@@ -278,11 +312,18 @@ private fun checkTrafficStorage(data: ClientSettings, leap: LocalDate) {
     check(second.alerts.isEmpty())
     fail = true
     check(runCatching { archive.add(second) }.isFailure)
+    val route = plan.routes.single { it.id == "work" }
+    val dirty = plan.forecast(route, archive.restrictions(data, leap), 0)
+    check(dirty.accountingUnavailable && dirty.limitedProfile == "paid")
     fail = false
     archive.flush()
+    val full = plan.forecast(route, archive.restrictions(data, leap), 0)
+    check(!full.accountingUnavailable && full.limitedProfile == "paid")
+    check("лимит исчерпан" in data.stopReason(full) && "Новый период" in data.stopReason(full))
     checkNewPeriod(plan, paid, open(), leap)
 
     storage[leap] = "{}".toByteArray()
+    check(plan.forecast(route, open().restrictions(data, leap), 0).accountingUnavailable)
     val corrupt = open().seed(data.limits, leap)
     check(
         corrupt.single().unavailable &&
