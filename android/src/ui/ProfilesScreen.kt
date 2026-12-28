@@ -3,482 +3,533 @@
 
 package app.relativeproxy
 
-import android.app.AlertDialog
-import android.view.Gravity
-import android.widget.LinearLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 
-/** Добавить подписку, одиночный профиль или настройки с ПК. */
-internal fun Main.addConnection() {
-    if (!editable()) return
-    menu(
-        "Добавить подключение",
-        listOf(
-            "По ссылке подписки" to { subscription() },
-            "Прокси вручную · HTTP или HTTPS" to { editProfile(-1) },
-            "Сканировать QR с ПК" to { scan() },
-        ),
-        icons = listOf(R.drawable.ic_link, R.drawable.ic_box, R.drawable.ic_qr),
-    )
-}
-
-/** Ограничить число одновременно созданных строк, сохраняя поиск по всему каталогу. */
-private const val PROFILES_PER_PAGE = 25
-
-/** Оставить фильтры на месте при вводе запроса и обновлении замеров. */
-internal fun Main.renderProfiles(body: LinearLayout) {
-    val sources = data.subscriptions.associateBy { it.id }
-    val controls = body.add(row(), top = 7)
-    val search = profileSearch(controls)
-    val star =
-        controls.add(iconAction(R.drawable.ic_star, "Только избранные") {}, dp(48), dp(48), top = 4)
-    val rows = body.add(column())
-    val compare =
-        body.add(
-            link("Сравнить задержку", R.drawable.ic_signal) { compareConnections() },
-            Auto,
-            top = 7,
-        )
-
-    /** Показать одну страницу и различить состояние фильтра значком и подписью. */
-    fun refresh() {
-        val state = Tunnel.state
-        val visible = filtered(sources)
-        star.isSelected = onlyFavorites
-        star.contentDescription =
-            if (onlyFavorites) "Показать все подключения" else "Только избранные"
-        star.setColorFilter(if (onlyFavorites) Amber else Soft)
-        compare.isEnabled = visible.isNotEmpty() && !state.running
-        compare.visibility =
-            if (compare.isEnabled) android.view.View.VISIBLE else android.view.View.GONE
-        showProfilePage(rows, visible, sources, state)
-    }
-
-    star.setOnClickListener {
-        onlyFavorites = !onlyFavorites
-        connectionPage = 0
-        refresh()
-    }
-    search.watchText {
-        connectionSearch = it
-        connectionPage = 0
-        refresh()
-    }
-    refreshProfiles = ::refresh
-    refresh()
-}
-
-/** Сохранить строку поиска при переключении фильтров и обновлении замеров. */
-private fun Main.profileSearch(controls: LinearLayout): android.widget.EditText {
-    val fieldArea = controls.add(column(), 0, weight = 1f)
-    val search =
-        fieldArea.field(
-            "",
-            if (largeText) "Поиск" else "Название, страна или источник",
-            connectionSearch,
-            128,
-        )
-    search.contentDescription = "Поиск подключений"
-    search.textSize = 14f
-    search.icon(R.drawable.ic_search, Hint)
-    return search
-}
-
-/** Объединить серверы по источникам, оставляя настройки доступными даже для пустой подписки. */
-private fun Main.showProfilePage(
-    rows: LinearLayout,
-    visible: List<ConnectionRecord>,
-    sources: Map<String, SubscriptionRecord>,
-    state: Status,
-) {
-    rows.removeAllViews()
-    val lastPage = maxOf(0, visible.lastIndex / PROFILES_PER_PAGE)
-    connectionPage = connectionPage.coerceIn(0, lastPage)
-    val start = connectionPage * PROFILES_PER_PAGE
-    val end = minOf(start + PROFILES_PER_PAGE, visible.size)
-    val grouped = visible.subList(start, end).groupBy { it.source }
-    val direct = grouped[null].orEmpty()
-    rows.heading(
-        "Свои подключения",
-        link(if (largeText) "QR" else "Сканировать QR", R.drawable.ic_qr) { scan() }
-            .apply { contentDescription = "Сканировать QR" },
-    )
-    if (direct.isNotEmpty()) {
-        val list = rows.card(0)
-        direct.forEach { showConnection(list, it, null, state) }
-    } else if (visible.isEmpty()) {
-        rows.note(
-            if (data.connections.isEmpty())
-                "Нажмите «Добавить», чтобы сохранить подписку или свой прокси."
-            else "Совпадений нет. Измените запрос или фильтр избранного."
-        )
-    } else rows.note("Нет личных профилей на этой странице.")
-
-    if (sources.isNotEmpty()) showSubscriptions(rows, grouped, sources, state)
-    if (lastPage > 0) profilePager(rows, start, end, visible.size, lastPage)
-}
-
-/** Даже при пустом списке серверов подпиской можно управлять через её заголовок. */
-private fun Main.showSubscriptions(
-    rows: LinearLayout,
-    grouped: Map<String?, List<ConnectionRecord>>,
-    sources: Map<String, SubscriptionRecord>,
-    state: Status,
-) {
-    val actions = sources.values.map { source -> source.name to { sourceActions(source) } }
-    rows.heading(
-        "Подписки",
-        link(if (largeText) "" else "Управление", R.drawable.ic_settings) {
-                menu("Подписки", actions)
-            }
-            .apply {
-                contentDescription = "Управление подписками"
-                minWidth = dp(48)
-            },
-    )
-    val used = data.connections.mapNotNull { it.source }.toSet()
-    for (source in sources.values) {
-        val servers = grouped[source.id].orEmpty()
-        if (servers.isEmpty() && (source.id in used || connectionPage > 0)) continue
-        val list = rows.card(5)
-        sourceHeader(list, source)
-        servers.forEach { showConnection(list, it, source, state) }
-    }
-}
-
-/** Обозначить срок действия и открыть параметры конкретного поставщика. */
-private fun Main.sourceHeader(list: LinearLayout, source: SubscriptionRecord) {
-    val expired = source.expired(System.currentTimeMillis() / 1000)
-    val state = if (expired) "Истёк доступ" else source.result ?: "Нет данных"
-    val header = list.listRow(0xff172539.toInt()) { sourceActions(source) }
-    header.tile(R.drawable.ic_layers, if (expired) Amber else Sky)
-    val labels = header.add(column(), 0, left = 9, weight = 1f)
-    labels.add(label(source.name, 14, Text, true).limitLines(2))
-    val schedule = if (source.auto) "Автообновление" else "Вручную"
-    labels.add(label("$state · $schedule", 12, if (expired) Amber else Soft).limitLines(2), top = 4)
-    header.add(symbol(R.drawable.ic_settings, Soft), dp(19), dp(19), left = 8)
-}
-
-/** Показать навигацию только для длинной выдачи. */
-private fun Main.profilePager(rows: LinearLayout, start: Int, end: Int, total: Int, lastPage: Int) {
-    rows.note("Показано ${start+1}–$end из $total")
-    val commands = rows.add(row(), top = 7)
-    if (connectionPage > 0)
-        commands.add(button("Предыдущие") { goToProfilePage(connectionPage - 1) }, 0, weight = 1f)
-    if (connectionPage < lastPage)
-        commands.add(
-            button("Следующие") { goToProfilePage(connectionPage + 1) },
-            0,
-            left = 5,
-            weight = 1f,
-        )
-}
-
-/** Обновить страницу, сохранив текущие поиск и фильтр избранного. */
-private fun Main.goToProfilePage(index: Int) {
-    connectionPage = index
-    navigate(PROFILES_PAGE)
-}
-
-/** Разместить активное имя, протокол, состояние и избранное на двух строках. */
-private fun Main.showConnection(
-    rows: LinearLayout,
-    connection: ConnectionRecord,
-    source: SubscriptionRecord?,
-    state: Status,
-) {
-    val current = connection.id == data.activeId
-    val reading =
-        if (state.running) state.checks[connection.id] else connectionChecks[connection.id]
-    val row =
-        rows.listRow(if (current) Selected else Panel) { connectionActions(connection, reading) }
-    row.setPadding(dp(13), dp(6), dp(2), dp(6))
-    row.minimumHeight = dp(65)
-    val country = Status(countryCode = connection.country)
-    if (country.country != null)
-        row.add(label(country.countryWithFlag.substringBefore('\u00a0'), 20), Auto)
-    else row.add(symbol(R.drawable.ic_box, Soft), dp(23), dp(23))
-    val labels = row.add(column(), 0, left = 9, weight = 1f)
-    val title = if (current) "✓  " + connection.name else connection.name
-    labels.add(label(title, 14, if (current) Mint else Text, true).limitLines(2))
-    val description =
-        listOfNotNull(country.country, connection.server.description).joinToString(" · ")
-    labels.add(label(description, 12, Soft).limitLines(2), top = 3)
-    val meter = connectionMeter(state.restriction(connection.id), source, reading)
-    if (largeText) labels.add(meter, Auto, top = 3) else row.add(meter, Auto, left = 5)
-    val action = if (connection.favorite) "Убрать из избранного" else "В избранное"
-    val star =
-        iconAction(
-            R.drawable.ic_star,
-            "$action · ${connection.name}",
-            if (connection.favorite) Amber else Hint,
-        ) {
-            toggleFavorite(connection)
-        }
-    star.isSelected = connection.favorite
-    row.add(star, dp(48), dp(48))
-}
-
-/** Отдать приоритет остановке и сроку действия, даже если предыдущая проба прошла успешно. */
-private fun Main.connectionMeter(
-    restriction: String?,
-    source: SubscriptionRecord?,
-    reading: ExitReading?,
-): android.widget.TextView {
-    val issue =
-        when {
-            restriction != null -> restriction
-            source?.expired(System.currentTimeMillis() / 1000) == true -> "Истёк доступ"
-            reading != null && !reading.available -> "Нет ответа"
-            else -> null
-        }
-    val meter =
-        when {
-            issue != null -> label(issue, 12, Amber)
-            reading == null -> label("Нет замера", 12, Soft)
-            else ->
-                label("${reading.milliseconds} мс", 12, Text).icon(R.drawable.ic_signal, Mint, 15)
-        }
-    meter.gravity = Gravity.END
-    meter.maxWidth = dp(94)
-    return meter
-}
-
-/** Обновить отметку после проверки доступности редактирования. */
-private fun Main.toggleFavorite(connection: ConnectionRecord) {
-    if (!editable()) return
-    val changed =
-        data.connections.map {
-            if (it.id == connection.id) it.copy(favorite = !it.favorite) else it
-        }
-    save(data.copy(connections = changed))
-}
-
-/** Найти серверы выбранных поставщиков и отсортировать измеренные результаты. */
-private fun Main.filtered(
-    sources: Map<String, SubscriptionRecord> = data.subscriptions.associateBy { it.id }
-): List<ConnectionRecord> {
-    val query = connectionSearch.trim()
-    return data.connections
-        .filter { connection ->
-            (!onlyFavorites || connection.favorite) &&
-                (query.isBlank() ||
-                    listOfNotNull(
-                            connection.name,
-                            connection.country,
-                            connection.country?.let { Status(countryCode = it).country },
-                            sources[connection.source]?.name,
-                        )
-                        .any { it.contains(query, true) })
-        }
-        .sortedWith(
-            compareBy<ConnectionRecord> { it.source.orEmpty() }
-                .thenByDescending { it.favorite }
-                .thenBy {
-                    connectionChecks[it.id]?.takeIf { reading -> reading.available }?.milliseconds
-                        ?: Int.MAX_VALUE
-                }
-        )
-}
-
-/** Открыть сведения о подписке без вывода личного адреса. */
-private fun Main.sourceActions(source: SubscriptionRecord) {
-    val commands = mutableListOf("Сведения и настройки" to { subscription(source) })
-    if (source.url != null) {
-        commands += "Обновить список" to { if (editable()) checkSubscription(source) }
-        commands +=
-            (if (source.auto) "Отключить автообновление" else "Включить автообновление") to
-                {
-                    if (editable())
-                        save(
-                            data.copy(
-                                subscriptions =
-                                    data.subscriptions.map {
-                                        if (it.id == source.id) it.copy(auto = !it.auto) else it
-                                    }
-                            )
-                        )
-                    Unit
-                }
-    }
-    commands += "Удалить подписку" to { if (editable()) removeSource(source) }
-    menu(source.name, commands)
-}
-
-/** Выбрать режим, проверить выход, изменить избранное или удалить профиль. */
-private fun Main.connectionActions(connection: ConnectionRecord, reading: ExitReading?) {
-    val source = data.subscriptions.find { it.id == connection.source }
-    val items = mutableListOf<Pair<String, () -> Unit>>()
-    if (source?.expired(System.currentTimeMillis() / 1000) != true) {
-        items +=
-            "Выбрать для активных правил" to { if (editable()) chooseProfile(connection, false) }
-        items += "Одно подключение" to { if (editable()) chooseProfile(connection, true) }
-        items += "Проверить выход" to { if (editable()) compareConnections(connection) }
-    }
-    items +=
-        (if (connection.favorite) "Убрать из избранного" else "В избранное") to
-            {
-                toggleFavorite(connection)
-            }
-    if (connection.manual) {
-        items += "Изменить" to { editProfile(data.manual.indexOfFirst { it.id == connection.id }) }
-        items += "Удалить" to { if (editable()) removeProfile(connection) }
-    } else if (source != null) items += "Подписка «${source.name}»" to { sourceActions(source) }
-    val details = buildString {
-        appendLine(data.display(connection))
-        append(connection.server.description)
-        if (reading != null) {
-            appendLine()
-            appendLine(
-                if (reading.available)
-                    (reading.ip ?: "IP неизвестен") + " · " + reading.milliseconds + " мс"
-                else reading.failure ?: "Нет ответа"
-            )
-            append(DateFormat.getDateTimeInstance().format(Date(reading.time * 1000)))
-        }
-    }
-    menu(connection.name, items, details)
-}
-
-/** Подтвердить изменение режима без удаления групп и без запуска VPN. */
-private fun Main.chooseProfile(connection: ConnectionRecord, single: Boolean) {
-    val message =
-        if (single)
-            "Останутся безусловные прямые исключения. Все группы сохранятся. Вернуться к ним можно через выбор для активных правил."
-        else
-            "Выбранный сервер будет использоваться в назначениях «Активный профиль». Остальные назначения сохранятся."
-    val impacted =
-        data.allGroups.filter {
-            !it.alwaysDirect && (single || it.target == "active" || data.single)
-        }
-    if (impacted.any { it.target == "active" && it.backup == connection.id } && !single) {
-        say("В одной из групп этот профиль уже выбран резервным. Сначала измените резерв.")
-        return
-    }
-    val affected =
-        if (impacted.isEmpty()) "" else "\nЗатронуты · " + impacted.joinToString { it.name }
-    val cost =
-        if (connection.server.isProxy && impacted.isNotEmpty())
-            "\nВозможен расход платного пакета прокси."
-        else ""
-    val resume = !single && data.allGroups.any { it.target == "active" && it.paused }
-    val impact = if (resume) " Приостановленные назначения активного профиля возобновятся." else ""
-    confirm("Выбрать «${connection.name}»?", message + impact + affected + cost, "Выбрать") {
-        /** Снять приостановку только у явно возобновляемых назначений активного профиля. */
-        fun apply(group: RouteGroup) =
-            if (resume && group.target == "active") group.copy(paused = false) else group
-        if (
-            save(
-                data.copy(
-                    activeId = connection.id,
-                    single = single,
-                    groups = data.groups.map(::apply),
-                    rest = apply(data.rest),
+/** Подготовить только видимые подписи для поиска. Адрес сервера и данные входа сюда не входят. */
+internal fun ClientSettings.searchLabels(): Map<String, String> {
+    val sources = subscriptions.associate { it.id to it.name }
+    return connections.associate { item ->
+        val text =
+            listOfNotNull(
+                    item.name,
+                    item.country,
+                    countryName(item.country),
+                    sources[item.source] ?: "Свой профиль",
+                    item.server.description,
+                    if (item.server.isProxy) "Прокси" else "VPN",
                 )
-            )
-        )
-            navigate(HOME_PAGE)
+                .joinToString("\n")
+                .lowercase()
+        item.id to text
     }
 }
 
-/** Показать зависимые группы и все доступные варианты замены. */
-private fun Main.removeProfile(connection: ConnectionRecord) {
-    val affected = data.affected(setOf(connection.id))
-    val choices =
-        data.connections.filter {
-            it.id != connection.id &&
-                data.subscriptions
-                    .find { subscription -> subscription.id == it.source }
-                    ?.expired(System.currentTimeMillis() / 1000) != true
-        }
-    val note =
-        if (affected.isEmpty()) "Связанных групп нет."
-        else "Затронуты группы «" + affected.joinToString("», «") + "»."
-    /** Удалить подключение с выбранной заменой после подтверждения. */
-    fun remove(replacement: ConnectionRecord?) {
-        val action =
-            if (replacement == null) "Затронутые маршруты остановятся."
-            else "Замена на «${replacement.name}» может изменить расход и видимый IP."
-        confirm("Удалить «${connection.name}»?", note + "\n" + action, "Удалить") {
-            try {
-                save(data.removeConnection(connection.id, replacement?.id))
-            } catch (error: DisplayIssue) {
-                say(error.message.orEmpty())
+/** Искать по заранее подготовленным подписям, сохраняя порядок и ограничения исходного списка. */
+@Composable
+internal fun matchingServers(
+    data: ClientSettings,
+    candidates: List<ConnectionRecord>,
+    query: String,
+    favorites: Boolean = false,
+): List<ConnectionRecord>? {
+    val labels by
+        key(data.revision) {
+            produceState<Map<String, String>?>(null) {
+                value = withContext(Dispatchers.Default) { data.searchLabels() }
             }
         }
+    val term = query.trim().lowercase()
+    val index = if (term.isEmpty()) null else labels ?: return null
+    return remember(candidates, index, term, favorites) {
+        if (index == null && !favorites) candidates
+        else
+            candidates.filter {
+                (!favorites || it.favorite) && (index == null || term in index.getValue(it.id))
+            }
     }
-    if (affected.isEmpty() || choices.isEmpty()) remove(null)
-    else
-        menu(
-            note,
-            listOf("Приостановить маршруты" to { remove(null) }) +
-                choices.map { next ->
-                    ("Заменить на " +
-                        next.name +
-                        " · " +
-                        (data.subscriptions.find { it.id == next.source }?.name
-                            ?: "Свой профиль")) to { remove(next) }
-                },
-        )
 }
 
-/** Проверить видимые серверы по очереди через настоящий транспорт без создания VPN. */
-private fun Main.compareConnections(only: ConnectionRecord? = null, confirmed: Boolean = false) {
-    val blocked = Vault.traffic(this).closed(data)
-    val checks =
-        (only?.let { listOf(it) } ?: filtered()).filter { connection ->
-            connection.id !in blocked &&
-                data.subscriptions
-                    .find { it.id == connection.source }
-                    ?.expired(System.currentTimeMillis() / 1000) != true
+/** Один запрос на всю подписку. LazyColumn создаёт элементы только для видимой части результата. */
+@Composable
+internal fun ProfilesScreen(client: Client) {
+    val data = client.data
+    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.22f
+    var query by rememberSaveable { mutableStateOf("") }
+    var favorites by rememberSaveable { mutableStateOf(false) }
+    val sources = remember(data.revision) { data.subscriptions.associateBy { it.id } }
+    val ordered =
+        remember(data.revision, client.checks.toMap()) {
+            data.connections.sortedWith(
+                compareBy<ConnectionRecord> { it.source.orEmpty() }
+                    .thenByDescending { it.favorite }
+                    .thenBy {
+                        client.checks[it.id]?.takeIf { read -> read.available }?.milliseconds
+                            ?: Int.MAX_VALUE
+                    }
+            )
         }
-    if (checks.isEmpty()) {
-        say("Нет доступных серверов. Проверьте лимиты и срок действия.")
-        return
-    }
-    if (!confirmed && checks.any { it.server.scheme == "http" }) {
-        confirm(
-            "Проверка HTTP",
-            "Данные входа HTTP передаются до прокси без шифрования.",
-            "Проверить",
+    val matches = matchingServers(data, ordered, query, favorites)
+    val records = matches.orEmpty()
+    val groups = remember(records) { records.groupBy { it.source } }
+    val list = rememberLazyListState()
+    Column(Modifier.fillMaxSize().padding(horizontal = 17.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            compareConnections(only, true)
+            Box(Modifier.weight(1f)) {
+                SearchInput(query, if (large) "Найти сервер" else "Название, страна или источник") {
+                    query = it
+                    list.requestScrollToItem(0)
+                }
+            }
+            IconAction(
+                R.drawable.ic_star,
+                if (favorites) "Показать все подключения" else "Только избранные",
+                if (favorites) Amber else Soft,
+            ) {
+                favorites = !favorites
+                list.requestScrollToItem(0)
+            }
         }
-        return
-    }
-    measureConnections(checks)
-}
-
-/** Выполнить разрешённые пробы по очереди и остановиться при закрытии окна или запуске VPN. */
-private fun Main.measureConnections(checks: List<ConnectionRecord>) {
-    val revision = data.revision
-    val dialog =
-        secureDialog(
-            AlertDialog.Builder(this)
-                .setTitle("Проверка выходов")
-                .setMessage("Начинаем проверку…")
-                .setNegativeButton("Остановить", null)
-        )
-    /** Проверить следующий узел, пока открыт диалог и не начат сеанс VPN. */
-    fun next(index: Int) {
-        if (!dialog.isShowing || isDestroyed) return
-        if (index == checks.size || Tunnel.state.running || data.revision != revision) {
-            dialog.dismiss()
-            return
-        }
-        val connection = checks[index]
-        dialog.setMessage("Сервер ${index+1} из ${checks.size} · ${connection.name}")
-        Tunnel.test(applicationContext, connection.server) { reading ->
-            runOnUiThread {
-                if (dialog.isShowing && !isDestroyed) {
-                    if (!Tunnel.state.running && data.revision == revision)
-                        connectionChecks[connection.id] = reading
-                    next(index + 1)
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = list,
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
+            if (client.pending) item { PendingChanges(client) }
+            else if (client.status.running)
+                item {
+                    Caption(
+                        "Для правки реквизитов отключите VPN.",
+                        Modifier.padding(vertical = 9.dp),
+                        Soft,
+                    )
+                }
+            if (matches == null) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            else if (records.isEmpty())
+                item {
+                    Spacer(Modifier.height(16.dp))
+                    Caption(
+                        if (data.connections.isEmpty())
+                            "Добавьте подписку, ручной прокси или перенесите подключения с ПК."
+                        else "Совпадений нет. Измените поиск или фильтр избранного."
+                    )
+                    if (data.connections.isEmpty())
+                        Action(
+                            "Добавить подключение",
+                            Modifier.fillMaxWidth().padding(top = 12.dp),
+                            R.drawable.ic_plus,
+                            primary = true,
+                        ) {
+                            client.launch { client.addConnection() }
+                        }
+                }
+            groups.forEach { (id, items) ->
+                val source = sources[id]
+                item(key = "header/${id.orEmpty()}") {
+                    Spacer(Modifier.height(7.dp))
+                    Heading(source?.name ?: "Свои подключения") {
+                        if (source != null)
+                            Action("Управление", icon = R.drawable.ic_settings, flat = true) {
+                                client.launch { client.sourceInfo(source) }
+                            }
+                        else
+                            Action("Сканировать QR", icon = R.drawable.ic_qr, flat = true) {
+                                client.system(DeviceAction.Scan)
+                            }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                itemsIndexed(items, key = { _, server -> "server/" + server.id }) { index, server ->
+                    val first = if (index == 0) 16.dp else 0.dp
+                    val last = if (index == items.lastIndex) 16.dp else 0.dp
+                    val current = server.id == data.activeId
+                    val selected = if (current) Selected else Panel
+                    val reading = client.reading(server)
+                    val issue =
+                        client.status.restriction(server.id)
+                            ?: when {
+                                source?.expired(System.currentTimeMillis() / 1000) == true ->
+                                    "Истёк доступ"
+                                reading?.available == false -> "Нет ответа"
+                                else -> null
+                            }
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(first, first, last, last))
+                            .background(selected)
+                    ) {
+                        if (index > 0) DividerLine()
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 67.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                Modifier.weight(1f)
+                                    .clickable { client.launch { client.serverInfo(server.id) } }
+                                    .padding(start = 13.dp, top = 12.dp, bottom = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CountryFlag(server.country)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        server.name + if (current) " ✓" else "",
+                                        color = if (current) Mint else Fore,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 2,
+                                        lineHeight = 19.sp,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Caption(
+                                        listOfNotNull(
+                                                countryName(server.country),
+                                                server.server.description,
+                                            )
+                                            .joinToString(" · "),
+                                        size = 12,
+                                        lines = if (large) 4 else 2,
+                                    )
+                                    if (large) Measurement(issue, reading)
+                                }
+                                if (!large) Measurement(issue, reading)
+                            }
+                            IconAction(
+                                R.drawable.ic_star,
+                                (if (server.favorite) "Убрать из избранного" else "В избранное") +
+                                    " · " +
+                                    server.name,
+                                if (server.favorite) Amber else Hint,
+                            ) {
+                                client.launch { client.favorite(server.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    Action("Подписки", icon = R.drawable.ic_layers, flat = true) {
+                        client.launch { client.sources() }
+                    }
+                    if (!client.status.running && records.isNotEmpty())
+                        Action("Сравнить задержку", icon = R.drawable.ic_signal, flat = true) {
+                            client.launch { client.measure(records) }
+                        }
+                    if (null !in groups)
+                        Action("Сканировать QR", icon = R.drawable.ic_qr, flat = true) {
+                            client.system(DeviceAction.Scan)
+                        }
                 }
             }
         }
     }
-    dialog.setOnDismissListener { if (!isDestroyed) navigate(PROFILES_PAGE) }
-    next(0)
+}
+
+/** Показать причину недоступности вместо устаревшей задержки. */
+@Composable
+private fun Measurement(issue: String?, reading: ExitReading?) {
+    if (issue != null) Caption(issue, Modifier.widthIn(max = 100.dp), Amber, 11)
+    else if (reading != null) DelayLabel(reading.milliseconds)
+}
+
+/** Показать флаг, если код известен, иначе нейтральную пиктограмму. */
+@Composable
+internal fun CountryFlag(code: String?) {
+    val status = remember(code) { Status(countryCode = code) }
+    if (status.country == null) Symbol(R.drawable.ic_globe, Soft, 22)
+    else Text(status.countryWithFlag.substringBefore('\u00a0'), fontSize = 21.sp)
+}
+
+/** Обновлённая запись с тем же ключом не наследует адрес и задержку прежнего сервера. */
+internal fun Client.reading(server: ConnectionRecord): ExitReading? {
+    if (!status.running) return checks[server.id]
+    val active = snapshot?.connections?.find { it.id == server.id } ?: return null
+    if (active.server != server.server || status.restriction(server.id) != null) return null
+    return status.checks[server.id]
+}
+
+/** Показать сведения только об успешно подтверждённом выходе и время последней попытки. */
+@Composable
+internal fun ReadingProperties(reading: ExitReading) {
+    if (reading.available) {
+        Property("Внешний IP", reading.ip ?: "Не определён")
+        DividerLine()
+        Property("Страна", Status(countryCode = reading.country).countryWithFlag)
+        DividerLine()
+        Property("Задержка", "${reading.milliseconds} мс", Mint)
+    } else Property("Состояние", reading.failure ?: "Нет ответа", Amber)
+    DividerLine()
+    Property(
+        "Проверено",
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+            .format(Date(reading.time * 1000)),
+    )
+}
+
+/** Сохранить только отметку избранного, не переключая активный VPN. */
+private suspend fun Client.favorite(id: String) {
+    save(
+        data.copy(
+            connections =
+                data.connections.map { if (it.id == id) it.copy(favorite = !it.favorite) else it }
+        ),
+        deferred = true,
+    )
+}
+
+/** Показать источник сервера, связанные назначения и доступные команды. */
+private suspend fun Client.serverInfo(id: String) {
+    val server = data.connections.firstOrNull { it.id == id } ?: return
+    sheets.show(
+        server.name,
+        "Выбрать",
+        cancel = true,
+        secure = true,
+        commit = { chooseProfile(id) },
+    ) {
+        val item = data.connections.find { it.id == id } ?: return@show
+        val source = data.subscriptions.find { it.id == item.source }
+        val reading = reading(item)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            CountryFlag(item.country)
+            Title(item.server.description, Modifier.weight(1f), 16)
+            if (reading?.available == true) DelayLabel(reading.milliseconds)
+        }
+        CardGroup(background = Field) {
+            Property("Источник", source?.name ?: "Свой профиль")
+            DividerLine()
+            Property(
+                "Используют",
+                data.affected(setOf(id)).joinToString { it.name }.ifEmpty { "Нет групп" },
+            )
+            DividerLine()
+            if (reading != null) ReadingProperties(reading)
+            else Property("Проверка", status.restriction(id) ?: "Нет измерений")
+        }
+        if (source?.expired(System.currentTimeMillis() / 1000) == true)
+            Notice("Срок подписки истёк.", Amber)
+        CardGroup(background = Field) {
+            Entry(
+                "Проверить выход",
+                "Контрольный запрос",
+                R.drawable.ic_signal,
+                Sky,
+                enabled = !status.running,
+            ) {
+                launch { measure(listOf(item)) }
+            }
+            DividerLine()
+            Entry(
+                if (item.favorite) "Убрать из избранного" else "В избранное",
+                icon = R.drawable.ic_star,
+                tone = Amber,
+            ) {
+                launch { favorite(id) }
+            }
+            if (item.manual) {
+                DividerLine()
+                Entry("Изменить профиль", icon = R.drawable.ic_edit, enabled = !status.running) {
+                    launch { if (editProfile(item)) sheets.dismiss() }
+                }
+                DividerLine()
+                Entry(
+                    "Удалить",
+                    icon = R.drawable.ic_close,
+                    tone = Rose,
+                    enabled = !status.running,
+                ) {
+                    launch { if (removeProfile(item)) sheets.dismiss() }
+                }
+            } else if (source != null) {
+                DividerLine()
+                Entry("Управление подпиской", source.name, R.drawable.ic_layers) {
+                    sheets.dismiss()
+                    launch { sourceInfo(source) }
+                }
+            }
+        }
+    }
+}
+
+/** Проверить пересечение с резервом и подтвердить режим использования сервера. */
+private suspend fun Client.chooseProfile(id: String): Boolean {
+    val before = data
+    val item =
+        before.eligible().find { it.id == id }
+            ?: throw DisplayIssue("Срок подписки истёк. Обновите список серверов.")
+    var single by mutableStateOf(before.single)
+    val reviewed = status.running
+    val accepted =
+        sheets.show(
+            "Выбрать «${item.name}»?",
+            if (reviewed) "Сохранить" else "Выбрать",
+            cancel = true,
+            secure = true,
+            commit = {
+                val resume = !single && before.allGroups.any { it.target == "active" && it.paused }
+                fun updated(group: RouteGroup) =
+                    if (resume && group.target == "active") group.copy(paused = false) else group
+                val next =
+                    before.copy(
+                        activeId = item.id,
+                        single = single,
+                        groups = before.groups.map(::updated),
+                        rest = updated(before.rest),
+                    )
+                if (
+                    !single &&
+                        next.allGroups.any { it.target == "active" && next.overlapsBackup(it) }
+                )
+                    throw DisplayIssue(
+                        "В одной из групп этот профиль уже выбран резервным. Сначала измените резерв."
+                    )
+                if (status.running != reviewed)
+                    throw DisplayIssue("Сеанс изменился. Откройте выбор ещё раз.")
+                save(next, deferred = reviewed)
+                true
+            },
+        ) {
+            if (status.running)
+                Notice("Новый выбор начнёт действовать после переподключения.", Amber)
+            Segments(listOf("По правилам", "Одно подключение"), if (single) 1 else 0) {
+                single = it == 1
+            }
+            val impacted =
+                before.allGroups.filter {
+                    !it.alwaysDirect && (single || it.target == "active" || before.single)
+                }
+            Caption(
+                if (single) "Останутся безусловные прямые исключения. Все группы сохранятся."
+                else
+                    "Сервер будет использоваться в назначениях «Активный профиль». Остальные назначения сохранятся."
+            )
+            if (!single && impacted.any { it.target == "active" && it.paused })
+                Notice("Приостановленные назначения активного профиля возобновятся.", Amber)
+            if (impacted.isNotEmpty()) Caption("Затронуты · " + impacted.joinToString { it.name })
+            if (item.server.isProxy && impacted.isNotEmpty())
+                Notice("Возможен расход платного пакета прокси.", Amber)
+        }
+    if (accepted) go(Section.Home)
+    return accepted
+}
+
+/** Показать затронутые маршруты и предложить замену перед удалением. */
+private suspend fun Client.removeProfile(item: ConnectionRecord): Boolean {
+    requireIdle()
+    val before = data
+    val affected = before.affected(setOf(item.id))
+    val options = before.eligible().filter { it.id != item.id }.map { it.id to before.display(it) }
+    var replacement by mutableStateOf("")
+    val choices = listOf("" to "Приостановить маршруты") + options
+    return sheets.show(
+        "Удалить «${item.name}»?",
+        "Удалить",
+        cancel = true,
+        secure = true,
+        commit = {
+            save(before.removeConnection(item.id, replacement.ifEmpty { null }))
+            true
+        },
+    ) {
+        if (affected.isEmpty()) Caption("Связанных групп нет.")
+        else {
+            Caption("Затронуты группы «" + affected.joinToString("», «") { it.name } + "».")
+            Picker("Назначения", choices.first { it.first == replacement }.second) {
+                launch {
+                    sheets.choose("Чем заменить", choices, replacement)?.let { replacement = it }
+                }
+            }
+            Notice("Замена может изменить расход и видимый IP.", Amber)
+        }
+    }
+}
+
+/** В один момент проверяется только один сервер. Выход из панели отменяет оставшиеся пробы. */
+private suspend fun Client.measure(records: List<ConnectionRecord>) {
+    requireIdle()
+    val before = data
+    val blocked = withContext(Dispatchers.IO) { Vault.traffic(context).closed(before) }
+    val allowed = before.eligible().mapTo(hashSetOf()) { it.id } - blocked
+    val rows = records.filter { it.id in allowed }
+    if (rows.isEmpty())
+        throw DisplayIssue("Нет доступных серверов. Проверьте лимиты и срок действия.")
+    if (
+        rows.any { it.server.scheme == "http" } &&
+            !sheets.confirm(
+                "Проверка HTTP",
+                "Данные входа HTTP передаются до прокси без шифрования.",
+                "Проверить",
+            )
+    )
+        return
+    var progress by mutableStateOf("Начинаем проверку…")
+    var finished by mutableStateOf(false)
+    coroutineScope {
+        val probing =
+            this.launch {
+                for ((index, server) in rows.withIndex()) {
+                    if (Tunnel.state.running || data.revision != before.revision) break
+                    progress = "Сервер ${index + 1} из ${rows.size} · ${server.name}"
+                    val result = suspendCancellableCoroutine { continuation ->
+                        val task =
+                            Tunnel.test(context, server.server) { value ->
+                                if (continuation.isActive) continuation.resume(value)
+                            }
+                        continuation.invokeOnCancellation { task.cancel(false) }
+                    }
+                    if (Tunnel.state.running || data.revision != before.revision) break
+                    checks[server.id] = result
+                }
+                finished = true
+                progress =
+                    if (rows.size == 1)
+                        checks[rows[0].id]?.let {
+                            if (it.available) "${it.milliseconds} мс"
+                            else it.failure ?: "Нет ответа"
+                        } ?: "Проверка остановлена"
+                    else "Проверено · " + rows.count { it.id in checks }
+            }
+        try {
+            sheets.show("Проверка выходов", "Закрыть", secure = true) {
+                if (!finished) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Caption(progress, tone = Fore)
+            }
+        } finally {
+            probing.cancel()
+        }
+    }
 }

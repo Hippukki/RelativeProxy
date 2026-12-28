@@ -3,6 +3,8 @@
 
 using System;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32;
 
 namespace RelativeProxy
@@ -38,6 +40,17 @@ namespace RelativeProxy
         /// Служба передачи региона подключённым браузерам.
         /// </summary>
         RegionPublisher publisher;
+
+        /// <summary>
+        /// Обработчик навигации без доступа к управлению соединением.
+        /// </summary>
+        readonly Func<string, CancellationToken, Task<bool>> inspect;
+
+        /// <summary>
+        /// Настроить явные переходы по домену из всплывающей панели Chrome.
+        /// </summary>
+        /// <param name="inspect">Обработчик запроса в потоке интерфейса.</param>
+        public ChromeRegion(Func<string, CancellationToken, Task<bool>> inspect) => this.inspect = inspect;
 
         /// <summary>
         /// Состояние регионов браузера, полученное от сетевого процесса.
@@ -166,7 +179,7 @@ namespace RelativeProxy
                 if (Registered())
                 {
                     CheckFiles();
-                    publisher = new RegionPublisher(Relay);
+                    publisher = new RegionPublisher(Relay, inspect);
                 }
             }
             catch { failed = true; }
@@ -183,7 +196,7 @@ namespace RelativeProxy
             if (enable)
             {
                 CheckFiles();
-                var link = new RegionPublisher(Relay);
+                var link = new RegionPublisher(Relay, inspect);
                 try
                 {
                     using (var key = Registry.CurrentUser.CreateSubKey(RegionWire.RegistryKey))

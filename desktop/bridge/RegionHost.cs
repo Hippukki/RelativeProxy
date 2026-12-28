@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.IO.Pipes;
 using System.Security.Principal;
 using System.Threading.Tasks;
@@ -37,8 +39,11 @@ namespace RelativeProxy
         /// <param name="packet">Пакет с префиксом длины.</param>
         static void Send(Stream output, byte[] packet)
         {
-            output.Write(packet, 0, packet.Length);
-            output.Flush();
+            lock (output)
+            {
+                output.Write(packet, 0, packet.Length);
+                output.Flush();
+            }
         }
 
         /// <summary>
@@ -57,11 +62,70 @@ namespace RelativeProxy
                 using (var output = Console.OpenStandardOutput())
                 using (var input = Console.OpenStandardInput())
                 {
-                    Task closed = Task.Run(() => input.ReadByte());
+                    Task closed = Task.Run(() => Commands(input, output, app, name));
                     return Relay(output, closed, app, name);
                 }
             }
             catch { return 1; }
+        }
+
+        /// <summary>
+        /// Передавать команды только от разрешённого расширения, пока живёт его соединение.
+        /// </summary>
+        /// <param name="input">Стандартный ввод Native Messaging.</param>
+        /// <param name="output">Поток подтверждений Chrome.</param>
+        /// <param name="app">Локальный исполняемый файл клиента.</param>
+        /// <param name="name">Имя канала текущей сессии Windows.</param>
+        /// <returns>Окончание чтения при отключении браузера.</returns>
+        static async Task Commands(Stream input, Stream output, string app, string name)
+        {
+            while (Registered())
+            {
+                byte[] packet;
+                try { packet = RegionWire.Read(input); }
+                catch (EndOfStreamException) { return; }
+                string result = "unavailable";
+                if (RegionWire.InspectionSite(packet.AsMemory(4)) != null && Registered())
+                {
+                    try { result = await Inspect(packet, app, name).ConfigureAwait(false); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                    catch (TimeoutException) { }
+                    catch (OperationCanceledException) { }
+                    catch (System.ComponentModel.Win32Exception) { }
+                }
+                Send(output, RegionWire.Frame("{\"inspectResult\":\"" + result + "\"}"));
+            }
+        }
+
+        /// <summary>
+        /// Открыть локальный Desktop по явной команде. Адрес не попадает в командную строку.
+        /// </summary>
+        /// <param name="packet">Проверенный запрос с префиксом длины.</param>
+        /// <param name="app">Фиксированный путь внутри той же поставки.</param>
+        /// <param name="name">Имя пользовательского канала публикации.</param>
+        /// <returns>Результат перехода, занятое окно или отказ.</returns>
+        static async Task<string> Inspect(byte[] packet, string app, string name)
+        {
+            using var pipe = new NamedPipeClientStream(".", name + RegionWire.InspectionSuffix, PipeDirection.InOut,
+                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
+            try { await pipe.ConnectAsync(600).ConfigureAwait(false); }
+            catch (TimeoutException)
+            {
+                if (!Registered() || !File.Exists(app)) return "unavailable";
+                using var process = Process.Start(new ProcessStartInfo(app)
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Environment.SystemDirectory
+                });
+                await pipe.ConnectAsync(8000).ConfigureAwait(false);
+            }
+            if (!Registered() || !RegionWire.Verify(pipe.SafePipeHandle, false, app)) return "unavailable";
+            using var timeout = new CancellationTokenSource(4000);
+            await pipe.WriteAsync(packet, timeout.Token).ConfigureAwait(false);
+            var result = new byte[1];
+            await pipe.ReadExactlyAsync(result, timeout.Token).ConfigureAwait(false);
+            return result[0] switch { 1 => "opened", 2 => "busy", _ => "unavailable" };
         }
 
         /// <summary>

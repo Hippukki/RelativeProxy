@@ -1,31 +1,42 @@
 # Сборка Android
 
-[Руководство приложения](../README.md) · [Устройство клиентов](../../docs/architecture.md) · [Протокол обмена](transfer.md) · [Тестирование](../../docs/testing.md)
+[Руководство](../README.md) · [Архитектура](../../docs/architecture.md#клиент-android) · [Обмен с ПК](transfer.md) · [Тестирование](../../docs/testing.md)
 
 ## Окружение
 
-Сценарии рассчитаны на Linux x86_64 или WSL2. Установите JDK 21 с `javac` и `keytool`, Bash, Python 3, `curl`, `unzip`, OpenSSL и `sha256sum`. Сохраните структуру рабочей копии с каталогом `shared` и файлами `LICENSE` и `NOTICE.txt` в корне.
+Откройте каталог `android` в Android Studio или используйте Gradle Wrapper из той же папки. Нужна полная рабочая копия проекта. Вне папки Android находятся общий каталог сервисов, атлас, шрифты Inter и лицензии.
 
-Сборка использует Android SDK Platform 35, Build Tools 35, Kotlin 2.2.21 и D8 из R8 8.13.17. Учитывайте условия использования Android SDK. [prepare.py](../prepare.py) скачивает зависимости в `android/.cache` и проверяет SHA-256 как новых, так и ранее загруженных файлов.
+- Для проверенной конфигурации используйте JDK 21, Android SDK Platform 36, Build Tools 35.0.0, Platform Tools, Python 3 и `curl`. Задайте `JAVA_HOME` и `ANDROID_HOME`. В Android Studio SDK также можно указать в локальном `local.properties`.
+- [Gradle Wrapper](../gradle/wrapper/gradle-wrapper.properties) фиксирует Gradle 8.13 и SHA-256 дистрибутива. В [проекте](../build.gradle.kts) указаны [Android Gradle Plugin 8.13.2](https://developer.android.com/build/releases/agp-8-13-0-release-notes), Kotlin и Compose Compiler 2.2.21, Compose BOM 2025.10.01 и Material 3. Системный Gradle и отдельный компилятор Kotlin не нужны.
+- На Windows используется `python`, в Linux и macOS — `python3`. Переменная `PYTHON` позволяет выбрать исполняемый файл. Перед сборкой [prepare.py](../prepare.py) проверяет `libs/box.jar`, загружает недостающие APK SFA и сверяет SHA-256, в том числе у ранее скачанных файлов. В сборку попадает `libbox.so` выбранной архитектуры.
+
+Для установки SDK с уже принятыми лицензиями используйте `sdkmanager "platforms;android-36" "build-tools;35.0.0" "platform-tools"`. Интернет нужен при первой загрузке зависимостей.
 
 ## Сборка APK
 
-Из корня репозитория выполните одну или обе команды
+Из каталога `android` выполните
+
+~~~bash
+./gradlew -PrpAbi=x86_64 assembleDebug assembleDebugAndroidTest assembleDeviceCheck
+./gradlew -PrpAbi=arm64-v8a assembleRelease
+~~~
+
+В PowerShell вместо `./gradlew` используйте `.\gradlew.bat`. Без `-PrpAbi` включаются ARM64 и x86_64. Выходные файлы находятся в `android/build/outputs/apk/`.
+
+| Вариант | Пакет | Назначение |
+| --- | --- | --- |
+| `debug` | `app.relativeproxy.debug` | Отладка Compose и [тесты экранов](../uiTests/ClientScreenTest.kt) |
+| `deviceCheck` | `app.relativeproxy.checks` | Отдельный [стенд](../tests/device/README.md) для Keystore, libbox и TUN |
+| `release` | `app.relativeproxy` | Обновление установленного клиента с прежней подписью |
+
+Для подписанных APK из корня репозитория выполните в Linux или WSL2 с Linux SDK
 
 ~~~bash
 bash android/build.sh arm64-v8a
 bash android/build.sh x86_64
 ~~~
 
-Если аргумент опущен, выбирается ARM64. В `android/build` появится `RelativeProxyAndroid-0.3.0-arm64-v8a.apk` или `RelativeProxyAndroid-0.3.0-x86_64.apk`. Сценарий упаковывает байт-код, нативную библиотеку для выбранной архитектуры и лицензии. Затем он выравнивает APK, подписывает его, проверяет подпись и выводит SHA-256.
-
-Для компиляции без подписи можно использовать установленный SDK. Укажите `ANDROID_HOME` и выполните
-
-~~~bash
-python3 android/prepare.py --tests-only
-export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
-bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
-~~~
+Сценарий использует Bash, OpenSSL, `keytool` и `sha256sum`. Он собирает `release`, проверяет выравнивание, имя пакета и состав архитектур, подписывает APK через `apksigner` и выводит контрольную сумму. По умолчанию выбирается ARM64. Результаты — `android/build/RelativeProxyAndroid-0.3.0-arm64-v8a.apk` и `android/build/RelativeProxyAndroid-0.3.0-x86_64.apk`.
 
 ## Подпись и обновления
 
@@ -43,9 +54,13 @@ bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
 
 ## Тесты
 
-- `bash android/test.sh` после подготовки зависимостей проверяет модель на JVM.
-- [Обмен с Desktop](../../docs/testing.md#android-и-обмен-с-desktop) использует проект .NET 10, тестовый QR и временные сертификаты.
-- [Тестовый APK](../tests/device/README.md) предназначен для пустого эмулятора x86_64. Он позволяет проверить Keystore, реальный TUN, остановку профиля по лимиту и импорт.
+~~~bash
+cd android
+./gradlew -PrpAbi=x86_64 testDebugUnitTest lintDebug
+bash tests/device/ui.sh emulator-5554
+~~~
+
+Сценарий `ui.sh` требует запущенного тестового эмулятора x86_64. [Прогон с Desktop](../../docs/testing.md#android-и-обмен-с-desktop) дополнительно проверяет RP1 и RP2, одноразовые приглашения и QR.
 
 ## Зависимости и лицензии
 
@@ -55,6 +70,7 @@ bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
 - **[sing-box 1.14.10](https://github.com/SagerNet/sing-box/releases/tag/v1.14.10)** — GPL-3.0-or-later. В [licenses](../licenses/) находятся уведомление и архив исходников модуля с `go.mod`, `go.sum` и `cmd/internal/build_libbox`. Для самостоятельной сборки ядра предусмотрена цель `make lib_android` с Android NDK и Go.
 - **Нативная библиотека.** Из официального APK SFA под выбранную архитектуру извлекается `libbox.so`. Интерфейс SFA не включается в приложение.
 - **Привязки GoMobile.** Файл `libs/box.jar` получен из `classes.jar` архива [libbox.aar 1.14.10](https://github.com/singbox-android/libbox/releases/tag/1.14.10). SHA-256 AAR — `31151e3600f6a5844d50cde7b8e5c0b45a45aa0cb4592532898f23f76b0b2326`. Нативные библиотеки из этого архива не используются.
-- **ZXing Core 3.5.3, Kotlin Stdlib 2.2.21 и JetBrains Annotations 24.1.0** — Apache 2.0. Уведомления находятся в [licenses](../licenses/). Для тестов JVM используется `org.json`.
+- **ZXing Core 3.5.3, Kotlin Stdlib 2.2.21 и библиотеки AndroidX, включая Jetpack Compose** — Apache 2.0. Уведомления находятся в [licenses](../licenses/). В [AndroidX](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt) входят Activity, Lifecycle и Compose. Для тестов JVM используются `org.json` и JUnit.
+- **Inter Regular и Bold** из [общих ресурсов](../../shared/fonts/) — [SIL Open Font License 1.1](../../desktop/licenses/Inter.txt). В APK файл `Inter.txt` находится рядом с лицензиями приложения.
 
 Обновляйте нативный модуль и Java-привязки вместе. Проверяйте соответствие JNI-символов и обработку аварийных отчётов. Для libbox 1.14.10 приложение резервирует путь `configuration.json` каталогом, чтобы модуль не записал туда конфигурацию с паролем.

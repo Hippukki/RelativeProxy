@@ -84,6 +84,8 @@ internal partial class Runner
     static void CheckBrowser()
     {
         CheckBrowserProjection();
+        CheckInspectionRequest();
+        if (OperatingSystem.IsWindows()) CheckInspectionPipe().GetAwaiter().GetResult();
         CheckBrowserRegionEvents();
         CheckBrowserSignals();
     }
@@ -100,6 +102,11 @@ internal partial class Runner
         using (var document = JsonDocument.Parse(message))
         {
             var browser = document.RootElement.GetProperty("browser");
+            var routes = browser.GetProperty("routes").EnumerateArray().ToArray();
+            Check(routes.Single(route => route.GetProperty("kind").GetString() == "proxy")
+                .GetProperty("latencyMs").GetInt32() == 62, "Proxy latency is measured on its own output");
+            Check(routes.Where(route => route.GetProperty("kind").GetString() == "direct")
+                .All(route => !route.TryGetProperty("latencyMs", out _)), "Direct routes have no proxy latency");
             Check(browser.GetProperty("version").GetInt32() == 2 &&
                 browser.GetProperty("routes").GetArrayLength() == 4, "No unrelated application rules");
             Check(document.RootElement.GetProperty("state").GetString() == "pending",
@@ -109,6 +116,11 @@ internal partial class Runner
         var parts = new BrowserMessage(wide);
         Check(parts.Frames.Length > 1 && parts.Frames.All(frame => frame.Length <= RegionWire.Limit + 4),
             "No Native Messaging frame exceeds the existing limit");
+        var refresh = new BrowserMessage(wide.Replace("\"latencyMs\":36", "\"latencyMs\":88"), parts);
+        var changed = new BrowserMessage(wide.Replace("Europe/Amsterdam", "Europe/Paris"), refresh);
+        Check(refresh.Heartbeat.SequenceEqual(parts.Heartbeat) && !refresh.Frames.Last().SequenceEqual(parts.Frames.Last()),
+            "Updated timing keeps the policy of a large message");
+        Check(!changed.Heartbeat.SequenceEqual(refresh.Heartbeat), "Region changes invalidate the old batch");
         var merged = new MemoryStream();
         foreach (var frame in parts.Frames)
         {
@@ -150,6 +162,9 @@ internal partial class Runner
         Check(regions.Update(false, 101, selected, readings).Contains("Europe/Amsterdam") &&
             requests.SequenceEqual(new[] { "cap-a" }), "Only active, allowed browser exits receive checks");
         Check(regions.Update(true, 102, selected, readings) == null, "Stable readings do not re-register scripts");
+        readings["a"] = new ExitReading(25, readings["a"].Exit);
+        Check(regions.Update(true, 103, selected, readings).Contains("\"latencyMs\":25") && requests.Count == 1,
+            "Latency change does not cause a new region lookup");
         readings["a"] = new ExitReading(26, ExitInfo.Decode("203.0.113.44,NL"));
         Check(!regions.Update(true, 104, selected, readings).Contains("Europe/Amsterdam"),
             "IP rotation immediately revokes the previous region");
@@ -166,6 +181,65 @@ internal partial class Runner
         Check(direct.Outputs(selected).Count == 0, "An always-direct browser must not contact GeoJS");
         var packet = direct.Packet(selected, readings, new Dictionary<string, RegionData>());
         Check(!packet.Contains("youtube") && packet.Contains("always"), "Direct application priority removes dormant domains");
+    }
+
+    /// <summary>
+    /// Исключить передачу URL, пути к программе или второй команды по каналу перехода.
+    /// </summary>
+    static void CheckInspectionRequest()
+    {
+        foreach (string value in new[] { "", "video.example", "www.xn--e1afmkfd.xn--p1ai" })
+        {
+            var frame = RegionWire.Frame("{\"inspect\":\"" + value + "\"}");
+            Check(RegionWire.InspectionSite(frame.AsMemory(4)) == value, "Canonical browser request");
+        }
+        foreach (string value in new[] { "https://example.test", "login@example.test", "example.test/path?a=1",
+            "x.example#bookmark", "Example.test", "127.0.0.1", "localhost", "private.localhost", "x..test",
+            "x.-host", "x.0", "--worker", "x.y ", new string('a', 64) + ".test", new string('a', 500) })
+        {
+            var frame = RegionWire.Frame("{\"inspect\":\"" + value + "\"}");
+            Check(RegionWire.InspectionSite(frame.AsMemory(4)) == null, "Reject non-domain argument");
+        }
+        foreach (string body in new[] { "{}", "[]", "{\"inspect\":null}", "{\"inspect\":false}", "{",
+            "{\"inspect\":\"a.b\",\"inspect\":\"c.d\"}", "{\"inspect\":\"a.b\",\"path\":\"x\"}" })
+            Check(RegionWire.InspectionSite(Encoding.UTF8.GetBytes(body)) == null, "Reject malformed request");
+    }
+
+    /// <summary>
+    /// Пройти оба направления обмена на отдельном канале без регистрации в Chrome.
+    /// </summary>
+    /// <returns>Завершение проверки на Windows.</returns>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    static async Task CheckInspectionPipe()
+    {
+        using var timeout = new CancellationTokenSource(10000);
+        var token = timeout.Token;
+        foreach (bool available in new[] { true, false })
+        {
+            string name = "RelativeProxy.Test." + Guid.NewGuid().ToString("N");
+            using var server = new System.IO.Pipes.NamedPipeServerStream(name, System.IO.Pipes.PipeDirection.InOut, 1,
+                System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous |
+                System.IO.Pipes.PipeOptions.CurrentUserOnly);
+            using var client = new System.IO.Pipes.NamedPipeClientStream(".", name,
+                System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous |
+                System.IO.Pipes.PipeOptions.CurrentUserOnly, System.Security.Principal.TokenImpersonationLevel.Identification);
+            await Task.WhenAll(server.WaitForConnectionAsync(token), client.ConnectAsync(token));
+            Check(RegionWire.Verify(server.SafePipeHandle, true, Environment.ProcessPath) &&
+                RegionWire.Verify(client.SafePipeHandle, false, Environment.ProcessPath), "Confirm both pipe peers");
+            Check(!RegionWire.Verify(server.SafePipeHandle, true, Environment.ProcessPath + ".invalid"),
+                "Reject an unrelated executable");
+            string captured = null;
+            var response = RegionPublisher.Respond(server, (site, cancel) =>
+            {
+                captured = site;
+                return Task.FromResult(available);
+            }, token);
+            await client.WriteAsync(RegionWire.Frame("{\"inspect\":\"video.example\"}"), token);
+            var result = new byte[1];
+            await client.ReadExactlyAsync(result, token);
+            await response;
+            Check(captured == "video.example" && result[0] == (available ? 1 : 2), "Window navigation reply");
+        }
     }
 
     /// <summary>

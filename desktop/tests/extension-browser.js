@@ -42,8 +42,8 @@ function packet(region) {
       basis: "default",
       routes: [
         { name: "Остальной трафик", kind: "direct" },
-        region ? { name: "Видео", kind: "vpn", region } : { name: "Видео", kind: "blocked" },
-        { name: "Работа", kind: "proxy", region: work },
+        region ? { name: "Видео", kind: "vpn", region, latencyMs: 34 } : { name: "Видео", kind: "blocked" },
+        { name: "Работа", kind: "proxy", region: work, latencyMs: 71 },
       ],
       domains: [
         ["video.test", 1, "YouTube"],
@@ -260,7 +260,30 @@ async function verifyDirectException(tab, popup, url) {
   assert.match(await popup.locator("#expected").innerText(), /Видео.*VPN/);
   assert.equal(await popup.locator("#title").innerText(), "Нидерланды");
   assert.equal(await popup.locator("#zone").innerText(), "Europe/Amsterdam");
+  assert.equal(await popup.locator("#latency").innerText(), "34 мс");
+  const layout = await popup.evaluate(async () => {
+    await document.fonts.ready;
+    const node = document.getElementById("expected");
+    return [
+      getComputedStyle(node).fontSize,
+      document.fonts.check("bold 14px Inter", "Сервер"),
+      document.getElementById("home").scrollWidth <= document.body.clientWidth,
+    ];
+  });
+  assert.deepEqual(layout, ["14px", true, true]);
   await capture(popup, "chrome-video");
+  await popup.evaluate(() => document.getElementById("route").click());
+  await popup.locator("#sitePanel").waitFor({ state: "visible" });
+  assert.equal(await popup.locator("#hostLabel").innerText(), "cdn.video.test");
+  assert.match(await popup.locator("#ruleReason").innerText(), /video.test/);
+  await capture(popup, "chrome-route");
+  await popup.evaluate(() => document.getElementById("sitePanel").close());
+  await tab.bringToFront();
+  await popup.evaluate(() => document.getElementById("check").click());
+  await popup.waitForFunction(() => document.getElementById("result").dataset.ok === "true");
+  assert.match(await popup.locator("#zoneActual").innerText(), /Europe\/Amsterdam/);
+  await capture(popup, "chrome-comparison");
+  await popup.evaluate(() => document.getElementById("tabPanel").close());
   await verifyPage(tab, url("files.video.test"), "en-US", "UTC");
   await popup.waitForFunction(() => document.getElementById("site").textContent === "files.video.test");
   assert.equal(await popup.locator("#flag").isVisible(), false);

@@ -59,10 +59,10 @@ def android(serial, fixture):
     if not serial.startswith("emulator-") or not serial[9:].isdigit():
         raise ValueError("Use a disposable emulator")
     adb = ["adb", "-s", serial]
-    app = "app.relativeproxy"
+    app = "app.relativeproxy.checks"
     payload = base64.urlsafe_b64encode(json.dumps(fixture).encode()).decode().rstrip("=")
     subprocess.run(adb + ["shell", "am", "force-stop", app], check=True, timeout=15)
-    subprocess.run(adb + ["shell", "am", "start", "-W", "-n", app + "/.EngineTest",
+    subprocess.run(adb + ["shell", "am", "start", "-W", "-n", app + "/app.relativeproxy.EngineTest",
                           "--es", "local", payload], check=True, timeout=30)
     pid = subprocess.check_output(adb + ["shell", "pidof", app], text=True, timeout=10).strip()
     assert pid.isdigit()

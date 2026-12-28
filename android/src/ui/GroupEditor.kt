@@ -3,244 +3,175 @@
 
 package app.relativeproxy
 
-import android.view.View
-import android.widget.CheckBox
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * Открыть новый черновик выбора условий и выходов.
- *
- * @param original Редактируемая группа или null при создании.
+ * Черновик собирает независимые условия и назначения. Единая проверка также используется быстрым
+ * выбором.
  */
-internal fun Main.editGroup(original: RouteGroup? = null) = GroupEditor(this, original).show()
-
-/**
- * Координирует выбор назначения и поведение при отказе. До подтверждения меняет только поля формы.
- *
- * @property screen Владелец диалога.
- * @property original Правило до редактирования или отсутствие при создании.
- */
-private class GroupEditor(private val screen: Main, private val original: RouteGroup?) {
-    /** Ревизия, с которой пользователь открыл форму. */
-    private val snapshot = screen.editing
-
-    /** У общего маршрута отсутствуют редактируемые условия. */
-    private val isDefault = original?.id == ExitRoute.DEFAULT
-
-    /** Не предлагать истёкшие серверы в качестве основного или резервного выхода. */
-    private val available = eligibleServers()
-
-    /** Ключи и подписи серверов для всех списков формы. */
-    private val options = available.values.map { it.id to snapshot.display(it) }
-
-    /** Прокручиваемая часть редактора. */
-    private val body = screen.column()
-
-    /** Условия явного маршрута. */
-    private val conditions =
-        if (isDefault) null
-        else GroupConditions(screen, body, ServiceCatalog.read(snapshot.catalog), original)
-
-    /** Вид назначения текущего черновика. */
-    private var target = original?.target ?: "active"
-
-    /** Идентификатор профиля или общего набора. */
-    private var reference = original?.ref
-
-    /** Выбранная политика отказа. */
-    private var failure = original?.failure ?: "stop"
-
-    /** Резервный выход при явном выборе этой политики. */
-    private var backup = original?.backup
-
-    /** Текущее назначение и переход к его изменению. */
-    private val targetButton =
-        body.run {
-            section("Через что подключаться")
-            add(screen.button("") { chooseTarget() }, top = 9)
-        }
-
-    /** Независимый редактор списка разрешённых серверов. */
-    private val pool = ServerPoolEditor(screen, body, snapshot, available, options)
-
-    /** Политика на случай потери выбранного выхода. */
-    private val failureButton = body.add(screen.button("") { chooseFailure() }, top = 8)
-
-    /** Пояснение изменения видимого IP или стоимости передачи. */
-    private val impact = body.add(screen.label("", 14, Soft), top = 10)
-
-    /** Сохранить правило, временно останавливая его соединения. */
-    private val paused =
-        body.add(
-            CheckBox(screen).apply {
-                text = "Приостановить передачу по этому правилу"
-                setTextColor(Text)
-                isChecked = original?.paused == true
-            },
-            top = 10,
+internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
+    val before = data
+    val fallback = original?.id == ExitRoute.DEFAULT
+    val available = before.eligible().associateBy { it.id }
+    val conditions =
+        if (fallback) null
+        else
+            withContext(Dispatchers.IO) {
+                GroupConditions(original, catalogs.directory, ServiceCatalog.read(before.catalog))
+            }
+    val options = available.map { it.key to before.display(it.value) }
+    var target by
+        mutableStateOf(
+            original?.let { it.target + (it.ref?.let { ref -> "/$ref" } ?: "") } ?: "active"
         )
-
-    /** Показывать исключение и обычные назначения в единой форме. */
-    fun show() {
-        val title =
-            when {
-                isDefault -> "Остальной трафик"
-                original == null -> "Новый маршрут"
-                else -> "Изменить маршрут"
-            }
-        conditions?.alwaysDirect?.setOnCheckedChangeListener { _, checked ->
-            if (checked) {
-                target = "direct"
-                reference = null
-                paused.isChecked = false
-            }
-            refresh()
+    var failure by
+        mutableStateOf(
+            original?.let { it.failure + (it.backup?.let { ref -> "/$ref" } ?: "") } ?: "stop"
+        )
+    var paused by mutableStateOf(original?.paused ?: false)
+    var draftPool by mutableStateOf<ServerPool?>(null)
+    val recovery =
+        listOf(
+            "stop" to "Только выбранные серверы, затем остановка",
+            "immediate" to "Немедленная остановка при обрыве",
+            "direct" to "При отказе идти напрямую",
+        ) + options.map { "backup/" + it.first to "Резерв · " + it.second }
+    val label =
+        when {
+            fallback -> "Остальной трафик"
+            original == null -> "Новый маршрут"
+            else -> "Изменить маршрут"
         }
-        loadPool()
-        refresh()
-        screen.form(title, body, "Проверить", ::review)
-    }
-
-    /** Проверить срок доступа один раз для всех серверов источника. */
-    private fun eligibleServers(): Map<String, ConnectionRecord> {
-        val now = System.currentTimeMillis() / 1000
-        val expired = snapshot.subscriptions.filter { it.expired(now) }.map { it.id }.toSet()
-        return snapshot.connections.filterNot { it.source in expired }.associateBy { it.id }
-    }
-
-    /** Установить состав общей группы при переходе к другому назначению. */
-    private fun loadPool() {
-        if (target != "pool") return
-        val selected = snapshot.pools.find { it.id == reference }
-        pool.edit(selected, conditions?.name?.text?.toString().orEmpty())
-    }
-
-    /** Показать выбор и отключить несовместимые с исключением действия. */
-    private fun refresh() {
-        val locked = conditions?.alwaysDirect?.isChecked == true
-        targetButton.isEnabled = !locked
-        paused.isEnabled = !locked
-        pool.show(target == "pool")
-        targetButton.text =
-            when (target) {
-                "active" -> "Активный профиль · " + (snapshot.current?.name ?: "не выбран")
-                "direct" -> "Напрямую"
-                "profile" -> snapshot.display(available[reference])
-                else -> snapshot.pools.find { it.id == reference }?.name ?: "Новая группа серверов"
+    return sheets.show(
+        label,
+        "Проверить изменения",
+        cancel = true,
+        secure = true,
+        commit = {
+            val title = conditions?.name?.trim() ?: requireNotNull(original).name
+            if (
+                !fallback &&
+                    (title.isBlank() ||
+                        !isSafeText(title) ||
+                        before.groups.any { it.id != original?.id && it.name.equals(title, true) })
+            )
+                throw DisplayIssue("Укажите уникальное название маршрута.")
+            val always = conditions?.alwaysDirect == true
+            val destination = if (always) "direct" else target.substringBefore('/')
+            val ref = if (always) null else target.substringAfter('/', "").ifEmpty { null }
+            val mode = if (destination == "direct") "stop" else failure.substringBefore('/')
+            val backup = if (mode == "backup") failure.substringAfter('/') else null
+            if (destination == "profile" && ref !in available)
+                throw DisplayIssue("Выберите доступный профиль.")
+            if (backup != null && backup !in available)
+                throw DisplayIssue("Выберите доступный резерв.")
+            val pool = draftPool?.takeIf { it.id == ref && destination == "pool" }
+            val pools =
+                if (pool == null) before.pools
+                else before.pools.filterNot { it.id == pool.id } + pool
+            if (destination == "pool" && pools.none { it.id == ref })
+                throw DisplayIssue("Проверьте группу серверов.")
+            val group =
+                RouteGroup(
+                    title,
+                    conditions?.members().orEmpty(),
+                    original?.id ?: newId(),
+                    destination,
+                    ref,
+                    mode,
+                    backup,
+                    !always && paused,
+                    always,
+                )
+            val next =
+                before.copy(
+                    pools = pools,
+                    groups =
+                        when {
+                            fallback -> before.groups
+                            original == null -> before.groups + group
+                            else -> before.groups.map { if (it.id == group.id) group else it }
+                        },
+                    rest = if (fallback) group else before.rest,
+                    single = false,
+                )
+            if (next.overlapsBackup(group))
+                throw DisplayIssue("Укажите резерв, отличный от основного выхода.")
+            val pinned =
+                if (conditions == null) next.catalog
+                else withContext(Dispatchers.Default) { conditions.directory.pin(next) }
+            reviewRoutes(next.copy(catalog = pinned), group.id)
+        },
+    ) {
+        if (conditions != null) Conditions(conditions)
+        val locked = conditions?.alwaysDirect == true
+        val targets =
+            remember(draftPool) {
+                val all = (listOfNotNull(draftPool) + before.pools).distinctBy { it.id }
+                listOf(
+                    "direct" to "Напрямую",
+                    "active" to ("Активный профиль · " + (before.current?.name ?: "не выбран")),
+                    "new" to "Новая группа серверов",
+                ) +
+                    all.map { "pool/" + it.id to "Группа · " + it.name } +
+                    options.map { "profile/" + it.first to it.second }
             }
-        paused.visibility = if (locked) View.GONE else View.VISIBLE
-        failureButton.visibility = if (target == "direct") View.GONE else View.VISIBLE
-        failureButton.text =
-            when (failure) {
-                "backup" -> "Резерв · " + snapshot.display(available[backup])
-                "direct" -> "При отказе идти напрямую"
-                "immediate" -> "Немедленная остановка при обрыве"
-                else -> "Только выбранные серверы, затем остановка"
+        Picker(
+            "Через что подключаться",
+            if (locked) "Напрямую"
+            else targets.find { it.first == target }?.second ?: "Выберите доступный выход",
+            enabled = !locked,
+        ) {
+            launch {
+                when (val choice = sheets.choose("Назначение", targets, target)) {
+                    null -> Unit
+                    "new" ->
+                        editPool(before, null, conditions?.name.orEmpty())?.let {
+                            draftPool = it
+                            target = "pool/" + it.id
+                        }
+                    else -> target = choice
+                }
             }
-        impact.text =
+        }
+        if (!locked && target.startsWith("pool/")) {
+            val id = target.substringAfter('/')
+            val selected = draftPool?.takeIf { it.id == id } ?: before.pools.find { it.id == id }
+            if (selected != null)
+                CardGroup(background = Field) {
+                    Entry(
+                        "Изменить группу серверов",
+                        selected.name + " · " + selected.members.size,
+                        R.drawable.ic_layers,
+                        Sky,
+                    ) {
+                        launch { editPool(before, selected)?.let { draftPool = it } }
+                    }
+                }
+        }
+        if (!locked && target != "direct") {
+            Picker(
+                "Если выход недоступен",
+                recovery.find { it.first == failure }?.second ?: "Выберите резерв",
+            ) {
+                launch { sheets.choose("При отказе", recovery, failure)?.let { failure = it } }
+            }
+        }
+        val impact =
             when {
-                target == "direct" -> "Будет виден IP обычной сети."
+                locked || target == "direct" -> "Будет виден IP обычной сети."
                 failure == "direct" -> "При отказе изменится видимый IP."
-                failure == "backup" && available[backup]?.server?.isProxy == true ->
+                failure.startsWith("backup/") &&
+                    available[failure.substringAfter('/')]?.server?.isProxy == true ->
                     "При сбое будет расходоваться пакет резервного прокси."
                 else -> "Передача может прерваться при смене сервера."
             }
-    }
-
-    /** Открыть выбор прямого назначения, профиля или общего набора. */
-    private fun chooseTarget() {
-        val choices =
-            listOf(
-                "direct" to "Напрямую",
-                "active" to "Активный профиль",
-                "new" to "Новая группа серверов",
-            ) +
-                snapshot.pools.map { ("pool/" + it.id) to ("Группа · " + it.name) } +
-                options.map { ("profile/" + it.first) to it.second }
-        val current =
-            when {
-                target == "pool" && reference == null -> "new"
-                reference != null -> "$target/$reference"
-                else -> target
-            }
-        screen.pick("Назначение", choices, listOf(current), true) { answer ->
-            val choice = answer.single()
-            target = if (choice == "new") "pool" else choice.substringBefore('/')
-            reference = choice.substringAfter('/', "").ifEmpty { null }
-            loadPool()
-            refresh()
-        }
-    }
-
-    /** Предложить только явный выбор резерва. */
-    private fun chooseFailure() {
-        val choices =
-            listOf(
-                "stop" to "Только разрешённые серверы, затем остановка",
-                "immediate" to "Остановить сразу при обрыве",
-                "direct" to "Напрямую · изменится ваш IP",
-            ) + options.map { ("backup/" + it.first) to ("Резерв · " + it.second) }
-        val current = backup?.let { "backup/$it" } ?: failure
-        screen.pick("При отказе", choices, listOf(current), true) { answer ->
-            failure = answer.single().substringBefore('/')
-            backup = answer.single().substringAfter('/', "").ifEmpty { null }
-            refresh()
-        }
-    }
-
-    /** Проверить название только для явной группы. Общий маршрут сохраняет своё имя. */
-    private fun groupName(): String {
-        if (isDefault) return requireNotNull(original).name
-        val title = requireNotNull(conditions).name.text.toString().trim()
-        val duplicate = snapshot.groups.any { it.name.equals(title, true) && it.id != original?.id }
-        if (title.isEmpty() || duplicate)
-            throw DisplayIssue("Укажите уникальное название маршрута.")
-        return title
-    }
-
-    /** Сформировать проверенную копию с общим набором выходов, если он выбран. */
-    private fun readDestination(): ClientSettings {
-        if (target == "profile" && reference !in available)
-            throw DisplayIssue("Выберите доступный профиль.")
-        if (target == "direct") {
-            failure = "stop"
-            backup = null
-        }
-        if (failure == "backup" && backup !in available)
-            throw DisplayIssue("Выберите доступный резерв.")
-        if (target != "pool") return snapshot
-        val replacement = pool.read()
-        reference = replacement.id
-        val remaining = snapshot.pools.filterNot { it.id == replacement.id }
-        return snapshot.copy(pools = remaining + replacement)
-    }
-
-    /** Передать весь черновик на проверку конфликтов и просмотр последствий. */
-    private fun review() {
-        val name = groupName()
-        val members = conditions?.members().orEmpty()
-        val draft = readDestination()
-        val group =
-            RouteGroup(
-                name = name,
-                items = members,
-                id = original?.id ?: newId(),
-                target = target,
-                ref = reference,
-                failure = failure,
-                backup = backup,
-                paused = paused.isChecked,
-                alwaysDirect = conditions?.alwaysDirect?.isChecked == true,
-            )
-        if (draft.overlapsBackup(group))
-            throw DisplayIssue("Укажите резерв, отличный от основного выхода.")
-        val next =
-            when {
-                isDefault -> draft.copy(rest = group)
-                original == null -> draft.copy(groups = draft.groups + group)
-                else ->
-                    draft.copy(groups = draft.groups.map { if (it.id == group.id) group else it })
-            }
-        val catalog = if (conditions == null) next.catalog else conditions.pin(next)
-        screen.reviewRoutes(next.copy(single = false, catalog = catalog), group.id)
+        Notice(impact, Amber)
+        if (!locked) SwitchRow("Приостановить передачу по этому правилу", paused) { paused = it }
     }
 }

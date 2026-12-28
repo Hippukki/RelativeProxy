@@ -3,263 +3,205 @@
 
 package app.relativeproxy
 
-import android.animation.ValueAnimator
-import android.app.AlertDialog
-import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.RippleDrawable
-import android.text.TextUtils
-import android.view.Gravity
-import android.view.View
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 
-/** Снизить контраст отключённых команд, не теряя исходный цвет активных. */
-internal fun enabledColors(color: Int) =
-    ColorStateList(
-        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-        intArrayOf(Hint, color),
-    )
-
-/** Перейти к одноколоночной компоновке при нехватке места для двух подписей. */
-internal val Context.largeText: Boolean
-    get() = resources.configuration.fontScale > 1.2f || resources.configuration.screenWidthDp < 342
-
-/** Сохранить полное название в дереве доступности и ограничить его в компактном списке. */
-internal fun TextView.limitLines(count: Int = 1): TextView = apply {
-    maxLines = count
-    ellipsize = TextUtils.TruncateAt.END
+/** Поля с секретами не попадают в Bundle. Черновики принадлежат конкретной панели. */
+@Composable
+internal fun Input(
+    label: String,
+    value: String,
+    hint: String = "",
+    secret: Boolean = false,
+    lines: Int = 1,
+    limit: Int = 8192,
+    type: KeyboardType = if (secret) KeyboardType.Password else KeyboardType.Text,
+    revealable: Boolean = false,
+    onValue: (String) -> Unit,
+) {
+    var reveal by remember { mutableStateOf(false) }
+    val focused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(focused) { if (!focused) reveal = false }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (label.isNotBlank()) Caption(label, tone = Fore)
+        OutlinedTextField(
+            value,
+            { if (it.length <= limit) onValue(it) },
+            modifier =
+                Modifier.fillMaxWidth().semantics { contentDescription = label.ifEmpty { hint } },
+            singleLine = lines == 1,
+            minLines = lines,
+            maxLines = if (lines == 1) 1 else 8,
+            shape = RoundedCornerShape(11.dp),
+            placeholder =
+                if (hint.isEmpty()) null
+                else {
+                    { Caption(hint, tone = Hint) }
+                },
+            keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
+            visualTransformation =
+                if (secret && (!reveal || !focused)) PasswordVisualTransformation()
+                else VisualTransformation.None,
+            trailingIcon =
+                if (!revealable) null
+                else {
+                    {
+                        TextButton(onClick = { reveal = !reveal }) {
+                            Text(if (reveal) "Скрыть" else "Показать", fontSize = 12.sp)
+                        }
+                    }
+                },
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    unfocusedContainerColor = Field,
+                    focusedContainerColor = Field,
+                    focusedBorderColor = Mint,
+                    unfocusedBorderColor = Outline,
+                    focusedTextColor = Fore,
+                    unfocusedTextColor = Fore,
+                ),
+        )
+    }
 }
 
-/** Создать векторный значок без повторения подписи для средств доступности. */
-internal fun Context.symbol(resource: Int, tint: Int) =
-    ImageView(this).apply {
-        setImageResource(resource)
-        setColorFilter(tint)
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+/** Вся строка переключает настройку и доступна как единый элемент TalkBack. */
+@Composable
+internal fun SwitchRow(
+    label: String,
+    checked: Boolean,
+    detail: String = "",
+    enabled: Boolean = true,
+    change: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = if (enabled) Fore else Hint)
+            if (detail.isNotEmpty()) Caption(detail)
+        }
+        Switch(checked, null, enabled = enabled, modifier = Modifier.scale(.85f))
     }
-
-/** Добавить небольшой значок к тексту команды с учётом направления письма. */
-internal fun TextView.icon(resource: Int, color: Int, size: Int = 17): TextView = apply {
-    val drawable = context.getDrawable(resource)?.mutate() ?: return@apply
-    drawable.setTint(color)
-    drawable.setBounds(0, 0, context.dp(size), context.dp(size))
-    compoundDrawablePadding = context.dp(6)
-    setCompoundDrawablesRelative(drawable, null, null, null)
 }
 
-/** Обеспечить область касания 48 dp для одиночной кнопки с пиктограммой. */
-internal fun Context.iconAction(resource: Int, name: String, tint: Int = Soft, click: () -> Unit) =
-    symbol(resource, tint).apply {
-        contentDescription = name
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        minimumHeight = dp(48)
-        minimumWidth = dp(48)
-        setPadding(dp(13), dp(13), dp(13), dp(13))
-        pressable(this, Color.TRANSPARENT, 0, click)
+/** Переместить подсветку между вариантами, не меняя размеры текста. */
+@Composable
+internal fun Segments(labels: List<String>, index: Int, select: (Int) -> Unit) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(Rail).padding(4.dp)
+    ) {
+        val width = maxWidth / labels.size
+        val x by animateDpAsState(width * index, tween(200), label = "Положение вкладки")
+        Box(
+            Modifier.matchParentSize()
+                .wrapContentWidth(Alignment.Start)
+                .offset { androidx.compose.ui.unit.IntOffset(x.roundToPx(), 0) }
+                .width(width)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Selected)
+        )
+        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            labels.forEachIndexed { i, label ->
+                Box(
+                    Modifier.weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .selectable(i == index, role = Role.Tab) { select(i) }
+                        .heightIn(min = 42.dp)
+                        .padding(horizontal = 3.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (i == index) Mint else Soft,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 16.sp,
+                    )
+                }
+            }
+        }
     }
+}
 
-/** Показать компактную текстовую команду с доступной областью касания. */
-internal fun Context.link(title: String, icon: Int? = null, click: () -> Unit): TextView =
-    button(title, color = Mint, click = click).apply {
-        textSize = 13f
-        setPadding(dp(5), dp(5), dp(5), dp(5))
-        if (icon != null) this.icon(icon, Mint)
-        pressable(this, Color.TRANSPARENT, 0, click)
-    }
-
-/** Подложка с контуром и обрезкой содержимого по скруглённым углам. */
-internal fun LinearLayout.card(
-    top: Int = 10,
-    fill: Int = Panel,
-    border: Int = Border,
-): LinearLayout =
-    add(
-        context.column().apply {
-            background = context.shape(fill, 15, border)
-            clipToOutline = true
-            setPadding(1, 1, 1, 1)
+/** Поиск по текущему списку с очисткой без закрытия панели. */
+@Composable
+internal fun SearchInput(value: String, hint: String, onChange: (String) -> Unit) {
+    BasicTextField(
+        value,
+        onValueChange = onChange,
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(min = 46.dp)
+                .background(Field, RoundedCornerShape(11.dp))
+                .border(1.dp, Outline, RoundedCornerShape(11.dp))
+                .semantics { contentDescription = hint }
+                .padding(horizontal = 12.dp),
+        cursorBrush = SolidColor(Mint),
+        singleLine = true,
+        textStyle = LocalTextStyle.current.copy(color = Fore, fontSize = 13.sp),
+        decorationBox = { content ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                Symbol(R.drawable.ic_search, Soft, 16)
+                Box(Modifier.weight(1f)) {
+                    if (value.isEmpty()) Caption(hint, tone = Hint, lines = 1)
+                    content()
+                }
+                if (value.isNotEmpty())
+                    IconAction(R.drawable.ic_close, "Очистить поиск") { onChange("") }
+            }
         },
-        top = top,
     )
-
-/** Разделить только соседние строки внутри общей карточки. */
-internal fun LinearLayout.divider() {
-    if (childCount > 0)
-        add(View(context).apply { setBackgroundColor(Border) }, height = context.dp(1))
 }
 
-/** Оформить строку внутри общего контура с реакцией на нажатие по всей ширине. */
-internal fun LinearLayout.listRow(fill: Int = Panel, click: (() -> Unit)? = null): LinearLayout {
-    divider()
-    val line = add(context.row())
-    line.minimumHeight = context.dp(56)
-    line.setPadding(context.dp(12), context.dp(10), context.dp(9), context.dp(10))
-    if (click == null) line.setBackgroundColor(fill)
-    else {
-        line.background =
-            RippleDrawable(
-                ColorStateList.valueOf(0x3351e5c4),
-                ColorDrawable(if (fill == Panel) Color.TRANSPARENT else fill),
-                null,
-            )
-        line.isFocusable = true
-        line.setOnClickListener { click() }
+/** Периодическое чтение архива и часов приостанавливается, когда экран больше не виден. */
+@Composable
+internal fun <T> whileVisible(
+    initial: T,
+    vararg keys: Any?,
+    read: suspend MutableState<T>.() -> Unit,
+): State<T> {
+    val owner = LocalLifecycleOwner.current
+    val state = remember { mutableStateOf(initial) }
+    LaunchedEffect(owner, *keys) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { state.read() }
     }
-    return line
-}
-
-/** Получить подложку для символа направления. */
-internal fun shade(accent: Int): Int =
-    when (accent) {
-        Sky -> 0xff1c3656.toInt()
-        Amber -> 0xff3e322b.toInt()
-        Rose -> 0xff402634.toInt()
-        Mint -> 0xff203d40.toInt()
-        else -> 0xff253349.toInt()
-    }
-
-/** Поместить символ категории в цветной квадрат слева от подписи. */
-internal fun LinearLayout.tile(resource: Int, tint: Int) {
-    val image = context.symbol(resource, tint)
-    val pad = context.dp(7)
-    image.setPadding(pad, pad, pad, pad)
-    image.background = context.shape(shade(tint), 10, 0)
-    add(image, context.dp(34), context.dp(34))
-}
-
-/** Связать подпись раздела и действие рядом с ней. */
-internal fun LinearLayout.heading(title: String, action: TextView? = null) {
-    val header = add(context.row(), top = if (action == null) 16 else 5)
-    header.add(context.label(title, 16, Text, true), 0, weight = 1f)
-    if (action != null) {
-        action.maxWidth = context.dp(if (context.largeText) 144 else 166)
-        header.add(action, Auto, left = 5)
-    }
-}
-
-/** Выделить пояснение или ошибку, не полагаясь только на цвет. */
-internal fun LinearLayout.notice(message: String, accent: Int = Sky): TextView {
-    val box = add(context.row(), top = 10)
-    box.background = context.shape(shade(accent), 12, 0)
-    val pad = context.dp(12)
-    box.setPadding(pad, pad, pad, pad)
-    val glyph = if (accent == Amber || accent == Rose) R.drawable.ic_warn else R.drawable.ic_info
-    box.add(context.symbol(glyph, accent), context.dp(18), context.dp(18))
-    return box.add(context.label(message, 13, Text), 0, left = 9, weight = 1f)
-}
-
-/** Разместить несколько взаимоисключающих вариантов на одной панели. */
-internal fun LinearLayout.segments(
-    options: List<String>,
-    current: Int,
-    select: (Int) -> Unit,
-): LinearLayout {
-    val tabs = add(context.row(), top = 10)
-    val pad = context.dp(4)
-    tabs.setPadding(pad, pad, pad, pad)
-    tabs.background = context.shape(0xff0b1523.toInt(), 12)
-    /** Синхронизировать выбранное состояние с клавиатурой и средствами доступности. */
-    fun activate(selected: Int) {
-        for (index in options.indices) {
-            val child = tabs.getChildAt(index) as TextView
-            val active = selected == index
-            child.isSelected = active
-            child.setTextColor(if (active) Text else Soft)
-            val color = if (active) Raised else Color.TRANSPARENT
-            child.background =
-                RippleDrawable(
-                    ColorStateList.valueOf(0x3351e5c4),
-                    context.shape(color, 9, 0),
-                    context.shape(Color.WHITE, 9, 0),
-                )
-        }
-        select(selected)
-    }
-    for ((index, title) in options.withIndex()) {
-        val active = index == current
-        val tab = context.button(title, color = if (active) Text else Soft) { activate(index) }
-        tab.apply {
-            minHeight = context.dp(42)
-            isSelected = active
-            textSize = 12f
-            setPadding(pad, pad, pad, pad)
-            val fill = if (active) Raised else Color.TRANSPARENT
-            background =
-                RippleDrawable(
-                    ColorStateList.valueOf(0x3351e5c4),
-                    context.shape(fill, 9, 0),
-                    context.shape(Color.WHITE, 9, 0),
-                )
-        }
-        tabs.add(tab, 0, weight = 1f)
-    }
-    return tabs
-}
-
-/** Анимировать только явный переход пользователя. Фоновые обновления сохраняют позицию. */
-internal fun View.showSection() {
-    if (!ValueAnimator.areAnimatorsEnabled()) return
-    alpha = .5f
-    translationY = context.dp(6).toFloat()
-    animate().alpha(1f).translationY(0f).setDuration(170).start()
-}
-
-/** Оформить стандартные кнопки, прокрутку и списки защищённого системного диалога. */
-internal fun Context.styleDialog(dialog: AlertDialog) {
-    dialog.listView?.apply {
-        divider = ColorDrawable(Border)
-        dividerHeight = dp(1)
-        selector = ColorDrawable(Raised)
-    }
-    dialog.findViewById<TextView>(android.R.id.message)?.apply {
-        textSize = 15f
-        setTextColor(Text)
-        setLineSpacing(dp(2).toFloat(), 1f)
-    }
-    for (role in
-        listOf(
-            AlertDialog.BUTTON_NEGATIVE,
-            AlertDialog.BUTTON_NEUTRAL,
-            AlertDialog.BUTTON_POSITIVE,
-        )) {
-        val action = dialog.getButton(role) ?: continue
-        styleDialogButton(action, role == AlertDialog.BUTTON_POSITIVE)
-    }
-}
-
-/** Оставить удобную область нажатия и место для переноса подписи в системном окне. */
-private fun Context.styleDialogButton(action: TextView, primary: Boolean) {
-    val margin = dp(10)
-    action.isAllCaps = false
-    action.setSingleLine(false)
-    action.maxLines = 3
-    action.setTypeface(action.typeface, android.graphics.Typeface.BOLD)
-    (action.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.apply {
-        marginStart = dp(4)
-        marginEnd = dp(4)
-        topMargin = dp(5)
-        bottomMargin = dp(5)
-    }
-    action.requestLayout()
-    action.textSize = 13f
-    action.minHeight = dp(48)
-    action.minWidth = dp(84)
-    action.gravity = Gravity.CENTER
-    action.setTextColor(enabledColors(if (primary) Deep else Text))
-    val fill = if (primary) Mint else Panel
-    val normal = shape(fill, 10, if (primary) 0 else Outline)
-    val states =
-        android.graphics.drawable.StateListDrawable().apply {
-            addState(intArrayOf(-android.R.attr.state_enabled), shape(Raised, 10, 0))
-            addState(intArrayOf(), normal)
-        }
-    val ripple =
-        RippleDrawable(ColorStateList.valueOf(0x3351e5c4), states, shape(Color.WHITE, 10, 0))
-    action.background = android.graphics.drawable.InsetDrawable(ripple, 0, dp(3), 0, dp(2))
-    action.setPadding(margin, dp(7), margin, dp(7))
+    return state
 }

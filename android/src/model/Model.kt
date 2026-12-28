@@ -6,6 +6,8 @@ package app.relativeproxy
 import java.net.IDN
 import java.net.InetAddress
 import java.net.URI
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 /**
@@ -23,8 +25,27 @@ internal fun obj(vararg pairs: Pair<String, Any>): JSONObject =
  * @param text Проверяемая строка.
  * @return Истина для допустимого текста.
  */
-internal fun isSafeText(text: String) =
-    text.none { it.isISOControl() || it.category == CharCategory.FORMAT }
+internal fun isSafeText(text: String) = text.none {
+    it.isISOControl() || it.category == CharCategory.FORMAT
+}
+
+/** Один справочник для подписок, результатов проб и поиска. Включает Косово, как и Desktop. */
+internal val countryCodes by lazy { Locale.getISOCountries().toSet() + "XK" }
+
+private val countryNames = ConcurrentHashMap<String, String>()
+
+/**
+ * Вернуть локализованное название известной страны. Неизвестный код не подменяем страной
+ * устройства.
+ */
+internal fun countryName(code: String?): String? {
+    if (code == null || code !in countryCodes) return null
+    return countryNames
+        .computeIfAbsent(code) {
+            Locale.forLanguageTag("und-$it").getDisplayCountry(Locale.forLanguageTag("ru"))
+        }
+        .takeIf { it.isNotBlank() }
+}
 
 /** Шаблон одной метки DNS в ASCII. */
 private val label = Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")

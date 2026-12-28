@@ -7,6 +7,8 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
+using System.Text.Json;
+using System.Linq;
 using Microsoft.Win32.SafeHandles;
 
 namespace RelativeProxy
@@ -20,6 +22,16 @@ namespace RelativeProxy
         /// Максимальная длина данных пакета в байтах.
         /// </summary>
         public const int Limit = 49152;
+
+        /// <summary>
+        /// Канал явного перехода из расширения, отдельный от потока состояний.
+        /// </summary>
+        public const string InspectionSuffix = ".Inspect";
+
+        /// <summary>
+        /// Максимальная длина сообщения с одним именем узла в ASCII.
+        /// </summary>
+        public const int InspectionLimit = 320;
 
         /// <summary>
         /// Разрешённый источник запросов Native Messaging.
@@ -44,7 +56,7 @@ namespace RelativeProxy
         /// <summary>
         /// Сообщение об ожидании Desktop.
         /// </summary>
-        public const string Waiting = "{\"state\":\"desktop_off\"}";
+        public const string Waiting = "{\"state\":\"desktop_off\",\"canInspect\":true}";
 
         /// <summary>
         /// Сообщение о прямом подключении Chrome.
@@ -144,6 +156,34 @@ namespace RelativeProxy
                 return !peer.IsInvalid && QueryFullProcessImageName(peer, 0, path, ref capacity) &&
                     string.Equals(path.ToString(), Path.GetFullPath(expected), StringComparison.OrdinalIgnoreCase);
             }
+        }
+
+        /// <summary>
+        /// Принять только одно каноническое DNS-имя или пустую команду открытия окна.
+        /// </summary>
+        /// <param name="request">UTF-8 без заголовка длины.</param>
+        /// <returns>Имя узла, пустая строка для окна либо null при недопустимых данных.</returns>
+        public static string InspectionSite(ReadOnlyMemory<byte> request)
+        {
+            if (request.Length is 0 or > InspectionLimit) return null;
+            try
+            {
+                using var document = JsonDocument.Parse(request, new JsonDocumentOptions { MaxDepth = 1 });
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("inspect", out var value) ||
+                    value.ValueKind != JsonValueKind.String || root.EnumerateObject().Count() != 1) return null;
+                string site = value.GetString();
+                if (site == "") return site;
+                if (site.Length > 253 || site.EndsWith(".localhost", StringComparison.Ordinal)) return null;
+                var labels = site.Split('.');
+                if (labels.Length < 2 || labels[^1].All(char.IsAsciiDigit)) return null;
+                foreach (string label in labels)
+                    if (label.Length is 0 or > 63 || label[0] == '-' || label[^1] == '-' ||
+                        !label.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')) return null;
+                return site;
+            }
+            catch (JsonException) { return null; }
+            catch (InvalidOperationException) { return null; }
         }
 
         /// <summary>

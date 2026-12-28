@@ -3,160 +3,186 @@
 
 package app.relativeproxy
 
-import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.View
-import java.time.LocalDate
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/**
- * Диаграмма по календарным дням с чтением точного объёма по касанию.
- *
- * @param context Источник ресурсов и масштаба экрана.
- * @property values Дни от начала периода до текущей даты и суммы, если доступны.
- * @property accent Цвет выбранного направления.
- * @property preview Показать выбранный день или вернуть итог периода.
- */
-internal class TrafficChart(
-    context: Context,
-    private val values: List<Pair<LocalDate, Long?>>,
-    private val accent: Int,
-    private val preview: (String?) -> Unit,
-) : View(context) {
-    /** Кисть столбцов, шкалы и подписи. */
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    /** Индекс закреплённой даты или минус один для всего периода. */
-    private var selected = -1
-
-    /** Выбранная касанием дата до обработки действия. */
-    private var touched: Int? = null
-
-    /** Самая большая передача на диаграмме в байтах. */
-    private val maximum = values.maxOfOrNull { it.second ?: 0 }?.coerceAtLeast(1L) ?: 1L
-
-    /** Подписи нижней шкалы. */
-    private val labels =
-        values.map { (day, _) ->
-            day.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru")))
+/** Выбор столбца меняет одновременно дату, сумму и обе стороны передачи. */
+@Composable
+internal fun TrafficChart(title: String, points: List<DayUsage>, accent: Color, filter: String) {
+    var selected by
+        rememberSaveable(filter, points.firstOrNull()?.date?.toString(), points.size) {
+            mutableIntStateOf(-1)
         }
-
-    init {
-        isClickable = true
-        isFocusable = true
-        contentDescription = "Расход по дням. Нажмите на столбец для просмотра."
-    }
-
-    /** Зафиксировать день, не мешая вертикальной прокрутке экрана. */
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> isPressed = true
-            MotionEvent.ACTION_CANCEL -> isPressed = false
-            MotionEvent.ACTION_UP -> {
-                isPressed = false
-                val index =
-                    (event.x * values.size / width.coerceAtLeast(1))
-                        .toInt()
-                        .coerceIn(0, values.lastIndex)
-                touched = if (index == selected) -1 else index
-                return performClick()
-            }
-        }
-        return true
-    }
-
-    /** Перебирать значения с аппаратной клавиатуры. */
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        touched =
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_LEFT -> if (selected < 0) values.lastIndex else selected - 1
-                KeyEvent.KEYCODE_DPAD_RIGHT ->
-                    if (selected == values.lastIndex) -1 else selected + 1
-                else -> return super.onKeyDown(keyCode, event)
-            }
-        return performClick()
-    }
-
-    /** Обновить доступное описание даже при вызове через TalkBack. */
-    override fun performClick(): Boolean {
-        selected = touched ?: if (selected < values.lastIndex) selected + 1 else -1
-        touched = null
-        val reading =
-            if (selected < 0) null
-            else labels[selected] + " · " + TrafficDates.format(values[selected].second)
-        contentDescription = reading ?: "За весь период"
-        preview(reading)
-        invalidate()
-        super.performClick()
-        return true
-    }
-
-    /** Нарисовать столбцы и несколько дат без замены пропущенных измерений нулём. */
-    override fun onDraw(canvas: Canvas) {
-        val step = width.toFloat() / values.size
-        val barWidth = minOf(step * .72f, context.dp(30).toFloat())
-        val bottom = height - context.dp(26).toFloat()
-        drawGrid(canvas, bottom)
-        for ((index, pair) in values.withIndex()) {
-            val left = step * (index + .5f) - barWidth / 2
-            val amount = pair.second
-            if (amount == null) {
-                paint.color = Hint
-                canvas.drawCircle(
-                    left + barWidth / 2,
-                    bottom - context.dp(2),
-                    context.dp(1).toFloat(),
-                    paint,
+    val selectedDay = points.getOrNull(selected)
+    val reading = if (selectedDay == null) points.totals() else selectedDay.amount
+    val current =
+        selectedDay?.let { it.label() + " · " }.orEmpty() + TrafficDates.format(reading?.total)
+    CardGroup {
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    title,
+                    Modifier.weight(1f),
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                continue
+                Title(
+                    current,
+                    Modifier.widthIn(max = 170.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    14,
+                    accent,
+                )
             }
-            paint.color = accent
-            paint.alpha = if (index == selected) 255 else 186
-            val barHeight = maxOf(1f, (bottom - context.dp(10)) * amount.toFloat() / maximum)
-            val curve = context.dp(2).toFloat()
-            canvas.drawRoundRect(
-                left,
-                bottom - barHeight,
-                left + barWidth,
-                bottom,
-                curve,
-                curve,
-                paint,
-            )
-        }
-        drawDates(canvas)
-    }
-
-    /** Нарисовать шкалу от базовой линии до максимума диапазона. */
-    private fun drawGrid(canvas: Canvas, bottom: Float) {
-        paint.strokeWidth = context.dp(1).toFloat()
-        paint.color = Border
-        for (index in 0..4) {
-            val top = bottom - (bottom - context.dp(9)) * index / 4f
-            canvas.drawLine(0f, top, width.toFloat(), top, paint)
-        }
-    }
-
-    /** Подписать крайние дни и середину, оставляя место под столбцами. */
-    private fun drawDates(canvas: Canvas) {
-        paint.color = Soft
-        paint.textSize = context.dp(11).toFloat()
-        paint.textAlign = Paint.Align.LEFT
-        canvas.drawText(labels.first(), 0f, height - context.dp(5).toFloat(), paint)
-        paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(labels.last(), width.toFloat(), height - context.dp(5).toFloat(), paint)
-        if (values.size > 2) {
-            paint.textAlign = Paint.Align.CENTER
-            canvas.drawText(
-                labels[values.size / 2],
-                width / 2f,
-                height - context.dp(5).toFloat(),
-                paint,
-            )
+            if (points.size == 1) {
+                val ratio =
+                    if (reading == null || reading.total == 0L) 0f
+                    else reading.down.toFloat() / reading.total
+                LinearProgressIndicator(
+                    progress = { ratio },
+                    modifier = Modifier.fillMaxWidth().height(9.dp).clip(RoundedCornerShape(6.dp)),
+                    color = accent,
+                    trackColor = accent.copy(alpha = .3f),
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                )
+            } else if (points.isNotEmpty()) {
+                val maximum = maxOf(1L, points.maxOf { it.amount?.total ?: 0L })
+                val growth = remember(filter, points.size) { Animatable(0f) }
+                LaunchedEffect(growth) { growth.animateTo(1f, tween(240)) }
+                val choose: (Int) -> Unit = { i -> selected = if (selected == i) -1 else i }
+                Canvas(
+                    Modifier.fillMaxWidth()
+                        .height(144.dp)
+                        .semantics {
+                            contentDescription = "Расход по дням. $current"
+                            onClick("Следующий день") {
+                                selected = if (selected == points.lastIndex) -1 else selected + 1
+                                true
+                            }
+                            customActions =
+                                listOf(
+                                    CustomAccessibilityAction("За период") {
+                                        selected = -1
+                                        true
+                                    }
+                                )
+                        }
+                        .onKeyEvent { e ->
+                            if (e.type != KeyEventType.KeyDown) false
+                            else
+                                when (e.key) {
+                                    Key.DirectionLeft -> {
+                                        selected =
+                                            if (selected < 0) points.lastIndex else selected - 1
+                                        true
+                                    }
+                                    Key.DirectionRight -> {
+                                        selected =
+                                            if (selected == points.lastIndex) -1 else selected + 1
+                                        true
+                                    }
+                                    Key.Escape -> {
+                                        selected = -1
+                                        true
+                                    }
+                                    else -> false
+                                }
+                        }
+                        .focusable()
+                        .pointerInput(filter, points.first().date, points.size) {
+                            detectTapGestures { point ->
+                                choose(
+                                    (point.x * points.size / size.width)
+                                        .toInt()
+                                        .coerceIn(0, points.lastIndex)
+                                )
+                            }
+                        }
+                ) {
+                    val step = size.width / points.size
+                    val width = minOf(step * .71f, 35.dp.toPx())
+                    repeat(5) {
+                        val y = it * size.height / 4
+                        drawLine(Line, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                    }
+                    points.forEachIndexed { index, day ->
+                        val x = step * (index + .5f)
+                        val value = day.amount?.total
+                        val color = if (index == selected) accent else accent.copy(alpha = .72f)
+                        if (value == null)
+                            drawCircle(
+                                if (index == selected) accent else Hint,
+                                1.5.dp.toPx(),
+                                Offset(x, size.height - 2.dp.toPx()),
+                            )
+                        else {
+                            val height =
+                                maxOf(
+                                    1.dp.toPx(),
+                                    value.toFloat() / maximum * size.height * growth.value,
+                                )
+                            drawRoundRect(
+                                color,
+                                Offset(x - width / 2, size.height - height),
+                                Size(width, height),
+                                CornerRadius(minOf(width / 3, 4.dp.toPx())),
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    listOf(0, points.lastIndex / 2, points.lastIndex).distinct().forEach { i ->
+                        Caption(points[i].label(), size = 11)
+                    }
+                }
+            }
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Title("↓ " + (reading?.let { TrafficDates.format(it.down) } ?: "—"), size = 13)
+                Caption(
+                    if (reading == null) "Нет данных"
+                    else if (points.size == 1) "Сегодня"
+                    else if (selectedDay == null) "За период" else "За день",
+                    size = 11,
+                )
+                Title("↑ " + (reading?.let { TrafficDates.format(it.up) } ?: "—"), size = 13)
+            }
         }
     }
 }
+
+/** Локализовать день и месяц для подписи оси и выбранного столбца. */
+private fun DayUsage.label() =
+    date.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru-RU"))).trimEnd('.')

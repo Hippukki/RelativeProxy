@@ -407,6 +407,8 @@ test("Ready, heartbeat, changed exit, offline and permission isolation", async (
   await settle();
   assert.deepEqual(client.status(), {
     status: "ready",
+    supportsRuleDrafts: true,
+    canInspect: false,
     country: "NL",
     locale: "nl-NL",
     zone: "Europe/Amsterdam",
@@ -577,6 +579,14 @@ function popupElements() {
       {
         dataset: {},
         style: {},
+        parentElement: {},
+        querySelector: () => ({}),
+        showModal() {
+          this.open = true;
+        },
+        close() {
+          this.open = false;
+        },
 
         /**
          * Сохранить обработчик тестового элемента.
@@ -598,7 +608,7 @@ function popupElements() {
  */
 async function openPopup() {
   const elements = popupElements();
-  const document = { body: {}, getElementById: (name) => elements[name] };
+  const document = { body: {}, getElementById: (name) => elements[name], querySelectorAll: () => [] };
   let tick;
   let count = 0;
   let response = { status: "ready", locale: "nl-NL", zone: "Europe/Amsterdam", country: "NL" };
@@ -630,12 +640,13 @@ async function openPopup() {
       async executeScript({ target, args, world, func }) {
         assert.equal(target.tabId, 2);
         assert.equal(world, "MAIN");
-        assert.deepEqual([...args], ["nl-NL", "Europe/Amsterdam"]);
-        return [{ result: ++count === 1 ? [true, true] : [true, false] }];
+        assert.equal(args, undefined);
+        assert.doesNotMatch(func.toString(), /document|location|cookie|fetch/);
+        return [{ result: ["nl-NL", ++count === 1 ? "Europe/Amsterdam" : "Asia/Tokyo"] }];
       },
     },
   };
-  vm.runInNewContext(read("extension/popup.js"), {
+  vm.runInNewContext(read("extension/routes.js") + "\n" + read("extension/popup.js"), {
     chrome,
     document,
     URL,
@@ -664,6 +675,16 @@ async function openPopup() {
   };
 }
 
+test("A newly unpacked popup detects an old worker without depending on the Desktop version", async () => {
+  const { elements, update } = await openPopup();
+  assert.equal(elements.reloadHint.hidden, false);
+  await update({ status: "unlinked", supportsRuleDrafts: true, canInspect: false });
+  assert.equal(elements.reloadHint.hidden, true);
+  assert.equal(elements.retry.hidden, false);
+  await update({ status: "standby" });
+  assert.equal(elements.reloadHint.hidden, false);
+});
+
 test("Popup checks actual tab language and timezone only on demand and handles restricted tabs", async () => {
   const { elements, chrome, inspections } = await openPopup();
   assert.equal(elements.country.textContent, "Нидерланды");
@@ -672,7 +693,12 @@ test("Popup checks actual tab language and timezone only on demand and handles r
   assert.equal(inspections(), 0);
   await elements.check.click();
   assert.equal(elements.result.dataset.ok, "true");
+  assert.equal(elements.tabPanel.open, true);
+  assert.match(elements.localeActual.textContent, /nl-NL/);
+  assert.match(elements.zoneExpected.textContent, /Europe\/Amsterdam/);
   await elements.check.click();
+  assert.match(elements.zoneActual.textContent, /Asia\/Tokyo/);
+  assert.equal(elements.zoneActual.dataset.ok, "false");
   assert.equal(elements.result.dataset.ok, "false");
   assert.match(elements.result.textContent, /пояс отличается/);
   chrome.tabs.query = async () => [{ id: 123, url: "chrome://settings/" }];
@@ -711,6 +737,8 @@ test("Popup clears language, flags and route when the region changes or Desktop 
   assert.equal(elements.actions.hidden, true);
   assert.equal(elements.result.hidden, true);
   assert.equal(elements.result.textContent, "");
+  assert.equal(elements.localeActual.textContent, "");
+  assert.equal(elements.zoneActual.textContent, "");
   assert.equal(elements.flag.hidden, true);
   await update({
     status: "pending",
@@ -994,11 +1022,27 @@ test(
       ]) {
         const answer = client.send("status", {}, "https://" + site);
         assert.equal(answer.country || answer.status, expected);
+        if (expected !== "bypass") assert.equal(answer.latencyMs, expected === "NL" ? 36 : 62);
+        else assert.equal(answer.latencyMs, undefined);
       }
       if (large) {
         const endpoint = "https://catalog-1849.large.example";
         assert.equal(client.send("status", {}, endpoint).country, "NL");
         client.frame({ state: "pending", keep: frames[0].batch });
+        await settle();
+        assert.equal(client.send("status", {}, endpoint).country, "NL");
+        const installs = client.registered;
+        for (const part of frames) {
+          client.frame(part);
+          await settle();
+          assert.equal(client.send("status", {}, endpoint).country, "NL");
+        }
+        assert.equal(client.registered, installs, "New timing does not replace the region during assembly");
+        client.frame(frames[0]);
+        client.frame({ state: "pending", keep: frames[0].batch });
+        await settle();
+        assert.equal(client.position({ url: endpoint }), null, "Interrupted refresh fails closed");
+        for (const part of frames) client.frame(part);
         await settle();
         assert.equal(client.send("status", {}, endpoint).country, "NL");
         client.frame({ state: "pending", keep: "unknown" });
@@ -1130,4 +1174,94 @@ test("An unsupported table clears the previous region before any new registratio
   client.frame(sharedBrowserFrame());
   await settle();
   assert.equal(client.send("status", {}, "https://video.org").country, "NL");
+});
+
+test("Only an explicit popup request forwards one verified hostname to a compatible Desktop", async () => {
+  const client = worker();
+  await settle();
+  const channel = client.connections[0];
+  const outbound = [];
+  channel.postMessage = (data) => outbound.push(structuredClone(data));
+  const replies = [];
+  function inspect(site, sender = {}) {
+    client.chrome.runtime.onMessage.emit(
+      { type: "inspect", site },
+      { id, url: base + "popup.html", ...sender },
+      (reply) => replies.push(reply.result),
+    );
+  }
+  inspect("site.test");
+  await settle();
+  assert.deepEqual(replies, ["unavailable"]);
+  client.frame({ state: "desktop_off", canInspect: true });
+  client.frame(sharedBrowserFrame());
+  client.chrome.tabs.query = async () => [{ id: 2, url: "https://site.test/path?private=yes#anchor" }];
+  assert.equal(client.status().canInspect, true);
+  inspect("site.test", { url: "https://site.test/", tab });
+  inspect("site.test", { id: "another" });
+  inspect("elsewhere.test");
+  inspect("site.test/path");
+  await settle();
+  assert.deepEqual(outbound, []);
+  assert.deepEqual(replies, ["unavailable", "changed", "changed"]);
+  inspect("site.test");
+  await settle();
+  assert.deepEqual(outbound, [{ inspect: "site.test" }]);
+  inspect("site.test");
+  await settle();
+  assert.equal(replies.at(-1), "busy");
+  const count = client.registered;
+  client.frame({ inspectResult: "opened" });
+  await settle();
+  assert.equal(replies.at(-1), "opened");
+  assert.equal(client.registered, count);
+  assert.equal(client.send("status", {}, "https://video.org").status, "ready");
+  client.chrome.tabs.query = async () => [{ ...tab, incognito: true }];
+  inspect("site.test");
+  await settle();
+  assert.equal(replies.at(-1), "changed");
+  assert.equal(outbound.length, 1);
+  inspect("");
+  await settle();
+  assert.deepEqual(outbound.at(-1), { inspect: "" });
+  channel.disconnect();
+  await settle();
+  assert.equal(replies.at(-1), "unavailable");
+});
+
+test("Latency changes leave matching regions in place and reject invalid readings", async () => {
+  const client = worker();
+  const frame = sharedBrowserFrame();
+  client.frame(frame);
+  await settle();
+  const count = client.registered;
+  const host = "https://video.org/";
+  frame.browser.routes[1].latencyMs = 34;
+  client.frame(frame);
+  await settle();
+  assert.equal(client.send("status", {}, host).latencyMs, 34);
+  assert.equal(client.registered, count);
+  frame.browser.routes[1].latencyMs = 0;
+  client.frame(frame);
+  await settle();
+  assert.equal(client.status().status, "unavailable");
+  client.frame(sharedBrowserFrame());
+  await settle();
+  const bad = sharedBrowserFrame();
+  bad.browser.routes[0].latencyMs = 45;
+  client.frame(bad);
+  await settle();
+  assert.equal(client.status().status, "unavailable");
+});
+
+test("Popup does not keep a comparison if the active tab changes during inspection", async () => {
+  const { elements, chrome } = await openPopup();
+  chrome.scripting.executeScript = async () => {
+    chrome.tabs.query = async () => [{ ...tab, id: 6 }];
+    return [{ result: ["nl-NL", "Europe/Amsterdam"] }];
+  };
+  await elements.check.click();
+  assert.equal(elements.localeActual.hidden, true);
+  assert.equal(elements.zoneActual.hidden, true);
+  assert.match(elements.result.textContent, /Нет доступа/);
 });

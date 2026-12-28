@@ -49,9 +49,12 @@ private fun ClientSettings.describePool(pool: ServerPool): String {
     val ids = pool.members.toSet()
     val known = connections.filter { it.id in ids }
     if (pool.pin != null) {
-        val pinned = known.find { it.id == pool.pin }
+        val pinned = known.find {
+            it.id == pool.pin && (pool.country == null || it.country == pool.country)
+        }
         return pool.name +
             " · " +
+            (pool.country?.let { "Только " + (countryName(it) ?: it) + " · " } ?: "") +
             (pinned?.let { "Закреплён · " + it.name } ?: "Закрепление недоступно · выберите замену")
     }
     val count = known.count { pool.country == null || it.country == pool.country }
@@ -78,7 +81,7 @@ internal fun ClientSettings.failure(group: RouteGroup): String =
     }
 
 /** Расшифровать состав с понятными названиями установленных приложений. */
-internal fun Main.members(group: RouteGroup, catalog: ServiceCatalog) =
+internal fun Client.members(group: RouteGroup, catalog: ServiceCatalog) =
     group.items.joinToString { item ->
         when (item.kind) {
             "service" -> catalog.get(item.name).name

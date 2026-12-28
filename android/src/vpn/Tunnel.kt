@@ -23,6 +23,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Служба управления VPN и сетевым ядром Android. */
 class Tunnel : VpnService() {
@@ -37,9 +39,25 @@ class Tunnel : VpnService() {
         private const val CHANNEL = "vpn"
 
         /** Последнее опубликованное состояние VPN. */
-        @Volatile
-        internal var state = Status()
-            private set
+        private val mutableStatus = MutableStateFlow(Status())
+        internal val statuses = mutableStatus.asStateFlow()
+        internal val state
+            get() = statuses.value
+
+        private const val RESTART = "app.relativeproxy.RESTART"
+        private const val PREVIOUS = "previousRevision"
+        private const val NEXT = "nextRevision"
+
+        /** Перезапуск разрешён только для подтверждённого пользователем сеанса. */
+        internal fun reconnect(context: Context, expected: ClientSettings, revision: String) {
+            if (!state.running || snapshot !== expected) throw DisplayIssue("Сеанс уже изменился.")
+            context.startService(
+                Intent(context, Tunnel::class.java)
+                    .setAction(RESTART)
+                    .putExtra(PREVIOUS, expected.revision)
+                    .putExtra(NEXT, revision)
+            )
+        }
 
         /** Начало сеанса по монотонным часам Android в миллисекундах или ноль после остановки. */
         @Volatile
@@ -64,14 +82,11 @@ class Tunnel : VpnService() {
         /** Проверить конфигурацию без изменения работающего VPN. */
         internal fun validatePlan(context: Context, plan: SessionPlan, ready: (Boolean) -> Unit) {
             serial.execute {
-                val success =
-                    runCatching {
-                            BoxEnvironment.initialize(context.applicationContext)
-                            Libbox.checkConfig(
-                                managedConfig(plan.servers, plan.routes, ProbePort())
-                            )
-                        }
-                        .isSuccess
+                val success = runCatching {
+                    BoxEnvironment.initialize(context.applicationContext)
+                    Libbox.checkConfig(managedConfig(plan.servers, plan.routes, ProbePort()))
+                }
+                    .isSuccess
                 ready(success)
             }
         }
@@ -95,8 +110,11 @@ class Tunnel : VpnService() {
             }
 
         /** Запросить подключение ровно один раз, не отменяя уже работающий VPN. */
-        fun start(context: Context) {
-            if (!state.running) context.startForegroundService(Intent(context, Tunnel::class.java))
+        fun start(context: Context, revision: String) {
+            if (!state.running)
+                context.startForegroundService(
+                    Intent(context, Tunnel::class.java).putExtra(NEXT, revision)
+                )
         }
 
         /** Отправить подтверждённое отключение без риска случайно запустить VPN. */
@@ -132,6 +150,9 @@ class Tunnel : VpnService() {
 
     /** Признак начатой остановки службы. */
     @Volatile private var closing = false
+
+    /** Обычное отключение и отзыв прав отменяют ещё не начавшийся перезапуск. */
+    private var restartRevision: String? = null
 
     /** Неприменённые исключения из-за отсутствующих на устройстве приложений. */
     @Volatile private var inactiveExclusions: Set<String> = emptySet()
@@ -184,7 +205,7 @@ class Tunnel : VpnService() {
         if (state == status) return
         if (status.running != state.running)
             startedAt = if (status.running) android.os.SystemClock.elapsedRealtime() else 0L
-        state = status
+        mutableStatus.value = status
         if (status.running)
             getSystemService(NotificationManager::class.java).notify(7, notification(status.title))
         TileService.requestListeningState(this, ComponentName(this, Quick::class.java))
@@ -210,8 +231,19 @@ class Tunnel : VpnService() {
      * @return Режим без автоматического перезапуска.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        if (intent?.action == RESTART) {
+            if (
+                state.running &&
+                    !closing &&
+                    snapshot?.revision == intent.getStringExtra(PREVIOUS) &&
+                    snapshot != null
+            ) {
+                requestClose(restart = intent.getStringExtra(NEXT) ?: return START_NOT_STICKY)
+            }
+            return START_NOT_STICKY
+        }
         if (intent?.action == STOP) {
-            disconnect()
+            requestClose()
             return START_NOT_STICKY
         }
         if (closing || state.running) return START_NOT_STICKY
@@ -222,17 +254,22 @@ class Tunnel : VpnService() {
         startForeground(7, notification("Подключение…"))
         journal.startSession()
         publish(Status(true, "Подключение…"))
-        serial.execute { connect() }
+        val revision = intent?.getStringExtra(NEXT)
+        serial.execute { if (!closing) connect(revision) }
         return START_NOT_STICKY
     }
 
     /** Загрузить профиль, запустить ядро и назначить проверку выхода. */
-    private fun connect() {
+    private fun connect(expectedRevision: String? = null) {
         val started = android.os.SystemClock.elapsedRealtime()
         var phase = "profile"
         var failureMessage = "Проверьте сохранённый профиль."
         try {
             val data = Vault.load(this)
+            if (expectedRevision != null && data.revision != expectedRevision) {
+                requestClose("Настройки изменились. Подтвердите новое подключение.")
+                return
+            }
             snapshot = data
             phase = "permission"
             require(prepare(this) == null)
@@ -254,7 +291,10 @@ class Tunnel : VpnService() {
             phase = "engine"
             Libbox.checkConfig(configuration)
             journal.info("ConfigChecked")
-            val handler = Platform(this, ::openInterface, ::networkChanged, ::disconnect)
+            val handler =
+                Platform(this, ::openInterface, ::networkChanged) {
+                    requestClose(fromEngine = true)
+                }
             platform = handler
             val box = Libbox.newCommandServer(handler, handler)
             server = box
@@ -272,10 +312,10 @@ class Tunnel : VpnService() {
             schedule(1)
         } catch (error: Exception) {
             journal.error("VpnStartFailed", error, "phase=$phase")
-            finishVpn(failureMessage)
+            requestClose(failureMessage)
         } catch (error: LinkageError) {
             journal.error("VpnStartFailed", error, "phase=$phase")
-            finishVpn("Сетевой модуль несовместим с этим устройством.")
+            requestClose("Сетевой модуль несовместим с этим устройством.")
         }
     }
 
@@ -416,10 +456,9 @@ class Tunnel : VpnService() {
         underlying = network
         serial.execute {
             if (closing || tunnel == null) return@execute
-            val capabilities =
-                network?.let {
-                    getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(it)
-                }
+            val capabilities = network?.let {
+                getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(it)
+            }
             val type =
                 when {
                     network == null -> "offline"
@@ -499,11 +538,24 @@ class Tunnel : VpnService() {
         }
     }
 
-    /** Запросить однократное завершение VPN. */
-    fun disconnect() {
-        if (closing) return
+    /**
+     * Завершение ядра само может вызвать обратный вызов остановки. Он не должен отменять заказанное
+     * переподключение, а явная остановка и отзыв разрешения должны.
+     */
+    @Synchronized
+    private fun requestClose(
+        message: String = "",
+        restart: String? = null,
+        fromEngine: Boolean = false,
+    ) {
+        if (closing) {
+            if (!fromEngine && restart == null) restartRevision = null
+            return
+        }
+        restartRevision = restart
+        if (restart != null) publish(Status(true, "Переподключение…"))
         closing = true
-        serial.execute { finishVpn("") }
+        serial.execute { finishVpn(message) }
     }
 
     /**
@@ -512,7 +564,6 @@ class Tunnel : VpnService() {
      * @param message Причина остановки или пустая строка.
      */
     private fun finishVpn(message: String) {
-        closing = true
         monitor?.cancel(false)
         runtime?.close()
         if (runtime != null) Thread.sleep(300)
@@ -532,21 +583,39 @@ class Tunnel : VpnService() {
         meter = null
         tracker = null
         snapshot = null
+        inactiveExclusions = emptySet()
+        underlying = null
+        writeFailed = false
         journal.info("Stopped")
+        if (message.isEmpty() && restartAfterClose()) return
         publish(Status(detail = message))
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
+    /** Проверяем запрос под тем же замком уже после закрытия TUN и записи счётчиков. */
+    @Synchronized
+    private fun restartAfterClose(): Boolean {
+        val version = restartRevision ?: return false
+        restartRevision = null
+        if (prepare(this) != null) return false
+        closing = false
+        startedAt = android.os.SystemClock.elapsedRealtime()
+        journal.startSession()
+        publish(Status(true, "Подключение…"))
+        serial.execute { if (!closing) connect(version) }
+        return true
+    }
+
     /** Остановить VPN при отзыве разрешения. */
     override fun onRevoke() {
+        requestClose()
         journal.warning("PermissionRevoked")
-        disconnect()
     }
 
     /** Завершить соединение при уничтожении службы. */
     override fun onDestroy() {
-        disconnect()
+        requestClose()
         super.onDestroy()
     }
 }

@@ -7,13 +7,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Переиспользуемый список серверов с ограничением на узел или страну.
+ * Разрешённый список серверов. Ручной выбор внутри страны сохраняет её ограничение.
  *
  * @property name Название набора серверов.
  * @property members Разрешённые идентификаторы профилей.
  * @property id Постоянный ключ общей группы выходов.
  * @property pin Закреплённый профиль при ручном выборе.
- * @property country Единственная разрешённая страна при ограничении автовыбора.
+ * @property country Единственная разрешённая страна, в том числе для ручного выбора и резерва.
  */
 internal data class ServerPool(
     val name: String,
@@ -30,15 +30,25 @@ internal data class ServerPool(
                 members.distinct().size == members.size
         )
         members.forEach(::checkId)
-        if (pin != null) require(pin in members && country == null)
+        if (pin != null) require(pin in members)
         if (country != null) require(isCountry(country))
     }
 
-    /** Сохранить состав группы и ограничения выбора. */
-    fun json() =
-        obj("id" to id, "name" to name, "members" to JSONArray(members))
-            .put("pin", pin)
+    /**
+     * Старый клиент допускает либо страну, либо закрепление. Для него оставляем только выбранный
+     * сервер и проверку страны. Полный состав нужен для возврата к автовыбору в новом клиенте.
+     */
+    fun json(): JSONObject {
+        val fixed = pin != null && country != null
+        return obj(
+                "id" to id,
+                "name" to name,
+                "members" to JSONArray(if (fixed) listOf(pin) else members),
+            )
+            .put("pin", if (fixed) null else pin)
             .put("country", country)
+            .apply { if (fixed) put("autoMembers", JSONArray(members)) }
+    }
 
     /** Вернуть видимое название без реквизитов. */
     override fun toString() = name
@@ -47,13 +57,17 @@ internal data class ServerPool(
         /** Загрузить и проверить запись из снимка настроек. */
         fun read(json: JSONObject) =
             with(json) {
-                ServerPool(
-                    str("name"),
-                    getJSONArray("members").strings(ClientSettings.MAX_CONNECTIONS),
-                    str("id"),
-                    nullableText("pin"),
-                    nullableText("country"),
-                )
+                val members = getJSONArray("members").strings(ClientSettings.MAX_CONNECTIONS)
+                val pin = nullableText("pin")
+                val country = nullableText("country")
+                if (has("autoMembers")) {
+                    require(country != null && pin == null && members.size == 1)
+                    val all = getJSONArray("autoMembers").strings(ClientSettings.MAX_CONNECTIONS)
+                    ServerPool(str("name"), all, str("id"), members.single(), country)
+                } else {
+                    require(pin == null || country == null)
+                    ServerPool(str("name"), members, str("id"), pin, country)
+                }
             }
     }
 }

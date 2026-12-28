@@ -3,110 +3,252 @@
 
 package app.relativeproxy
 
-import android.graphics.Color
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** Постоянные подписи основных разделов в порядке обхода. */
-internal val sectionNames = listOf("Обзор", "Подключения", "Маршруты", "Трафик")
+/** Управление разделами. VPN, пропуски архива и ввод в формах живут независимо от анимации. */
+@Composable
+internal fun ClientScreen(client: Client) {
+    val page = client.page
+    val sheets = client.sheets
+    val pages = rememberSaveableStateHolder()
+    val globe by
+        produceState<GlobeLayer?>(null) {
+            value =
+                withContext(Dispatchers.Default) {
+                    client.context.assets.open("globe.txt").bufferedReader().use {
+                        GlobeLayer(Globe(it))
+                    }
+                }
+        }
+    BackHandler(enabled = page != Section.Home && sheets.current == null) {
+        client.go(Section.Home)
+    }
+    Box(
+        Modifier.fillMaxSize().background(Ink).safeDrawingPadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxHeight()) {
+            Header(client)
+            when {
+                !client.loaded ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                client.unavailable -> VaultError(client)
+                else -> {
+                    AnimatedContent(
+                        targetState = page,
+                        modifier = Modifier.weight(1f),
+                        transitionSpec = {
+                            val sign = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                            (fadeIn(tween(190)) +
+                                    slideInHorizontally(tween(190)) { it / 24 * sign })
+                                .togetherWith(fadeOut(tween(100)))
+                        },
+                        label = "Раздел",
+                    ) { section ->
+                        pages.SaveableStateProvider(section.name) {
+                            when (section) {
+                                Section.Home -> HomeScreen(client, globe)
+                                Section.Profiles -> ProfilesScreen(client)
+                                Section.Routes -> RoutesScreen(client)
+                                Section.Traffic -> TrafficScreen(client)
+                            }
+                        }
+                    }
+                    Navigation(page, client::go)
+                }
+            }
+        }
+        if (sheets.writing && sheets.current == null)
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Rail)
+    }
+    SheetHost(sheets)
+}
 
-/** Определить безопасную команду с учётом наличия профилей и работающего сеанса. */
-internal fun Main.connectionAction(): TextView {
-    val active = Tunnel.state.running
-    val ready = data.current != null || data.managed && !data.single
-    val text =
+/** Не заменять недоступное хранилище пустым профилем при ошибке чтения. */
+@Composable
+private fun VaultError(client: Client) {
+    Column(
+        Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Title("Хранилище недоступно")
+        Notice(
+            "Не удалось проверить сохранённые настройки. Повторите чтение после разблокировки устройства. Сброс удалит профили и правила.",
+            Amber,
+        )
+        Action("Повторить чтение", Modifier.fillMaxWidth(), primary = true) { client.reload() }
+        if (client.status.running)
+            Action("Отключить VPN", Modifier.fillMaxWidth()) { client.disconnect() }
+        Action("Сбросить данные", Modifier.fillMaxWidth(), tone = Rose) {
+            client.launch { client.reset() }
+        }
+    }
+}
+
+/** Показать доступные команды открытого раздела. */
+@Composable
+private fun Header(client: Client) {
+    val page = client.page
+    Row(
+        Modifier.fillMaxWidth().padding(start = 17.dp, end = 12.dp).heightIn(min = 63.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (page == Section.Home && LocalDensity.current.fontScale < 1.45f) {
+            Image(painterResource(R.drawable.mark), null, Modifier.size(27.dp))
+            Spacer(Modifier.width(9.dp))
+        }
+        Title(
+            if (page == Section.Home) "Relative Proxy" else page.title,
+            Modifier.weight(1f),
+            if (page == Section.Home) 18 else 22,
+        )
+        if (!client.loaded) return@Row
+        if (!client.unavailable && (page == Section.Home || page == Section.Routes))
+            IconAction(R.drawable.ic_search, "Проверить маршрут") {
+                client.launch { client.inspect() }
+            }
+        if (client.unavailable || page == Section.Home) {
+            IconAction(R.drawable.ic_dots, "Настройки и действия") {
+                client.launch { client.settings() }
+            }
+        } else if (page == Section.Traffic) {
+            IconAction(R.drawable.ic_refresh, "Обновить статистику") { client.refreshTraffic++ }
+        } else {
+            val add = {
+                client.launch {
+                    if (page == Section.Profiles) client.addConnection() else client.editGroup()
+                }
+            }
+            if (LocalDensity.current.fontScale > 1.15f)
+                IconAction(R.drawable.ic_plus, "Добавить", Mint) { add() }
+            else Action("Добавить", icon = R.drawable.ic_plus, primary = true) { add() }
+        }
+    }
+}
+
+/** Переключать разделы. Узкая панель сохраняет полные названия для TalkBack. */
+@Composable
+private fun Navigation(current: Section, select: (Section) -> Unit) {
+    DividerLine()
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().background(Rail).padding(horizontal = 4.dp, vertical = 6.dp)
+    ) {
+        val compact = maxWidth.value < 347f * LocalDensity.current.fontScale
+        val widths = if (compact) listOf(.21f, .27f, .27f, .25f) else listOf(.21f, .32f, .26f, .21f)
+        val center = maxWidth * (widths.take(current.ordinal).sum() + widths[current.ordinal] / 2)
+        val left by animateDpAsState(center - 27.dp, tween(225), label = "Активный раздел")
+        Box(
+            Modifier.offset { androidx.compose.ui.unit.IntOffset(left.roundToPx(), 0) }
+                .size(54.dp, 29.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(Selected)
+        )
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            Section.entries.forEach { tab ->
+                val selected = tab == current
+                val tone by
+                    animateColorAsState(if (selected) Mint else Soft, tween(150), label = tab.title)
+                Column(
+                    Modifier.weight(widths[tab.ordinal])
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(selected, role = Role.Tab) { select(tab) }
+                        .heightIn(min = 51.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(Modifier.height(29.dp), contentAlignment = Alignment.Center) {
+                        Symbol(tab.icon, tone, 20)
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    val label =
+                        when {
+                            !compact -> tab.title
+                            tab == Section.Profiles -> "Профили"
+                            tab == Section.Routes -> "Правила"
+                            else -> tab.title
+                        }
+                    Text(
+                        label,
+                        modifier = Modifier.semantics { contentDescription = tab.title },
+                        color = tone,
+                        textAlign = TextAlign.Center,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Предложить подтверждение переподключения только после правки активного плана. */
+@Composable
+internal fun PendingChanges(client: Client) {
+    if (client.pending)
+        Notice("Изменения ещё не действуют", Amber, "Переподключить") {
+            client.connect(restart = true)
+        }
+}
+
+/** Выбрать первичное действие по наличию сервера и состоянию VPN. */
+@Composable
+internal fun ConnectButton(client: Client, modifier: Modifier = Modifier) {
+    val active = client.status.running
+    val data = client.data
+    val ready = data.current != null || (data.managed && !data.single)
+    val caption =
         when {
             active -> "Отключить"
             ready -> "Подключить"
             data.connections.isNotEmpty() -> "Выбрать профиль"
             else -> "Добавить"
         }
-    val color = if (active) 0xffacffeb.toInt() else Deep
-    val action =
-        button(text, true, color) {
-            when {
-                Tunnel.state.running -> confirmDisconnect()
-                active -> navigate(HOME_PAGE)
-                ready -> beginConnection()
-                data.connections.isEmpty() -> addConnection()
-                else -> navigate(PROFILES_PAGE)
-            }
-        }
-    val icon = if (active || ready) R.drawable.ic_power else R.drawable.ic_plus
-    action.icon(icon, color)
-    if (active) {
-        action.background =
-            android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x3351e5c4),
-                shape(0xff153c43.toInt(), 10, 0xff42716f.toInt()),
-                null,
-            )
-    }
-    return action
-}
-
-/**
- * Сохранить одну и ту же кнопку над навигацией, если пользователь прокрутил карточку за край. Место
- * кнопки внутри карточки сохраняется, поэтому содержимое не прыгает при переносе.
- */
-internal fun Main.dockAction(container: LinearLayout, scroll: ScrollView, action: TextView) {
-    val slot = action.parent as LinearLayout
-    val dock = container.add(row())
-    dock.gravity = Gravity.CENTER
-    dock.setPadding(dp(16), dp(5), dp(16), dp(5))
-    dock.visibility = View.GONE
-    val location = IntArray(2)
-    scroll.setOnScrollChangeListener { _, _, _, _, _ ->
-        slot.getLocationInWindow(location)
-        val top = location[1]
-        scroll.getLocationInWindow(location)
-        val outside = top < location[1]
-        if (outside && action.parent === slot) {
-            slot.minimumHeight = action.height
-            slot.removeView(action)
-            dock.add(action, Auto)
-            dock.visibility = View.VISIBLE
-            dock.showSection()
-        } else if (!outside && action.parent === dock) {
-            dock.removeView(action)
-            dock.visibility = View.GONE
-            slot.add(action, Auto)
-        }
-    }
-}
-
-/** Разместить постоянную навигацию внизу экрана над системной полосой жестов. */
-internal fun Main.navigation(container: LinearLayout, current: Int) {
-    container.add(View(this).apply { setBackgroundColor(Border) }, height = dp(1))
-    val navigation = container.add(row())
-    navigation.setPadding(dp(4), dp(4), dp(4), dp(6))
-    navigation.setBackgroundColor(0xff101b2c.toInt())
-    val widths = listOf(.86f, 1.32f, 1.08f, .9f)
-    for ((index, title) in sectionNames.withIndex()) {
-        val selected = index == current
-        val color = if (selected) Mint else Soft
-        val tab = navigation.add(column(), 0, weight = widths[index])
-        tab.gravity = Gravity.CENTER
-        tab.minimumHeight = dp(52)
-        tab.contentDescription = title
-        tab.isSelected = selected
-        pressable(tab, Color.TRANSPARENT, 0) { navigate(index) }
-        val icon = SectionIcon(this, index, color)
-        icon.setPadding(dp(12), dp(2), dp(12), dp(2))
-        if (selected) icon.background = shape(0xff1c3e41.toInt(), 9, 0)
-        tab.add(icon, dp(48), dp(24))
-        tab.add(
-            label(title, 11, color).apply {
-                gravity = Gravity.CENTER
-                setSingleLine(true)
-                setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_DIP)
-                minHeight = dp(16)
-            },
-            top = 3,
-        )
+    Action(
+        caption,
+        modifier,
+        if (active || ready) R.drawable.ic_power else R.drawable.ic_plus,
+        primary = !active,
+        enabled = !client.sheets.writing,
+        tone = if (active) Color(0xFFB1F8E9) else Deep,
+        fill = if (active) Color(0xFF184549) else Mint,
+    ) {
+        if (active) client.disconnect() else client.connect()
     }
 }

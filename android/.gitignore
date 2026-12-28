@@ -1,4 +1,7 @@
 .cache/
+.gradle/
+.kotlin/
+captures/
 build/
 *.p12
 *.jks

@@ -110,8 +110,11 @@ namespace RelativeProxy
                 var entry = new JObject { ["name"] = PublicName(group.Name, "Маршрут"), ["kind"] = kind };
                 if (output != null && transports.ContainsKey(output))
                 {
-                    if (readings.TryGetValue(output, out var reading) && reading.Available && reading.Exit?.Country != null)
-                        entry["country"] = reading.Exit.Country;
+                    if (readings.TryGetValue(output, out var reading) && reading.Available)
+                    {
+                        if (reading.Milliseconds <= 60000) entry["latencyMs"] = reading.Milliseconds;
+                        if (reading.Exit?.Country != null) entry["country"] = reading.Exit.Country;
+                    }
                     if (regions.TryGetValue(output, out var region))
                         entry["region"] = JObject.Parse(region.Packet);
                     else if (reading?.Exit == null)

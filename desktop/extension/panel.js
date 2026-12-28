@@ -15,15 +15,9 @@
   /** Не отправлять вторую команду во время сохранения первой. */
   let waiting = false;
 
-  /**
-   * Показать пояснение или скрыть сообщение об ошибке.
-   * @param {string} [text] Текст ошибки.
-   */
-  function showError(text = "") {
-    byId("error").hidden = !text;
-    byId("error").textContent = text;
-    if (text) window.scrollTo(0, 0);
-  }
+  /** Черновик живёт до закрытия панели. Исходный снимок нужен для проверки перед записью. */
+  let draft = [];
+  const forms = ["editor", "ruleEditor", "optionsEditor", "confirmMode"];
 
   /** Обновить подсказку для выбранного протокола. */
   function scheme() {
@@ -35,18 +29,14 @@
   }
 
   /**
-   * Открыть профиль или закрыть форму ввода.
-   * @param {?number} index Индекс, −1 для добавления или null для закрытия.
+   * Заполнить только публичные свойства профиля. Пароль никогда не возвращается из хранилища.
+   * @param {number} index Индекс, −1 для добавления.
    */
   function editor(index) {
     editing = index;
-    const record = state?.profiles?.[index];
-    byId("editor").hidden = index === null;
+    const record = state.profiles[index];
     byId("editorTitle").textContent = record ? "Изменить профиль" : "Новый профиль";
-    byId("controls").hidden = index !== null;
-    byId("profiles").parentElement.hidden = index !== null;
     byId("remove").hidden = !record;
-    byId("cancel").hidden = !state?.profiles?.length;
     byId("remove").textContent = "Удалить";
     for (const id of ["login", "password", "name", "host", "port"]) byId(id).value = record?.[id] ?? "";
     byId("scheme").value = record?.scheme ?? "https";
@@ -54,20 +44,30 @@
       ? "Если сервер, порт и протокол не менялись, оставьте оба поля пустыми, чтобы сохранить данные входа."
       : "Данные входа хранятся в зашифрованном виде в текущем профиле Chrome.";
     scheme();
-    if (index !== null) byId("name").focus({ preventScroll: true });
-    window.scrollTo(0, 0);
+    openPanel("editor");
+  }
+
+  /** Вернуть подтверждённые значения после отказа от черновика или ошибки выбора. */
+  function restoreSelection() {
+    if (state?.mode !== "solo") return;
+    byId("profiles").selectedIndex = state.active;
+    byId("defaultRoute").value = state.rules.defaultProxy ? "1" : "0";
+    byId("rtc").value = state.rtc;
+    byId("autoRegion").checked = state.autoRegion;
   }
 
   /**
-   * Согласовать кнопки и поля с ответом фонового процесса.
-   * @param {Object} snapshot Снимок состояния без данных входа.
+   * Обновить общедоступные сведения. При смене режима закрыть устаревшие формы.
+   * @param {Object} snapshot Снимок без полей авторизации.
    */
   function displayState(snapshot) {
     const changed = !state || state.mode !== snapshot.mode;
     state = snapshot;
     updateMode(snapshot);
     const solo = snapshot.mode === "solo";
-    if (changed) editor(null);
+    if (changed) {
+      for (const id of forms) if (byId(id).open) byId(id).close();
+    }
     byId("standalone").hidden = !solo;
     byId("desktop").setAttribute("aria-pressed", String(!solo));
     byId("solo").setAttribute("aria-pressed", String(solo));
@@ -80,6 +80,8 @@
       ...snapshot.profiles.map((item, index) => new Option(item.name, String(index))),
     );
     restoreSelection();
+    byId("profileRow").hidden = !record;
+    byId("server").hidden = !record;
     byId("server").textContent = record
       ? record.scheme.toUpperCase() +
         "  ·  " +
@@ -88,106 +90,178 @@
         record.port +
         (record.scheme === "http" ? "  ·  Вход без шифрования" : "")
       : "";
-    byId("toggle").textContent = snapshot.enabled ? "Отключить" : "Подключить";
+    byId("connectLabel").textContent = snapshot.enabled
+      ? "Отключить"
+      : record
+        ? "Подключить"
+        : "Создать профиль";
     byId("toggle").dataset.active = String(snapshot.enabled);
     byId("count").textContent = snapshot.rules.items.length;
-    renderRules(snapshot.rules.items);
-    if (!record) editor(-1);
-  }
-
-  /** Вернуть поля к последнему подтверждённому выбору, сохранив ввод в редакторе профиля. */
-  function restoreSelection() {
-    if (state?.mode !== "solo") return;
-    byId("profiles").selectedIndex = state.active;
-    byId("defaultRoute").value = state.rules.defaultProxy ? "1" : "0";
-    byId("rtc").value = state.rtc;
-    byId("autoRegion").checked = state.autoRegion;
+    byId("routingSummary").textContent = snapshot.rules.defaultProxy
+      ? "По умолчанию через прокси"
+      : "По умолчанию напрямую";
+    const rtc = { udp: "без прямого UDP", block: "блокировка", off: "как в Chrome" }[snapshot.rtc];
+    byId("regionSummary").textContent =
+      (snapshot.autoRegion ? "Регион по IP" : "Регион Chrome") + " · WebRTC " + rtc;
+    if (!record && changed) editor(-1);
   }
 
   /**
-   * Исключить новые команды до подтверждения записи, включая переключение режима.
-   * @param {boolean} pending Ожидается ответ на изменение настроек.
+   * Изменять настройки можно только до подключения. Отложенный ответ о вкладке не блокирует форму.
+   * @param {boolean} pending Ожидается ответ на команду.
    */
   function setWaiting(pending) {
     waiting = pending;
     byId("standalone").setAttribute("aria-busy", String(pending));
-    for (const id of ["desktop", "solo", "save", "cancel", "remove"]) byId(id).disabled = pending;
-    byId("toggle").disabled = pending || !state?.profiles?.[state.active];
+    for (const id of [
+      "desktop",
+      "solo",
+      "toggle",
+      "routing",
+      "options",
+      "save",
+      "remove",
+      "toDesktop",
+      "addCurrent",
+    ])
+      byId(id).disabled = pending;
     for (const control of document.querySelectorAll(
-      "#routing input,#routing select,#routing button,#options select,#options input,#profiles,#edit,#add",
+      "#profiles,#edit,#add,#defaultRoute,#newRule input,#newRule select,#newRule button,#rules button,#autoRegion,#rtc,#saveRules,#saveOptions",
     ))
       control.disabled = pending || Boolean(state?.enabled);
+    for (const id of forms)
+      for (const close of byId(id).querySelectorAll("[data-close]")) close.disabled = pending;
   }
 
-  /**
-   * Построить строки правил с командами переноса и удаления.
-   * @param {Object[]} items Правила в порядке редактора.
-   */
-  function renderRules(items) {
+  /** Отрисовать черновик с доступными с клавиатуры переключателями и удалением. */
+  function renderRules() {
     byId("rules").replaceChildren();
-    for (const { name, proxy } of items) {
+    byId("rules").hidden = draft.length === 0;
+    byId("emptyRules").hidden = draft.length > 0;
+    for (const item of draft) {
       const row = document.createElement("div");
       row.className = "row";
       const text = document.createElement("span");
-      text.textContent = name;
+      text.textContent = item.name;
       const toggleRoute = document.createElement("button");
-      toggleRoute.textContent = proxy ? "Через прокси" : "Напрямую";
-      toggleRoute.setAttribute("aria-label", name + " · " + toggleRoute.textContent + ". Изменить маршрут");
-      toggleRoute.className = "sub route" + (proxy ? " through" : "");
-      toggleRoute.onclick = () => action("domain", { name, proxy: !proxy });
-      const remove = document.createElement("button");
-      remove.className = "square danger sub";
-      remove.textContent = "×";
-      remove.setAttribute("aria-label", "Удалить " + name);
-      remove.onclick = () => action("domain", { name, remove: true });
-      row.append(text, toggleRoute, remove);
+      const update = () => {
+        toggleRoute.textContent = item.proxy ? "Через прокси" : "Напрямую";
+        toggleRoute.setAttribute(
+          "aria-label",
+          item.name + " · " + toggleRoute.textContent + (state.enabled ? "" : ". Изменить маршрут"),
+        );
+        toggleRoute.className = "sub route" + (item.proxy ? " through" : "");
+      };
+      update();
+      toggleRoute.disabled = state.enabled;
+      toggleRoute.onclick = () => {
+        item.proxy = !item.proxy;
+        update();
+      };
+      row.append(text, toggleRoute);
+      if (!state.enabled) {
+        const remove = document.createElement("button");
+        remove.className = "square danger sub";
+        remove.textContent = "×";
+        remove.setAttribute("aria-label", "Удалить " + item.name);
+        remove.onclick = () => {
+          draft = draft.filter((other) => other !== item);
+          renderRules();
+          byId("domain").focus();
+        };
+        row.append(remove);
+      }
       byId("rules").append(row);
     }
   }
 
   /**
-   * Отправить команду и обновить интерфейс после ответа.
-   * @param {string} command Код действия.
+   * Открыть локальные правила без сохранения при редактировании.
+   * @param {boolean} [useSite] Подставить текущий домен в форму.
+   */
+  function rules(useSite = false) {
+    if (byId("reloadHint").hidden === false) {
+      byId("reloadHint").scrollIntoView({ block: "nearest" });
+      return;
+    }
+    restoreSelection();
+    draft = state.rules.items.map((row) => ({ ...row }));
+    byId("rulesLocked").hidden = !state.enabled;
+    byId("newRule").hidden = state.enabled;
+    byId("saveRules").hidden = state.enabled;
+    byId("ruleEditor").querySelector("[data-close].sub").textContent = state.enabled ? "Закрыть" : "Отмена";
+    byId("domain").value = useSite && !state.enabled ? desktopRoutes.hostname(profile?.site, true) : "";
+    byId("target").value = state.rules.defaultProxy ? "0" : "1";
+    renderRules();
+    openPanel("ruleEditor");
+    if (byId("domain").value) byId("domain").focus();
+  }
+
+  /** Нормализация адреса совпадает с проверкой в фоновой службе. */
+  function insert() {
+    if (waiting || state.enabled) return;
+    const name = desktopRoutes.hostname(byId("domain").value, true);
+    if (!name) return showError("Введите домен или ссылку на сайт.");
+    if (draft.some((item) => item.name === name))
+      return showError("Этот сайт уже в списке. Нажмите на направление, чтобы изменить его.");
+    if (draft.length >= maxDomains) return showError(`Можно добавить до ${maxDomains} сайтов.`);
+    showError();
+    draft.unshift({ kind: "domain", name, proxy: byId("target").value === "1" });
+    byId("domain").value = "";
+    renderRules();
+    byId("domain").focus();
+  }
+
+  /**
+   * Последовательно подтвердить действие в фоновой службе и обновить только принятый снимок.
+   * @param {string} command Команда самостоятельного режима.
    * @param {Object} [params] Параметры команды.
-   * @returns {Promise<void>} Завершение обработки ответа.
+   * @returns {Promise<void>} Состояние после обработки.
    */
   async function action(command, params = {}) {
     if (waiting) return;
     setWaiting(true);
     showError();
     try {
-      const data = await chrome.runtime.sendMessage({ type: "solo", command, ...params });
+      const edit = ["rules", "settings", "save", "remove", "choose"].includes(command);
+      const data = await chrome.runtime.sendMessage({
+        type: "solo",
+        command,
+        ...params,
+        ...(edit ? { before: state } : {}),
+      });
       if (!data || data.error) {
-        if (data?.current) displayState(data.current);
-        else restoreSelection();
+        if (data?.current) {
+          for (const id of forms) if (byId(id).open) byId(id).close();
+          displayState(data.current);
+          void check();
+        } else if (command === "choose") restoreSelection();
         showError(data?.error || "Проверьте расширение.");
         return;
       }
-      if (["save", "remove"].includes(command)) editor(null);
-      if (command === "domain") byId("domain").value = "";
+      if (edit) for (const id of forms) if (byId(id).open) byId(id).close();
       displayState(data);
     } catch {
-      restoreSelection();
+      if (command === "choose") restoreSelection();
       showError("Chrome не ответил. Откройте расширение ещё раз.");
       return;
     } finally {
       setWaiting(false);
     }
-    // Проверка вкладки независима от записи. Устаревший ответ отбросит check по номеру запроса.
     await check();
   }
 
   /**
-   * Включить только тот профиль и маршрут, которые подтверждены службой и видны пользователю.
-   * @returns {Promise<void>} Подтверждение переключения или пояснение о расхождении.
+   * Подключить именно профиль и правила, показанные пользователю в момент нажатия.
+   * @returns {Promise<void>} Состояние после переключения или показа редактора.
    */
   async function toggleConnection() {
     if (waiting || state?.mode !== "solo") return;
     if (state.enabled) return action("stop");
     const profile = state.profiles[state.active];
-    const defaultProxy = state.rules.defaultProxy;
+    if (!profile) return editor(-1);
+    const { defaultProxy, items } = state.rules;
     if (
-      !profile ||
       byId("profiles").selectedIndex !== state.active ||
       byId("defaultRoute").value !== (defaultProxy ? "1" : "0")
     ) {
@@ -195,12 +269,39 @@
       showError("Выбор не подтверждён. Проверьте профиль и маршрут ещё раз.");
       return;
     }
-    return action("start", { expected: { profile, defaultProxy } });
+    return action("start", {
+      expected: { profile, defaultProxy, items, rtc: state.rtc, autoRegion: state.autoRegion },
+    });
   }
 
-  byId("desktop").onclick = () => action("mode", { mode: "desktop" });
+  for (const id of forms) {
+    const panel = byId(id);
+    panel.addEventListener("cancel", (event) => {
+      if (waiting) event.preventDefault();
+    });
+    panel.addEventListener("close", () => {
+      if (panel.open) return;
+      if (id === "editor") {
+        editing = null;
+        for (const field of ["name", "host", "port", "login", "password"]) byId(field).value = "";
+      }
+      if (id === "ruleEditor") {
+        draft = [];
+        byId("domain").value = "";
+        byId("rules").replaceChildren();
+      }
+      restoreSelection();
+    });
+  }
+
+  byId("desktop").onclick = () => {
+    if (state?.mode !== "solo") return;
+    if (state.enabled) openPanel("confirmMode");
+    else action("mode", { mode: "desktop" });
+  };
+  byId("toDesktop").onclick = () => action("mode", { mode: "desktop" });
   byId("solo").onclick = async () => {
-    if (state?.mode === "solo") return;
+    if (waiting || state?.mode === "solo") return;
     try {
       if (await chrome.permissions.request({ permissions })) await action("mode", { mode: "solo" });
       else showError("Для самостоятельного режима нужны дополнительные разрешения Chrome.");
@@ -208,12 +309,9 @@
       showError("Проверьте разрешения расширения в Chrome.");
     }
   };
+
   byId("add").onclick = () => editor(-1);
   byId("edit").onclick = () => editor(state.active);
-  byId("cancel").onclick = () => {
-    showError();
-    editor(null);
-  };
   byId("scheme").onchange = scheme;
   byId("remove").onclick = () => {
     if (byId("remove").textContent === "Удалить") byId("remove").textContent = "Точно?";
@@ -233,30 +331,39 @@
     });
   byId("profiles").onchange = () => action("choose", { index: byId("profiles").selectedIndex });
   byId("editor").addEventListener("keydown", (event) => {
-    if (event.isComposing) return;
-    if (event.key === "Enter" && event.target instanceof HTMLInputElement) byId("save").click();
-    if (event.key === "Escape" && !byId("cancel").hidden) {
-      event.preventDefault();
-      byId("cancel").click();
-      byId("edit").focus();
-    }
+    if (!event.isComposing && event.key === "Enter" && event.target instanceof HTMLInputElement)
+      byId("save").click();
   });
   byId("toggle").onclick = toggleConnection;
-  byId("defaultRoute").onchange = () => action("default", { proxy: byId("defaultRoute").value === "1" });
-  byId("insert").onclick = () =>
-    action("domain", { name: byId("domain").value, proxy: byId("target").value === "1" });
-  byId("domain").onkeydown = (event) => {
-    if (event.key === "Enter" && !event.isComposing) byId("insert").click();
+  byId("routing").onclick = () => rules();
+  byId("addCurrent").onclick = () => {
+    byId("sitePanel").close();
+    rules(true);
   };
-  byId("autoRegion").onchange = byId("rtc").onchange = () =>
+  byId("fillSite").onclick = () => {
+    byId("domain").value = desktopRoutes.hostname(profile?.site, true);
+    byId("domain").focus();
+  };
+  byId("insert").onclick = insert;
+  byId("domain").onkeydown = (event) => {
+    if (event.key === "Enter" && !event.isComposing) insert();
+  };
+  byId("saveRules").onclick = () => {
+    if (byId("reloadHint").hidden === false) return showError(byId("reloadHint").textContent.trim());
+    if (byId("domain").value.trim()) return showError("Нажмите «Добавить» или очистите поле домена.");
+    return action("rules", { rules: { defaultProxy: byId("defaultRoute").value === "1", items: draft } });
+  };
+  byId("options").onclick = () => {
+    restoreSelection();
+    byId("optionsLocked").hidden = !state.enabled;
+    byId("saveOptions").hidden = state.enabled;
+    byId("optionsEditor").querySelector("[data-close].sub").textContent = state.enabled
+      ? "Закрыть"
+      : "Отмена";
+    openPanel("optionsEditor");
+  };
+  byId("saveOptions").onclick = () =>
     action("settings", { rtc: byId("rtc").value, autoRegion: byId("autoRegion").checked });
-  for (const section of [byId("routing"), byId("options")]) {
-    section.addEventListener("toggle", () => {
-      if (!section.open) return;
-      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-      section.scrollIntoView({ block: "nearest", behavior });
-    });
-  }
   chrome.storage.onChanged.addListener((delta, area) => {
     if (area === "local" && delta.mode && !waiting) action("info");
   });

@@ -3,8 +3,6 @@
 
 package app.relativeproxy
 
-import java.util.Locale
-
 /**
  * Состояние VPN для главного экрана и системных уведомлений.
  *
@@ -75,13 +73,7 @@ internal data class Status(
         }
 
     /** Название для экранного диктора. Справочник Desktop также включает Косово (XK). */
-    val country =
-        countryCode
-            ?.takeIf { it == "XK" || it in Locale.getISOCountries() }
-            ?.let {
-                Locale.forLanguageTag("und-$it").getDisplayCountry(Locale.forLanguageTag("ru"))
-            }
-            ?.takeIf { it.isNotBlank() }
+    val country = countryName(countryCode)
 
     /** Собрать флаг из двух региональных индикаторов Unicode и добавить название страны. */
     val countryWithFlag =

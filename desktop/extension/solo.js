@@ -59,48 +59,6 @@ const solo = (() => {
     typeof s === "string" && s.length <= n && !!s.trim() && !/[\u0000-\u001f\u007f-\u009f]/.test(s);
 
   /**
-   * Нормализовать адрес прокси или домен сайта.
-   * @param {string} value Введённый адрес.
-   * @param {boolean} [site=false] Применять правила для сайта.
-   * @returns {string} Имя узла или пустая строка при ошибке.
-   */
-  function hostname(value, site = false) {
-    try {
-      let raw = value.trim().toLowerCase();
-      if (site && /^https?:\/\//.test(raw)) {
-        const url = new URL(raw);
-        if (url.username || url.password) return "";
-        raw = url.hostname;
-      }
-      if (site) raw = raw.replace(/^\*\./, "");
-      raw = raw.replace(/\.$/, "");
-      if (!raw || /[\\/@#?%\s]/.test(raw)) return "";
-      if (raw.includes(":")) {
-        if (site) return "";
-        return ipv6Host(raw);
-      }
-      const result = new URL("http://" + raw).hostname;
-      if (/^[0-9.]+$/.test(result) && (raw !== result || site || /^(0|127)\./.test(result))) return "";
-      if (result === "localhost" || result.endsWith(".localhost")) return "";
-      return validDnsName(result, site) ? result : "";
-    } catch {
-      return "";
-    }
-  }
-
-  /**
-   * Привести IPv6-адрес к записи без скобок.
-   * @param {string} raw Подготовленная строка адреса.
-   * @returns {string} Канонический адрес или пустая строка для исключённых адресов.
-   */
-  function ipv6Host(raw) {
-    const literal = raw.startsWith("[") ? raw : "[" + raw + "]";
-    if (!/^\[[a-f0-9:.]+\]$/.test(literal)) return "";
-    const ip = new URL("http://" + literal).hostname.slice(1, -1);
-    return ["::", "::1"].includes(ip) ? "" : ip;
-  }
-
-  /**
    * Проверить профиль и сохранить прежний вход только для неизменного сервера.
    * @param {Object} input Поля формы.
    * @param {Object} [old] Предыдущий профиль.
@@ -109,7 +67,7 @@ const solo = (() => {
   function profile(input, old) {
     const name = input.name?.trim(),
       scheme = input.scheme,
-      host = hostname(input.host),
+      host = desktopRoutes.hostname(input.host),
       port = Number(input.port);
     if (!text(name, 28) || /\p{Cf}/u.test(name)) fail("Введите название до 28 символов.");
     if (!["https", "http"].includes(scheme) || !host) fail("Укажите адрес прокси без порта и протокола.");
@@ -137,7 +95,7 @@ const solo = (() => {
   function proxyPlan(bundle) {
     const p = bundle.profiles[bundle.active];
     if (!p) return null;
-    if (!hostname(p.host)) fail("Сначала добавьте профиль.");
+    if (!desktopRoutes.hostname(p.host)) fail("Сначала добавьте профиль.");
     const host = p.host.includes(":") ? "[" + p.host + "]" : p.host;
     const upstream = (p.scheme === "https" ? "HTTPS " : "PROXY ") + host + ":" + p.port;
     const domains = bundle.rules.items
@@ -355,7 +313,7 @@ const solo = (() => {
     if (
       !activeProfile ||
       details.challenger.port !== activeProfile.port ||
-      hostname(details.challenger.host) !== activeProfile.host
+      desktopRoutes.hostname(details.challenger.host) !== activeProfile.host
     )
       return {};
     const plan = proxyPlan(bundle);
@@ -504,12 +462,36 @@ const solo = (() => {
    * @param {Object} message Команда редактора сайтов.
    */
   function editDomain(rules, message) {
-    const name = hostname(message.name, true);
+    const name = desktopRoutes.hostname(message.name, true);
     if (!name) fail("Введите домен или ссылку на сайт.");
     const items = rules.items.filter((item) => item.name !== name);
     if (!message.remove) items.push({ kind: "domain", name, proxy: message.proxy === true });
     if (items.length > maxDomains) fail(`Можно добавить до ${maxDomains} сайтов.`);
     rules.items = items;
+  }
+
+  /**
+   * Перепроверить список с панели перед единственной записью всех правок.
+   * @param {Object} draft Локальный черновик правил.
+   * @returns {Object} Канонические доменные правила без посторонних полей.
+   */
+  function checkedRules(draft) {
+    if (
+      typeof draft?.defaultProxy !== "boolean" ||
+      !Array.isArray(draft.items) ||
+      draft.items.length > maxDomains
+    )
+      fail("Проверьте правила сайтов.");
+    const names = new Set();
+    const items = draft.items.map((row) => {
+      const name = desktopRoutes.hostname(row?.name, true);
+      if (!name || row.kind !== "domain" || typeof row.proxy !== "boolean")
+        fail("Проверьте домен и маршрут.");
+      if (names.has(name)) fail("Правило для этого сайта уже существует.");
+      names.add(name);
+      return { kind: "domain", name, proxy: row.proxy };
+    });
+    return { defaultProxy: draft.defaultProxy, items };
   }
 
   /**
@@ -523,6 +505,9 @@ const solo = (() => {
       case "remove":
       case "choose":
         return editProfile(bundle, message);
+      case "rules":
+        bundle.rules = checkedRules(message.rules);
+        return;
       case "settings":
         if (!["off", "udp", "block"].includes(message.rtc)) fail("Проверьте настройки WebRTC.");
         bundle.autoRegion = message.autoRegion === true;
@@ -561,12 +546,16 @@ const solo = (() => {
     const shown = expected?.profile;
     return Boolean(
       saved &&
-        shown &&
-        saved.name === shown.name &&
-        saved.scheme === shown.scheme &&
-        saved.host === shown.host &&
-        saved.port === shown.port &&
-        bundle.rules.defaultProxy === expected.defaultProxy,
+      shown &&
+      saved.name === shown.name &&
+      saved.scheme === shown.scheme &&
+      saved.host === shown.host &&
+      saved.port === shown.port &&
+      bundle.rules.defaultProxy === expected.defaultProxy &&
+      (expected.items === undefined ||
+        JSON.stringify(expected.items) === JSON.stringify(bundle.rules.items)) &&
+      (expected.rtc === undefined ||
+        (expected.rtc === bundle.rtc && expected.autoRegion === bundle.autoRegion)),
     );
   }
 
@@ -591,6 +580,14 @@ const solo = (() => {
       plan = await activate(bundle);
     } else if (!["info", "mode", "start"].includes(command)) {
       if (soloActive) fail("Сначала отключите прокси в Chrome.");
+      if (
+        message.before !== undefined &&
+        JSON.stringify(message.before) !== JSON.stringify(popupState(bundle, false))
+      )
+        return {
+          error: "Настройки изменились в другом окне. Проверьте их ещё раз.",
+          current: popupState(bundle, false),
+        };
       editSettings(bundle, message);
       await vault.save(bundle);
     }

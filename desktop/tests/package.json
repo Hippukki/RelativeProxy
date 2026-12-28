@@ -1,0 +1,12 @@
+{
+  "name": "relative-proxy-browser-tests",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "test": "node --test bridge.test.js page.test.js solo.test.js",
+    "test:browser": "node extension-browser.js"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

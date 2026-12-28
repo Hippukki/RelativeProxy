@@ -4,12 +4,70 @@
 /** @file Проверка снимка Desktop и применение правил только к сайту соответствующего выхода. */
 "use strict";
 
+/** Число доменных правил самостоятельного режима и прежнего формата Desktop. */
+const maxDomains = 128;
+
+/**
+ * Проверить метки имени сервера или сайта.
+ * @param {string} name Имя в ASCII.
+ * @param {boolean} site Проверять доменный суффикс сайта.
+ * @returns {boolean} Признак допустимого имени.
+ */
+function validDnsName(name, site) {
+  if (name.length > 253) return false;
+  const labels = name.split(".");
+  if (site && (labels.length < 2 || /^\d+$/.test(labels.at(-1)))) return false;
+  return labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+}
+
 const desktopRoutes = (() => {
   const maxRules = 8192;
   const maxParts = 192;
   const kinds = new Set(["direct", "blocked", "proxy", "vpn", "pending"]);
   let pending;
   let received;
+
+  /**
+   * Нормализовать адрес прокси или домен сайта.
+   * @param {string} value Введённый адрес.
+   * @param {boolean} [site=false] Применять правила для сайта.
+   * @returns {string} Имя узла или пустая строка при ошибке.
+   */
+  function hostname(value, site = false) {
+    try {
+      let raw = value.trim().toLowerCase();
+      if (site && /^https?:\/\//.test(raw)) {
+        const url = new URL(raw);
+        if (url.username || url.password) return "";
+        raw = url.hostname;
+      }
+      if (site) raw = raw.replace(/^\*\./, "");
+      raw = raw.replace(/\.$/, "");
+      if (!raw || /[\\/@#?%\s]/.test(raw)) return "";
+      if (raw.includes(":")) {
+        if (site) return "";
+        return ipv6Host(raw);
+      }
+      const result = new URL("http://" + raw).hostname;
+      if (/^[0-9.]+$/.test(result) && (raw !== result || site || /^(0|127)\./.test(result))) return "";
+      if (result === "localhost" || result.endsWith(".localhost")) return "";
+      return validDnsName(result, site) ? result : "";
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * Привести IPv6-адрес к записи без скобок.
+   * @param {string} raw Подготовленная строка адреса.
+   * @returns {string} Канонический адрес или пустая строка для исключённых адресов.
+   */
+  function ipv6Host(raw) {
+    const literal = raw.startsWith("[") ? raw : "[" + raw + "]";
+    if (!/^\[[a-f0-9:.]+\]$/.test(literal)) return "";
+    const ip = new URL("http://" + literal).hostname.slice(1, -1);
+    return ["::", "::1"].includes(ip) ? "" : ip;
+  }
 
   /** Отозвать неполный пакет при смене соединения или ошибке протокола. */
   function clear() {
@@ -49,8 +107,10 @@ const desktopRoutes = (() => {
       throw Error("Invalid chunk");
 
     if (index === 0) {
+      // Для той же таблицы меняются только замеры. Новые правила применяем строго целиком.
+      const refresh = received === batch;
       clear();
-      pending = { batch, count, next: 0, bytes: new Uint8Array(count * 30000) };
+      pending = { batch, count, refresh, next: 0, bytes: new Uint8Array(count * 30000) };
     }
     if (pending?.batch !== batch || pending.count !== count || pending.next !== index)
       throw Error("Out of order");
@@ -61,7 +121,7 @@ const desktopRoutes = (() => {
     for (let offset = 0; offset < bytes.length; offset++)
       pending.bytes[start + offset] = bytes.charCodeAt(offset);
     pending.next++;
-    if (pending.next !== count) return { state: "pending" };
+    if (pending.next !== count) return pending.refresh ? null : { state: "pending" };
 
     const decoder = new TextDecoder("utf-8", { fatal: true });
     const packet = JSON.parse(decoder.decode(pending.bytes.subarray(0, start + bytes.length)));
@@ -87,10 +147,15 @@ const desktopRoutes = (() => {
    * @returns {Object} Проверенное назначение.
    */
   function readRoute(entry) {
-    const { kind, name, country, region } = entry;
+    const { kind, name, country, region, latencyMs } = entry;
     if (!kinds.has(kind) || !isLabel(name, 80) || !name.trim()) throw Error("Route");
     const remote = kind === "proxy" || kind === "vpn";
     if (!remote && (country !== undefined || region !== undefined)) throw Error("Unexpected region");
+    if (
+      latencyMs !== undefined &&
+      (!remote || !Number.isInteger(latencyMs) || latencyMs < 1 || latencyMs > 60000)
+    )
+      throw Error("Invalid latency");
     if (country !== undefined && (typeof country !== "string" || !/^[A-Z]{2}$/.test(country)))
       throw Error("Country");
     if (region !== undefined && !["ready", "mismatch", "unavailable"].includes(region?.state))
@@ -98,7 +163,7 @@ const desktopRoutes = (() => {
 
     const geo = region?.state === "ready" ? validateRegion(region, null) : null;
     if (geo && country && country !== geo.country) throw Error("Region mismatch");
-    return { kind, name, country, geo, status: region?.state || "pending" };
+    return { kind, name, country, geo, latencyMs, status: region?.state || "pending" };
   }
 
   /**
@@ -282,7 +347,8 @@ const desktopRoutes = (() => {
       pending: "Проверка",
     }[route.kind];
     const expected = route.name + " · " + type;
-    const card = { site, reason, expected };
+    const card = { site, reason, expected, group: route.name, kind: route.kind };
+    if (route.latencyMs !== undefined) card.latencyMs = route.latencyMs;
     if (state === "error" || state === "ruleLimit") return { ...card, status: state };
     if (route.kind === "direct") return { ...card, status: "bypass" };
     if (route.kind === "blocked") return { ...card, status: "blocked" };
@@ -292,5 +358,5 @@ const desktopRoutes = (() => {
     return { ...card, status: "ready", country, locale, zone };
   }
 
-  return { assemble, clear, parse, resolve, describe, matched };
+  return { assemble, clear, parse, resolve, describe, matched, hostname };
 })();

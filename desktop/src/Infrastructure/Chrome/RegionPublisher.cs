@@ -27,6 +27,11 @@ namespace RelativeProxy
         readonly string relay;
 
         /// <summary>
+        /// Передача запроса диспетчеру интерфейса. Выполняется после проверки процесса моста.
+        /// </summary>
+        readonly Func<string, CancellationToken, Task<bool>> inspect;
+
+        /// <summary>
         /// Имя канала пользователя.
         /// </summary>
         readonly string name;
@@ -66,16 +71,19 @@ namespace RelativeProxy
         /// Начать приём подключений моста.
         /// </summary>
         /// <param name="host">Путь к исполняемому файлу моста.</param>
-        public RegionPublisher(string host)
+        /// <param name="inspect">Обработчик явного перехода из Chrome.</param>
+        public RegionPublisher(string host, Func<string, CancellationToken, Task<bool>> inspect)
         {
             relay = host;
+            this.inspect = inspect;
             name = RegionWire.PipeName;
             acl = new PipeSecurity();
             acl.SetAccessRuleProtection(true, false);
             using (var me = WindowsIdentity.GetCurrent())
                 acl.AddAccessRule(new PipeAccessRule(me.User, PipeAccessRights.FullControl, AccessControlType.Allow));
             var token = stop.Token;
-            Task.Run(() => Listen(token));
+            Task.Run(() => Listen(token, false));
+            Task.Run(() => Listen(token, true));
         }
 
         /// <summary>
@@ -83,20 +91,27 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Задача ожидания подключений до отмены.</returns>
-        async Task Listen(CancellationToken cancel)
+        /// <param name="commands">Короткие запросы к окну Desktop или передача состояний.</param>
+        async Task Listen(CancellationToken cancel, bool commands)
         {
             while (!cancel.IsCancellationRequested)
             {
                 NamedPipeServerStream pipe = null;
                 try
                 {
-                    pipe = NamedPipeServerStreamAcl.Create(name, PipeDirection.Out, 12, PipeTransmissionMode.Byte,
+                    pipe = NamedPipeServerStreamAcl.Create(commands ? name + RegionWire.InspectionSuffix : name,
+                        commands ? PipeDirection.InOut : PipeDirection.Out, 12, PipeTransmissionMode.Byte,
                         PipeOptions.Asynchronous, 1024, 4096, acl);
-                    Faulted = false;
+                    if (!commands) Faulted = false;
                     using (cancel.Register(pipe.Dispose))
                         await pipe.WaitForConnectionAsync(cancel).ConfigureAwait(false);
                     if (!RegionWire.Verify(pipe.SafePipeHandle, true, relay))
                         continue;
+                    if (commands)
+                    {
+                        await Respond(pipe, inspect, cancel).ConfigureAwait(false);
+                        continue;
+                    }
                     var connected = pipe;
                     pipe = null;
                     _ = Publish(connected, cancel);
@@ -105,11 +120,35 @@ namespace RelativeProxy
                 {
                     if (cancel.IsCancellationRequested)
                         return;
-                    Faulted = true;
+                    if (!commands) Faulted = true;
                     await Task.Delay(1500).ConfigureAwait(false);
                 }
                 finally { pipe?.Dispose(); }
             }
+        }
+
+        /// <summary>
+        /// Обработать ровно один ограниченный запрос, без команд управления сетью.
+        /// </summary>
+        /// <param name="pipe">Проверенный канал отдельного запроса.</param>
+        /// <param name="inspect">Переход на проверку сайта или возврат занятого окна.</param>
+        /// <param name="cancel">Сигнал выключения интеграции.</param>
+        /// <returns>Завершение ответа мосту.</returns>
+        internal static async Task Respond(System.IO.Stream pipe, Func<string, CancellationToken, Task<bool>> inspect,
+            CancellationToken cancel)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            timeout.CancelAfter(3000);
+            var length = new byte[4];
+            await pipe.ReadExactlyAsync(length, timeout.Token).ConfigureAwait(false);
+            int size = BitConverter.ToInt32(length);
+            if (size is <= 0 or > RegionWire.InspectionLimit) return;
+            var bytes = new byte[size];
+            await pipe.ReadExactlyAsync(bytes, timeout.Token).ConfigureAwait(false);
+            var site = RegionWire.InspectionSite(bytes);
+            if (site == null) return;
+            bool opened = await inspect(site, timeout.Token).ConfigureAwait(false);
+            await pipe.WriteAsync(new byte[] { opened ? (byte)1 : (byte)2 }, timeout.Token).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -134,7 +173,7 @@ namespace RelativeProxy
                         string current = Payload;
                         if (last != current)
                         {
-                            message = new BrowserMessage(current);
+                            message = new BrowserMessage(current, message);
                             foreach (var frame in message.Frames)
                             {
                                 if (current != Payload)

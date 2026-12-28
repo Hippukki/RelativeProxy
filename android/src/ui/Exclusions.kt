@@ -3,55 +3,46 @@
 
 package app.relativeproxy
 
-import android.content.Intent
-import android.provider.Settings
-import android.widget.LinearLayout
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 
-/** Системные исключения имеют приоритет над любым выбором внутри туннеля. */
-internal fun Main.exclusions(body: LinearLayout, settings: ClientSettings) {
-    body.section("Приложения вне VPN")
-    val names = settings.excludedApps.joinToString { installed[it] ?: it }
-    body.item("Системные исключения", names.ifBlank { "Не выбраны" }) { editExclusions() }
-    body.note(
-        "«Всегда напрямую» оставляет приложение в VPN. Системное исключение выводит его из туннеля вместе с DNS и статистикой."
-    )
-    if (names.isNotEmpty()) {
-        val state = Tunnel.state
-        body.notice(state.exclusionNotice(), if (state.lockdown == true) Rose else Sky)
-        body.add(
-            button("Открыть настройки VPN") {
-                runCatching { startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-                    .onFailure { say("Откройте настройки VPN в Android.") }
-            },
-            top = 6,
+/** В отличие от прямого назначения это выводит весь трафик приложения из системного VPN. */
+internal suspend fun Client.editExclusions() {
+    val before = data
+    var selected by mutableStateOf(before.excludedApps)
+    sheets.show(
+        "Вне системного VPN",
+        "Проверить изменения",
+        cancel = true,
+        secure = true,
+        commit = {
+            selected.toSet() == before.excludedApps.toSet() ||
+                reviewRoutes(before.copy(excludedApps = selected))
+        },
+    ) {
+        Caption(
+            "«Всегда напрямую» оставляет приложение в VPN. Системное исключение выводит его из туннеля вместе с DNS и статистикой."
         )
-    }
-}
-
-/** Выбрать приложения с явным предупреждением о потере контроля над всеми их соединениями. */
-internal fun Main.editExclusions() {
-    val before = editing
-    val choices =
-        (installed.keys + before.excludedApps)
-            .distinct()
-            .filter { it != packageName }
-            .sortedBy { installed[it] ?: it }
-            .map { it to ((installed[it] ?: "Не найдено") + "\n" + it) }
-    if (choices.isEmpty()) {
-        say("Не удалось найти приложения с доступным значком запуска.")
-        return
-    }
-    pick("Исключить из VPN", choices, before.excludedApps) { selected ->
-        if (before.revision != data.revision) {
-            say("Настройки изменились. Повторите выбор.")
-        } else if (selected.toSet() != before.excludedApps.toSet()) {
-            reviewRoutes(before.copy(excludedApps = selected))
+        Notice(status.exclusionNotice(), if (status.lockdown == true) Rose else Sky)
+        Picker(
+            "Исключённые приложения",
+            selected.joinToString { installed[it] ?: it }.ifBlank { "Выбрать приложения" },
+        ) {
+            launch {
+                chooseMany("Исключить из VPN", applications(selected), selected)?.let {
+                    selected = it
+                }
+            }
+        }
+        Action("Открыть настройки VPN", icon = R.drawable.ic_settings) {
+            system(DeviceAction.VpnSettings)
         }
     }
 }
 
 /** Перечислить изменения системных исключений и перекрываемых условий перед записью. */
-internal fun Main.exclusionChanges(before: ClientSettings, next: ClientSettings): String {
+internal fun Client.exclusionChanges(before: ClientSettings, next: ClientSettings): String {
     val added = next.excludedApps - before.excludedApps.toSet()
     val restored = before.excludedApps - next.excludedApps.toSet()
     if (added.isEmpty() && restored.isEmpty()) return ""

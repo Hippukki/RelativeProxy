@@ -44,6 +44,7 @@ private fun checkLimitInput() {
 internal fun checkTraffic() {
     checkLimitInput()
     checkDailyOverview()
+    checkChartSelection()
     checkGroupHistory()
     checkPeriodSelection()
     val leap = LocalDate.of(2028, 2, 29)
@@ -53,6 +54,26 @@ internal fun checkTraffic() {
     checkTrafficStorage(data, leap)
     checkConcurrentTraffic(data, leap)
     println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
+}
+
+/** Нулевой день, отсутствие замера и сумма за период различимы и после фильтрации. */
+private fun checkChartSelection() {
+    val start = LocalDate.of(2028, 2, 28)
+    val days = (0L..2L).map { TrafficDay(start.plusDays(it)) }
+    fun row(index: Int, direction: String, profile: String, down: Long, up: Long) {
+        val key = TrafficKey(direction, profile, "work", "Работа", null, null)
+        days[index].rows[key] = TrafficRow(key, up = up, down = down)
+    }
+    row(0, "proxy", "paid", 20, 2)
+    row(0, "proxy", "second", 0, 3)
+    row(1, "vpn", "vpn-one", 18, 1)
+    row(2, "proxy", "paid", 0, 0)
+    val paid = days.daily("proxy", "paid")
+    check(paid.map { it.amount } == listOf(Usage(20, 2), null, Usage(0, 0)))
+    check(paid[1].date == start.plusDays(1) && paid.totals()?.total == 22L)
+    check(days.daily("proxy", null).totals() == Usage(20, 5))
+    check(days.daily("vpn", null).totals() == Usage(18, 1))
+    check(days.daily("direct", null).totals() == null)
 }
 
 /** Имя, сервер и подписка могут меняться. Постоянный ключ остаётся у одной группы. */

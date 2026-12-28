@@ -84,6 +84,7 @@ foreach ($destination in $portable, "$portable/extension") {
     Copy-Item -LiteralPath "$repository/LICENSE", "$repository/NOTICE.txt" -Destination $destination
 }
 Copy-Item -LiteralPath "$repository/shared/catalog/V2Fly-LICENSE.txt" -Destination "$portable/licenses"
+Copy-Item -LiteralPath "$desktop/licenses/Lucide.txt" -Destination "$portable/extension"
 Copy-Item -LiteralPath "$desktop/engine/LICENSE", "$desktop/engine/README.md" -Destination "$portable/engine"
 
 $engine = "$portable/engine/sing-box.exe"

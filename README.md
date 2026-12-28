@@ -34,7 +34,7 @@ Relative Proxy позволяет одновременно использова�
 На [странице выпусков](https://github.com/Hippukki/RelativeProxy/releases) выберите комплект для своего устройства. Перед установкой сравните SHA-256 загрузки с файлом `SHA256SUMS.txt` того же выпуска.
 
 > [!NOTE]
-> В этой ветке Desktop перенесён на WPF. В опубликованной версии v0.8.0 интерфейс Windows отличается. Перед [обновлением](docs/settings.md#перед-обновлением) сохраните данные для подключения. Desktop сохраняет формат настроек 0.8.0. Для более ранних версий проверьте ограничения обратного перехода.
+> В этой ветке Windows использует WPF, Android — Jetpack Compose, а расширение Chrome открывает редакторы внутри своей панели. Интерфейс опубликованных сборок может отличаться. Перед [обновлением](docs/settings.md#перед-обновлением) сохраните данные для подключения и проверьте подпись APK. Форматы локальных профилей и правил сохраняются.
 
 | Платформа | Что скачать | Как установить |
 | --- | --- | --- |
@@ -99,6 +99,8 @@ Windows и Android поддерживают VLESS TCP REALITY, VLESS gRPC REALIT
 [Сообщить об ошибке](https://github.com/Hippukki/RelativeProxy/issues/new?template=bug_report.yml) · [Сообщить об уязвимости](SECURITY.md)
 
 ## Для разработчиков
+
+Windows собирается на .NET 10 с WPF и CommunityToolkit.Mvvm, Android — через Gradle Wrapper с Kotlin и Jetpack Compose. Оба клиента используют [общие шрифты](shared/fonts/), [атлас](shared/art/) и [примеры правил](shared/tests/). Для расширения Manifest V3 есть проверки Node.js и сценарии в изолированном Chromium.
 
 [![Как Windows и Android направляют трафик через VPN, прокси и обычную сеть](docs/architecture-overview.png)](docs/architecture-map.md)
 
