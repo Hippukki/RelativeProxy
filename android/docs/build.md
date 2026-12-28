@@ -36,7 +36,7 @@ bash android/build.sh arm64-v8a
 bash android/build.sh x86_64
 ~~~
 
-Сценарий использует Bash, OpenSSL, `keytool` и `sha256sum`. Он собирает `release`, проверяет выравнивание, имя пакета и состав архитектур, подписывает APK через `apksigner` и выводит контрольную сумму. По умолчанию выбирается ARM64. Результаты — `android/build/RelativeProxyAndroid-0.3.0-arm64-v8a.apk` и `android/build/RelativeProxyAndroid-0.3.0-x86_64.apk`.
+Сценарий использует Bash, OpenSSL, `keytool` и `sha256sum`. Он собирает `release`, проверяет выравнивание, имя пакета и состав архитектур, подписывает APK через `apksigner` и выводит контрольную сумму. По умолчанию выбирается ARM64. Результаты — `android/build/RelativeProxyAndroid-0.4.0-arm64-v8a.apk` и `android/build/RelativeProxyAndroid-0.4.0-x86_64.apk`.
 
 ## Подпись и обновления
 

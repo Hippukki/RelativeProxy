@@ -3,7 +3,7 @@
 
 <Project>
   <PropertyGroup>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
     <RootNamespace>RelativeProxy</RootNamespace>
     <Product>Relative Proxy Desktop</Product>
     <Copyright>Copyright (C) 2026 Hippukki</Copyright>

@@ -66,14 +66,14 @@
         "type": "Project",
         "dependencies": {
           "CommunityToolkit.Mvvm": "[8.4.0, )",
-          "RelativeProxy.Infrastructure": "[0.8.0, )",
+          "RelativeProxy.Infrastructure": "[0.9.0, )",
           "ZXing.Net": "[0.16.11, )"
         }
       },
       "relativeproxy.application": {
         "type": "Project",
         "dependencies": {
-          "RelativeProxy.Domain": "[0.8.0, )"
+          "RelativeProxy.Domain": "[0.9.0, )"
         }
       },
       "relativeproxy.domain": {
@@ -88,7 +88,7 @@
           "Google.Protobuf": "[3.37.1, )",
           "Grpc.Net.Client": "[2.85.0, )",
           "Grpc.Net.Client.Web": "[2.85.0, )",
-          "RelativeProxy.Application": "[0.8.0, )"
+          "RelativeProxy.Application": "[0.9.0, )"
         }
       }
     }
