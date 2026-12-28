@@ -679,6 +679,18 @@ test("GeoIP refresh preserves a scoped page and applies changes only to matching
   assert.equal(calls.length, 0);
   await client.refresh(async () => ({
     ok: true,
+    json: async () => ({ country_code: "JP", timezone: "Asia/Tokyo", latitude: 36, longitude: 139 }),
+  }));
+  assert.equal(calls.length, 0, "A new position does not reinstall the page scripts");
+  let coordinates;
+  client.chrome.runtime.onMessage.emit(
+    { type: "position" },
+    { id: "test", tab, url: "https://docs.work.test" },
+    (reply) => (coordinates = reply),
+  );
+  assert.equal(coordinates.latitude, 36);
+  await client.refresh(async () => ({
+    ok: true,
     json: async () => ({ country_code: "NL", timezone: "Europe/Amsterdam", latitude: 52, longitude: 4 }),
   }));
   assert.equal(client.status("work.test").country, "NL");

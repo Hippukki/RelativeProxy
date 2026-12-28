@@ -496,6 +496,20 @@ function select(state, geo = null) {
   const key = JSON.stringify([state, geo]);
   if (selected === key) return;
   selected = key;
+  // Координаты запрашиваются у службы при каждом обращении. Для их уточнения
+  // не нужно снимать обработчики страницы и прерывать ожидающие запросы геолокации.
+  if (
+    standalone &&
+    state === "ready" &&
+    active &&
+    geo &&
+    active.country === geo.country &&
+    active.zone === geo.zone &&
+    JSON.stringify(active.groups) === JSON.stringify(geo.groups)
+  ) {
+    active = geo;
+    return;
+  }
   // Сразу прекращаем выдачу координат, пока Chrome меняет правила.
   active = null;
   const version = ++generation;
