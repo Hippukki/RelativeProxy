@@ -42,11 +42,6 @@ namespace RelativeProxy
         readonly SheetViewModel sheet = new("Перенос на Android", "Проверить состав", true);
 
         /// <summary>
-        /// Версия формата обмена.
-        /// </summary>
-        readonly ChoiceField protocol;
-
-        /// <summary>
         /// Выбранная сеть.
         /// </summary>
         readonly ChoiceField network;
@@ -67,11 +62,6 @@ namespace RelativeProxy
         readonly ToggleField rules, limits;
 
         /// <summary>
-        /// Ограничения выбранного формата.
-        /// </summary>
-        readonly NoteItem note;
-
-        /// <summary>
         /// Состав после подтверждения пользователем.
         /// </summary>
         TransferSelection approved;
@@ -87,9 +77,6 @@ namespace RelativeProxy
             host = owner;
             settings = data;
             networks = available;
-            protocol = sheet.Add(new ChoiceField("Версия приложения на телефоне", [
-                "Текущая · RP2 с группами и подписками", "Прежняя · RP1 только с совместимыми данными",
-                "RP2 до V2Fly · без наборов и правил"]));
             network = sheet.Add(new ChoiceField("Частная сеть компьютера", networks.Select(adapter => adapter.ToString()).ToArray()));
             var choices = data.Connections.Select(server => KeyValuePair.Create(server.Id, RouteText.Profile(data, server)));
             profiles = sheet.Add(new SelectionField("Выберите подключения · поиск по названию", choices,
@@ -101,31 +88,7 @@ namespace RelativeProxy
             if (sources.Length > 0) links = sheet.Add(new SelectionField("Отдельно разрешить передачу ссылок подписок", sources, []));
             sheet.Note("Пароли выбранных серверов нужны для входа. Без ссылки на подписку телефон получит только выбранные узлы. " +
                 "Со ссылкой он сможет запросить у поставщика весь список.", "Gold");
-            note = sheet.Note("", "Gold");
-            protocol.Changed = UpdateProtocol;
-            UpdateProtocol();
             sheet.Submit = Review;
-        }
-
-        /// <summary>
-        /// Показать ограничения прежнего телефона и исключить недоступные действия.
-        /// </summary>
-        void UpdateProtocol()
-        {
-            bool legacy = protocol.Index == 1;
-            limits.Enabled = !legacy;
-            rules.Enabled = protocol.Index != 2 && (!legacy || TransferSelection.SupportsLegacyRules(settings));
-            if (!limits.Enabled)
-                limits.Value = false;
-            if (!rules.Enabled)
-                rules.Value = false;
-
-            note.Text = legacy
-                ? "RP1 передаёт только ручные HTTP/HTTPS-профили. Снимите отметки у остальных. " +
-                    "Подписки, лимиты и выбор активного профиля останутся на компьютере."
-                : "После получения можно сопоставить программы и отсутствующие профили. Настройки устройств независимы.";
-            if (!rules.Enabled)
-                note.Text += " Эта версия телефона не поддерживает текущие группы. Правила передаваться не будут.";
         }
 
         /// <summary>
@@ -134,18 +97,13 @@ namespace RelativeProxy
         /// <returns>Разрешение показать одноразовый QR.</returns>
         private async Task<bool> Review()
         {
-            var choice = new TransferSelection(settings, profiles.Values, protocol.Index != 1,
+            var choice = new TransferSelection(settings, profiles.Values, extended: true,
                 rules.Value, links?.Values ?? [], limits.Value);
             var preview = new SheetViewModel("Состав переноса", "Показать QR", true);
-            preview.Heading((choice.Extended ? "RP2" : "RP1") + " · " + choice.Summary);
+            preview.Heading(choice.Summary);
             preview.Note(string.Join("\n", choice.Selected(settings).Select(server => RouteText.Profile(settings, server))));
-            if (protocol.Index == 2)
-                preview.Note("Телефон получит подключения без правил. Группы и исключения телефона не изменятся.", "Gold");
-            if (choice.Rules && settings.Catalog != null)
-                preview.Note("Для закреплённых адресов нужен Android с поддержкой V2Fly. На старом телефоне выберите RP2 без правил.", "Gold");
             if (choice.Rules) preview.Note("Правила · " + string.Join(", ", settings.AllGroups.Select(group => group.Name)));
-            if (choice.Extended) DescribeExtended(preview, choice.ExtendedBundle(settings));
-            else preview.Note(note.Text, "Gold");
+            DescribeExtended(preview, choice.ExtendedBundle(settings));
             preview.Note("Подтверждайте передачу только после сверки кода на обоих устройствах.");
             if (!await host.Open(preview)) return false;
             approved = choice;
@@ -160,7 +118,7 @@ namespace RelativeProxy
         public async Task Show(Func<ClientSettings> reload)
         {
             if (!await host.Open(sheet)) return;
-            var panel = new SheetViewModel(approved.Extended ? "Перенос на Android · RP2" : "Совместимый перенос · RP1", "Подготовка…")
+            var panel = new SheetViewModel("Перенос на Android", "Подготовка…")
                 { CanApply = false };
             var dispatcher = Dispatcher.CurrentDispatcher;
             var result = host.Open(panel);

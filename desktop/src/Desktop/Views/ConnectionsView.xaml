@@ -69,7 +69,7 @@
                          AutomationProperties.Name="Подключения" HorizontalContentAlignment="Stretch" PreviewKeyDown="ListKey">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
-                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}" />
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                             <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
                             <Setter Property="Template">
@@ -103,9 +103,6 @@
                                                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
                                                     <Setter Property="Background" Value="{StaticResource On}" />
                                                     <Setter Property="BorderBrush" Value="#31746B" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                                                    <Setter Property="BorderBrush" Value="{StaticResource Mint}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>

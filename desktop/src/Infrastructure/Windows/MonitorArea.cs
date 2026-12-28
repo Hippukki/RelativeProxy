@@ -50,6 +50,37 @@ internal static class MonitorArea
     }
 
     /// <summary>
+    /// MINMAXINFO хранит пять пар координат в физических пикселях.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowLimits
+    {
+        /// <summary>
+        /// Порядок полей задан Windows. Ограничения ручного изменения размера сохраняются.
+        /// </summary>
+        public System.Drawing.Point Reserved, MaxSize, MaxPosition, MinTrack, MaxTrack;
+    }
+
+    /// <summary>
+    /// Разворачивать окно без системной рамки в рабочей области выбранного монитора.
+    /// </summary>
+    /// <param name="window">Окно приложения.</param>
+    /// <param name="limits">Указатель из сообщения WM_GETMINMAXINFO.</param>
+    /// <returns>Получилось ли задать границы.</returns>
+    public static bool Maximize(IntPtr window, IntPtr limits)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (limits == IntPtr.Zero || !GetMonitorInfo(MonitorFromWindow(window, 2), ref info)) return false;
+        var area = info.Work;
+        if (area.Right <= area.Left || area.Bottom <= area.Top) return false;
+        var bounds = Marshal.PtrToStructure<WindowLimits>(limits);
+        bounds.MaxPosition = new(area.Left - info.Monitor.Left, area.Top - info.Monitor.Top);
+        bounds.MaxSize = new(area.Right - area.Left, area.Bottom - area.Top);
+        Marshal.StructureToPtr(bounds, limits, false);
+        return true;
+    }
+
+    /// <summary>
     /// Найти ближайший монитор даже после отсоединения дисплея.
     /// </summary>
     /// <param name="window">Окно клиента.</param>

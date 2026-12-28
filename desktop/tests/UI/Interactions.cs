@@ -247,6 +247,7 @@ internal static partial class ClientScenarios
         var transferTask = transfer.Show(() => model.Settings.Copy());
         await Capture(view, "transfer");
         var transferSheet = host.Current;
+        Require(transferSheet.Items.OfType<ChoiceField>().Count() == 1, "Only the network needs a choice");
         var review = transferSheet.Accept(host);
         await WaitForSheet(host, "Состав переноса");
         await Capture(view, "transfer-review");

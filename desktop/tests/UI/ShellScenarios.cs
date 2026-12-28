@@ -85,6 +85,17 @@ internal static partial class ClientScenarios
         Require(model.Detail.Contains("Напрямую"), "Default route restored on confirmation");
         Require(view.HandleKey(Key.F11, ModifierKeys.None) && view.WindowState == WindowState.Maximized, "Fullscreen");
         Require(view.HandleKey(Key.Escape, ModifierKeys.None) && view.WindowState == WindowState.Normal, "Restore after F11");
+        view.WindowState = WindowState.Maximized;
+        await Layout(view);
+        var work = SystemParameters.WorkArea;
+        if (SystemParameters.VirtualScreenWidth == SystemParameters.PrimaryScreenWidth &&
+            SystemParameters.VirtualScreenHeight == SystemParameters.PrimaryScreenHeight)
+            Require(view.ActualHeight <= work.Height + 1 && view.ActualWidth <= work.Width + 1,
+                "Maximized window stays inside the work area");
+        view.HandleKey(Key.F11, ModifierKeys.None);
+        view.HandleKey(Key.Escape, ModifierKeys.None);
+        Require(view.WindowState == WindowState.Maximized, "Restore maximized window after F11");
+        view.WindowState = WindowState.Normal;
         await Layout(view);
         var notice = new TrayNotice("Часть маршрутов недоступна", "Видео · нет разрешённых серверов", () => { });
         Require(!notice.ShowInTaskbar && !notice.ShowActivated && notice.Topmost, "Background warning must not activate");

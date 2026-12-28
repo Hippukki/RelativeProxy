@@ -85,6 +85,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = model = viewModel;
+        SourceInitialized += (_, _) =>
+        {
+            source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            source.AddHook(TrayMessage);
+        };
         model.PropertyChanged += ModelChanged;
         SizeChanged += (_, _) => Fit();
         StateChanged += (_, _) =>
@@ -114,8 +119,6 @@ public partial class MainWindow : Window
         model.Notification += Notify;
         model.UsageWarning += NotifyUsage;
         var handle = new WindowInteropHelper(this).EnsureHandle();
-        source = HwndSource.FromHwnd(handle);
-        source.AddHook(TrayMessage);
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded);
         tray = new NativeTray(handle, Program.Title);
         model.Start();
@@ -323,6 +326,11 @@ public partial class MainWindow : Window
     /// <returns>Ответ оконной процедуре.</returns>
     private IntPtr TrayMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == 0x0024 && beforeFull == null) // WM_GETMINMAXINFO
+        {
+            handled = MonitorArea.Maximize(hwnd, lParam);
+            return IntPtr.Zero;
+        }
         if (msg == NativeTray.TaskbarCreated) tray?.Register();
         if (msg == 0x007E) Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded); // WM_DISPLAYCHANGE
         if (msg != NativeTray.Callback) return IntPtr.Zero;
@@ -412,7 +420,7 @@ public partial class MainWindow : Window
         timer.Stop();
         notice?.Close();
         tray?.Dispose();
-        source?.RemoveHook(TrayMessage);
+        if (source is { IsDisposed: false }) source.RemoveHook(TrayMessage);
         model.Activate -= Restore;
         model.ExitReady -= ExitReady;
         model.Notification -= Notify;

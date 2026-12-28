@@ -38,9 +38,6 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Surface" Property="Background" Value="#22384A" />
                             </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource Mint}" />
-                            </Trigger>
                             <DataTrigger Binding="{Binding Compact, RelativeSource={RelativeSource AncestorType=rp:MainWindow}}" Value="True">
                                 <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
