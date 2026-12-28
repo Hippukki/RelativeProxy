@@ -503,7 +503,8 @@ body:has(#solo[aria-pressed="true"]) h1 {
   color: var(--amber);
   font-size: 13px;
 }
-#error {
+#error,
+#reloadHint {
   margin-bottom: 12px;
 }
 #result[data-ok="true"] {

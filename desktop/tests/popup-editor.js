@@ -29,8 +29,8 @@ function installFixture() {
    */
   function apply(message) {
     if (message.type !== "solo") {
-      if (settings.mode === "desktop") return { status: "unlinked" };
-      return { status: settings.enabled ? "proxy" : "standby" };
+      const status = settings.mode === "desktop" ? "unlinked" : settings.enabled ? "proxy" : "standby";
+      return { status, supportsRuleDrafts: !window.oldWorker };
     }
     switch (message.command) {
       case "mode":
@@ -159,6 +159,12 @@ async function checkEditor(popup, capture) {
  * @returns {Promise<void>} Проверка переключения и удаления правил.
  */
 async function checkRules(popup, capture) {
+  await popup.evaluate(() => (window.oldWorker = true));
+  await popup.locator("#reloadHint").waitFor({ state: "visible" });
+  await popup.locator("#routing").click();
+  assert.equal(await popup.locator("#ruleEditor").isVisible(), false);
+  await popup.evaluate(() => (window.oldWorker = false));
+  await popup.locator("#reloadHint").waitFor({ state: "hidden" });
   await popup.locator("#siteRow").click();
   await popup.locator("#addCurrent").click();
   assert.equal(await popup.locator("#domain").inputValue(), "work.example");

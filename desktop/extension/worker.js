@@ -721,7 +721,7 @@ function handleMessage(message, sender, reply) {
   if (message?.type === "retry") connect();
   if (["status", "retry"].includes(message?.type)) {
     const state = popupStatus(message.url);
-    reply(canInspect && !standalone ? { ...state, canInspect: true } : state);
+    reply({ ...state, supportsRuleDrafts: true, canInspect: canInspect && !standalone });
   }
 }
 

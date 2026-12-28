@@ -222,8 +222,10 @@ async function check(type = "status") {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const url = !tab?.incognito && /^https?:\/\//i.test(tab?.url || "") ? new URL(tab.url) : null;
     const response = await chrome.runtime.sendMessage({ type, url: url?.origin });
-    if (request === requestId)
-      display({ ...response, site: url?.hostname.toLowerCase().replace(/\.$/, ""), tabId: tab?.id });
+    if (request !== requestId) return;
+    // У распакованного расширения Chrome может открыть новую панель до перезагрузки старой службы.
+    byId("reloadHint").hidden = !response?.status || response.supportsRuleDrafts === true;
+    display({ ...response, site: url?.hostname.toLowerCase().replace(/\.$/, ""), tabId: tab?.id });
   } catch {
     if (request === requestId) display({ status: "error" });
   }

@@ -407,6 +407,8 @@ test("Ready, heartbeat, changed exit, offline and permission isolation", async (
   await settle();
   assert.deepEqual(client.status(), {
     status: "ready",
+    supportsRuleDrafts: true,
+    canInspect: false,
     country: "NL",
     locale: "nl-NL",
     zone: "Europe/Amsterdam",
@@ -672,6 +674,16 @@ async function openPopup() {
     },
   };
 }
+
+test("A newly unpacked popup detects an old worker without depending on the Desktop version", async () => {
+  const { elements, update } = await openPopup();
+  assert.equal(elements.reloadHint.hidden, false);
+  await update({ status: "unlinked", supportsRuleDrafts: true, canInspect: false });
+  assert.equal(elements.reloadHint.hidden, true);
+  assert.equal(elements.retry.hidden, false);
+  await update({ status: "standby" });
+  assert.equal(elements.reloadHint.hidden, false);
+});
 
 test("Popup checks actual tab language and timezone only on demand and handles restricted tabs", async () => {
   const { elements, chrome, inspections } = await openPopup();

@@ -180,6 +180,10 @@
    * @param {boolean} [useSite] Подставить текущий домен в форму.
    */
   function rules(useSite = false) {
+    if (byId("reloadHint").hidden === false) {
+      byId("reloadHint").scrollIntoView({ block: "nearest" });
+      return;
+    }
     restoreSelection();
     draft = state.rules.items.map((row) => ({ ...row }));
     byId("rulesLocked").hidden = !state.enabled;
@@ -345,6 +349,7 @@
     if (event.key === "Enter" && !event.isComposing) insert();
   };
   byId("saveRules").onclick = () => {
+    if (byId("reloadHint").hidden === false) return showError(byId("reloadHint").textContent.trim());
     if (byId("domain").value.trim()) return showError("Нажмите «Добавить» или очистите поле домена.");
     return action("rules", { rules: { defaultProxy: byId("defaultRoute").value === "1", items: draft } });
   };
