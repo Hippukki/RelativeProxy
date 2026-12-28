@@ -41,7 +41,8 @@ internal partial class Runner
         var archive = new TrafficArchive(_ => null, (_, bytes) =>
         {
             writing.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
             persisted.Enqueue(SettingsCodec.Read<TrafficDay>(bytes).Rows.Single().Total);
         });
         var first = Task.Run(() => archive.Add(ArchivePacket(date, 10)));
@@ -78,7 +79,8 @@ internal partial class Runner
         var archive = new TrafficArchive(day => day == key && readFailed
             ? throw new IOException("read") : files.GetValueOrDefault(day)?.ToArray(), (day, bytes) =>
         {
-            if (writeFailed) throw new IOException("write");
+            if (writeFailed)
+                throw new IOException("write");
             files[day] = bytes.ToArray();
         });
         Check(Rejected(() => archive.Add(ArchivePacket(date, 10))), "Preserve the delta if yesterday cannot load");

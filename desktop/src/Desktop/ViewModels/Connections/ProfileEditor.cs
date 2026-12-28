@@ -77,13 +77,15 @@ internal sealed class ProfileEditor
         pass = Sheet.Add(new TextField("Пароль", draft?.Password, true) { MaxLength = 768, CanReveal = true });
         Sheet.Note("Для сохранения используется диспетчер учётных данных Windows.");
         remember = Sheet.Add(new ToggleField("Сохранить после успешного входа") { Enabled = !running });
-        if (running) Sheet.Note("Отключите туннель для проверки или разового входа.", "Gold");
+        if (running)
+            Sheet.Note("Отключите туннель для проверки или разового входа.", "Gold");
         else
         {
             Sheet.Add(client.Sheets.Action("Проверить", "Activity", Check));
             Sheet.Add(client.Sheets.Action("Подключить", "Power", async () =>
             {
-                if (await Submit(true)) client.Sheets.Close(Sheet, true);
+                if (await Submit(true))
+                    client.Sheets.Close(Sheet, true);
             }, "Без флажка вход будет разовым. Название не требуется."));
         }
         Sheet.Submit = () => Submit(false);
@@ -120,12 +122,14 @@ internal sealed class ProfileEditor
             if (original != null)
             {
                 var blocked = await Task.Run(() => client.Archive.Closed(settings), Sheet.Token);
-                if (Sheet.Closed) return;
+                if (Sheet.Closed)
+                    return;
                 if (blocked.Contains(original.Id))
                     throw new DisplayError("Проверка остановлена по лимиту. Откройте раздел «Трафик».");
             }
             if (profile.Scheme == "http" && !await client.Sheets.Ask("Проверка HTTP",
-                "Пароль передаётся до прокси без шифрования.", "Проверить")) return;
+                "Пароль передаётся до прокси без шифрования.", "Проверить"))
+                return;
             var clock = Stopwatch.StartNew();
             await Task.Run(() => Probe.CheckProxy(profile, Probe.Resolve(profile, Sheet.Token)), Sheet.Token);
             if (!Sheet.Closed)
@@ -151,13 +155,17 @@ internal sealed class ProfileEditor
             ? slots.FirstOrDefault(slot => slot.Id == original?.Slot)
             : ProfileSlot.Create(slots, name.Value, original?.Slot ?? 0);
         var next = settings.WithLogin(profile, entry, !connect || remember.Value);
-        if (!connect && original != null) next.ActiveId = settings.ActiveId;
+        if (!connect && original != null)
+            next.ActiveId = settings.ActiveId;
         if (connect && !new SessionPlan(next).Servers.ContainsKey(next.ActiveId))
             throw new DisplayError("Этот профиль не входит в действующие правила. Сохраните его и выберите режим одного подключения.");
         string id = entry == null ? next.ActiveId : next.Connections.Single(c => c.Slot == entry.Id).Id;
-        if (!await RouteReview.Confirm(client, settings, next, null, id)) return false;
-        if (connect) login = next;
-        else await client.SaveAsync(next);
+        if (!await RouteReview.Confirm(client, settings, next, null, id))
+            return false;
+        if (connect)
+            login = next;
+        else
+            await client.SaveAsync(next);
         return true;
     }
 }

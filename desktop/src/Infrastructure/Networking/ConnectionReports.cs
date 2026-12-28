@@ -101,7 +101,8 @@ namespace RelativeProxy
                     AddObservations(message);
                     break;
                 case "PROBING":
-                    if (!Active.Groups.ContainsKey(message)) break;
+                    if (!Active.Groups.ContainsKey(message))
+                        break;
                     decisions.Remove(message);
                     RouteChanged?.Invoke(message);
                     if (message == ExitRoute.Default && Status.Code == "ONLINE")

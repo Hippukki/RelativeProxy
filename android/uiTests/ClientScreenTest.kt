@@ -494,7 +494,9 @@ class ClientScreenTest {
         compose.onNodeWithText("203.0.113.42").assertExists()
         compose.onNodeWithText("Сменить сервер").assertDoesNotExist()
         compose
-            .onNode(hasText("Проверить маршрут") and hasAnyAncestor(isDialog()) and hasClickAction())
+            .onNode(
+                hasText("Проверить маршрут") and hasAnyAncestor(isDialog()) and hasClickAction()
+            )
             .performScrollTo()
             .performClick()
         awaitText("СЕЙЧАС  /  Видео")

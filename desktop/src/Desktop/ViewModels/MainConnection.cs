@@ -127,7 +127,8 @@ namespace RelativeProxy
         /// <returns>Ответ владельца системы или отмена.</returns>
         internal async Task Restore()
         {
-            try { await Connection.RestoreAsync(); }
+            try
+            { await Connection.RestoreAsync(); }
             catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
         }
 

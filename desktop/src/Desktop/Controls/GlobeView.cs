@@ -63,7 +63,8 @@ internal sealed class GlobeView : FrameworkElement
     /// <param name="visible">Есть ли видимая часть карты.</param>
     internal void SetViewport(bool visible)
     {
-        if (inViewport == visible) return;
+        if (inViewport == visible)
+            return;
         inViewport = visible;
         Animate();
     }
@@ -75,11 +76,13 @@ internal sealed class GlobeView : FrameworkElement
     /// <param name="proxy">Отличает прокси от VPN в той же стране.</param>
     internal void Trace(string country, bool proxy)
     {
-        if (!CanAnimate) return;
+        if (!CanAnimate)
+            return;
         foreach (var pulse in pulses)
             if (pulse.Link.Country == country && pulse.Link.Proxy == proxy)
                 pulse.Highlight.BeginAnimation(Brush.OpacityProperty, new DoubleAnimation(.8, 0,
-                    TimeSpan.FromMilliseconds(1100)) { FillBehavior = FillBehavior.Stop });
+                    TimeSpan.FromMilliseconds(1100))
+                { FillBehavior = FillBehavior.Stop });
     }
 
     /// <summary>
@@ -93,7 +96,8 @@ internal sealed class GlobeView : FrameworkElement
         Loaded += (_, _) =>
         {
             owner = Window.GetWindow(this);
-            if (owner == null) return;
+            if (owner == null)
+                return;
             owner.Activated += ActivityChanged;
             owner.Deactivated += ActivityChanged;
             SystemParameters.StaticPropertyChanged += MotionChanged;
@@ -101,7 +105,8 @@ internal sealed class GlobeView : FrameworkElement
         };
         Unloaded += (_, _) =>
         {
-            if (owner == null) return;
+            if (owner == null)
+                return;
             owner.Activated -= ActivityChanged;
             owner.Deactivated -= ActivityChanged;
             SystemParameters.StaticPropertyChanged -= MotionChanged;
@@ -149,7 +154,8 @@ internal sealed class GlobeView : FrameworkElement
         var duration = TimeSpan.FromSeconds(1.7);
         DoubleAnimation Wave(double from, double to) => play ? new DoubleAnimation(from, to, duration)
         {
-            BeginTime = origin ? TimeSpan.Zero : duration * -.46, RepeatBehavior = RepeatBehavior.Forever
+            BeginTime = origin ? TimeSpan.Zero : duration * -.46,
+            RepeatBehavior = RepeatBehavior.Forever
         } : null;
         var grow = Wave(radius * .025, radius * .09);
         circle.BeginAnimation(EllipseGeometry.RadiusXProperty, grow);
@@ -168,12 +174,16 @@ internal sealed class GlobeView : FrameworkElement
         int index = 0;
         foreach (var (_, position, curve, highlight) in pulses)
         {
-            if (!play) highlight.BeginAnimation(Brush.OpacityProperty, null);
+            if (!play)
+                highlight.BeginAnimation(Brush.OpacityProperty, null);
             var offset = TimeSpan.FromMilliseconds(-650 - index++ * 480);
             DoubleAnimationUsingPath Motion(PathAnimationSource axis) => new()
             {
-                PathGeometry = curve, Source = axis, Duration = TimeSpan.FromSeconds(3.4),
-                BeginTime = offset, RepeatBehavior = RepeatBehavior.Forever
+                PathGeometry = curve,
+                Source = axis,
+                Duration = TimeSpan.FromSeconds(3.4),
+                BeginTime = offset,
+                RepeatBehavior = RepeatBehavior.Forever
             };
             position.BeginAnimation(TranslateTransform.XProperty, play ? Motion(PathAnimationSource.X) : null);
             position.BeginAnimation(TranslateTransform.YProperty, play ? Motion(PathAnimationSource.Y) : null);
@@ -201,7 +211,8 @@ internal sealed class GlobeView : FrameworkElement
     {
         pulses.Clear();
         rings.Clear();
-        if (Frame is not { } frame || ActualWidth < 2 || ActualHeight < 2) return;
+        if (Frame is not { } frame || ActualWidth < 2 || ActualHeight < 2)
+            return;
         var disc = frame.Fit(new RectangleF(0, 0, (float)ActualWidth, (float)ActualHeight));
         var center = new Point(disc.Left + disc.Width / 2, disc.Top + disc.Height / 2);
         Point Pixel(PointF p) => new(center.X + disc.Width * p.X / 2, center.Y + disc.Height * p.Y / 2);
@@ -218,9 +229,12 @@ internal sealed class GlobeView : FrameworkElement
                 bool start = true;
                 foreach (var point in line)
                 {
-                    if (point is not PointF p) { start = true; continue; }
-                    if (start) stream.BeginFigure(Pixel(p), false, false);
-                    else stream.LineTo(Pixel(p), true, false);
+                    if (point is not PointF p)
+                    { start = true; continue; }
+                    if (start)
+                        stream.BeginFigure(Pixel(p), false, false);
+                    else
+                        stream.LineTo(Pixel(p), true, false);
                     start = false;
                 }
             }

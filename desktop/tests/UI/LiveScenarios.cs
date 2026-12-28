@@ -96,7 +96,10 @@ internal static partial class ClientScenarios
         var meter = new TrafficMeter(new SessionPlan(model.Running), model.Archive.Seed(model.Running.Limits, today), today);
         var flow = ConnectionTracker.Flow(new EngineApi.Connection
         {
-            Inbound = "tun-in", Outbound = "out-paid", Domain = "chatgpt.com", ChainList = { "via-work" }
+            Inbound = "tun-in",
+            Outbound = "out-paid",
+            Domain = "chatgpt.com",
+            ChainList = { "via-work" }
         });
         Require(meter.Add(flow, 0, 5600000000L, today), "One threshold at 80%");
         var warning = meter.Drain().Single();

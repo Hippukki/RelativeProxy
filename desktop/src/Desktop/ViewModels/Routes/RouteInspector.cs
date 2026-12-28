@@ -106,7 +106,8 @@ namespace RelativeProxy
                 var choice = sheet.Add(new ChoiceField("Примеры", examples.Select(s => s.Name).Prepend("Свой адрес").ToArray()));
                 choice.Changed = () =>
                 {
-                    if (choice.Index <= 0) return;
+                    if (choice.Index <= 0)
+                        return;
                     application.Value = "";
                     host.Value = examples[choice.Index - 1].Sample;
                 };
@@ -115,7 +116,8 @@ namespace RelativeProxy
             sheet.Add(notes);
             sheet.Add(forecast);
             sheet.Add(estimate);
-            if (preview != null) sheet.Add(preview);
+            if (preview != null)
+                sheet.Add(preview);
             sheet.Heading("Последний ответ в сеансе");
             sheet.Add(actual);
             sheet.Add(client.Sheets.Action("Обновить", "Activity", () => { Check(); return Task.CompletedTask; }));
@@ -246,7 +248,8 @@ namespace RelativeProxy
         {
             var unavailable = new HashSet<string>();
             var closed = await Task.Run(() => client.Archive.Closed(settings, unavailable));
-            if (sheet.Closed) return;
+            if (sheet.Closed)
+                return;
             limits = (closed, unavailable);
             Check();
         }

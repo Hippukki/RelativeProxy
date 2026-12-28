@@ -179,10 +179,13 @@ namespace RelativeProxy
         /// <param name="detail">Подробности события.</param>
         void SetStatus(string code, string title, string detail)
         {
-            if (Active != null && (code == "OFF" || SessionStatus.IsTerminal(code))) disconnecting = true;
+            if (Active != null && (code == "OFF" || SessionStatus.IsTerminal(code)))
+                disconnecting = true;
             Status.SetCode(code);
-            if (code is "ONLINE" or "PARTIAL") uptime.Start();
-            else if (SessionStatus.IsTerminal(code) || code is "OFF" or "HELD" or "UNSAFE") uptime.Reset();
+            if (code is "ONLINE" or "PARTIAL")
+                uptime.Start();
+            else if (SessionStatus.IsTerminal(code) || code is "OFF" or "HELD" or "UNSAFE")
+                uptime.Reset();
             StatusChanged?.Invoke(code, title, detail);
         }
 
@@ -193,7 +196,8 @@ namespace RelativeProxy
         /// <param name="saveLogin">Сохранить вход после подтверждения.</param>
         internal void Begin(SessionPlan plan, bool saveLogin)
         {
-            if (Busy || NeedsRecovery) throw new InvalidOperationException();
+            if (Busy || NeedsRecovery)
+                throw new InvalidOperationException();
             worker = createWorker();
             Busy = true;
             disconnecting = false;
@@ -213,7 +217,8 @@ namespace RelativeProxy
         /// <returns>Завершение подключения, включая обработку отказа Windows.</returns>
         public async Task RunAsync(SessionPlan plan, bool saveLogin)
         {
-            if (Busy || NeedsRecovery) return;
+            if (Busy || NeedsRecovery)
+                return;
             try
             {
                 Begin(plan, saveLogin);
@@ -244,7 +249,8 @@ namespace RelativeProxy
         /// <param name="next">Действие после остановки.</param>
         public void Disconnect(SessionPlan expected, AfterDisconnect next = AfterDisconnect.Stay)
         {
-            if (worker == null || expected != Active || Disconnecting) return;
+            if (worker == null || expected != Active || Disconnecting)
+                return;
             journal.Add(EventId.UserDisconnect);
             disconnecting = true;
             afterStop = next;
@@ -258,7 +264,8 @@ namespace RelativeProxy
         /// <param name="enabled">Подключено расширение.</param>
         public void RequestBrowser(bool enabled)
         {
-            if (worker == null || Disconnecting || browserRequested == enabled) return;
+            if (worker == null || Disconnecting || browserRequested == enabled)
+                return;
             browserRequested = enabled;
             var current = worker;
             Send(() => current.RequestBrowser(enabled));
@@ -272,7 +279,8 @@ namespace RelativeProxy
         {
             controls = controls.ContinueWith(_ =>
             {
-                try { command(); }
+                try
+                { command(); }
                 catch (Exception error) { journal.Error(error); }
             }, TaskScheduler.Default);
         }
@@ -285,7 +293,8 @@ namespace RelativeProxy
         {
             disconnecting = true;
             await controls;
-            try { await Task.Run(Archive.Flush); }
+            try
+            { await Task.Run(Archive.Flush); }
             catch (Exception) { ReportArchiveFailure(); }
 
             worker = null;
@@ -322,7 +331,8 @@ namespace RelativeProxy
         /// <returns>Окончание восстановления или отказ пользователя.</returns>
         public async Task RestoreAsync()
         {
-            if (Busy) return;
+            if (Busy)
+                return;
             Busy = true;
             RecoveryChanged?.Invoke();
             try

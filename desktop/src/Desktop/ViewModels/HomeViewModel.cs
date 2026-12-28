@@ -69,7 +69,8 @@ namespace RelativeProxy
         /// <param name="amount">Форматированный объём.</param>
         public void Update(RouteLabel label, string amount = null)
         {
-            if (!label.Matches(Output)) Output = label;
+            if (!label.Matches(Output))
+                Output = label;
             Total = amount;
         }
     }
@@ -189,7 +190,8 @@ namespace RelativeProxy
         public void Refresh(bool force, bool active, string origin)
         {
             long now = Environment.TickCount64;
-            if (!force && now < nextRefresh) return;
+            if (!force && now < nextRefresh)
+                return;
             nextRefresh = now + (Running ? 1000 : 15000);
             var snapshot = Client.Running ?? Client.Settings;
             var routes = active ? Atlas.Active(snapshot, Client.Decisions.Values, Client.Checks, Client.Capped, origin) : new Globe.Routes();
@@ -198,7 +200,8 @@ namespace RelativeProxy
                 paths = routes;
                 Frame = routes.Exits.Length == 0 ? Idle : Atlas.Project(routes);
             }
-            if (snapshot == null) return;
+            if (snapshot == null)
+                return;
             if (data != snapshot)
             {
                 data = snapshot;
@@ -222,7 +225,8 @@ namespace RelativeProxy
                     "Выходы с остановкой могут быть закрыты. Проверьте диск и переподключитесь.", "Gold"));
             if (!notices.Select(n => (n.Label, n.Detail)).SequenceEqual(Notices.Select(n => (n.Label, n.Detail))))
                 Notices = notices.ToArray();
-            if (Welcome) return;
+            if (Welcome)
+                return;
             DateTime today = DateTime.Today;
             long revision = Client.Archive.Revision;
             bool newPeriod = requested.Plan != plan || requested.Date != today;
@@ -251,14 +255,17 @@ namespace RelativeProxy
         {
             // Первый обзор создаётся до Application.Run, когда контекст WPF ещё не установлен.
             await System.Windows.Threading.Dispatcher.Yield();
-            if (Client.Page != this || plan != source || requested.Date != today) return;
+            if (Client.Page != this || plan != source || requested.Date != today)
+                return;
             var overview = new TrafficOverview(today);
             var limits = source.Settings.Limits.Where(limit => source.FindProfile(limit.Profile) != null).ToArray();
             var totals = await Task.Run(() => Client.Archive.Seed(limits, today, overview));
-            if (Client.Page != this || plan != source || requested.Date != today) return;
+            if (Client.Page != this || plan != source || requested.Date != today)
+                return;
             usage = overview;
             packages = limits.Zip(totals).ToArray();
-            if (totals.Any(seed => seed.Unavailable) || overview.Unavailable) requested.Revision = -1;
+            if (totals.Any(seed => seed.Unavailable) || overview.Unavailable)
+                requested.Revision = -1;
             UpdateUsage();
         }
 
@@ -423,7 +430,8 @@ namespace RelativeProxy
         private void Traffic(TrafficLimit limit, DateTime today)
         {
             Client.Navigate(DesktopPage.Traffic);
-            if (Client.Page is TrafficViewModel statistics) statistics.ShowPeriod(new TrafficPeriod(limit, today));
+            if (Client.Page is TrafficViewModel statistics)
+                statistics.ShowPeriod(new TrafficPeriod(limit, today));
         }
 
         /// <summary>
@@ -433,7 +441,8 @@ namespace RelativeProxy
         [RelayCommand]
         private Task DefaultRoute()
         {
-            if (Running && plan.Groups.TryGetValue(ExitRoute.Default, out var group)) return Details(group);
+            if (Running && plan.Groups.TryGetValue(ExitRoute.Default, out var group))
+                return Details(group);
             Client.Navigate(DesktopPage.Routes);
             return Task.CompletedTask;
         }
@@ -449,7 +458,8 @@ namespace RelativeProxy
             sheet.Heading(RouteText.Target(data, group));
             sheet.Note(Rows.First(row => row.Group == group).Detail);
             sheet.Note("Сегодня · " + TrafficDates.Format(Client.ArchiveFailed ? null : usage?.Total(group.Id)));
-            if (Running && !Client.Decisions.ContainsKey(group.Id)) sheet.Note("Ждём подтверждения выхода.");
+            if (Running && !Client.Decisions.ContainsKey(group.Id))
+                sheet.Note("Ждём подтверждения выхода.");
             else if (Running && Client.Decisions.TryGetValue(group.Id, out var decision))
             {
                 string exit = decision.Selected;
@@ -461,8 +471,10 @@ namespace RelativeProxy
                     sheet.Add(Client.Sheets.Action(limit == null ? "Проверить подключения" : "Расход и лимиты", "Activity", () =>
                     {
                         Client.Sheets.Close(sheet);
-                        if (limit == null) Client.Navigate(DesktopPage.Connections);
-                        else Traffic(limit, DateTime.Today);
+                        if (limit == null)
+                            Client.Navigate(DesktopPage.Connections);
+                        else
+                            Traffic(limit, DateTime.Today);
                         return Task.CompletedTask;
                     }));
                 }
@@ -470,8 +482,10 @@ namespace RelativeProxy
                     sheet.Note(RouteText.Reading(reading), "Mint");
             }
             sheet.Note(RouteText.Failure(data, group));
-            if (Client.Pending) sheet.Note("Карточка относится к текущему сеансу. Редактор откроет сохранённые настройки.", "Gold");
-            if (await Client.Sheets.Open(sheet)) await Client.OpenGroup(group.Id);
+            if (Client.Pending)
+                sheet.Note("Карточка относится к текущему сеансу. Редактор откроет сохранённые настройки.", "Gold");
+            if (await Client.Sheets.Open(sheet))
+                await Client.OpenGroup(group.Id);
         }
     }
 }

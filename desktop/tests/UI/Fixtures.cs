@@ -53,7 +53,8 @@ namespace RelativeProxy
             var data = Example();
             var source = new SubscriptionRecord { Name = "Моя подписка", Url = "https://provider.example/source", SendDeviceId = true };
             data.Subscriptions.Add(source);
-            foreach (var item in data.Connections.Where(r => !r.Server.IsProxy)) item.Source = source.Id;
+            foreach (var item in data.Connections.Where(r => !r.Server.IsProxy))
+                item.Source = source.Id;
             return data;
         }
 
@@ -95,7 +96,8 @@ namespace RelativeProxy
                     "Atomic replacement leaves one file");
                 System.IO.File.WriteAllBytes(path, new byte[] { 1, 2, 3 });
                 bool rejected = false;
-                try { store.Read(); }
+                try
+                { store.Read(); }
                 catch (System.Security.Cryptography.CryptographicException) { rejected = true; }
                 Require(rejected && System.IO.File.ReadAllBytes(path).Length == 3, "Corrupt file retained");
             }

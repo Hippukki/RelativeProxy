@@ -103,11 +103,13 @@ internal partial class Runner
         var archive = new TrafficArchive(_ => null, (_, bytes) =>
         {
             var day = SettingsCodec.Read<TrafficDay>(bytes);
-            if (day.Rows.Count == 0) return;
+            if (day.Rows.Count == 0)
+                return;
             if (packets.Count == 0)
             {
                 writing.TrySetResult();
-                if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+                if (!release.Wait(TimeSpan.FromSeconds(10)))
+                    throw new TimeoutException();
             }
             packets.Add(day.Rows.Single().Total);
         });
@@ -139,7 +141,8 @@ internal partial class Runner
         service.UsageWarning += _ => warnings++;
         service.StatusChanged += (code, _, _) =>
         {
-            if (code != "ONLINE") return;
+            if (code != "ONLINE")
+                return;
             service.RequestBrowser(true);
             service.RequestBrowser(true);
             service.RequestBrowser(false);
@@ -187,7 +190,8 @@ internal partial class Runner
         var archive = new TrafficArchive(_ =>
         {
             loading.TrySetResult();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
             return null;
         }, (_, _) => { });
         var data = BusinessPlan();

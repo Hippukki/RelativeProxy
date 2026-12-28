@@ -132,12 +132,14 @@ internal sealed partial class SheetViewModel : ObservableObject
     [RelayCommand]
     public async Task Accept(SheetHost host)
     {
-        if (host.Current != this || !CanApply || Busy) return;
+        if (host.Current != this || !CanApply || Busy)
+            return;
         Error = null;
         Busy = true;
         try
         {
-            if (Submit == null || await Submit()) host.Close(this, true);
+            if (Submit == null || await Submit())
+                host.Close(this, true);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Error = DisplayError.SafeMessage(ex); }

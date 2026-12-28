@@ -43,7 +43,8 @@ namespace RelativeProxy
                 {
                     var initial = Archive.Prepare(settings.Limits, DateTime.Today);
                     trafficUnavailable = initial.Any(seed => seed.Unavailable);
-                    if (trafficUnavailable) journal.Add(EventId.TrafficUnavailable);
+                    if (trafficUnavailable)
+                        journal.Add(EventId.TrafficUnavailable);
                     if (Disconnecting)
                     {
                         changes.Writer.TryWrite(() => Report("STOPPED", "Подключение отменено."));
@@ -51,7 +52,8 @@ namespace RelativeProxy
                     }
                     current.Run(settings, initial, (code, message) =>
                     {
-                        if (code == "NET") journal.AddNetwork(message);
+                        if (code == "NET")
+                            journal.AddNetwork(message);
                         else if (code == "USAGE")
                         {
                             // Если диск надолго отстал, ждёт только фоновый читатель канала.
@@ -59,19 +61,22 @@ namespace RelativeProxy
                             if (!usage.Writer.TryWrite(message))
                                 usage.Writer.WriteAsync(message).AsTask().GetAwaiter().GetResult();
                         }
-                        else changes.Writer.TryWrite(() => Report(code, message));
+                        else
+                            changes.Writer.TryWrite(() => Report(code, message));
                     });
                 }
                 finally
                 {
                     usage.Writer.Complete();
-                    try { await saving.ConfigureAwait(false); }
+                    try
+                    { await saving.ConfigureAwait(false); }
                     finally { changes.Writer.Complete(); }
                 }
             });
             await foreach (var apply in changes.Reader.ReadAllAsync())
             {
-                try { apply(); }
+                try
+                { apply(); }
                 catch (Exception error) { journal.Error(error); }
             }
             await process;
@@ -101,7 +106,8 @@ namespace RelativeProxy
                 catch (Exception)
                 {
                     ReportArchiveFailure();
-                    try { current.StopMetered(); }
+                    try
+                    { current.StopMetered(); }
                     catch (Exception error) { journal.Error(error); }
                 }
             }
@@ -112,7 +118,8 @@ namespace RelativeProxy
         /// </summary>
         void ReportArchiveFailure()
         {
-            if (!trafficUnavailable) journal.Add(EventId.TrafficUnavailable);
+            if (!trafficUnavailable)
+                journal.Add(EventId.TrafficUnavailable);
             trafficUnavailable = true;
         }
 
@@ -124,7 +131,8 @@ namespace RelativeProxy
         {
             var profile = Active.FindProfile(id);
             var limit = Active.Settings.Limits.Find(policy => policy.Profile == id);
-            if (profile == null || limit == null) return;
+            if (profile == null || limit == null)
+                return;
             journal.Add(EventId.TrafficWarning);
             UsageWarning?.Invoke("«" + profile.Name + "» · израсходовано не менее " + limit.Warn + "% пакета.");
         }

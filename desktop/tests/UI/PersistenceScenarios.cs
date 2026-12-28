@@ -25,10 +25,13 @@ internal static partial class ClientScenarios
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void Write()
         {
-            if (fail) throw new IOException("Full disk");
-            if (!delay) return;
+            if (fail)
+                throw new IOException("Full disk");
+            if (!delay)
+                return;
             started.TrySetResult();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
         }
         using var model = Create(ConnectedExample(), log, folder, Write);
         Online(model);

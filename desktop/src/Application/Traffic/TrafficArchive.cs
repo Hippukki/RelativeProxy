@@ -124,7 +124,8 @@ namespace RelativeProxy
         /// </summary>
         public void Flush()
         {
-            lock (writer) SavePending();
+            lock (writer)
+                SavePending();
         }
 
         /// <summary>
@@ -162,7 +163,8 @@ namespace RelativeProxy
         void SaveDay(TrafficDay day)
         {
             var bytes = SettingsCodec.Write(day);
-            try { write(day.Day, bytes); }
+            try
+            { write(day.Day, bytes); }
             finally { Array.Clear(bytes); }
         }
 
@@ -197,7 +199,8 @@ namespace RelativeProxy
                     // Присоединить задержанные приращения до расчёта лимитов. Сама проверка записи
                     // не добавляет расход и не оставляет пустую порцию в очереди при отказе чтения.
                     SavePending();
-                    if (limits.Any(limit => limit.Stop)) SaveDay(Get(TrafficDates.Key(today)));
+                    if (limits.Any(limit => limit.Stop))
+                        SaveDay(Get(TrafficDates.Key(today)));
                 }
             }
             catch (Exception) { failed = true; }
@@ -249,7 +252,8 @@ namespace RelativeProxy
                 }
                 catch (Exception)
                 {
-                    if (overview != null) overview.Unavailable = true;
+                    if (overview != null)
+                        overview.Unavailable = true;
                     foreach (var seed in seeds.Where(seed => key >= seed.Period))
                         seed.Unavailable = true;
                 }
@@ -269,8 +273,10 @@ namespace RelativeProxy
             var closed = new HashSet<string>();
             foreach (var seed in Seed(limits.Values, DateTime.Today))
             {
-                if (seed.Unavailable) unavailable?.Add(seed.Profile);
-                if (seed.Unavailable || seed.Used >= limits[seed.Profile].Bytes) closed.Add(seed.Profile);
+                if (seed.Unavailable)
+                    unavailable?.Add(seed.Profile);
+                if (seed.Unavailable || seed.Used >= limits[seed.Profile].Bytes)
+                    closed.Add(seed.Profile);
             }
             return closed;
         }

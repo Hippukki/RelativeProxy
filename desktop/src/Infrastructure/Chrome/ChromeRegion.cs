@@ -74,8 +74,10 @@ namespace RelativeProxy
         void OnStatus(string code, string title, string detail)
         {
             SetTunnel(connection.Active != null && !SessionStatus.IsTerminal(code) && code != "OFF");
-            if (code is "HELD" or "UNSAFE" or "DEGRADED" || connection.Disconnecting) Reset();
-            if (online) connection.RequestBrowser(Connected);
+            if (code is "HELD" or "UNSAFE" or "DEGRADED" || connection.Disconnecting)
+                Reset();
+            if (online)
+                connection.RequestBrowser(Connected);
         }
 
         /// <summary>

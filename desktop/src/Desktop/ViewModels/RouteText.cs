@@ -19,7 +19,8 @@ namespace RelativeProxy
         /// <returns>Подробности измерения для карточек сервера и маршрута.</returns>
         public static string Reading(ExitReading reading)
         {
-            if (reading == null) return "Нет измерений";
+            if (reading == null)
+                return "Нет измерений";
             string result = reading.Available ? reading.Milliseconds + " мс" : "Выход не ответил";
             result += " · " + DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("g");
             if (reading.Exit != null)

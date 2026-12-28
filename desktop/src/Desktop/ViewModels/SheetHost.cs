@@ -56,8 +56,10 @@ internal sealed partial class SheetHost : ObservableObject
     /// <param name="sheet">Панель, потерявшая источник данных.</param>
     public void Dismiss(SheetViewModel sheet)
     {
-        if (!sheets.Contains(sheet)) return;
-        while (Current != sheet) Close(Current);
+        if (!sheets.Contains(sheet))
+            return;
+        while (Current != sheet)
+            Close(Current);
         Close(sheet);
     }
 
@@ -68,7 +70,8 @@ internal sealed partial class SheetHost : ObservableObject
     /// <param name="accept">Решение пользователя.</param>
     public void Close(SheetViewModel sheet, bool accept = false)
     {
-        if (sheet == null || Current != sheet) return;
+        if (sheet == null || Current != sheet)
+            return;
         sheets.Pop();
         Current = sheets.FirstOrDefault();
         sheet.Finish(accept);
@@ -116,7 +119,8 @@ internal sealed partial class SheetHost : ObservableObject
     public IAsyncRelayCommand Command(Func<Task> action) => new AsyncRelayCommand(async () =>
     {
         var origin = Current;
-        try { await action(); }
+        try
+        { await action(); }
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {

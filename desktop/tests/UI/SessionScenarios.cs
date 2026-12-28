@@ -34,7 +34,9 @@ internal static partial class ClientScenarios
             "A favorite does not replace the live plan or its decisions");
         await model.EditAsync(data => data.Groups.Add(new RouteGroup
         {
-            Id = "added", Name = "Новая", Target = "direct",
+            Id = "added",
+            Name = "Новая",
+            Target = "direct",
             Items = { new RouteMember("domain", "new.example") }
         }));
         await profiles.StarCommand.ExecuteAsync(null);
@@ -85,10 +87,13 @@ internal static partial class ClientScenarios
         int onUi = 0;
         var archive = new TrafficArchive(day =>
         {
-            if (dispatcher.CheckAccess()) Interlocked.Increment(ref onUi);
-            if (day == today) return SettingsCodec.Write(SampleToday());
+            if (dispatcher.CheckAccess())
+                Interlocked.Increment(ref onUi);
+            if (day == today)
+                return SettingsCodec.Write(SampleToday());
             entered.TrySetResult();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException();
+            if (!release.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
             return null;
         }, (_, _) => throw new InvalidOperationException());
         var settings = ConnectedExample();

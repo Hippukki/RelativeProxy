@@ -47,7 +47,8 @@ internal static partial class ClientScenarios
     private static async Task<SheetViewModel> WaitForSheet(SheetHost host, string name)
     {
         var clock = Stopwatch.StartNew();
-        while (host.Current?.Title != name && clock.ElapsedMilliseconds < 5000) await Task.Delay(20);
+        while (host.Current?.Title != name && clock.ElapsedMilliseconds < 5000)
+            await Task.Delay(20);
         Require(host.Current?.Title == name, $"Expected {name}, current {host.Current?.Title}, error {host.Current?.Error}");
         return host.Current;
     }
@@ -116,7 +117,7 @@ internal static partial class ClientScenarios
         void KeyPress(Key key)
         {
             var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(graph), 0, key)
-                { RoutedEvent = Keyboard.KeyDownEvent };
+            { RoutedEvent = Keyboard.KeyDownEvent };
             graph.RaiseEvent(args);
             Require(args.Handled, "Chart handles " + key);
         }
@@ -169,7 +170,10 @@ internal static partial class ClientScenarios
         var before = data.Copy();
         before.Groups.Add(new RouteGroup
         {
-            Id = "docs", Name = "Документы", Target = "pool", Reference = "europe",
+            Id = "docs",
+            Name = "Документы",
+            Target = "pool",
+            Reference = "europe",
             Items = { new RouteMember("domain", "documentation.example") }
         });
         await model.SaveAsync(before);

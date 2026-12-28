@@ -131,8 +131,10 @@ namespace RelativeProxy
         /// </summary>
         public string Title => Section switch
         {
-            DesktopPage.Connections => "Подключения", DesktopPage.Routes => "Маршруты",
-            DesktopPage.Traffic => "Трафик", _ => "Обзор"
+            DesktopPage.Connections => "Подключения",
+            DesktopPage.Routes => "Маршруты",
+            DesktopPage.Traffic => "Трафик",
+            _ => "Обзор"
         };
 
         /// <summary>
@@ -278,11 +280,13 @@ namespace RelativeProxy
             ChromeTone = region.Ready ? "Mint" : region.Connected ? "Sky" : "Muted";
             _ = RefreshCatalog();
             _ = CheckSubscriptions();
-            if (!visible) return;
+            if (!visible)
+                return;
             UpdateClock();
             RefreshOverview(false);
             (Page as TrafficViewModel)?.Tick();
-            if (Sheets.IsOpen || cleanupReported || !store.CleanupFailed) return;
+            if (Sheets.IsOpen || cleanupReported || !store.CleanupFailed)
+                return;
             cleanupReported = true;
             journal.Add(EventId.CredentialDeleteFailed);
             Warn("Windows не удалила прежнюю запись входа. Проверьте раздел RelativeProxy/Desktop в диспетчере учётных данных. " +
@@ -306,9 +310,11 @@ namespace RelativeProxy
             if (routesUnavailable && target != DesktopPage.Home)
             {
                 RetrySettings();
-                if (routesUnavailable) return;
+                if (routesUnavailable)
+                    return;
             }
-            if (!reload && Section == target && Page != null) return;
+            if (!reload && Section == target && Page != null)
+                return;
             try
             {
                 object next = target switch
@@ -338,9 +344,12 @@ namespace RelativeProxy
         [RelayCommand]
         private async Task Add()
         {
-            if (Sheets.IsOpen || Settings == null) return;
-            if (Page is ConnectionsViewModel servers) await servers.Add();
-            if (Page is RoutesViewModel routes) await routes.Edit(null);
+            if (Sheets.IsOpen || Settings == null)
+                return;
+            if (Page is ConnectionsViewModel servers)
+                await servers.Add();
+            if (Page is RoutesViewModel routes)
+                await routes.Edit(null);
         }
 
         /// <summary>
@@ -356,7 +365,8 @@ namespace RelativeProxy
         /// <returns>Окончание работы со справочником.</returns>
         internal async Task ShowCatalog()
         {
-            if (Settings == null) return;
+            if (Settings == null)
+                return;
             try
             {
                 var routes = Page as RoutesViewModel ?? new RoutesViewModel(this);
@@ -373,10 +383,13 @@ namespace RelativeProxy
         /// <returns>Переход выполнен или окно занято.</returns>
         internal bool OpenFromChrome(string site)
         {
-            if (disposed || Connection.Disconnecting) return false;
+            if (disposed || Connection.Disconnecting)
+                return false;
             ShowWindow();
-            if (site.Length == 0) return true;
-            if (Settings == null || !Sheets.IsIdle || Saving || inspector != null) return false;
+            if (site.Length == 0)
+                return true;
+            if (Settings == null || !Sheets.IsIdle || Saving || inspector != null)
+                return false;
             _ = VerifyRoute(null, site);
             return true;
         }
@@ -389,12 +402,14 @@ namespace RelativeProxy
         /// <param name="chromeSite">Домен вкладки из явного запроса расширения.</param>
         internal async Task VerifyRoute(RouteGroup sample, string chromeSite = null)
         {
-            if (Settings == null || inspector != null) return;
+            if (Settings == null || inspector != null)
+                return;
             try
             {
                 inspector = new RouteInspector(this, Connection.Observed);
                 string edit = await inspector.Show(sample, chromeSite);
-                if (edit != null) await OpenGroup(edit);
+                if (edit != null)
+                    await OpenGroup(edit);
             }
             catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
             finally { inspector = null; }
@@ -441,7 +456,8 @@ namespace RelativeProxy
             GuardCaption = guarded ? "Включена" : warning ? "Проверьте сеть" : "Туннель отключён";
             StatusTone = tag is "HELD" or "UNSAFE" or "ERROR" ? "Rose" : warning ? "Gold" :
                 tag == "ONLINE" ? "Mint" : tag == "OFF" ? "Muted" : "Sky";
-            if (warning) Notification?.Invoke(title, text);
+            if (warning)
+                Notification?.Invoke(title, text);
             RefreshButtons();
         }
 
@@ -471,7 +487,8 @@ namespace RelativeProxy
         /// <param name="force">Немедленное обновление после смены состояния.</param>
         private void RefreshOverview(bool force)
         {
-            if (Page is not HomeViewModel home) return;
+            if (Page is not HomeViewModel home)
+                return;
             home.Refresh(force, Connection.HasLiveRoutes, Connection.OriginCountry);
         }
 
@@ -497,7 +514,8 @@ namespace RelativeProxy
         {
             disposed = true;
             lifetime.Cancel();
-            while (Sheets.IsOpen) Sheets.Back();
+            while (Sheets.IsOpen)
+                Sheets.Back();
             (Page as IDisposable)?.Dispose();
             Connection.StatusChanged -= SetStatus;
             Connection.RecoveryChanged -= RefreshButtons;

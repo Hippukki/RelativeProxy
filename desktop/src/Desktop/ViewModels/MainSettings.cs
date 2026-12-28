@@ -175,8 +175,10 @@ namespace RelativeProxy
         /// <returns>Запись завершена, новая ревизия доступна интерфейсу.</returns>
         private async Task Persist(Func<ClientSettings> prepare)
         {
-            if (routesUnavailable) throw new DisplayError("Сначала восстановите доступ к настройкам.");
-            if (Saving) throw new DisplayError("Дождитесь сохранения предыдущего изменения.");
+            if (routesUnavailable)
+                throw new DisplayError("Сначала восстановите доступ к настройкам.");
+            if (Saving)
+                throw new DisplayError("Дождитесь сохранения предыдущего изменения.");
             Saving = true;
             try
             {
@@ -239,11 +241,13 @@ namespace RelativeProxy
         /// <returns>Обновление активного профиля.</returns>
         public async Task SelectProfile(string id)
         {
-            if (!CanSwitch || Sheets.IsOpen) return;
+            if (!CanSwitch || Sheets.IsOpen)
+                return;
             try
             {
                 var selected = settings.Connections.Single(item => item.Id == id && item.Manual);
-                if (settings.ActiveId != id) await EditAsync(copy => copy.ActiveId = id);
+                if (settings.ActiveId != id)
+                    await EditAsync(copy => copy.ActiveId = id);
                 Navigate(DesktopPage.Home);
                 if (!Connection.NeedsRecovery)
                     SetStatus("OFF", "Профиль выбран", selected.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
