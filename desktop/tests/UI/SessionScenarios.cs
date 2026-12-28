@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -70,6 +71,91 @@ internal static partial class ClientScenarios
         await single.EditAsync(data => data.Single = false);
         Require(Detail("video").Contains("После переподключения"), "Leaving single mode is deferred");
         await Offline(single);
+    }
+
+    /// <summary>
+    /// Перенос сервиса между существующими группами не переносит подтверждение старого сеанса.
+    /// </summary>
+    /// <param name="log">Изолированный журнал.</param>
+    /// <param name="folder">Каталог тестового клиента.</param>
+    /// <returns>Проверка строк WPF до сохранения, при отложенных правилах и после переподключения.</returns>
+    private static async Task MovedService(Journal log, string folder)
+    {
+        using var model = Create(ConnectedExample(), log, folder);
+        var window = Open(model);
+        Online(model);
+        model.Navigate(DesktopPage.Routes);
+        await Layout(window);
+
+        RouteRow Row(string id)
+        {
+            var line = Find<RouteLine>(window).Single(item => item.DataContext is RouteRow row && row.Group.Id == id);
+            var row = (RouteRow)line.DataContext;
+            Require(Find<TextBlock>(line).Any(text => text.Text == row.Output.Detail), "Bound route detail for " + id);
+            return row;
+        }
+
+        const string host = "www.youtube.com";
+        var original = model.Connection.Active;
+        Require(original.Index.Match(null, host).Group.Id == "video" && Row("video").Detail.Contains("YouTube") &&
+            Row("video").Output.Detail.Contains("Сейчас: Франкфурт") && Row("work").Output.Detail.Contains("Сейчас: Рабочий"),
+            "The original VPN and proxy exits are confirmed");
+
+        Task MoveYouTube(string from, string to) => model.EditAsync(settings =>
+        {
+            var source = settings.Groups.Single(group => group.Id == from);
+            var target = settings.Groups.Single(group => group.Id == to);
+            var youtube = source.Items.Single(item => item.Kind == "service" && item.Name == "youtube");
+            source.Items.Remove(youtube);
+            target.Items.Add(youtube);
+        });
+        await MoveYouTube("video", "work");
+        await Capture(window, "routes-moved");
+        window.Width = 664;
+        await Capture(window, "routes-moved-compact");
+        Require(model.Pending && model.Connection.Active == original && original.Index.Match(null, host).Group.Id == "video",
+            "Saving a move keeps YouTube on the running VPN");
+        Require(!Row("video").Detail.Contains("YouTube") && Row("work").Detail.Contains("YouTube"),
+            "The editor displays the saved membership");
+        foreach (string id in new[] { "video", "work" })
+        {
+            string detail = Row(id).Output.Detail;
+            Require(detail.StartsWith("После переподключения", StringComparison.Ordinal) && !detail.Contains("Сейчас"),
+                $"Moved service must defer {id}: {detail}");
+        }
+        window.Width = 1140;
+        await Layout(window);
+        Require(Row("bank").Output.Detail.Contains("Сейчас: Напрямую") &&
+            Row(ExitRoute.Default).Output.Detail.Contains("Сейчас: Напрямую"), "Unaffected groups stay live");
+
+        model.Connection.Report("PROBING", "work");
+        model.Connection.Report("ROUTE", "video|fi|Резерв");
+        model.Connection.Report("PROBING", ExitRoute.Default);
+        await Layout(window);
+        Require(Row("work").Output.Detail.Contains("После переподключения") &&
+            Row("video").Output.Detail.Contains("После переподключения") &&
+            Row(ExitRoute.Default).Output.Detail.Contains("Проверка…"), "Only unchanged groups display live updates");
+
+        // Возвращаем YouTube после Twitch. Состав снова совпадает, хотя порядок и ревизия другие.
+        await MoveYouTube("work", "video");
+        await Layout(window);
+        Require(Row("video").Output.Detail.Contains("Сейчас: Хельсинки") &&
+            Row("work").Output.Detail.Contains("Сейчас: Проверка…"), "Restoring membership reveals the latest live state");
+        await MoveYouTube("video", "work");
+        await Offline(model);
+        model.Navigate(DesktopPage.Home);
+        Online(model);
+        model.Navigate(DesktopPage.Routes);
+        model.Connection.Report("ROUTE", RouteReport.Encode("work", original.Settings.Revision,
+            new RouteDecision(ExitRoute.Block, "Старый сеанс")));
+        await Capture(window, "routes-reconnected");
+        var current = model.Connection.Active;
+        Require(!model.Pending && current.Settings.Revision == model.Settings.Revision &&
+            current.Index.Match(null, host).Group.Id == "work" && current.Index.Match(null, "www.twitch.tv").Group.Id == "video" &&
+            Row("work").Output.Detail.Contains("Сейчас: Рабочий") && Row("video").Output.Detail.Contains("Сейчас: Франкфурт"),
+            "Reconnection confirms the saved proxy route for YouTube and the remaining VPN group");
+        await Offline(model);
+        window.Close();
     }
 
     /// <summary>

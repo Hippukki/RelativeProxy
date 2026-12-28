@@ -28,6 +28,11 @@ namespace RelativeProxy
         public readonly ExitRoute[] Routes;
 
         /// <summary>
+        /// Каталог этого снимка для раскрытия условий и подписей сервисов.
+        /// </summary>
+        public readonly ServiceCatalog Catalog;
+
+        /// <summary>
         /// Эффективные правила текущего режима с указанием владельца каждого условия.
         /// </summary>
         public readonly RuleIndex Index;
@@ -73,10 +78,37 @@ namespace RelativeProxy
                 : settings.AllGroups;
             var groups = active.ToArray();
             Groups = groups.ToDictionary(group => group.Id);
-            Index = new RuleIndex(groups, ServiceCatalog.Read(settings.Catalog));
+            Catalog = ServiceCatalog.Read(settings.Catalog);
+            Index = new RuleIndex(groups, Catalog);
             conditions = Index.Entries.ToLookup(rule => rule.Group.Id);
             Routes = groups.Select(Build).ToArray();
             Servers = Routes.SelectMany(route => route.Servers).Distinct().ToDictionary(id => id, id => records[id].Server);
+        }
+
+        /// <summary>
+        /// Проверить, относится ли текущий выход к тем же условиям сохранённой группы.
+        /// При смене сервера можно сравнивать выходы. При переносе сервиса или изменении
+        /// его адресов прежнее решение уже не описывает сохранённый состав.
+        /// </summary>
+        /// <param name="saved">План следующего подключения.</param>
+        /// <param name="id">Постоянный ключ группы.</param>
+        /// <returns>Группа действует в обоих планах с теми же условиями независимо от их порядка.</returns>
+        public bool SameConditions(SessionPlan saved, string id)
+        {
+            if (!Groups.TryGetValue(id, out var current) || !saved.Groups.TryGetValue(id, out var next))
+                return false;
+            if (this == saved)
+                return true;
+            if (current.AlwaysDirect != next.AlwaysDirect)
+                return false;
+            if (!current.AlwaysDirect && Settings.Single != saved.Settings.Single)
+                return false;
+
+            static bool SameMembers(IEnumerable<RouteMember> left, IEnumerable<RouteMember> right) =>
+                left.Select(item => item.Key).ToHashSet(StringComparer.Ordinal).SetEquals(right.Select(item => item.Key));
+
+            return SameMembers(current.Items, next.Items) &&
+                SameMembers(conditions[id].Select(rule => rule.Member), saved.conditions[id].Select(rule => rule.Member));
         }
 
         /// <summary>
@@ -89,9 +121,8 @@ namespace RelativeProxy
             var data = settings.Copy();
             var plan = new SessionPlan(data);
             data.PreviousCatalog = null;
-            var catalog = ServiceCatalog.Read(data.Catalog);
             var assigned = ServiceCatalog.Used(data);
-            data.Catalog = catalog.Pack(catalog.Services.Where(item => assigned.Contains(item.Id)));
+            data.Catalog = plan.Catalog.Pack(plan.Catalog.Services.Where(item => assigned.Contains(item.Id)));
             data.Connections.RemoveAll(connection => !plan.Servers.ContainsKey(connection.Id));
             foreach (var source in data.Subscriptions)
             {
