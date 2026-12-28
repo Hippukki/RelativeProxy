@@ -16,14 +16,38 @@ namespace RelativeProxy
         ClientSettings settings;
 
         /// <summary>
-        /// Подтверждённые правки для следующего подключения не меняют текущий выход.
+        /// Перенести подтверждённый вход в локальное хранилище без повторного запуска туннеля.
         /// </summary>
-        bool pendingSettings;
+        /// <param name="snapshot">Настройки проверенного входа.</param>
+        private void OnLogin(ClientSettings snapshot) => _ = SaveLogin(snapshot);
+
+        /// <summary>
+        /// Сохранить только звезду в последней редакции. Она не меняет ни план, ни ожидающие правки.
+        /// </summary>
+        /// <param name="id">Ключ профиля.</param>
+        /// <param name="favorite">Новое состояние звезды.</param>
+        /// <returns>Завершение записи и пересортировки списка.</returns>
+        internal async Task SetFavorite(string id, bool favorite)
+        {
+            var original = settings;
+            await Persist(() =>
+            {
+                var copy = original.Copy();
+                copy.Connections.Single(record => record.Id == id).Favorite = favorite;
+                return copy;
+            });
+            (Page as ConnectionsViewModel)?.Refresh();
+        }
 
         /// <summary>
         /// Текущий диалог получает подтверждения в том же потоке, что и обзор.
         /// </summary>
         RouteInspector inspector;
+
+        /// <summary>
+        /// Завершение текущего пересчёта прогноза при открытой проверке.
+        /// </summary>
+        internal Task InspectorReady => inspector?.Ready ?? Task.CompletedTask;
 
         /// <summary>
         /// Следующее время проверки расписания в секундах Unix.
@@ -93,27 +117,9 @@ namespace RelativeProxy
         void RetrySettings()
         {
             LoadSettings();
-            if (!routesUnavailable && !needsRecovery)
+            if (!routesUnavailable && !Connection.NeedsRecovery)
                 SetStatus("OFF", "Отключено", "Настройки доступны. Нажмите «Подключить» для запуска.");
             RefreshButtons();
-        }
-
-        /// <summary>
-        /// Предупредить о блокировке, оставшейся после предыдущего сеанса.
-        /// </summary>
-        void CheckPreviousSession()
-        {
-            try
-            {
-                if (Guard.Installed())
-                {
-                    journal.Add(EventId.ExistingBlock);
-                    needsRecovery = true;
-                    SetStatus("RECOVER", "Обнаружена блокировка", "Если туннель запущен в другом сеансе, отключите его там. " +
-                        "После сбоя нажмите «Восстановить сеть».");
-                }
-            }
-            catch { /* Сетевой процесс повторит проверку WFP с правами администратора. */ }
         }
 
         /// <summary>
@@ -123,7 +129,7 @@ namespace RelativeProxy
         /// <returns>Завершение текущей серии обновлений.</returns>
         async Task CheckSubscriptions()
         {
-            if (refreshing || Saving || Section != DesktopPage.Home || settings == null || isBusy || Sheets.IsOpen || routesUnavailable)
+            if (refreshing || Saving || Section != DesktopPage.Home || settings == null || Connection.Busy || Sheets.IsOpen || routesUnavailable)
                 return;
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             if (now < nextRefresh)
@@ -150,7 +156,7 @@ namespace RelativeProxy
                         next = SubscriptionChange.Failure(previous, source.Id, ex is DisplayError ?
                             ex.Message : "Обновление не удалось. Повторите проверку позже.", now);
                     }
-                    if (disposed || Saving || Sheets.IsOpen || isBusy || Section != DesktopPage.Home || settings != previous)
+                    if (disposed || Saving || Sheets.IsOpen || Connection.Busy || Section != DesktopPage.Home || settings != previous)
                         return;
                     await Persist(() => next);
                     var updated = next.Subscriptions.Single(subscription => subscription.Id == source.Id);
@@ -215,8 +221,8 @@ namespace RelativeProxy
         private async Task SaveAsync(Func<ClientSettings> prepare)
         {
             await Persist(prepare);
-            pendingSettings = session != null;
-            if (!pendingSettings && !needsRecovery)
+            Connection.SettingsChanged();
+            if (!Pending && !Connection.NeedsRecovery)
                 SetStatus("OFF", "Отключено", settings.Active == null ? "Правила сохранены. Сейчас работает обычная сеть." :
                     "Выбран профиль «" + settings.Active.Name + "». Сейчас работает обычная сеть.");
             else
@@ -239,23 +245,23 @@ namespace RelativeProxy
                 var selected = settings.Connections.Single(item => item.Id == id && item.Manual);
                 if (settings.ActiveId != id) await EditAsync(copy => copy.ActiveId = id);
                 Navigate(DesktopPage.Home);
-                if (!needsRecovery)
+                if (!Connection.NeedsRecovery)
                     SetStatus("OFF", "Профиль выбран", selected.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
             }
-            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+            catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
         }
 
         /// <summary>
         /// Сохранить только профиль, для которого ядро подтвердило выход в интернет.
         /// </summary>
         /// <returns>Запись копии без смены рабочей ревизии ядра.</returns>
-        private async Task SaveLogin()
+        /// <param name="snapshot">Подтверждённый профиль из начального плана.</param>
+        private async Task SaveLogin(ClientSettings snapshot)
         {
-            saveLoginOnSuccess = false;
             try
             {
                 // Хранилище присваивает новую ревизию. Сетевой процесс продолжает присылать исходную.
-                await Persist(runningSettings.Copy);
+                await Persist(snapshot.Copy);
                 Navigate(Section, true);
             }
             catch

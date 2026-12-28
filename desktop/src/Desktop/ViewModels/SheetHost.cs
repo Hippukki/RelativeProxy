@@ -121,9 +121,9 @@ internal sealed partial class SheetHost : ObservableObject
         catch (Exception ex)
         {
             if (origin != null && origin == Current)
-                origin.Error = Session.SafeMessage(ex);
+                origin.Error = DisplayError.SafeMessage(ex);
             else if (origin == null || !origin.Closed)
-                await Tell("Внимание", Session.SafeMessage(ex), "Rose");
+                await Tell("Внимание", DisplayError.SafeMessage(ex), "Rose");
         }
     });
 

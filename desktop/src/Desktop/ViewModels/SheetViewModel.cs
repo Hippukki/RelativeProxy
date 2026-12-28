@@ -140,7 +140,7 @@ internal sealed partial class SheetViewModel : ObservableObject
             if (Submit == null || await Submit()) host.Close(this, true);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Error = Session.SafeMessage(ex); }
+        catch (Exception ex) { Error = DisplayError.SafeMessage(ex); }
         finally { Busy = false; }
     }
 

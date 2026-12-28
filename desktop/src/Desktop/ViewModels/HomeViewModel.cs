@@ -126,6 +126,21 @@ namespace RelativeProxy
         private TrafficOverview usage;
 
         /// <summary>
+        /// Пакеты и счётчики одной выборки в порядке профилей.
+        /// </summary>
+        private (TrafficLimit Limit, TrafficSeed Seed)[] packages = [];
+
+        /// <summary>
+        /// Параметры последнего запроса для отбрасывания устаревших результатов.
+        /// </summary>
+        private (SessionPlan Plan, DateTime Date, long Revision) requested;
+
+        /// <summary>
+        /// Завершение текущего чтения без ожидания в потоке окна.
+        /// </summary>
+        internal Task UsageReady { get; private set; } = Task.CompletedTask;
+
+        /// <summary>
         /// Монотонная граница обновления статистики.
         /// </summary>
         private long nextRefresh;
@@ -187,7 +202,7 @@ namespace RelativeProxy
             if (data != snapshot)
             {
                 data = snapshot;
-                plan = new SessionPlan(data);
+                plan = Client.Connection.Active ?? new SessionPlan(data);
                 var catalog = ServiceCatalog.Read(data.Catalog);
                 Welcome = !Running && data.Connections.Count == 0 && data.Groups.Count == 0;
                 HasRoutes = !Welcome;
@@ -209,17 +224,60 @@ namespace RelativeProxy
                 Notices = notices.ToArray();
             if (Welcome) return;
             DateTime today = DateTime.Today;
-            usage = new TrafficOverview(today);
-            var limits = data.Limits.Where(limit => plan.FindProfile(limit.Profile) != null).ToArray();
-            var seeds = Client.Archive.Seed(limits, today, usage);
-            var cards = limits.Select((limit, i) => Budget(limit, seeds[i], today)).ToArray();
-            if (cards.Length != Budgets.Length || cards.Where((c, i) => c.Amount != Budgets[i].Amount ||
-                c.Message != Budgets[i].Message || c.Period != Budgets[i].Period || c.Name != Budgets[i].Name ||
-                c.Fraction != Budgets[i].Fraction || !c.Days.SequenceEqual(Budgets[i].Days)).Any())
-                Budgets = cards;
+            long revision = Client.Archive.Revision;
+            bool newPeriod = requested.Plan != plan || requested.Date != today;
+            if (newPeriod)
+            {
+                usage = null;
+                packages = [];
+                Budgets = [];
+            }
+            // Изменение маршрута обновляет подписи сразу. Одного чтения на ревизию архива достаточно.
+            if (newPeriod || UsageReady.IsCompleted && requested.Revision != revision)
+            {
+                requested = (plan, today, revision);
+                UsageReady = LoadUsage(plan, today);
+            }
+            UpdateUsage();
+        }
+
+        /// <summary>
+        /// Получить историю вне диспетчера. Отложенный ответ старой страницы или сеанса отбрасывается.
+        /// </summary>
+        /// <param name="source">План, по которому рассчитаны действующие лимиты.</param>
+        /// <param name="today">Местная дата начала запроса.</param>
+        /// <returns>Обновление графиков и подписей доступных выходов.</returns>
+        private async Task LoadUsage(SessionPlan source, DateTime today)
+        {
+            // Первый обзор создаётся до Application.Run, когда контекст WPF ещё не установлен.
+            await System.Windows.Threading.Dispatcher.Yield();
+            if (Client.Page != this || plan != source || requested.Date != today) return;
+            var overview = new TrafficOverview(today);
+            var limits = source.Settings.Limits.Where(limit => source.FindProfile(limit.Profile) != null).ToArray();
+            var totals = await Task.Run(() => Client.Archive.Seed(limits, today, overview));
+            if (Client.Page != this || plan != source || requested.Date != today) return;
+            usage = overview;
+            packages = limits.Zip(totals).ToArray();
+            if (totals.Any(seed => seed.Unavailable) || overview.Unavailable) requested.Revision = -1;
+            UpdateUsage();
+        }
+
+        /// <summary>
+        /// Показать новый сетевой статус сразу, независимо от готовности истории.
+        /// </summary>
+        private void UpdateUsage()
+        {
+            if (usage != null)
+            {
+                var cards = packages.Select(item => Budget(item.Limit, item.Seed, requested.Date)).ToArray();
+                if (cards.Length != Budgets.Length || cards.Where((c, i) => c.Amount != Budgets[i].Amount ||
+                    c.Message != Budgets[i].Message || c.Period != Budgets[i].Period || c.Name != Budgets[i].Name ||
+                    c.Fraction != Budgets[i].Fraction || !c.Days.SequenceEqual(Budgets[i].Days)).Any())
+                    Budgets = cards;
+            }
             foreach (var row in Rows)
             {
-                var total = Client.ArchiveFailed ? null : usage.Total(row.Group.Id);
+                var total = Client.ArchiveFailed ? null : usage?.Total(row.Group.Id);
                 row.Update(DescribeOutput(row.Group), total.HasValue ? TrafficDates.Format(total) : "—");
             }
         }
@@ -390,7 +448,7 @@ namespace RelativeProxy
             var sheet = new SheetViewModel(group.Name, "Открыть настройку");
             sheet.Heading(RouteText.Target(data, group));
             sheet.Note(Rows.First(row => row.Group == group).Detail);
-            sheet.Note("Сегодня · " + TrafficDates.Format(Client.ArchiveFailed ? null : usage.Total(group.Id)));
+            sheet.Note("Сегодня · " + TrafficDates.Format(Client.ArchiveFailed ? null : usage?.Total(group.Id)));
             if (Running && !Client.Decisions.ContainsKey(group.Id)) sheet.Note("Ждём подтверждения выхода.");
             else if (Running && Client.Decisions.TryGetValue(group.Id, out var decision))
             {
@@ -398,7 +456,7 @@ namespace RelativeProxy
                 sheet.Heading(plan.Describe(exit));
                 if (exit == ExitRoute.Block)
                 {
-                    sheet.Note(RouteText.StopReason(data, decision), "Gold");
+                    sheet.Note(decision.StopReason(data), "Gold");
                     var limit = data.Limits.Find(l => l.Profile == decision.LimitedProfile);
                     sheet.Add(Client.Sheets.Action(limit == null ? "Проверить подключения" : "Расход и лимиты", "Activity", () =>
                     {

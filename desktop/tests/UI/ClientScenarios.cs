@@ -118,6 +118,11 @@ internal static partial class ClientScenarios
     private static async Task Layout(MainWindow window)
     {
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        if (window.DataContext is MainViewModel model)
+        {
+            if (model.Page is HomeViewModel home) await home.UsageReady;
+            if (model.Page is TrafficViewModel traffic) await traffic.Ready;
+        }
         window.UpdateLayout();
     }
 
@@ -209,7 +214,7 @@ internal static partial class ClientScenarios
         await Interaction(model, view);
         await ShellCommands(model, view);
         await Layouts(model, view);
-        model.EndConnection();
+        await model.Connection.EndAsync();
         await Editors(model, view);
         await Legacy(model, view);
         view.Close();
@@ -228,6 +233,9 @@ internal static partial class ClientScenarios
         editorView.Close();
         await LargeList(log, folder);
         await DelayedSave(log, folder);
+        await FavoriteAndGroups(log, folder);
+        await SlowHistory(log, folder);
+        await PinWaves();
         await ApplyRoutes(log, folder);
     }
 }

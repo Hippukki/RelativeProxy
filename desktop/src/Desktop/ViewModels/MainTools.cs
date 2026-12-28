@@ -67,7 +67,7 @@ internal sealed partial class MainViewModel
             "Для HTTP и HTTPS недоступна передача UDP. При отказе сервера действует выбранный порядок замены.");
         sheet.Note("После сбоя сетевого процесса блокировка может сохраниться. Ручное отключение снимает блокировку. " +
             "После перезагрузки подключитесь заново.");
-        if (isBusy) sheet.Note("Перед восстановлением сети отключите туннель.", "Gold");
+        if (Connection.Busy) sheet.Note("Перед восстановлением сети отключите туннель.", "Gold");
         else sheet.Add(Sheets.Action("Восстановить сеть", "Undo2", async () =>
         {
             Sheets.Close(sheet);
@@ -166,6 +166,6 @@ internal sealed partial class MainViewModel
                 throw new DisplayError("Нет частной сети IPv4. Подключите телефон и компьютер к одной сети Wi-Fi.");
             await new TransferEditor(Sheets, Settings, networks).Show(store.Load);
         }
-        catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+        catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
     }
 }

@@ -378,8 +378,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// </summary>
     /// <param name="item">Подключение.</param>
     /// <returns>Завершение изменения отметки.</returns>
-    private Task Favorite(ConnectionRecord item) => Client.EditAsync(next =>
-        next.Connections.Single(record => record.Id == item.Id).Favorite = !item.Favorite);
+    private Task Favorite(ConnectionRecord item) => Client.SetFavorite(item.Id, !item.Favorite);
 
     /// <summary>
     /// Изменить отметку текущей строки с клавиатуры.
@@ -550,16 +549,19 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         var token = stop.Token;
         try
         {
-            var blocked = Client.Archive.Closed(Data);
-            var expired = Expired();
+            Measuring = true;
+            var source = Data;
             var candidates = all ? Rows : [Current];
+            var blocked = await Task.Run(() => Client.Archive.Closed(source), token);
+            if (token.IsCancellationRequested || source != Data || Running) return;
+            var expired = Expired();
             var items = candidates.Where(c => !blocked.Contains(c.Id) && !expired.Contains(c.Record.Source)).ToArray();
             if (items.Any(c => c.Record.Server.Scheme == "http") && !await Host.Ask("Проверка HTTP",
                 "Данные входа HTTP передаются до прокси без шифрования.", "Проверить")) return;
-            Measuring = true;
             int done = 0;
             foreach (var row in items)
             {
+                if (source != Data || Running) return;
                 var server = row.Record.Server;
                 Message = "Проверяем " + (++done) + " из " + items.Length + " · " + row.Name;
                 var reading = await Task.Run(() => ExitReading.Check(server, token), token);
@@ -571,7 +573,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             if (items.Length < candidates.Length) Message = "Профили с истёкшей подпиской или остановленные по лимиту пропущены.";
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Message = Session.SafeMessage(ex); }
+        catch (Exception ex) { Message = DisplayError.SafeMessage(ex); }
         finally { Measuring = false; }
     }
 

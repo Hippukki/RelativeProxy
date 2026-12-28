@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,50 +23,14 @@ namespace RelativeProxy
         readonly Journal journal;
 
         /// <summary>
-        /// Состояние сетевого сеанса для интерфейса.
+        /// Сеанс и подтверждённые сетевые данные, общие для всех экранов.
         /// </summary>
-        readonly SessionStatus connection = new SessionStatus();
-
-        /// <summary>
-        /// Запрос на сохранение профиля после успешного входа.
-        /// </summary>
-        bool saveLoginOnSuccess;
-
-        /// <summary>
-        /// Признак выполняемой операции.
-        /// </summary>
-        bool isBusy;
-
-        /// <summary>
-        /// Признак ожидания остановки туннеля.
-        /// </summary>
-        bool isDisconnecting;
-
-        /// <summary>
-        /// Запрос завершения после отключения.
-        /// </summary>
-        bool exitRequested;
-
-        /// <summary>
-        /// Признак необходимости снять оставшиеся фильтры.
-        /// </summary>
-        bool needsRecovery;
+        internal ConnectionService Connection { get; }
 
         /// <summary>
         /// Не повторять одно и то же сообщение об оставшейся записи при смене экранов.
         /// </summary>
         bool cleanupReported;
-
-        /// <summary>
-        /// Текущий сетевой сеанс.
-        /// </summary>
-        Session session;
-
-
-        /// <summary>
-        /// Запуск с сохранённой конфигурацией после подтверждённой остановки.
-        /// </summary>
-        bool reconnect;
 
         /// <summary>
         /// Запись настроек и учётных данных как одной операции.
@@ -80,14 +43,9 @@ namespace RelativeProxy
         readonly ChromeRegion region;
 
         /// <summary>
-        /// Доставка сообщений сетевого процесса в поток интерфейса.
+        /// Переход из Chrome в поток интерфейса.
         /// </summary>
         readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-
-        /// <summary>
-        /// Измерение длительности подключения независимо от системных часов.
-        /// </summary>
-        readonly Stopwatch uptime = new();
 
         /// <summary>
         /// Общая отмена сетевых запросов оболочки.
@@ -102,7 +60,7 @@ namespace RelativeProxy
         /// <summary>
         /// Хранилище локальной статистики.
         /// </summary>
-        internal TrafficArchive Archive { get; }
+        internal TrafficArchive Archive => Connection.Archive;
 
         /// <summary>
         /// Проверенные снимки каталога.
@@ -127,32 +85,32 @@ namespace RelativeProxy
         /// <summary>
         /// Фактическая конфигурация ядра, возможно отличная от сохранённой.
         /// </summary>
-        internal ClientSettings Running => runningSettings;
+        internal ClientSettings Running => Connection.Active?.Settings;
 
         /// <summary>
         /// Результаты измерений активного сеанса.
         /// </summary>
-        internal IReadOnlyDictionary<string, ExitReading> Checks => checks;
+        internal IReadOnlyDictionary<string, ExitReading> Checks => Connection.Checks;
 
         /// <summary>
         /// Подтверждённые назначения.
         /// </summary>
-        internal IReadOnlyDictionary<string, RouteDecision> Decisions => decisions;
+        internal IReadOnlyDictionary<string, RouteDecision> Decisions => Connection.Decisions;
 
         /// <summary>
         /// Остановленные лимитами профили.
         /// </summary>
-        internal ISet<string> Capped => capped;
+        internal ISet<string> Capped => Connection.Capped;
 
         /// <summary>
         /// Наличие отложенных изменений.
         /// </summary>
-        internal bool Pending => pendingSettings;
+        internal bool Pending => Connection.Pending;
 
         /// <summary>
         /// Ошибка чтения или записи архива.
         /// </summary>
-        internal bool ArchiveFailed => trafficUnavailable;
+        internal bool ArchiveFailed => Connection.ArchiveFailed;
 
         /// <summary>
         /// Текущее содержимое рабочей области.
@@ -190,7 +148,7 @@ namespace RelativeProxy
         /// <summary>
         /// Доступ к редактированию профилей из трея.
         /// </summary>
-        public bool CanSwitch => !isBusy && !routesUnavailable && !Saving;
+        public bool CanSwitch => !Connection.Busy && !routesUnavailable && !Saving;
 
         /// <summary>
         /// Идёт атомарная запись. До её завершения нельзя начать сеанс с прежними данными.
@@ -265,25 +223,35 @@ namespace RelativeProxy
         /// <summary>
         /// Порог расхода показывается в центре уведомлений даже при открытом клиенте.
         /// </summary>
-        public event Action<string> UsageWarning;
+        public event Action<string> UsageWarning
+        {
+            add => Connection.UsageWarning += value;
+            remove => Connection.UsageWarning -= value;
+        }
 
         /// <summary>
         /// Инициализировать клиент без запуска туннеля.
         /// </summary>
         /// <param name="settingsStore">Хранилище профилей.</param>
-        /// <param name="archive">Архив трафика.</param>
+        /// <param name="connection">Служба подключения текущего пользователя.</param>
         /// <param name="catalog">Источник обновлений сервисов.</param>
         /// <param name="key">Ключ подписок.</param>
         /// <param name="events">Журнал событий.</param>
-        public MainViewModel(SettingsStore settingsStore, TrafficArchive archive, CatalogStore catalog, Func<byte[]> key, Journal events)
+        public MainViewModel(SettingsStore settingsStore, ConnectionService connection, CatalogStore catalog, Func<byte[]> key, Journal events)
         {
             store = settingsStore;
-            Archive = archive;
+            Connection = connection;
             Catalog = catalog;
             SubscriptionKey = key;
             journal = events;
-            region = new ChromeRegion((site, token) =>
+            region = new ChromeRegion(connection, (site, token) =>
                 dispatcher.InvokeAsync(() => OpenFromChrome(site), DispatcherPriority.Normal, token).Task);
+            Connection.StatusChanged += SetStatus;
+            Connection.RecoveryChanged += RefreshButtons;
+            Connection.RouteChanged += OnRoute;
+            Connection.ReadingChanged += OnReading;
+            Connection.LoginVerified += OnLogin;
+            Connection.Ended += OnEnd;
             SetStatus("OFF", "Отключено", "Для подключения Windows запросит права администратора.");
             LoadSettings();
             Navigate(DesktopPage.Home);
@@ -296,7 +264,7 @@ namespace RelativeProxy
         {
             CheckCatalog = true;
             region.RestoreRegistration();
-            CheckPreviousSession();
+            Connection.CheckPreviousSession();
             RefreshButtons();
         }
 
@@ -307,7 +275,6 @@ namespace RelativeProxy
         internal void Tick(bool visible)
         {
             region.Tick();
-            session?.RequestBrowser(region.Connected && !isDisconnecting);
             ChromeTone = region.Ready ? "Mint" : region.Connected ? "Sky" : "Muted";
             _ = RefreshCatalog();
             _ = CheckSubscriptions();
@@ -354,12 +321,13 @@ namespace RelativeProxy
                 (Page as IDisposable)?.Dispose();
                 Section = target;
                 Page = next;
+                (next as TrafficViewModel)?.Refresh();
                 RefreshButtons();
             }
             catch (Exception ex)
             {
                 journal.Error(ex);
-                Warn(Session.SafeMessage(ex));
+                Warn(DisplayError.SafeMessage(ex));
             }
         }
 
@@ -395,7 +363,7 @@ namespace RelativeProxy
                 await new CatalogEditor(this, routes).Show();
                 RefreshOverview(true);
             }
-            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+            catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
         }
 
         /// <summary>
@@ -405,7 +373,7 @@ namespace RelativeProxy
         /// <returns>Переход выполнен или окно занято.</returns>
         internal bool OpenFromChrome(string site)
         {
-            if (disposed || exitRequested) return false;
+            if (disposed || Connection.Disconnecting) return false;
             ShowWindow();
             if (site.Length == 0) return true;
             if (Settings == null || !Sheets.IsIdle || Saving || inspector != null) return false;
@@ -424,11 +392,11 @@ namespace RelativeProxy
             if (Settings == null || inspector != null) return;
             try
             {
-                inspector = new RouteInspector(this, observed);
+                inspector = new RouteInspector(this, Connection.Observed);
                 string edit = await inspector.Show(sample, chromeSite);
                 if (edit != null) await OpenGroup(edit);
             }
-            catch (Exception ex) { Warn(Session.SafeMessage(ex)); }
+            catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
             finally { inspector = null; }
         }
 
@@ -449,13 +417,11 @@ namespace RelativeProxy
         /// <returns>Подтверждение остановки.</returns>
         internal async Task Reconnect()
         {
-            var current = session;
-            if (current == null || isDisconnecting || !await Sheets.Ask("Переподключиться?",
+            var current = Connection.Active;
+            if (current == null || Connection.Disconnecting || !await Sheets.Ask("Переподключиться?",
                 "Текущие соединения прервутся. После остановки туннеля клиент запустится с сохранёнными правилами.", "Переподключить"))
                 return;
-            if (session != current || isDisconnecting) return;
-            reconnect = true;
-            RequestDisconnect();
+            Connection.Disconnect(current, AfterDisconnect.Reconnect);
         }
 
         /// <summary>
@@ -466,19 +432,16 @@ namespace RelativeProxy
         /// <param name="text">Подробности.</param>
         internal void SetStatus(string tag, string title, string text)
         {
-            region.SetTunnel(session != null && !SessionStatus.IsTerminal(tag));
-            if (tag is "HELD" or "UNSAFE" or "DEGRADED" || isDisconnecting) region.Reset();
-            connection.SetCode(tag);
-            if (tag is "ONLINE" or "PARTIAL") uptime.Start();
-            else if (SessionStatus.IsTerminal(tag) || tag is "OFF" or "HELD" or "UNSAFE") uptime.Reset();
+            bool warning = SessionStatus.IsWarningCode(tag);
+            bool guarded = Connection.Status.GuardActive;
             UpdateClock();
             Status = title;
             Detail = text;
-            GuardTone = connection.GuardActive ? "Mint" : connection.IsWarning ? "Gold" : "Muted";
-            GuardCaption = connection.GuardActive ? "Включена" : connection.IsWarning ? "Проверьте сеть" : "Туннель отключён";
-            StatusTone = tag is "HELD" or "UNSAFE" or "ERROR" ? "Rose" : connection.IsWarning ? "Gold" :
+            GuardTone = guarded ? "Mint" : warning ? "Gold" : "Muted";
+            GuardCaption = guarded ? "Включена" : warning ? "Проверьте сеть" : "Туннель отключён";
+            StatusTone = tag is "HELD" or "UNSAFE" or "ERROR" ? "Rose" : warning ? "Gold" :
                 tag == "ONLINE" ? "Mint" : tag == "OFF" ? "Muted" : "Sky";
-            if (connection.IsWarning) Notification?.Invoke(title, text);
+            if (warning) Notification?.Invoke(title, text);
             RefreshButtons();
         }
 
@@ -487,8 +450,7 @@ namespace RelativeProxy
         /// </summary>
         private void UpdateClock()
         {
-            var time = uptime.Elapsed;
-            Clock = uptime.IsRunning ? $"  /   {(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}" : "";
+            Clock = Connection.Elapsed is { } time ? $"  /   {(int)time.TotalHours:00}:{time.Minutes:00}:{time.Seconds:00}" : "";
         }
 
         /// <summary>
@@ -496,10 +458,10 @@ namespace RelativeProxy
         /// </summary>
         private void RefreshButtons()
         {
-            Connected = session != null;
-            CanConnect = !isDisconnecting && (!isBusy || Connected);
-            ConnectionAction = isDisconnecting ? "Отключаем…" : Connected ? "Отключить" :
-                needsRecovery ? "Восстановить сеть" : routesUnavailable ? "Повторить" : "Подключить";
+            Connected = Connection.Active != null;
+            CanConnect = !Connection.Disconnecting && (!Connection.Busy || Connected);
+            ConnectionAction = Connection.Disconnecting ? "Отключаем…" : Connected ? "Отключить" :
+                Connection.NeedsRecovery ? "Восстановить сеть" : routesUnavailable ? "Повторить" : "Подключить";
             RefreshOverview(true);
         }
 
@@ -510,8 +472,7 @@ namespace RelativeProxy
         private void RefreshOverview(bool force)
         {
             if (Page is not HomeViewModel home) return;
-            bool active = runningSettings != null && !isDisconnecting && connection.Code is "ONLINE" or "PARTIAL" or "STARTING";
-            home.Refresh(force, active, originCountry);
+            home.Refresh(force, Connection.HasLiveRoutes, Connection.OriginCountry);
         }
 
         /// <summary>
@@ -538,6 +499,12 @@ namespace RelativeProxy
             lifetime.Cancel();
             while (Sheets.IsOpen) Sheets.Back();
             (Page as IDisposable)?.Dispose();
+            Connection.StatusChanged -= SetStatus;
+            Connection.RecoveryChanged -= RefreshButtons;
+            Connection.RouteChanged -= OnRoute;
+            Connection.ReadingChanged -= OnReading;
+            Connection.LoginVerified -= OnLogin;
+            Connection.Ended -= OnEnd;
             region.Dispose();
             lifetime.Dispose();
         }

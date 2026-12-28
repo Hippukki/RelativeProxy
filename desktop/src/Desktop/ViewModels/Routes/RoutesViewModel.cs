@@ -122,10 +122,16 @@ namespace RelativeProxy
                 : new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
                     RouteText.Accent(direct, proxy), connection?.Country);
             string summary = group.Id == ExitRoute.Default ? "" : "Правил · " + group.Items.Count;
-            if (client.Running != null)
+            if (client.Connection.Active is { } active)
             {
-                string live = client.Decisions.TryGetValue(group.Id, out var decision) ? Current(decision.Selected) : "Проверка…";
-                target = new RouteLabel(target.Title, target.Detail + " · Сейчас: " + live, target.Icon, target.Accent, target.Country);
+                string status;
+                if (!active.Groups.ContainsKey(group.Id))
+                    status = data.Single && !group.AlwaysDirect ? "Группа выключена" : "После переподключения";
+                else if (client.Decisions.TryGetValue(group.Id, out var decision))
+                    status = "Сейчас: " + Current(decision.Selected);
+                else
+                    status = "Сейчас: Проверка…";
+                target = new RouteLabel(target.Title, target.Detail + " · " + status, target.Icon, target.Accent, target.Country);
             }
             row.Update(target, summary);
         }
@@ -208,7 +214,7 @@ namespace RelativeProxy
         public async Task Edit(RouteGroup group)
         {
             try { await Host.Open(new GroupEditor(client, group, Apply).Sheet); }
-            catch (Exception ex) { client.Warn(Session.SafeMessage(ex)); }
+            catch (Exception ex) { client.Warn(DisplayError.SafeMessage(ex)); }
         }
 
         /// <summary>
@@ -233,7 +239,7 @@ namespace RelativeProxy
             }
             catch (Exception error)
             {
-                throw new DisplayError("Сетевой модуль не принял изменения. Прежние правила сохранены. " + Session.SafeMessage(error));
+                throw new DisplayError("Сетевой модуль не принял изменения. Прежние правила сохранены. " + DisplayError.SafeMessage(error));
             }
             if (editor?.Closed == true || client.Settings != previous) return false;
             await client.SaveAsync(next);

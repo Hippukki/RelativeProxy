@@ -92,9 +92,9 @@ internal static partial class ClientScenarios
         await Click(view, "Действия группы");
         await Capture(view, "group-menu");
         model.Sheets.Back();
-        model.UpdateSession("ROUTE", "video|fi|Новый выход");
+        model.Connection.Report("ROUTE", "video|fi|Новый выход");
         Require(routes.Groups.Single(r => r.Name == "Видео").Output.Detail.Contains("Хельсинки"), "Live route update");
-        model.UpdateSession("ROUTE", "video|de|Выход восстановлен");
+        model.Connection.Report("ROUTE", "video|de|Выход восстановлен");
         Require(routes.Groups.Single(r => r.Name == "Видео").Output.Detail.Contains("Франкфурт"), "Recovery");
         await Click(view, "Каталог");
         await WaitForSheet(model.Sheets, "Каталог сервисов");

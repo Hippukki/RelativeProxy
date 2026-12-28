@@ -5,6 +5,7 @@ using System;
 using System.ComponentModel;
 using System.Net;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 
 namespace RelativeProxy
@@ -87,7 +88,7 @@ namespace RelativeProxy
             catch (Exception ex)
             {
                 if (!worker && !verifyPackage && !(ex is Win32Exception windowsError && windowsError.NativeErrorCode == 1223))
-                    Prompt.Tell("Не удалось выполнить операцию", Session.SafeMessage(ex), "Rose");
+                    Prompt.Tell("Не удалось выполнить операцию", DisplayError.SafeMessage(ex), "Rose");
                 return 1;
             }
         }
@@ -189,7 +190,10 @@ namespace RelativeProxy
                     journal.Add(EventId.AppStart);
                     try
                     {
-                        using var model = new MainViewModel(UserSettings.Store, TrafficStorage.Archive,
+                        // Локальное подтверждение использует окно WPF. В отдельном процессе ждать UAC можно в фоне.
+                        var connection = new ConnectionService(TrafficStorage.Archive, journal, () => new Session(),
+                            () => WindowsStartup.Admin() ? Task.FromResult(Recover()) : Task.Run(Recover));
+                        using var model = new MainViewModel(UserSettings.Store, connection,
                             CatalogStore.Local, UserSettings.SubscriptionKey, journal);
                         var window = new MainWindow(model);
                         Application.Current.MainWindow = window;

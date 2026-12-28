@@ -79,9 +79,9 @@ internal static partial class ClientScenarios
         model.Sheets.Back();
         await exit;
         Require(model.Running != null && model.ConnectionAction == "Отключить", "Cancellation prevents exit");
-        model.UpdateSession("PROBING", "default");
+        model.Connection.Report("PROBING", "default");
         Require(model.Detail == "Проверка общего маршрута…", "Probing retires previously confirmed route");
-        model.UpdateSession("ROUTE", "default|direct|Проверено");
+        model.Connection.Report("ROUTE", "default|direct|Проверено");
         Require(model.Detail.Contains("Напрямую"), "Default route restored on confirmation");
         Require(view.HandleKey(Key.F11, ModifierKeys.None) && view.WindowState == WindowState.Maximized, "Fullscreen");
         Require(view.HandleKey(Key.Escape, ModifierKeys.None) && view.WindowState == WindowState.Normal, "Restore after F11");

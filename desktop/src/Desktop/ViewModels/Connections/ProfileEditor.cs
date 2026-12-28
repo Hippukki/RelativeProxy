@@ -113,14 +113,19 @@ internal sealed class ProfileEditor
     private async Task Check()
     {
         var profile = Input();
-        if (original != null && client.Archive.Closed(settings).Contains(original.Id))
-            throw new DisplayError("Проверка остановлена по лимиту. Откройте раздел «Трафик».");
-        if (profile.Scheme == "http" && !await client.Sheets.Ask("Проверка HTTP",
-            "Пароль передаётся до прокси без шифрования.", "Проверить")) return;
         Sheet.Busy = true;
         Sheet.CanApply = false;
         try
         {
+            if (original != null)
+            {
+                var blocked = await Task.Run(() => client.Archive.Closed(settings), Sheet.Token);
+                if (Sheet.Closed) return;
+                if (blocked.Contains(original.Id))
+                    throw new DisplayError("Проверка остановлена по лимиту. Откройте раздел «Трафик».");
+            }
+            if (profile.Scheme == "http" && !await client.Sheets.Ask("Проверка HTTP",
+                "Пароль передаётся до прокси без шифрования.", "Проверить")) return;
             var clock = Stopwatch.StartNew();
             await Task.Run(() => Probe.CheckProxy(profile, Probe.Resolve(profile, Sheet.Token)), Sheet.Token);
             if (!Sheet.Closed)
