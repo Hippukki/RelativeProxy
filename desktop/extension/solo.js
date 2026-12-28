@@ -6,7 +6,7 @@
  * План работы прокси без реквизитов авторизации.
  * @typedef {Object} ProxyPlan
  * @property {string} script Сценарий PAC для текущего профиля.
- * @property {boolean} autoRegion Признак запроса региона по IP.
+ * @property {?string} lookupHost Хост проверки IP или null при выключенном регионе.
  * @property {?Object} routes Доменные ограничения или null для всех сайтов.
  */
 "use strict";
@@ -21,6 +21,7 @@ const solo = (() => {
   let chain = Promise.resolve(),
     abort,
     geoVersion = 0,
+    regionScript,
     busy = false,
     authAttached = false;
 
@@ -98,27 +99,21 @@ const solo = (() => {
     if (!desktopRoutes.hostname(p.host)) fail("Сначала добавьте профиль.");
     const host = p.host.includes(":") ? "[" + p.host + "]" : p.host;
     const upstream = (p.scheme === "https" ? "HTTPS " : "PROXY ") + host + ":" + p.port;
-    const domains = bundle.rules.items
-      .filter((x) => x.kind === "domain")
-      .sort((a, b) => b.name.length - a.name.length);
-    const { defaultProxy } = bundle.rules;
-    const { autoRegion } = bundle;
+    const policy = desktopRoutes.soloPolicy(bundle);
     return {
-      script: pac(upstream, domains, defaultProxy, autoRegion),
-      autoRegion,
-      routes: domains.length ? { defaultProxy, domains } : null,
+      script: pac(upstream, policy),
+      lookupHost: policy.lookupHost,
+      routes: policy.domains.length ? policy : null,
     };
   }
 
   /**
    * Собрать сценарий выбора прокси по самому точному доменному правилу.
    * @param {string} upstream Директива подключения к серверу.
-   * @param {Object[]} domains Правила от наиболее точного к общему.
-   * @param {boolean} defaultProxy Использовать прокси по умолчанию.
-   * @param {boolean} autoRegion Направлять проверку региона через прокси.
+   * @param {Object} policy Приоритеты доменов и проверки региона.
    * @returns {string} Текст функции FindProxyForURL.
    */
-  function pac(upstream, domains, defaultProxy, autoRegion) {
+  function pac(upstream, { domains, defaultProxy, lookupHost }) {
     const rows = JSON.stringify(domains.map((r) => [r.name, r.proxy]));
     return (
       "function FindProxyForURL(url,host){var p=" +
@@ -126,7 +121,7 @@ const solo = (() => {
       ",r=" +
       rows +
       ';host=host.toLowerCase().replace(/\\.$/,"");' +
-      (autoRegion ? 'if(host==="get.geojs.io")return p;' : "") +
+      (lookupHost ? "if(host===" + JSON.stringify(lookupHost) + ")return p;" : "") +
       'for(var i=0;i<r.length;i++){var n=r[i][0];if(host===n||host.slice(-n.length-1)==="."+n)return r[i][1]?p:"DIRECT";}return ' +
       (defaultProxy ? "p" : '"DIRECT"') +
       ";}"
@@ -194,6 +189,7 @@ const solo = (() => {
    */
   async function clear() {
     stopLookup();
+    regionScript = undefined;
     if (chrome.proxy) await chrome.proxy.settings.clear({ scope });
     await rtc("off");
     await chrome.storage.local.remove("soloActive");
@@ -239,19 +235,21 @@ const solo = (() => {
    */
   function lookup(plan) {
     stopLookup();
-    if (!plan.autoRegion) {
+    if (!plan.lookupHost) {
       select("proxy");
       return;
     }
     const lookupVersion = geoVersion;
-    select("pending");
+    // Повторная проверка того же PAC не должна снимать действующий регион со страниц.
+    if (!active || regionScript !== plan.script) select("pending");
     abort = new AbortController();
     const waiting = abort;
     const timer = setTimeout(() => waiting.abort(), 9500);
     Promise.resolve(chrome.alarms.create(retry, { periodInMinutes: 10 })).catch(() => {});
     (async () => {
-      if (!(await controlled(plan)) || lookupVersion !== geoVersion) return;
-      const response = await fetch("https://get.geojs.io/v1/ip/geo.json", {
+      if (!(await controlled(plan))) throw Error("PAC changed");
+      if (lookupVersion !== geoVersion) return;
+      const response = await fetch("https://" + plan.lookupHost + "/v1/ip/geo.json", {
         signal: waiting.signal,
         credentials: "omit",
         cache: "no-store",
@@ -261,10 +259,13 @@ const solo = (() => {
       if (!response.ok) throw Error();
       const location = await response.json();
       const geo = regionFromLocation(location, plan.routes);
-      if ((await controlled(plan)) && lookupVersion === geoVersion && standalone) select("ready", geo);
+      if (!(await controlled(plan))) throw Error("PAC changed");
+      if (lookupVersion !== geoVersion || !standalone || isTunnel()) return;
+      regionScript = plan.script;
+      select("ready", geo);
     })()
       .catch(() => {
-        if (lookupVersion === geoVersion && standalone) select("unavailable");
+        if (lookupVersion === geoVersion && standalone && !isTunnel()) select("unavailable");
       })
       .finally(() => clearTimeout(timer));
   }
