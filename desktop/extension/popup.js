@@ -446,6 +446,23 @@ async function revealDesktop(withSite) {
   }
 }
 
+/**
+ * Модальное окно не участвует в расчёте размера popup. Передаём Chrome высоту формы до
+ * ограничения видимой областью, чтобы короткую панель можно было сменить более высокой.
+ * Изменения текста, подсказок и списка правил также меняют нужную высоту.
+ */
+for (const panel of document.querySelectorAll("dialog")) {
+  const page = panel.querySelector(".page");
+  const header = panel.querySelector("header");
+  const buttons = panel.querySelector(".buttons");
+  const observer = new ResizeObserver(() => {
+    if (!panel.open) return;
+    const height = header.offsetHeight + page.scrollHeight + buttons.offsetHeight;
+    document.body.style.setProperty("--panel-height", height + "px");
+  });
+  for (const element of [header, ...page.children, buttons]) observer.observe(element);
+}
+
 for (const button of document.querySelectorAll("[data-close]"))
   button.addEventListener("click", () => button.closest("dialog").close());
 byId("help").addEventListener("click", () => {

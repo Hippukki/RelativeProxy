@@ -87,9 +87,7 @@ async function capture(popup, label) {
   fs.mkdirSync(folder, { recursive: true });
   await popup.mouse.move(0, 0);
   const options = { path: path.join(folder, label + ".png"), animations: "disabled" };
-  if (label === "chrome-rules" || label === "chrome-options")
-    await popup.screenshot({ ...options, fullPage: true });
-  else await popup.locator("body").screenshot(options);
+  await popup.locator("body").screenshot(options);
 }
 
 /**
