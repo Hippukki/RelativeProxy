@@ -5,6 +5,7 @@ package app.relativeproxy
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -61,9 +62,17 @@ class ClientScreenTest {
         click("Прокси вручную")
         compose.onNodeWithContentDescription("Название").performTextInput("Черновик")
         compose.activityRule.scenario.recreate()
+        compose.activityRule.scenario.onActivity { check(it.client === client) }
+        compose.onNodeWithText("Черновик").assertIsDisplayed()
+        // При восстановлении клавиатуры координаты нижней панели ещё могут измениться.
+        // Активируем действие самой кнопки и проверяем сообщение, которое видит пользователь.
+        compose
+            .onNode(hasText("Сохранить") and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed()
+            .assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Заполните все поля.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Черновик").assertExists()
-        compose.onNodeWithText("Сохранить").assertIsDisplayed().performClick()
-        compose.waitUntil(5_000) { client.sheets.current?.error?.isNotEmpty() == true }
         click("Отмена")
         compose.onNodeWithText("Новый профиль").assertDoesNotExist()
         check(client.data == before && Vault.load(client.context) == before)
