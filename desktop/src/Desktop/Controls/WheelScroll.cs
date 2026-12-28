@@ -76,7 +76,11 @@ internal sealed class WheelScroll
             var current = scroll.VerticalOffset;
             bool extend = viewer == scroll && Math.Sign(target - current) == Math.Sign(distance);
             double next = Math.Clamp((extend ? target : current) + distance, 0, scroll.ScrollableHeight);
-            if (next == current) continue;
+            if (next == current)
+            {
+                if (viewer == scroll) Stop();
+                continue;
+            }
             if (viewer == null) CompositionTarget.Rendering += Render;
             viewer = scroll;
             start = current;

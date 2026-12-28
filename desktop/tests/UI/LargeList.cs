@@ -49,10 +49,20 @@ internal static partial class ClientScenarios
             "Long lists scroll in pixels");
         if (Transitions.Enabled && System.Windows.SystemParameters.WheelScrollLines > 0)
         {
-            var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120)
-                { RoutedEvent = Mouse.PreviewMouseWheelEvent };
-            scroll.RaiseEvent(wheel);
-            Require(wheel.Handled, "Wheel routed to the scrollable list");
+            bool TurnWheel(int delta)
+            {
+                var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+                    { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+                scroll.RaiseEvent(wheel);
+                return wheel.Handled;
+            }
+            Require(TurnWheel(-120), "Wheel routed to the scrollable list");
+            TurnWheel(120);
+            await Task.Delay(220);
+            await Layout(window);
+            Require(scroll.VerticalOffset == 0, "A quick reversal at the top cancels pending movement");
+
+            TurnWheel(-120);
             await Task.Delay(220);
             await Layout(window);
             Require(scroll.VerticalOffset > 0, "Mouse wheel advances the list");
