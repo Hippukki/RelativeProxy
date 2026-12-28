@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 
 namespace RelativeProxy
 {
@@ -72,6 +73,19 @@ namespace RelativeProxy
             foreach (var route in new[] { "video|de", "work|paid", "bank|direct", "default|direct" })
                 model.Connection.Report("ROUTE", route + "|Проверено");
             model.Connection.Report("ONLINE", "Выбранные подключения проверены.");
+        }
+
+        /// <summary>
+        /// Подтвердить штатную остановку тем же сообщением, которое присылает сетевой процесс.
+        /// </summary>
+        /// <param name="model">Модель с тестовым сеансом.</param>
+        /// <returns>Очистка состояния после завершения последних записей.</returns>
+        private static async Task Offline(MainViewModel model)
+        {
+            model.Connection.Report("STOPPED", "Туннель отключён.");
+            await model.Connection.EndAsync();
+            Require(!model.Connected && model.Status == "Отключено" && model.GuardTone == "Muted" &&
+                model.GuardCaption == "Туннель отключён", "A confirmed stop clears the guard indicator");
         }
 
         /// <summary>

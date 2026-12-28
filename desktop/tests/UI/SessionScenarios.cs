@@ -53,7 +53,7 @@ internal static partial class ClientScenarios
         Require(Detail("work").Contains("Проверка"), "An active route may wait for a fresh measurement");
         model.Connection.Report("ROUTE", RouteReport.Encode("work", active.Revision, new RouteDecision("paid", "Проверено")));
         Require(Detail("work").Contains("Рабочий"), "Original revision remains valid after editing favorites");
-        await model.Connection.EndAsync();
+        await Offline(model);
         Require(!model.Pending && model.Settings.Groups.Any(group => group.Id == "added"), "Apply on stop");
 
         var one = ConnectedExample();
@@ -69,7 +69,7 @@ internal static partial class ClientScenarios
             "Always-direct rules still have an effective exit");
         await single.EditAsync(data => data.Single = false);
         Require(Detail("video").Contains("После переподключения"), "Leaving single mode is deferred");
-        await single.Connection.EndAsync();
+        await Offline(single);
     }
 
     /// <summary>

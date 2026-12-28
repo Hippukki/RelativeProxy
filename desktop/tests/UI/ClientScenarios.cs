@@ -227,7 +227,7 @@ internal static partial class ClientScenarios
         await Interaction(model, view);
         await ShellCommands(model, view);
         await Layouts(model, view);
-        await model.Connection.EndAsync();
+        await Offline(model);
         await Editors(model, view);
         await Legacy(model, view);
         view.Close();

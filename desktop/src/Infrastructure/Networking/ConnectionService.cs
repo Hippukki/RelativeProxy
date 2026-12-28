@@ -292,6 +292,9 @@ namespace RelativeProxy
         internal async Task EndAsync()
         {
             disconnecting = true;
+            // После обрыва нельзя оставлять последнюю зелёную индикацию и разрешать автоперезапуск.
+            if (Active != null && Status.Code != "OFF" && !SessionStatus.IsTerminal(Status.Code))
+                UpdateStoppedSession("RECOVER", "Сетевой процесс не подтвердил отключение. Проверьте блокировку сети.");
             await controls;
             try
             { await Task.Run(Archive.Flush); }

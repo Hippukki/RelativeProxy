@@ -247,7 +247,8 @@ internal partial class Runner
             report("ONLINE", "Подключено");
             throw new IOException("test");
         });
-        var workers = new Queue<TestWorker>([meter, cancelled, broken]);
+        var silent = new TestWorker(report => report("ONLINE", "Подключено"));
+        var workers = new Queue<TestWorker>([meter, cancelled, broken, silent]);
         var recovery = new Queue<int>([2, 1, 0]);
         var service = new ConnectionService(archive, log, workers.Dequeue, () => Task.FromResult(recovery.Dequeue()));
         await service.RunAsync(plan, false);
@@ -264,5 +265,8 @@ internal partial class Runner
         Check(service.NeedsRecovery && !service.Busy, "Failed recovery does not enable a new session");
         await service.RestoreAsync();
         Check(!service.NeedsRecovery && service.Status.Code == "OFF" && !service.Busy, "Only a successful recovery clears the guard");
+        await service.RunAsync(plan, false);
+        Check(service.NeedsRecovery && service.Status.Code == "RECOVER" && !service.Status.GuardActive && service.Active == null,
+            "A worker returning without a terminal message must not leave the online indicator active");
     }
 }

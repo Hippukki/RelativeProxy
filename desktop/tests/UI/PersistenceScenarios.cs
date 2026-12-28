@@ -52,7 +52,7 @@ internal static partial class ClientScenarios
             catch (DisplayError) { Require(model.Settings == old, "Reject overlap"); }
             model.Connection.Report("HELD", "Сеть остановлена");
             Require(!((ConnectionsViewModel)model.Page).Current.Available, "Held session resets the open server card");
-            await model.Connection.EndAsync();
+            await Offline(model);
             Require(model.Running == null && !active.Active.Favorite && model.Saving, "Worker exit does not mutate its snapshot");
         }
         finally { release.Set(); }

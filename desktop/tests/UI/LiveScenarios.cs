@@ -129,7 +129,7 @@ internal static partial class ClientScenarios
         Require(model.GuardTone == "Mint" && model.Checks.Count == 0 && Output("video").Title == "Остановлено" &&
             home.Frame.Links.Length == 0, "Retire all readings after held failure");
         await Capture(view, "held");
-        await model.Connection.EndAsync();
+        await Offline(model);
         Require(model.Running == null && !model.Pending && model.Settings.Active.Server.Host == "changed.example",
             "Session stopped, deferred snapshot applied");
     }
