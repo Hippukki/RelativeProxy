@@ -54,6 +54,15 @@ def verify_apk(path, abi):
         raise ValueError(f"Неожиданный сертификат подписи в {path}")
     with ZipFile(path) as apk:
         apk.getinfo(f"lib/{abi}/libbox.so")
+        platforms = {name.split("/")[1] for name in apk.namelist() if name.startswith("lib/") and name.endswith(".so")}
+        if platforms != {abi}:
+            raise ValueError(f"В {path} неожиданные архитектуры {platforms}")
+        apk.getinfo("assets/globe.txt")
+        apk.getinfo("assets/licenses/Inter.txt")
+        fonts = {apk.read(name) for name in apk.namelist() if name.endswith(".ttf")}
+        for font in Path("shared/fonts").glob("Inter-*.ttf"):
+            if font.read_bytes() not in fonts:
+                raise ValueError(f"Нет шрифта {font.name} в {path}")
         verify_license(apk, "assets/licenses")
 
 
@@ -75,6 +84,8 @@ def main():
                 archive.write(path, Path("extension") / path.relative_to(CHROME))
     with ZipFile(RELEASE / extension) as archive:
         verify_license(archive, "extension")
+        for item in ("fonts/Inter-Regular.woff2", "fonts/Inter-Bold.woff2", "fonts/Inter.txt", "Lucide.txt"):
+            archive.getinfo(f"extension/{item}")
 
     manifest = ElementTree.parse("android/AndroidManifest.xml").getroot()
     android = manifest.attrib["{http://schemas.android.com/apk/res/android}versionName"]

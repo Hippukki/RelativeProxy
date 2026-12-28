@@ -53,7 +53,7 @@ sequenceDiagram
 
 ## Android
 
-[Main](../android/src/ui/Main.kt) проверяет разрешение Android на VPN. Служба [Tunnel](../android/src/vpn/Tunnel.kt) читает настройки из [Vault](../android/src/storage/Vault.kt) и запускает ядро через библиотеку libbox. Системный интерфейс TUN создаёт сама служба по запросу ядра.
+[Main](../android/src/ui/Main.kt) проверяет разрешение Android на VPN. [Модель представления](../android/src/ui/Client.kt) передаёт активное состояние в [экраны Compose](../android/src/ui/Navigation.kt) и отделяет его от редактируемых правил. Служба [Tunnel](../android/src/vpn/Tunnel.kt) читает настройки из [Vault](../android/src/storage/Vault.kt) и запускает ядро через библиотеку libbox. Системный интерфейс TUN создаёт сама служба по запросу ядра.
 
 ```mermaid
 sequenceDiagram
@@ -114,7 +114,7 @@ sequenceDiagram
 
 ## Chrome
 
-В режиме **«С Desktop»** трафик браузера проходит по правилам Windows. [BrowserProjection](../desktop/src/Infrastructure/Chrome/BrowserProjection.cs) выбирает применимые к браузеру правила. [RegionHost](../desktop/bridge/RegionHost.cs) передаёт сведения расширению через Native Messaging. [Обработчик правил](../desktop/extension/routes.js) и [фоновая служба](../desktop/extension/worker.js) используют их для отображения маршрута и настройки региона вкладок.
+В режиме **«С Desktop»** трафик браузера проходит по правилам Windows. [BrowserProjection](../desktop/src/Infrastructure/Chrome/BrowserProjection.cs) выбирает применимые к браузеру правила. [RegionHost](../desktop/bridge/RegionHost.cs) передаёт сведения расширению через Native Messaging. [Обработчик правил](../desktop/extension/routes.js) и [фоновая служба](../desktop/extension/worker.js) используют их для отображения маршрута и настройки региона вкладок. По команде **«Проверить в Desktop»** в обратную сторону передаётся только домен текущей вкладки. [Проверка Windows](../desktop/src/Desktop/ViewModels/Routes/RouteInspector.cs) учитывает и его, и правило программы `chrome.exe`.
 
 В режиме **«Самостоятельно»** расширение задаёт [собственные правила прокси](../desktop/extension/solo.js) для профиля Chrome. В этом режиме браузеру не требуется запущенный Desktop.
 

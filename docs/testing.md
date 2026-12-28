@@ -8,7 +8,7 @@
 | --- | --- |
 | Настройки, маршруты, подписки или расход | Модель .NET, модель JVM, общие примеры и сетевые проверки |
 | WPF | Сборка с XML-документацией, редакторы, главное окно и проверка масштабов |
-| Android | Компиляция с SDK 35, JVM и [тестовый APK](../android/tests/device/README.md) |
+| Android | Gradle Wrapper, SDK 36, JVM, Android Lint, Compose и [тестовый APK](../android/tests/device/README.md) |
 | Chrome и мост | Node.js, сообщения из .NET и отдельный Chromium |
 | Передача настроек | .NET и JVM с одним файлом `RelativeProxy.Tests.dll`, проверка подтверждения импорта на эмуляторе |
 | Документация | Относительные ссылки, заголовки, изображения и локальная [демонстрация](demo/README.md) |
@@ -36,19 +36,24 @@ dotnet run --project desktop/tests/UI/RelativeProxy.UITests.csproj -c Release
 В Linux x86_64 или WSL2 подготовьте [окружение Android](../android/docs/build.md) и .NET SDK 10. Пути к `RelativeProxy.Tests.dll` и QR передаются абсолютными, поскольку сценарий меняет рабочий каталог.
 
 ~~~bash
-python3 android/prepare.py --tests-only
 dotnet build desktop/tests/RelativeProxy.Tests.csproj -c Release
 bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll" "$PWD/android/tests/test-qr.png"
 ~~~
 
 Без аргументов `bash android/test.sh` запускает проверки модели. С аргументами также проверяются RP1 и RP2, одноразовое приглашение, отмена, согласие, доступ к ссылкам, сопоставление профилей и приложений. Используются временные сертификаты и локальные соединения. При наличии `sing-box` в `PATH` сценарий проверяет конфигурации ядра.
 
-Для проверки интерфейса без подписи APK добавьте Build Tools 35 в `PATH` и выполните
+Для проверки сборки и интерфейса используйте Gradle Wrapper. Последняя команда требует отдельного запущенного эмулятора x86_64.
 
 ~~~bash
-export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
-bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
+cd android
+./gradlew -PrpAbi=x86_64 assembleDebug assembleDebugAndroidTest assembleDeviceCheck lintDebug
+bash tests/device/ui.sh emulator-5554
+cd ..
 ~~~
+
+В Windows для той же сборки из папки `android` выполните `.\gradlew.bat -PrpAbi=x86_64 assembleDebug assembleDebugAndroidTest assembleDeviceCheck lintDebug`. При единственном подключённом тестовом эмуляторе прогон Compose также запускается командой `.\gradlew.bat -PrpAbi=x86_64 connectedDebugAndroidTest`.
+
+Проверьте отмену правок, ввод после поворота, подтверждение импорта, текущие и отложенные маршруты, выбор сервера в одной группе, поиск в подписке из 4096 записей, переключение направления и выделение дня. Автоматические тесты Compose используют вымышленные профили в отладочном пакете. Артефакт `Android-checks` содержит снимки и отчёты. Для сравнения размеров проверьте интерфейс при ширине 320 dp и масштабе шрифта 150 %.
 
 [Инструкция для эмулятора](../android/tests/device/README.md) охватывает Keystore, реальный TUN, переключение сети, блокировку Android, проверку импортируемых правил и клавиатуру.
 
@@ -63,19 +68,18 @@ node desktop/tests/data.js
 node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
 ~~~
 
-Для запуска Chromium с отдельным профилем установите Playwright в каталог сборки. Продолжайте в том же окне PowerShell, чтобы `REGION_TEST_DLL` указывала на сборку .NET.
+Для запуска Chromium с отдельным профилем используйте версии из [package-lock.json](../desktop/tests/package-lock.json). Продолжайте в том же окне PowerShell, чтобы `REGION_TEST_DLL` указывала на сборку .NET.
 
 ~~~powershell
-$env:PLAYWRIGHT_BROWSERS_PATH = "$PWD\build\feature\browser\engines"
-$env:NODE_PATH = "$PWD\build\feature\browser\node_modules"
-npm.cmd install --prefix ./build/feature/browser --ignore-scripts --no-save playwright@1.66.1
-node ./build/feature/browser/node_modules/playwright/cli.js install chromium --no-shell
-node desktop/tests/extension-browser.js
+npm.cmd ci --prefix desktop/tests --ignore-scripts
+./desktop/tests/node_modules/.bin/playwright.cmd install chromium --no-shell
+$env:RP_BROWSER_SHOTS = "$PWD\desktop\build\chromium"
+npm.cmd run test:browser --prefix desktop/tests
 ~~~
 
-Стенд запускает временную копию расширения с тестовым именем канала и локальные HTTP-страницы. Он передаёт сообщения прямо обработчику расширения. Сравните заголовок `Accept-Language`, язык и часовой пояс на прямом и проксируемом сайте. До получения последней части сообщения регион не применяется. При разрыве связи должны исчезнуть временные правила и подмены на открытых страницах.
+Стенд запускает временную копию расширения с тестовым именем канала и локальные HTTP-страницы. Он передаёт сообщения прямо обработчику расширения. Сравните заголовок `Accept-Language`, язык и часовой пояс на прямом и проксируемом сайте. При получении новых правил регион применяется после последней части. Изменение одной задержки не прерывает работу прежних правил. Проверьте переход к домену, сравнение языка и часового пояса, отмену правок, сохранение списка сайтов и блокировку редактора во время работы прокси. Снимки доступны в артефакте `Chrome-screens`. При разрыве связи должны исчезнуть временные правила и подмены на открытых страницах.
 
-Для ручной проверки выполните `node desktop/tests/check-region.js` и откройте указанный адрес в профиле с расширением. Доступ к координатам запрашивается отдельно. Полную [связь с Desktop](../desktop/extension/README.md#с-desktop) проверяйте на Windows с установленным мостом.
+Для ручной проверки выполните `node desktop/tests/check-region.js` и откройте указанный адрес в профиле с расширением. Доступ к координатам запрашивается отдельно. Полную [связь с Desktop](../desktop/extension/README.md#с-desktop) проверяйте на Windows с установленным мостом. Нажмите на сайт и выберите **«Проверить в Desktop»**. Убедитесь, что в открывшейся форме указан только домен и `chrome.exe`. Повторите с открытым редактором профиля. Его черновик должен остаться на месте.
 
 ## Общие данные
 

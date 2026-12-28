@@ -4,8 +4,8 @@
 name: Client checks and packages
 on:
   push:
-    branches: ['**']
-    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    branches: ["**"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
   pull_request:
   workflow_dispatch:
 
@@ -15,7 +15,7 @@ permissions:
 jobs:
   desktop:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 23
     steps:
       - &checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -70,11 +70,24 @@ jobs:
         shell: pwsh
         run: |
           $env:REGION_TEST_DLL = (Resolve-Path desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll).Path
-          node --test desktop/tests/bridge.test.js desktop/tests/page.test.js desktop/tests/solo.test.js
+          npm.cmd ci --prefix desktop/tests --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'Browser test dependencies failed' }
+          npm.cmd test --prefix desktop/tests
+          if ($LASTEXITCODE) { throw 'Chrome tests failed' }
+          ./desktop/tests/node_modules/.bin/playwright.cmd install chromium --no-shell
+          if ($LASTEXITCODE) { throw 'Chromium installation failed' }
+          $env:RP_BROWSER_SHOTS = (Join-Path $PWD 'desktop/build/chromium')
+          npm.cmd run test:browser --prefix desktop/tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: Chrome-screens
+          path: desktop/build/chromium/*.png
+          retention-days: 7
 
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - *checkout
       - *dotnet
@@ -83,16 +96,52 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - run: python3 android/prepare.py --tests-only
-      - name: Compile Android resources and Kotlin
+          cache: gradle
+          cache-dependency-path: |
+            android/*.gradle.kts
+            android/gradle/wrapper/gradle-wrapper.properties
+      - &android-sdk
+        name: Android SDK for Compose
         run: |
-          export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
-          bash android/compile.sh "$ANDROID_HOME/platforms/android-35/android.jar"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
+      - name: Compile applications, test APK and run Android Lint
+        working-directory: android
+        run: ./gradlew --console=plain -PrpAbi=x86_64 assembleDebug assembleDebugAndroidTest assembleDeviceCheck lintDebug
       - run: dotnet build desktop/tests/RelativeProxy.Tests.csproj -c Release -p:RestoreLockedMode=true
       - name: Local HTTP and HTTPS probes
         run: python3 desktop/tests/loopback.py --client-only
       - name: JVM model and Desktop QR transfer
         run: bash android/test.sh "$PWD/desktop/tests/bin/Release/net10.0/RelativeProxy.Tests.dll" "$PWD/android/tests/test-qr.png"
+
+      - name: Compose interactions on a disposable Android 16 emulator
+        shell: bash
+        env:
+          ANDROID_SERIAL: emulator-5560
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          image="system-images;android-36;google_apis;x86_64"
+          sdkmanager "emulator" "$image"
+          avdmanager create avd --name ClientUi --package "$image" --device pixel_6 <<<no
+          [[ -r /dev/kvm && -w /dev/kvm ]] || sudo chown "$(id -u)" /dev/kvm
+          adb start-server
+          emulator -avd ClientUi -port 5560 -no-audio -no-snapshot -no-boot-anim -no-window -gpu swiftshader_indirect -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'adb -s "$ANDROID_SERIAL" emu kill || true' EXIT
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done' || {
+            tail -80 "$RUNNER_TEMP/emulator.log"
+            exit 1
+          }
+          bash android/tests/device/ui.sh "$ANDROID_SERIAL"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: Android-checks
+          path: |
+            android/build/screens/*.png
+            android/build/reports/lint-results-debug.html
+            android/build/reports/tests/testDebugUnitTest/
+            android/build/device-ui.txt
+          retention-days: 7
 
   windows-packages:
     needs: [desktop, android]
@@ -128,12 +177,13 @@ jobs:
 
   android-packages:
     needs: [desktop, android]
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')))
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')))
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - *checkout
       - *java
+      - *android-sdk
       - &build-apks
         name: Build and verify both APKs
         working-directory: android
@@ -168,6 +218,7 @@ jobs:
           [[ "$status" == identical || "$status" == ahead ]]
       - *checkout
       - *java
+      - *android-sdk
       - name: Prepare the Android signing key
         shell: bash
         env:
