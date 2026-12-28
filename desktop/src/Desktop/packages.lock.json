@@ -67,7 +67,7 @@
       "relativeproxy.application": {
         "type": "Project",
         "dependencies": {
-          "RelativeProxy.Domain": "[0.8.0, )"
+          "RelativeProxy.Domain": "[0.9.0, )"
         }
       },
       "relativeproxy.domain": {
@@ -82,7 +82,7 @@
           "Google.Protobuf": "[3.37.1, )",
           "Grpc.Net.Client": "[2.85.0, )",
           "Grpc.Net.Client.Web": "[2.85.0, )",
-          "RelativeProxy.Application": "[0.8.0, )"
+          "RelativeProxy.Application": "[0.9.0, )"
         }
       }
     },
