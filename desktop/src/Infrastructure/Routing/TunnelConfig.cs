@@ -59,13 +59,15 @@ namespace RelativeProxy
         /// <param name="profile">Проверенный профиль.</param>
         /// <param name="proxyAddress">Фиксированный IP-адрес сервера.</param>
         /// <param name="plan">Правила или <see langword="null"/> для полного туннеля.</param>
+        /// <param name="adapterName">Свободное имя TUN, выбранное перед запуском.</param>
         /// <returns>JSON в UTF-8 с данными входа для стандартного ввода ядра.</returns>
-        public static byte[] Build(Profile profile, IPAddress proxyAddress, TrafficPlan plan = null)
+        public static byte[] Build(Profile profile, IPAddress proxyAddress, TrafficPlan plan = null,
+            string adapterName = Adapter)
         {
             if (!Profile.Allowed(proxyAddress))
                 throw new InvalidDataException("Proxy address");
             plan = plan ?? TrafficPlan.All;
-            var inbound = TunInbound();
+            var inbound = TunInbound(adapterName);
             var upstream = HttpOutbound(ProxyOutbound, profile, proxyAddress.ToString());
             var resolver = ResolverFor("remote", ProxyOutbound);
 
@@ -80,8 +82,10 @@ namespace RelativeProxy
         /// <summary>
         /// Сформировать вход виртуального сетевого адаптера Windows.
         /// </summary>
+        /// <param name="adapterName">Имя интерфейса этого сеанса.</param>
         /// <returns>Настройки виртуального адаптера.</returns>
-        static JsonObject TunInbound() => Obj("type", "tun", "tag", "tun-in", "interface_name", Adapter, "mtu", 1400,
+        static JsonObject TunInbound(string adapterName) => Obj("type", "tun", "tag", "tun-in",
+            "interface_name", adapterName, "mtu", 1400,
             "address", new[] { V4 + "/30", V6 + "/126" }, "stack", "gvisor", "auto_route", true,
             "strict_route", true, "dns_mode", "hijack");
 

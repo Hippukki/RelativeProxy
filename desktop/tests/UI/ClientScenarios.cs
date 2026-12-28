@@ -119,7 +119,7 @@ internal static partial class ClientScenarios
     /// </summary>
     /// <param name="window">Скрытое окно.</param>
     /// <returns>Завершение отрисовки.</returns>
-    private static async Task Layout(MainWindow window)
+    private static async Task Layout(Window window)
     {
         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
         if (window.DataContext is MainViewModel model)
@@ -139,7 +139,7 @@ internal static partial class ClientScenarios
     /// <param name="name">Имя сценария.</param>
     /// <param name="scale">Отношение физических пикселей к логическим.</param>
     /// <returns>Завершение отрисовки.</returns>
-    private static async Task Capture(MainWindow window, string name, double scale = 1)
+    private static async Task Capture(Window window, string name, double scale = 1)
     {
         await Layout(window);
         if (output != null)
@@ -211,6 +211,17 @@ internal static partial class ClientScenarios
         var view = Open(model);
         await Capture(view, "idle");
         Menu(view, false);
+        Require(!model.HasStatusDetails, "Disconnected hint is plain text");
+        log.Add(EventId.AdapterBusy);
+        model.SetStatus("ERROR", "Ошибка подключения", "Имя туннеля занято.");
+        await Layout(view);
+        await Capture(view, "connection-error");
+        await Click(view, model.Detail);
+        var journal = view.OwnedWindows.OfType<JournalWindow>().Single();
+        Require(model.Section == DesktopPage.Home && journal.DataContext is JournalViewModel { Selected.Title: "Имя туннеля занято" },
+            "Error opens the relevant journal entry without leaving overview");
+        await Capture(journal, "journal-entry");
+        journal.Close();
         Online(model);
         CheckGlobe(model);
         await Capture(view, "online");
@@ -246,6 +257,7 @@ internal static partial class ClientScenarios
         editorView.Close();
         await LargeList(log, folder);
         await DelayedSave(log, folder);
+        await ResetConfirmation(log, folder);
         await FavoriteAndGroups(log, folder);
         await MovedService(log, folder);
         await SlowHistory(log, folder);

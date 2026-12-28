@@ -11,7 +11,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shell;
 using System.Windows.Threading;
 
@@ -38,6 +37,16 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Положение раздела в меню определяет направление перехода.
+    /// </summary>
+    private DesktopPage lastPage;
+
+    /// <summary>
+    /// Смещение текущей страницы не меняет расположение меню и заголовка.
+    /// </summary>
+    private readonly TranslateTransform pagePosition = new();
+
+    /// <summary>
     /// Команды и данные активной сессии.
     /// </summary>
     private readonly MainViewModel model;
@@ -56,6 +65,11 @@ public partial class MainWindow : Window
     /// Одновременно показывается только последнее актуальное предупреждение туннеля.
     /// </summary>
     private TrayNotice notice;
+
+    /// <summary>
+    /// Окно наблюдения за событиями существует только во время просмотра.
+    /// </summary>
+    private JournalWindow journalWindow;
 
     /// <summary>
     /// Обработчик сообщений значка.
@@ -85,7 +99,16 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = model = viewModel;
+        lastPage = model.Section;
+        ContentArea.RenderTransform = pagePosition;
+        WheelScroll.Attach(this);
+        SourceInitialized += (_, _) =>
+        {
+            source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            source.AddHook(TrayMessage);
+        };
         model.PropertyChanged += ModelChanged;
+        model.JournalRequested += PresentJournal;
         SizeChanged += (_, _) => Fit();
         StateChanged += (_, _) =>
         {
@@ -114,8 +137,6 @@ public partial class MainWindow : Window
         model.Notification += Notify;
         model.UsageWarning += NotifyUsage;
         var handle = new WindowInteropHelper(this).EnsureHandle();
-        source = HwndSource.FromHwnd(handle);
-        source.AddHook(TrayMessage);
         DpiChanged += (_, _) => Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded);
         tray = new NativeTray(handle, Program.Title);
         model.Start();
@@ -164,8 +185,28 @@ public partial class MainWindow : Window
             notice?.Close();
             tray?.SetTitle("Relative Proxy · " + model.Status);
         }
-        if (e.PropertyName == nameof(model.Page) && IsVisible && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
-            ContentArea.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, TimeSpan.FromMilliseconds(155)));
+        if (e.PropertyName != nameof(model.Page) || model.Section == lastPage) return;
+        int direction = model.Section.CompareTo(lastPage);
+        lastPage = model.Section;
+        if (IsVisible) Transitions.Enter(ContentArea, pagePosition, Math.Sign(direction) * 12, 180, .67);
+    }
+
+    /// <summary>
+    /// Повторный вызов восстанавливает окно с текущим выделением и фильтром.
+    /// </summary>
+    /// <param name="journal">События текущего запуска.</param>
+    /// <param name="issue">Текст ошибки, если переход сделан из статуса.</param>
+    private void PresentJournal(Journal journal, string issue)
+    {
+        if (journalWindow == null)
+        {
+            journalWindow = new JournalWindow(new JournalViewModel(journal))
+            {
+                Owner = this, ShowActivated = ShowActivated, Opacity = Opacity
+            };
+            journalWindow.Closed += (_, _) => journalWindow = null;
+        }
+        journalWindow.Present(issue);
     }
 
     /// <summary>
@@ -323,6 +364,11 @@ public partial class MainWindow : Window
     /// <returns>Ответ оконной процедуре.</returns>
     private IntPtr TrayMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == 0x0024 && beforeFull == null) // WM_GETMINMAXINFO
+        {
+            handled = MonitorArea.Maximize(hwnd, lParam);
+            return IntPtr.Zero;
+        }
         if (msg == NativeTray.TaskbarCreated) tray?.Register();
         if (msg == 0x007E) Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded); // WM_DISPLAYCHANGE
         if (msg != NativeTray.Callback) return IntPtr.Zero;
@@ -412,11 +458,12 @@ public partial class MainWindow : Window
         timer.Stop();
         notice?.Close();
         tray?.Dispose();
-        source?.RemoveHook(TrayMessage);
+        if (source is { IsDisposed: false }) source.RemoveHook(TrayMessage);
         model.Activate -= Restore;
         model.ExitReady -= ExitReady;
         model.Notification -= Notify;
         model.UsageWarning -= NotifyUsage;
         model.PropertyChanged -= ModelChanged;
+        model.JournalRequested -= PresentJournal;
     }
 }

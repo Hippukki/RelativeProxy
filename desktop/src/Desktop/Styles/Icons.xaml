@@ -18,9 +18,9 @@
     <Geometry x:Key="Icon.ChartNoAxesColumn">M5 21v-6 M12 21V3 M19 21V9</Geometry>
     <Geometry x:Key="Icon.ChartSpline">M3 3v16a2 2 0 0 0 2 2h16 M7 16c.5-2 1.5-7 4-7 2 0 2 3 4 3 2.5 0 4.5-5 5-7</Geometry>
     <Geometry x:Key="Icon.Check">M20 6 9 17l-5-5</Geometry>
-    <Geometry x:Key="Icon.ChevronDown">M0,0 m6 9 6 6 6-6</Geometry>
-    <Geometry x:Key="Icon.ChevronLeft">M0,0 m15 18-6-6 6-6</Geometry>
-    <Geometry x:Key="Icon.ChevronRight">M0,0 m9 18 6-6-6-6</Geometry>
+    <Geometry x:Key="Icon.ChevronDown">M6 9 L12 15 L18 9</Geometry>
+    <Geometry x:Key="Icon.ChevronLeft">M15 18 L9 12 L15 6</Geometry>
+    <Geometry x:Key="Icon.ChevronRight">M9 18 L15 12 L9 6</Geometry>
     <Geometry x:Key="Icon.Circle">M2,12a10,10 0 0 1 20,0a10,10 0 0 1 -20,0Z</Geometry>
     <Geometry x:Key="Icon.CircleCheck">M2,12a10,10 0 0 1 20,0a10,10 0 0 1 -20,0Z M0,0 m9 12 2 2 4-4</Geometry>
     <Geometry x:Key="Icon.CircleHelp">M2,12a10,10 0 0 1 20,0a10,10 0 0 1 -20,0Z M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01</Geometry>
@@ -78,7 +78,7 @@
     <Geometry x:Key="Icon.TriangleAlert">M0,0 m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3 M12 9v4 M12 17h.01</Geometry>
     <Geometry x:Key="Icon.Undo2">M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11</Geometry>
     <Geometry x:Key="Icon.WandSparkles">M0,0 m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72 M0,0 m14 7 3 3 M5 6v4 M19 14v4 M10 2v2 M7 8H3 M21 16h-4 M11 3H9</Geometry>
-    <Geometry x:Key="Icon.X">M18 6 6 18 M0,0 m6 6 12 12</Geometry>
+    <Geometry x:Key="Icon.X">M18 6 L6 18 M6 6 L18 18</Geometry>
     <Geometry x:Key="Icon.Zap">M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5 .5 0 0 1 .86 .46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5 .5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z</Geometry>
     <Geometry x:Key="Icon.Eye">M2,12 Q12,-2 22,12 Q12,26 2,12 Z M9,12 A3,3 0 1 1 15,12 A3,3 0 1 1 9,12 Z</Geometry>
 </ResourceDictionary>

@@ -20,16 +20,17 @@ namespace RelativeProxy
         /// <param name="stop">Задача чтения команды отключения.</param>
         /// <param name="report">Получатель безопасных сообщений о состоянии.</param>
         /// <param name="signals">Состояние подписки расширения и доступности архива.</param>
+        /// <param name="adapterName">Свободное имя TUN для этого сеанса.</param>
         static void RunManaged(SessionPlan plan, EnginePorts ports, TrafficSeed[] budgets, Task<int> stop,
-            Action<string, string> report, WorkerSignals signals)
+            Action<string, string> report, WorkerSignals signals, string adapterName)
         {
             try
             {
                 report("GUARD", "Прямой выход приложений закрыт. Запускаем сетевое ядро…");
                 using (Engine.OpenVerified())
-                using (var engine = new Engine(report))
+                using (var engine = new Engine(report, adapterName))
                 {
-                    engine.Start(TunnelConfig.Managed(plan.Servers, plan.Routes, ports));
+                    engine.Start(TunnelConfig.Managed(plan.Servers, plan.Routes, ports, adapterName));
                     var luid = engine.WaitAdapter(() => stop.IsCompleted);
                     if (stop.IsCompleted)
                         return;
@@ -58,7 +59,7 @@ namespace RelativeProxy
                                 engine.FlushDiagnostics();
                                 if (guard.ElapsedMilliseconds < 2000)
                                     continue;
-                                VerifyProtection(luid);
+                                VerifyProtection(adapterName, luid);
                                 signals.RoutesReady = RouteCheck.UsesTunnel(luid, RouteCheck.InterfaceFor);
                                 guard.Restart();
                             }

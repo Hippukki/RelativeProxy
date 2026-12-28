@@ -5,7 +5,6 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -103,11 +102,18 @@ namespace RelativeProxy
         readonly Action<string, string> report;
 
         /// <summary>
+        /// Имя интерфейса в конфигурации туннеля. Для автономной проверки сервера отсутствует.
+        /// </summary>
+        public string AdapterName { get; }
+
+        /// <summary>
         /// Подготовить запуск ядра с необязательной передачей диагностики.
         /// </summary>
         /// <param name="report">Получатель кода и данных сообщения или <see langword="null"/> для проверки без журнала.</param>
-        public Engine(Action<string, string> report = null)
+        /// <param name="adapterName">Имя будущего сетевого интерфейса или null для запуска без TUN.</param>
+        public Engine(Action<string, string> report = null, string adapterName = null)
         {
+            AdapterName = adapterName;
             this.report = report;
             if (report != null)
                 trace = new NetworkTrace();
@@ -180,7 +186,7 @@ namespace RelativeProxy
         /// <param name="plan">Правила маршрутизации.</param>
         public void Start(Profile profile, IPAddress ip, bool check = false, TrafficPlan plan = null)
         {
-            Start(TunnelConfig.Build(profile, ip, plan), check);
+            Start(TunnelConfig.Build(profile, ip, plan, AdapterName ?? TunnelConfig.Adapter), check);
         }
 
         /// <summary>
@@ -198,6 +204,8 @@ namespace RelativeProxy
                 child.OutputDataReceived += OnLine;
                 using (OpenVerified())
                 {
+                    if (!check && AdapterName != null)
+                        TunnelAdapter.CheckAvailable(AdapterName);
                     if (!child.Start())
                         throw new DisplayError("Не удалось запустить сетевое ядро.", EventId.EngineStartFailed);
                     process = child;
@@ -290,34 +298,6 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Проверить занятость имени адаптера.
-        /// </summary>
-        /// <returns>Истина, если такой интерфейс уже существует.</returns>
-        public static bool AdapterExists()
-        {
-            return NetworkInterface.GetAllNetworkInterfaces()
-                .Any(adapter => adapter.Name.Equals(TunnelConfig.Adapter, StringComparison.OrdinalIgnoreCase));
-        }
-
-        /// <summary>
-        /// Определить идентификатор готового адаптера.
-        /// </summary>
-        /// <returns>Идентификатор интерфейса с обоими адресами или ноль.</returns>
-        public static ulong AdapterLuid()
-        {
-            var adapter = NetworkInterface.GetAllNetworkInterfaces()
-                .FirstOrDefault(candidate => candidate.Name == TunnelConfig.Adapter &&
-                    candidate.OperationalStatus == OperationalStatus.Up);
-            if (adapter == null)
-                return 0;
-            var ips = adapter.GetIPProperties().UnicastAddresses.Select(ip => ip.Address).ToArray();
-            if (!ips.Contains(IPAddress.Parse(TunnelConfig.V4)) || !ips.Contains(IPAddress.Parse(TunnelConfig.V6)))
-                return 0;
-            ulong luid;
-            return Guard.ConvertInterfaceAliasToLuid(TunnelConfig.Adapter, out luid) == 0 ? luid : 0;
-        }
-
-        /// <summary>
         /// Дождаться готовности адаптера.
         /// </summary>
         /// <param name="cancelled">Проверка отмены запуска.</param>
@@ -334,7 +314,7 @@ namespace RelativeProxy
                     throw new DisplayError(Error, EventId.EngineExited);
                 try
                 {
-                    var luid = AdapterLuid();
+                    var luid = TunnelAdapter.ReadyLuid(AdapterName);
                     if (luid != 0)
                         return luid;
                 }

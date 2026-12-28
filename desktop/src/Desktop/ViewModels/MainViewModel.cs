@@ -178,6 +178,16 @@ namespace RelativeProxy
         [ObservableProperty] private string detail;
 
         /// <summary>
+        /// Ошибка или предупреждение открывает диагностику текущего сеанса.
+        /// </summary>
+        [ObservableProperty] private bool statusWarning;
+
+        /// <summary>
+        /// У сообщения есть связанное действие.
+        /// </summary>
+        [ObservableProperty] private bool hasStatusDetails;
+
+        /// <summary>
         /// Состояние фильтров для боковой панели.
         /// </summary>
         [ObservableProperty] private string guardCaption;
@@ -451,7 +461,9 @@ namespace RelativeProxy
             bool guarded = Connection.Status.GuardActive;
             UpdateClock();
             Status = title;
-            Detail = text;
+            Detail = text?.TrimEnd();
+            StatusWarning = warning;
+            HasStatusDetails = !string.IsNullOrEmpty(Detail) && (warning || tag == "ONLINE" && Connection.Active != null);
             GuardTone = guarded ? "Mint" : warning ? "Gold" : "Muted";
             GuardCaption = guarded ? "Включена" : warning ? "Проверьте сеть" : "Туннель отключён";
             StatusTone = tag is "HELD" or "UNSAFE" or "ERROR" ? "Rose" : warning ? "Gold" :

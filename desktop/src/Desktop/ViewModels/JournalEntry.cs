@@ -14,33 +14,51 @@ namespace RelativeProxy
         /// <summary>
         /// Полная строка для просмотра и копирования.
         /// </summary>
-        public readonly string Raw;
+        public string Raw { get; }
 
         /// <summary>
         /// Время события в UTC.
         /// </summary>
-        public readonly string Time;
+        public string Time { get; }
 
         /// <summary>
         /// Уровень события для фильтрации.
         /// </summary>
-        public readonly string Level;
+        public string Level { get; }
+
+        /// <summary>
+        /// Локальный идентификатор попытки подключения.
+        /// </summary>
+        public string Session { get; }
+
+        /// <summary>
+        /// Подпись уровня в таблице событий.
+        /// </summary>
+        public string LevelName => Level switch { "ERROR" => "Ошибка", "WARNING" => "Предупреждение", _ => "Информация" };
+
+        /// <summary>
+        /// Цвет уровня в теме клиента.
+        /// </summary>
+        public string Tone => Level switch { "ERROR" => "Rose", "WARNING" => "Gold", _ => "Mint" };
 
         /// <summary>
         /// Название события и код ошибки при наличии.
         /// </summary>
-        public readonly string Title;
+        public string Title { get; }
 
         /// <summary>
         /// Краткие сведения для второй строки.
         /// </summary>
-        public readonly string Detail;
+        public string Detail { get; }
 
         /// <summary>
         /// Русские названия событий по коду.
         /// </summary>
         static readonly Dictionary<string, string> Titles = new Dictionary<string, string>
         {
+            ["AdapterBusy"] = "Имя туннеля занято",
+            ["AlreadyRunning"] = "Туннель уже используется",
+            ["SettingsUnavailable"] = "Настройки недоступны",
             ["AppStart"] = "Клиент запущен",
             ["AppExit"] = "Клиент закрыт",
             ["TestHttp"] = "Проверка HTTP",
@@ -119,6 +137,7 @@ namespace RelativeProxy
             var fields = ParseFields(parts);
             string Field(string key) => fields.TryGetValue(key, out var value) ? value : null;
 
+            Session = Field("session");
             var name = Field("event") ?? "Event";
             Title = Titles.TryGetValue(name, out var label) ? label : name;
             if (Field("code") != null)

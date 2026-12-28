@@ -133,34 +133,61 @@ namespace RelativeProxy
         /// Получить список сохранённых профилей.
         /// </summary>
         /// <returns>Названия и номера записей по возрастанию номера.</returns>
-        public static ProfileSlot[] List()
+        public static ProfileSlot[] List() => Targets()
+            .Select(entry => ProfileSlot.FromTarget(entry.Target, entry.Comment))
+            .Where(slot => slot != null).OrderBy(slot => slot.Id).ToArray();
+
+        /// <summary>
+        /// Перечислить только имена и подписи. Отдельно сохранённые пароли для сброса не нужны.
+        /// </summary>
+        /// <returns>Записи приложения, включая прежние и больше не используемые ключи.</returns>
+        static List<(string Target, string Comment)> Targets()
         {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
-                return new ProfileSlot[0];
+                return [];
             if (!CredEnumerate(ProfileSlot.Prefix + "*", 0, out uint count, out IntPtr array))
             {
                 int err = Marshal.GetLastWin32Error();
                 if (err == 1168)
-                    return new ProfileSlot[0];
+                    return [];
                 throw new Win32Exception(err);
             }
             try
             {
-                var items = new List<ProfileSlot>();
+                var items = new List<(string, string)>();
                 for (int index = 0; index < count; index++)
                 {
                     var credentialPointer = Marshal.ReadIntPtr(array, index * IntPtr.Size);
                     var entry = (Native)Marshal.PtrToStructure(credentialPointer, typeof(Native));
                     if (entry.Type != 1)
                         continue;
-                    var slot = ProfileSlot.FromTarget(entry.TargetName, entry.Comment);
-                    if (slot != null)
-                        items.Add(slot);
+                    items.Add((entry.TargetName, entry.Comment));
                 }
-                return items.OrderBy(slot => slot.Id).ToArray();
+                return items;
             }
             finally { CredFree(array); }
         }
+
+        /// <summary>
+        /// Распознать прежний номер слота либо ключ, созданный при сохранении снимка.
+        /// </summary>
+        /// <param name="target">Полное имя записи Windows.</param>
+        /// <returns>Ключ приложения либо null для посторонней записи.</returns>
+        internal static string OwnedKey(string target)
+        {
+            if (target == null || !target.StartsWith(ProfileSlot.Prefix, StringComparison.OrdinalIgnoreCase))
+                return null;
+            var key = target[ProfileSlot.Prefix.Length..];
+            return ProfileSlot.FromTarget(target, null) != null ||
+                System.Text.RegularExpressions.Regex.IsMatch(key, @"\Av2-[a-f0-9]{32}\z") ? key : null;
+        }
+
+        /// <summary>
+        /// Найти все ключи текущего пользователя даже при повреждении файла настроек.
+        /// </summary>
+        /// <returns>Имена для удаления через диспетчер учётных данных.</returns>
+        internal static string[] SavedKeys() => Targets().Select(entry => OwnedKey(entry.Target))
+            .Where(key => key != null).ToArray();
 
         /// <summary>
         /// Прочитать профиль по ключу Windows.

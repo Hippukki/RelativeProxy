@@ -337,14 +337,15 @@
 
         <div class="row">
           <label>Профиль<input id="name" maxlength="28" placeholder="Рабочий профиль" autofocus /></label>
-          <label class="protocol"
-            >Прокси<select id="scheme">
-              <option value="https">HTTPS</option>
-              <option value="http">HTTP</option>
-            </select></label
-          >
+          <fieldset id="scheme" class="protocol" aria-describedby="tip">
+            <legend>Прокси</legend>
+            <div class="modes">
+              <label><input id="https" type="radio" name="scheme" value="https" checked />HTTPS</label>
+              <label><input id="http" type="radio" name="scheme" value="http" />HTTP</label>
+            </div>
+          </fieldset>
         </div>
-        <p id="tip" class="hint"></p>
+        <p id="tip" class="hint" aria-live="polite"></p>
         <div class="row">
           <label
             >Адрес сервера<input

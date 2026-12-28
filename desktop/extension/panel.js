@@ -21,7 +21,7 @@
 
   /** Обновить подсказку для выбранного протокола. */
   function scheme() {
-    const insecure = byId("scheme").value === "http";
+    const insecure = byId("http").checked;
     byId("tip").className = insecure ? "hint warn" : "hint";
     byId("tip").textContent = insecure
       ? "HTTP передаёт логин и пароль прокси без шифрования."
@@ -39,7 +39,7 @@
     byId("remove").hidden = !record;
     byId("remove").textContent = "Удалить";
     for (const id of ["login", "password", "name", "host", "port"]) byId(id).value = record?.[id] ?? "";
-    byId("scheme").value = record?.scheme ?? "https";
+    byId(record?.scheme === "http" ? "http" : "https").checked = true;
     byId("storage").textContent = record
       ? "Если сервер, порт и протокол не менялись, оставьте оба поля пустыми, чтобы сохранить данные входа."
       : "Данные входа хранятся в зашифрованном виде в текущем профиле Chrome.";
@@ -120,6 +120,7 @@
       "routing",
       "options",
       "save",
+      "scheme",
       "remove",
       "toDesktop",
       "addCurrent",
@@ -322,7 +323,7 @@
       index: editing,
       value: {
         name: byId("name").value,
-        scheme: byId("scheme").value,
+        scheme: byId("http").checked ? "http" : "https",
         host: byId("host").value,
         port: byId("port").value,
         username: byId("login").value,

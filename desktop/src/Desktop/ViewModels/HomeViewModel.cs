@@ -435,15 +435,16 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Показать состояние общего маршрута в строке баннера.
+        /// Открыть диагностику предупреждения либо подробности работающего выхода.
         /// </summary>
-        /// <returns>Просмотр или редактирование маршрута.</returns>
+        /// <returns>Завершение перехода.</returns>
         [RelayCommand]
-        private Task DefaultRoute()
+        private Task StatusDetails()
         {
-            if (Running && plan.Groups.TryGetValue(ExitRoute.Default, out var group))
+            if (Client.StatusWarning)
+                Client.ShowIssue();
+            else if (Client.HasStatusDetails && Running && plan.Groups.TryGetValue(ExitRoute.Default, out var group))
                 return Details(group);
-            Client.Navigate(DesktopPage.Routes);
             return Task.CompletedTask;
         }
 

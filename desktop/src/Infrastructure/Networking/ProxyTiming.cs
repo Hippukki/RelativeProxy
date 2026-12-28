@@ -40,14 +40,15 @@ namespace RelativeProxy
         /// <summary>
         /// Найти интерфейс первоначального подключения.
         /// </summary>
+        /// <param name="tunnelName">Интерфейс текущего туннеля, исключённый из поиска.</param>
         /// <returns>Индекс интерфейса или ноль, если он недоступен.</returns>
-        int OutgoingInterface()
+        int OutgoingInterface(string tunnelName)
         {
             if (source.Equals(IPAddress.Parse(TunnelConfig.V4)) || source.Equals(IPAddress.Parse(TunnelConfig.V6)))
                 return 0;
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (nic.OperationalStatus != OperationalStatus.Up || nic.Name == TunnelConfig.Adapter)
+                if (nic.OperationalStatus != OperationalStatus.Up || tunnelName.Equals(nic.Name, StringComparison.OrdinalIgnoreCase))
                     continue;
                 var props = nic.GetIPProperties();
                 if (!props.UnicastAddresses.Any(entry => entry.Address.Equals(source)))
@@ -65,10 +66,11 @@ namespace RelativeProxy
         /// <param name="port">Порт прокси.</param>
         /// <param name="cancel">Сигнал отмены операции.</param>
         /// <returns>Время подключения в миллисекундах или ноль при недоступном интерфейсе.</returns>
-        public int Measure(IPAddress endpoint, int port, CancellationToken cancel)
+        /// <param name="tunnelName">Имя интерфейса TUN этого сеанса.</param>
+        public int Measure(IPAddress endpoint, int port, string tunnelName, CancellationToken cancel)
         {
             cancel.ThrowIfCancellationRequested();
-            int index = OutgoingInterface();
+            int index = OutgoingInterface(tunnelName);
             if (index <= 0)
                 return 0;
             using (var client = new TcpClient(endpoint.AddressFamily))

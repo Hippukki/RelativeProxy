@@ -192,6 +192,16 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Удалить регистрацию этой установки, в том числе при недоступном модуле связи.
+        /// </summary>
+        internal static void Unregister()
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(RegionWire.RegistryKey, true);
+            if (string.Equals(key?.GetValue("") as string, Host, StringComparison.OrdinalIgnoreCase))
+                key.DeleteValue("", false);
+        }
+
+        /// <summary>
         /// Проверить наличие манифестов и исполняемого файла моста.
         /// </summary>
         internal static void CheckFiles()
@@ -246,14 +256,7 @@ namespace RelativeProxy
             }
             else
             {
-                if (Registered())
-                {
-                    using (var key = Registry.CurrentUser.OpenSubKey(RegionWire.RegistryKey, true))
-                    {
-                        if (string.Equals(key?.GetValue("") as string, Host, StringComparison.OrdinalIgnoreCase))
-                            key.DeleteValue("", false);
-                    }
-                }
+                Unregister();
                 Dispose();
                 failed = false;
             }

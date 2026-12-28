@@ -18,7 +18,7 @@ namespace RelativeProxy
         /// <summary>
         /// Путь к прежним настройкам в реестре текущего пользователя.
         /// </summary>
-        const string Path = @"Software\RelativeProxy\Desktop";
+        internal const string Path = @"Software\RelativeProxy\Desktop";
 
         /// <summary>
         /// Защищённый файл второй версии.

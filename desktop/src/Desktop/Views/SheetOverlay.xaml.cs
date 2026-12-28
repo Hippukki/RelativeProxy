@@ -40,11 +40,6 @@ public partial class SheetOverlay : UserControl
     }
 
     /// <summary>
-    /// Не запускать анимацию, если пользователь выключил эффекты в Windows.
-    /// </summary>
-    private static bool Animate => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
-
-    /// <summary>
     /// Подключить только текущий стек панелей.
     /// </summary>
     /// <param name="sender">Представление.</param>
@@ -81,21 +76,18 @@ public partial class SheetOverlay : UserControl
             return;
         }
 
-        bool opening = Visibility != Visibility.Visible;
+        bool opening = Visibility != Visibility.Visible || !IsHitTestVisible;
         if (opening) origin = Keyboard.FocusedElement;
         Panel.DataContext = next;
         IsHitTestVisible = true;
         Visibility = Visibility.Visible;
         bool returning = offsets.TryGetValue(next, out var saved);
-        if (Animate)
-        {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            Slide.BeginAnimation(TranslateTransform.XProperty,
-                new DoubleAnimation(opening ? next.Width : returning ? -24 : 38, 0,
-                    TimeSpan.FromMilliseconds(opening ? 210 : 150)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
-            Shade.BeginAnimation(OpacityProperty, new DoubleAnimation(opening ? 0 : Shade.Opacity, 1,
-                TimeSpan.FromMilliseconds(165)) { FillBehavior = FillBehavior.Stop });
-        }
+        Transitions.Enter(Panel, Slide, opening ? 46 : returning ? -11 : 12,
+            opening ? 230 : returning ? 140 : 160, opening ? .45 : .78);
+        if (opening)
+            Shade.BeginAnimation(OpacityProperty, Transitions.Enabled
+                ? new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(165)) { FillBehavior = FillBehavior.Stop }
+                : null);
 
         Dispatcher.InvokeAsync(() =>
         {
@@ -127,18 +119,19 @@ public partial class SheetOverlay : UserControl
             Visibility = Visibility.Collapsed;
             Panel.DataContext = null;
         }
-        if (!Animate || !IsVisible)
+        if (!Transitions.Enabled || !IsVisible)
         {
             Finish();
             return;
         }
-        var duration = TimeSpan.FromMilliseconds(155);
-        var slide = new DoubleAnimation(Slide.X, Panel.ActualWidth, duration)
+        var duration = TimeSpan.FromMilliseconds(130);
+        var slide = new DoubleAnimation(Slide.X, 28, duration)
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
             FillBehavior = FillBehavior.Stop
         };
         slide.Completed += (_, _) => Finish();
+        Panel.BeginAnimation(OpacityProperty, new DoubleAnimation(Panel.Opacity, 0, duration) { FillBehavior = FillBehavior.Stop });
         Slide.BeginAnimation(TranslateTransform.XProperty, slide);
         Shade.BeginAnimation(OpacityProperty, new DoubleAnimation(Shade.Opacity, 0, duration) { FillBehavior = FillBehavior.Stop });
     }

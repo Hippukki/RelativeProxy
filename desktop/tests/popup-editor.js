@@ -113,6 +113,33 @@ async function checkWidth(popup) {
 }
 
 /**
+ * Проверить размер, передаваемый Chrome, включая смену формы в уже уменьшенном popup.
+ * @param {Object} popup Страница расширения.
+ * @returns {Promise<number>} Высота содержимого с учётом ограничения popup.
+ */
+async function checkHeight(popup) {
+  const size = await popup.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const panel = document.querySelector("dialog[open]");
+    const content = panel
+      ? panel.querySelector("header").offsetHeight +
+        panel.querySelector(".page").scrollHeight +
+        panel.querySelector(".buttons").offsetHeight
+      : document.querySelector("#home").scrollHeight;
+    return {
+      content,
+      height: document.body.offsetHeight,
+      viewport: window.innerHeight,
+      panel: panel?.offsetHeight,
+    };
+  });
+  assert.ok(Math.abs(size.height - Math.min(size.content, 596)) <= 2, JSON.stringify(size));
+  if (size.panel) assert.ok(Math.abs(size.panel - Math.min(size.height, size.viewport)) <= 2, JSON.stringify(size));
+  return size.height;
+}
+
+/**
  * Сохранить вымышленный профиль и отменить повторное редактирование с клавиатуры.
  * @param {Object} popup Изолированная страница расширения.
  * @param {Function} capture Сохранение снимка по запросу.
@@ -127,12 +154,16 @@ async function checkEditor(popup, capture) {
   assert.equal(await popup.locator("#login").getAttribute("type"), "password");
   assert.equal(await popup.locator("#password").getAttribute("type"), "password");
   await checkWidth(popup);
+  assert.ok((await checkHeight(popup)) < 596);
+  assert.ok(await popup.locator("#https").isChecked());
   await capture(popup, "chrome-editor");
   await popup.locator("#save").click();
   await popup.locator("#editor .alert").waitFor({ state: "visible" });
-  await popup.locator("#scheme").selectOption("http");
+  await checkHeight(popup);
+  await popup.locator("#http").check();
   assert.match(await popup.locator("#tip").innerText(), /без шифрования/);
-  await popup.locator("#scheme").selectOption("https");
+  await popup.locator("#http").press("ArrowLeft");
+  assert.ok(await popup.locator("#https").isChecked());
   await popup.locator("#name").fill("Рабочий");
   await popup.locator("#host").fill("proxy.example");
   await popup.locator("#port").fill("8443");
@@ -144,6 +175,7 @@ async function checkEditor(popup, capture) {
   await popup.locator("#edit").click();
   assert.equal(await popup.locator("#login").inputValue(), "");
   assert.equal(await popup.locator("#password").inputValue(), "");
+  assert.ok(await popup.locator("#https").isChecked());
   await capture(popup, "chrome-edit");
   await popup.locator("#name").fill("Временная правка");
   await popup.locator("#name").press("Escape");
@@ -168,6 +200,9 @@ async function checkRules(popup, capture) {
   await popup.locator("#siteRow").click();
   await popup.locator("#addCurrent").click();
   assert.equal(await popup.locator("#domain").inputValue(), "work.example");
+  const initial = await checkHeight(popup);
+  assert.ok(initial < 596);
+  await capture(popup, "chrome-empty-rules");
   await popup.locator("#target").selectOption("1");
   await popup.locator("#domain").press("Enter");
   await popup.locator("#rules .route").first().waitFor();
@@ -181,8 +216,13 @@ async function checkRules(popup, capture) {
   await popup.locator("#insert").click();
   await popup.waitForFunction(() => document.querySelectorAll("#rules .route").length === 2);
   await checkWidth(popup);
+  assert.ok((await checkHeight(popup)) > initial);
   await popup.locator("#rules").scrollIntoViewIfNeeded();
   await capture(popup, "chrome-rules");
+  await popup.setViewportSize({ width: 320, height: 300 });
+  assert.ok((await checkHeight(popup)) > 300);
+  const footer = await popup.locator("#ruleEditor .buttons").boundingBox();
+  assert.ok(footer.y + footer.height <= 301);
   await popup.setViewportSize({ width: 320, height: 596 });
   await checkWidth(popup);
   await popup.locator("#rules .square").first().click();
@@ -209,6 +249,7 @@ async function checkSolo(popup, capture) {
   await popup.locator("#rtc").selectOption("block");
   await checkWidth(popup);
   await popup.locator("#rtc").scrollIntoViewIfNeeded();
+  await checkHeight(popup);
   await capture(popup, "chrome-options");
   await popup.locator("#saveOptions").click();
   await popup.locator("#optionsEditor").waitFor({ state: "hidden" });
@@ -234,6 +275,7 @@ async function checkSolo(popup, capture) {
   await popup.keyboard.press("Escape");
   await popup.locator("#desktop").click();
   await popup.locator("#confirmMode").waitFor({ state: "visible" });
+  assert.ok((await checkHeight(popup)) < 400);
   await popup.keyboard.press("Escape");
   assert.equal(await popup.locator("#toggle").getAttribute("data-active"), "true");
   await popup.locator("#toggle").click();
@@ -303,6 +345,9 @@ async function verifyEditor(context, extension, capture) {
     await popup.setViewportSize({ width: 384, height: 596 });
     await popup.addInitScript(installFixture);
     await popup.goto(pathToFileURL(path.join(extension, "popup.html")).href);
+    await popup.locator("#retry").waitFor({ state: "visible" });
+    assert.ok((await checkHeight(popup)) < 596);
+    await capture(popup, "chrome-home");
     await checkEditor(popup, capture);
     await checkRules(popup, capture);
     await checkSolo(popup, capture);

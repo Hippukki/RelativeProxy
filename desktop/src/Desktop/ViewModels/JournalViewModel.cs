@@ -2,167 +2,175 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Threading;
+using System.Windows.Data;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.Win32;
 
 namespace RelativeProxy;
 
 /// <summary>
-/// Просмотр последних событий с независимым экспортом всех доступных записей.
+/// Последние события текущего запуска. Фильтр влияет только на просмотр, экспорт включает обе части файла.
 /// </summary>
-internal sealed class JournalViewModel(SheetHost host, Journal journal)
+internal sealed partial class JournalViewModel : ObservableObject
 {
     /// <summary>
-    /// Число событий на странице.
+    /// Источник событий и файлового экспорта.
     /// </summary>
-    private const int PageSize = 6;
+    private readonly Journal journal;
 
     /// <summary>
-    /// Фильтры соответствуют уровням журнала.
+    /// Буфер новых записей в обратном хронологическом порядке.
     /// </summary>
-    private static readonly string[] Levels = ["", "INFO", "WARNING", "ERROR"];
+    private readonly ObservableCollection<JournalEntry> entries = [];
 
     /// <summary>
-    /// Названия фильтров со счётчиками.
-    /// </summary>
-    private static readonly string[] Labels = ["Все", "Информация", "Предупреждения", "Ошибки"];
-
-    /// <summary>
-    /// Основная панель журнала.
-    /// </summary>
-    private readonly SheetViewModel sheet = new("Журнал подключений", "Закрыть", true) { ShowCancel = false };
-
-    /// <summary>
-    /// Позиция чтения в пределах текущей сессии.
+    /// Номер последнего полученного события.
     /// </summary>
     private long cursor;
 
     /// <summary>
-    /// Содержимое прочитанных страниц.
+    /// Представление для списка с выбором строки.
     /// </summary>
-    private JournalEntry[] entries = [];
+    public ListCollectionView Events { get; }
 
     /// <summary>
-    /// Выбранная страница, первая получает события автоматически.
+    /// Названия уровней в том же порядке, что и у фильтра.
     /// </summary>
-    private int page;
+    public string[] Levels { get; } = ["Все уровни", "Информация", "Предупреждения", "Ошибки"];
 
     /// <summary>
-    /// Текущий фильтр.
+    /// Индекс выбранного уровня.
     /// </summary>
-    private int filter;
+    [ObservableProperty] private int filter;
 
     /// <summary>
-    /// Последний отображённый статус записи.
+    /// Выделенная строка остаётся доступной при поступлении новых событий.
     /// </summary>
-    private bool failed;
+    [ObservableProperty] private JournalEntry selected;
 
     /// <summary>
-    /// Начать обновления только на время просмотра.
+    /// Одно сообщение для последнего действия пользователя.
     /// </summary>
-    /// <returns>Закрытие журнала.</returns>
-    public Task Show()
+    [ObservableProperty] private string feedback;
+
+    /// <summary>
+    /// Состояние записи на диск.
+    /// </summary>
+    [ObservableProperty] private bool failed;
+
+    /// <summary>
+    /// Количество событий по всему буферу, независимо от фильтра.
+    /// </summary>
+    [ObservableProperty] private string totals;
+
+    /// <summary>
+    /// Сообщение с обзора, если журнал открыт из предупреждения.
+    /// </summary>
+    [ObservableProperty] private string issue;
+
+    /// <summary>
+    /// Привязать фильтр к буферу, который пополняется на потоке окна.
+    /// </summary>
+    /// <param name="source">Журнал приложения.</param>
+    public JournalViewModel(Journal source)
     {
-        Refresh(true);
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(800) };
-        timer.Tick += (_, _) => { if (page == 0 && host.Current == sheet) Refresh(false); };
-        sheet.Closing += timer.Stop;
-        timer.Start();
-        return host.Open(sheet);
-    }
-
-    /// <summary>
-    /// Прочитать добавленные строки и отразить изменение фильтра или номера страницы.
-    /// </summary>
-    /// <param name="force">Принудительный пересчёт.</param>
-    private void Refresh(bool force)
-    {
-        var added = page == 0 ? journal.Entries(ref cursor) : Array.Empty<string>();
-        if (!force && added.Length == 0 && failed == journal.Failed) return;
-        failed = journal.Failed;
-        entries = added.Reverse().Select(line => new JournalEntry(line)).Concat(entries).Take(Journal.DisplayCount).ToArray();
-        var filtered = entries.Where(entry => filter == 0 || entry.Level == Levels[filter]).ToArray();
-        sheet.Items.Clear();
-        sheet.Note("До " + Journal.DisplayCount + " последних событий · Время в UTC · " +
-            (failed ? "Сбой записи" : page == 0 ? "Обновляется" : "На паузе"), failed ? "Rose" : "Muted");
-        var choice = sheet.Add(new ChoiceField("Уровень", Labels.Select((label, i) => label + " · " +
-            (i == 0 ? entries.Length : entries.Count(entry => entry.Level == Levels[i]))).ToArray(), filter));
-        choice.Changed = () =>
+        journal = source;
+        Events = new ListCollectionView(entries)
         {
-            if (filter == choice.Index) return;
-            filter = choice.Index;
-            page = 0;
-            Refresh(true);
+            Filter = value => Filter == 0 || ((JournalEntry)value).Level == (Filter switch
+            {
+                1 => "INFO", 2 => "WARNING", _ => "ERROR"
+            })
         };
-        if (filtered.Length == 0) sheet.Note("Нет событий этого уровня");
-        foreach (var entry in filtered.Skip(page * PageSize).Take(PageSize))
+        Refresh();
+    }
+
+    /// <summary>
+    /// Выбрать первую видимую запись нового уровня.
+    /// </summary>
+    /// <param name="value">Индекс фильтра.</param>
+    partial void OnFilterChanged(int value)
+    {
+        Events.Refresh();
+        Selected = Events.IsEmpty ? null : (JournalEntry)Events.GetItemAt(0);
+    }
+
+    /// <summary>
+    /// Убрать подтверждение копирования прежней строки.
+    /// </summary>
+    /// <param name="value">Новая запись.</param>
+    partial void OnSelectedChanged(JournalEntry value) => Feedback = null;
+
+    /// <summary>
+    /// Получить только новые строки, сохраняя выделение при автоматическом обновлении.
+    /// </summary>
+    internal void Refresh()
+    {
+        Failed = journal.Failed;
+        var added = journal.Entries(ref cursor);
+        if (added.Length == 0) return;
+        foreach (var line in added)
         {
-            string tone = entry.Level == "ERROR" ? "Rose" : entry.Level == "WARNING" ? "Gold" : "Mint";
-            sheet.Add(host.Action(entry.Title, "ScrollText", () => Details(entry), entry.Time + " · " + entry.Level +
-                (string.IsNullOrEmpty(entry.Detail) ? "" : " · " + entry.Detail), tone));
+            if (entries.Count == Journal.DisplayCount) entries.RemoveAt(entries.Count - 1);
+            entries.Insert(0, new JournalEntry(line));
         }
-        int count = Math.Max(1, (filtered.Length + PageSize - 1) / PageSize);
-        sheet.Note("Страница " + (page + 1) + " из " + count + " · Нажмите на событие для подробностей");
-        if (page > 0) sheet.Add(host.Action("Новые события", "ArrowLeft", () => Move(-1)));
-        if (page + 1 < count) sheet.Add(host.Action("Предыдущие события", "ArrowRight", () => Move(1)));
-        sheet.Note(failed ? "Запись неполная. Проверьте диск." : "Файл содержит домены и IP.", failed ? "Rose" : "Gold");
-        sheet.Add(host.Action("Показать файл", "FolderOpen", ShowFile));
-        sheet.Add(host.Action("Сохранить журнал", "Download", Export, "Все доступные события, независимо от фильтра"));
+        if (Selected == null && !Events.IsEmpty) Selected = (JournalEntry)Events.GetItemAt(0);
+        int Count(string level) => entries.Count(entry => entry.Level == level);
+        Totals = $"Всего {entries.Count}   ·   Информация {Count("INFO")}   ·   Предупреждения {Count("WARNING")}   ·   Ошибки {Count("ERROR")}";
     }
 
     /// <summary>
-    /// Перелистнуть журнал.
+    /// Найти свежую ошибку последнего сеанса, не подставляя события прежнего подключения.
     /// </summary>
-    /// <param name="step">Направление.</param>
-    /// <returns>Страница обновлена.</returns>
-    private Task Move(int step)
+    /// <param name="message">Текст с обзора.</param>
+    internal void ShowIssue(string message)
     {
-        page += step;
-        Refresh(true);
-        return Task.CompletedTask;
+        Refresh();
+        Issue = message;
+        Filter = 0;
+        var session = entries.FirstOrDefault()?.Session;
+        Selected = entries.FirstOrDefault(entry => entry.Session == session && entry.Level is "WARNING" or "ERROR");
     }
 
     /// <summary>
-    /// Показать точную запись и разрешить копирование.
+    /// Скопировать одну строку без локальных пояснений, добавленных интерфейсом.
     /// </summary>
-    /// <param name="entry">Событие.</param>
-    /// <returns>Возврат к просмотру.</returns>
-    private Task Details(JournalEntry entry)
+    [RelayCommand]
+    private void Copy()
     {
-        var details = new SheetViewModel(entry.Title, "Закрыть", true) { ShowCancel = false };
-        var text = entry.Raw.Length < 25 ? entry.Raw : entry.Raw[..24] + "\n" + entry.Raw[25..].Replace(" ", "\n");
-        details.Add(new TextField("Запись журнала", text, lines: 14) { ReadOnly = true, MaxLength = 0 });
-        details.Add(host.Action("Скопировать запись", "Copy", () =>
+        if (Selected == null) return;
+        try { Clipboard.SetText(Selected.Raw); Feedback = "Скопировано"; }
+        catch (Exception) { Feedback = "Буфер обмена занят. Повторите копирование."; }
+    }
+
+    /// <summary>
+    /// Выделить локальный файл в проводнике Windows.
+    /// </summary>
+    [RelayCommand]
+    private void ShowFile()
+    {
+        try
         {
-            try { Clipboard.SetText(entry.Raw); }
-            catch (Exception) { throw new DisplayError("Буфер обмена занят. Повторите копирование."); }
-            details.Note("Скопировано", "Mint");
-            return Task.CompletedTask;
-        }));
-        return host.Open(details);
+            if (!File.Exists(journal.FilePath)) throw new FileNotFoundException();
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            Process.Start(new ProcessStartInfo(explorer, "/select,\"" + journal.FilePath + "\"") { UseShellExecute = false })?.Dispose();
+            Feedback = null;
+        }
+        catch (Exception) { Feedback = @"Проверьте папку %LOCALAPPDATA%\RelativeProxy\Logs."; }
     }
 
     /// <summary>
-    /// Выделить лог в проводнике Windows.
+    /// Сохранить журнал в выбранное пользователем место.
     /// </summary>
-    /// <returns>Окончание запуска проводника.</returns>
-    private Task ShowFile()
-    {
-        if (!File.Exists(journal.FilePath)) throw new DisplayError(@"Проверьте папку %LOCALAPPDATA%\RelativeProxy\Logs.");
-        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-        Process.Start(new ProcessStartInfo(explorer, "/select,\"" + journal.FilePath + "\"") { UseShellExecute = false })?.Dispose();
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Экспортировать полную историю в выбранный файл.
-    /// </summary>
-    /// <returns>Окончание экспорта.</returns>
+    /// <returns>Окончание записи или отмена выбора файла.</returns>
+    [RelayCommand]
     private async Task Export()
     {
         var dialog = new SaveFileDialog
@@ -170,12 +178,12 @@ internal sealed class JournalViewModel(SheetHost host, Journal journal)
             FileName = "RelativeProxy-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + ".log",
             Title = "Сохранить все события журнала", Filter = "Журнал (*.log)|*.log", RestoreDirectory = true
         };
-        if (dialog.ShowDialog() != true) return;
         try
         {
+            if (dialog.ShowDialog() != true) return;
             await journal.ExportAsync(dialog.FileName);
-            if (!sheet.Closed) await host.Tell("Журнал сохранён", "Все доступные события сохранены в одном файле.", "Mint");
+            Feedback = "Журнал сохранён целиком";
         }
-        catch (Exception) { throw new DisplayError("Не удалось сохранить. Выберите другой файл и проверьте доступ к папке."); }
+        catch (Exception) { Feedback = "Не удалось сохранить журнал. Проверьте доступ к папке."; }
     }
 }

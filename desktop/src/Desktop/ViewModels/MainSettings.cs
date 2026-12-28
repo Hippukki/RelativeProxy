@@ -65,15 +65,21 @@ namespace RelativeProxy
         long nextCatalogCheck;
 
         /// <summary>
+        /// Проверка запланирована в очереди фоновых задач или ещё выполняется.
+        /// </summary>
+        bool checkingCatalog;
+
+        /// <summary>
         /// Проверяет срок вне UI, чтобы не задерживать старт или запуск туннеля.
         /// </summary>
         /// <returns>Завершение проверки выпуска.</returns>
         async Task RefreshCatalog()
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            if (!CheckCatalog || now < nextCatalogCheck || routesUnavailable)
+            if (!CheckCatalog || checkingCatalog || now < nextCatalogCheck || routesUnavailable || Sheets.IsOpen)
                 return;
             nextCatalogCheck = now + 60;
+            checkingCatalog = true;
             try
             {
                 bool changed = await Task.Run(() => Catalog.Check(now, false));
@@ -81,6 +87,7 @@ namespace RelativeProxy
                     RefreshOverview(true);
             }
             catch (Exception) { if (!disposed) nextCatalogCheck = now + 3600; }
+            finally { checkingCatalog = false; }
         }
 
         /// <summary>

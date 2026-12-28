@@ -204,7 +204,7 @@ internal static partial class ClientScenarios
         var confirm = await WaitForSheet(host, "Состав переноса");
         await confirm.Accept(host);
         await review;
-        var pair = await WaitForSheet(host, "Перенос на Android · RP2");
+        var pair = await WaitForSheet(host, "Перенос на Android");
         for (int i = 0; i < 250 && !pair.Items.OfType<PairImage>().Any(); i++)
             await Task.Delay(20);
         Require(pair.Items.OfType<PairImage>().Any() && !pair.CanApply && !sent, "QR generated, no credentials sent");

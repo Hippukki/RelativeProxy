@@ -72,6 +72,11 @@ namespace RelativeProxy
         public bool Failed => file.Failed;
 
         /// <summary>
+        /// Журнал перестал принимать события и завершил фоновую запись на диск.
+        /// </summary>
+        internal bool Closed => disposed && file.WriterStopped;
+
+        /// <summary>
         /// Создать идентификатор сеанса.
         /// </summary>
         /// <returns>Случайная строка из двенадцати шестнадцатеричных цифр.</returns>
