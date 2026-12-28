@@ -29,14 +29,19 @@
 
 ## Windows
 
-[Модель сеанса](../desktop/src/Desktop/ViewModels/MainConnection.cs) запускает отдельный сетевой процесс с повышенными правами. [SessionProtocol](../desktop/src/Infrastructure/Networking/SessionProtocol.cs) передаёт ему снимок нужных настроек и сведения о расходе. Ссылки обновления подписок остаются в пользовательском процессе.
+[MainViewModel](../desktop/src/Desktop/ViewModels/MainConnection.cs) получает подтверждение пользователя. [ConnectionService](../desktop/src/Infrastructure/Networking/ConnectionService.cs) управляет запуском, отключением и восстановлением сети. Сервис работает без WPF. Отдельный сетевой процесс требует повышенных прав. [SessionProtocol](../desktop/src/Infrastructure/Networking/SessionProtocol.cs) передаёт ему снимок нужных настроек и сведения о расходе. Ссылки обновления подписок остаются в пользовательском процессе.
 
 ```mermaid
 sequenceDiagram
     participant UI as WPF / MainViewModel
+    participant S as ConnectionService
+    participant A as TrafficArchive
     participant W as Сетевой процесс
     participant K as sing-box.exe
-    UI->>W: Настройки и расход
+    UI->>S: Подтверждённый план
+    S->>A: Восстановить счётчики и проверить запись
+    A-->>S: Расход и доступность учёта
+    S->>W: Настройки и расход
     W->>K: Проверить конфигурацию
     K-->>W: Проверка пройдена
     W->>W: Включить фильтры WFP
@@ -44,7 +49,15 @@ sequenceDiagram
     W->>W: Дождаться адаптера TUN
     W->>K: Выбрать выход группы
     K-->>W: Команда выполнена
-    W-->>UI: Показать назначение
+    W-->>S: Подтверждённое назначение
+    S-->>UI: Обновить группу
+    W-->>S: Приращения расхода
+    S->>A: Записать порции по порядку
+    UI->>S: Отключить
+    S->>W: Завершить сеанс
+    W-->>S: Последние порции и остановка
+    S->>A: Завершить запись и повторить неудачные попытки
+    S-->>UI: Сеанс завершён
 ```
 
 [Session](../desktop/src/Infrastructure/Networking/Session.cs) проверяет конфигурацию и включает [сетевые фильтры Windows](../desktop/src/Infrastructure/Security/Guard.cs). [ManagedSession](../desktop/src/Infrastructure/Networking/ManagedSession.cs) запускает ядро и ждёт виртуальный адаптер TUN. [EngineControl](../desktop/src/Infrastructure/Networking/EngineControl.cs) передаёт команды ядру через локальный канал gRPC-Web.
