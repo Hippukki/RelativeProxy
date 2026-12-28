@@ -463,6 +463,46 @@ class ClientScreenTest {
         compose.onNode(hasText("Работа") and hasText("Сейчас · Рабочий")).assertExists()
     }
 
+    /** Пересчёт индекса не должен возвращать длинный список к первому правилу. */
+    @Test
+    fun keepRoutePositionAfterDeferredEdit() {
+        val original = client.data
+        val extra =
+            List(60) { index ->
+                RouteGroup(
+                    "Сервис $index",
+                    listOf(RouteMember("domain", "app-$index.example")),
+                    target = "direct",
+                )
+            }
+        try {
+            runBlocking(Dispatchers.Main) {
+                client.save(original.copy(groups = original.groups + extra))
+            }
+            simulateConnected()
+            click("Маршруты")
+            awaitText("Видео")
+            compose.onNode(hasScrollToIndexAction()).performScrollToIndex(40)
+            compose.onNodeWithText("Сервис 37").assertIsDisplayed()
+            val saved = client.data
+            val edited = extra[37].copy(items = listOf(RouteMember("domain", "edited.example")))
+            runBlocking(Dispatchers.Main) {
+                client.save(
+                    saved.copy(
+                        groups = saved.groups.map { if (it.id == edited.id) edited else it }
+                    ),
+                    deferred = true,
+                )
+            }
+            compose.waitUntil(15_000) {
+                client.savedPlan?.settings?.revision == client.data.revision
+            }
+            compose.onNodeWithText("edited.example").assertIsDisplayed()
+        } finally {
+            restore(original)
+        }
+    }
+
     /** Условия перенесены, а идентификаторы обеих групп сохранены до перезапуска VPN. */
     @Test
     fun movedServiceDoesNotInheritTheOldExit() {
