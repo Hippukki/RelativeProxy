@@ -458,6 +458,49 @@ class ClientScreenTest {
         snapshot("route-check", panel = true)
         click("Готово")
         check(client.pending && client.applied == original)
+        click("Маршруты")
+        awaitText("Сейчас · Рабочий")
+        compose.onNode(hasText("Работа") and hasText("Сейчас · Рабочий")).assertExists()
+    }
+
+    /** Условия перенесены, а идентификаторы обеих групп сохранены до перезапуска VPN. */
+    @Test
+    fun movedServiceDoesNotInheritTheOldExit() {
+        val original = client.data
+        val (video, work, bank) = original.groups
+        val moved = video.items.first()
+        val next =
+            original.copy(
+                groups =
+                    listOf(
+                        video.copy(items = video.items - moved),
+                        work.copy(items = work.items + moved),
+                        bank,
+                    )
+            )
+        simulateConnected()
+        runBlocking(Dispatchers.Main) { client.save(next, deferred = true) }
+        click("Маршруты")
+        awaitText("Сейчас · Напрямую")
+        compose.onNodeWithText("Видео").assertExists()
+        compose.onNodeWithText("Работа").assertExists()
+        compose.onNodeWithText("Сейчас · Франкфурт").assertDoesNotExist()
+        compose.onNodeWithText("Сейчас · Рабочий").assertDoesNotExist()
+        snapshot("saved-members")
+        click("Обзор")
+        awaitText("Видео")
+        click("Видео")
+        awaitText("Состав группы изменился", partial = true)
+        compose.onNodeWithText("203.0.113.42").assertExists()
+        compose.onNodeWithText("Сменить сервер").assertDoesNotExist()
+        compose
+            .onNode(hasText("Проверить маршрут") and hasAnyAncestor(isDialog()) and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        awaitText("СЕЙЧАС  /  Видео")
+        awaitText("ПОСЛЕ ПЕРЕПОДКЛЮЧЕНИЯ  /  Работа")
+        snapshot("moved-service", panel = true)
+        check(client.pending && client.applied == original)
     }
 
     /** Проверить нижние действия для длинного заголовка и прокрутку большого текста без сети. */
@@ -573,6 +616,7 @@ class ClientScreenTest {
                         "catalog-partial",
                         "catalog-addresses",
                         "route-check",
+                        "moved-service",
                     )
             )
         else check(client.sheets.current == null)

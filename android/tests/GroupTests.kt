@@ -19,6 +19,7 @@ internal fun checkGroups() {
     checkExitRecovery(plan)
     checkCapRecovery(data)
     checkConfirmedStop(data)
+    checkSavedConditions(plan)
     checkPinnedCountry(data)
     checkGroupSelection(data)
     checkReplacedServers(data)
@@ -456,6 +457,41 @@ private fun checkConfirmedStop(data: ClientSettings) {
                 ExitRoute.DIRECT
         )
     }
+}
+
+/** Перенос условий при прежних ключах не переносит последнее решение сетевого модуля. */
+private fun checkSavedConditions(active: SessionPlan) {
+    val data = active.settings
+    val (video, work, bank, other) = data.groups
+    val moved = video.items.last()
+    val next =
+        SessionPlan(
+            data.copy(
+                revision = newId(),
+                groups =
+                    listOf(
+                        video.copy(items = video.items - moved),
+                        work.copy(items = work.items + moved),
+                        bank,
+                        other,
+                    ),
+            )
+        )
+    check(!active.sameConditions(next, video.id) && !active.sameConditions(next, work.id))
+    check(active.sameConditions(next, bank.id) && active.sameConditions(next, other.id))
+    val changed = video.copy(items = video.items.reversed(), target = "direct", ref = null)
+    val target = SessionPlan(data.copy(groups = listOf(changed, work, bank)))
+    check(active.sameConditions(target, video.id))
+    check(!active.sameConditions(target, other.id))
+    val single = SessionPlan(data.copy(single = true))
+    check(active.sameConditions(single, bank.id))
+    check(!active.sameConditions(single, video.id) && !single.sameConditions(active, work.id))
+    check(!active.sameConditions(single, ExitRoute.DEFAULT))
+    val revisedCatalog = requireNotNull(data.catalog).replace("youtu.be", "new.video.test")
+    val revised = SessionPlan(data.copy(catalog = revisedCatalog))
+    check(!active.sameConditions(revised, video.id) && active.sameConditions(revised, work.id))
+    val excluded = SessionPlan(data.copy(excludedApps = listOf("com.google.android.youtube")))
+    check(!active.sameConditions(excluded, video.id) && active.sameConditions(excluded, work.id))
 }
 
 /** Не принимать сервер с отличающейся фактической страной выхода. */

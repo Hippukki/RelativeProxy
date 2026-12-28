@@ -16,12 +16,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Локальный поиск по реальному плану. Страница или приложение при этом не открываются. */
-internal suspend fun Client.inspect(sample: RouteGroup? = null) {
+internal suspend fun Client.inspect(
+    sample: RouteGroup? = null,
+    sampleCatalog: ServiceCatalog? = null,
+) {
+    val start = snapshot
     val initial = applied
     val plan =
         plan?.takeIf { it.settings.revision == initial.revision }
             ?: withContext(Dispatchers.Default) { SessionPlan(initial) }
-    val catalog = plan.catalog
+    // В меню сохранённой группы пример может появиться раньше, чем сервис попадёт в VPN.
+    val catalog = sampleCatalog ?: plan.catalog
     val first = sample?.items?.firstOrNull()
     var host by
         mutableStateOf(
@@ -34,7 +39,6 @@ internal suspend fun Client.inspect(sample: RouteGroup? = null) {
         )
     var app by mutableStateOf(first?.takeIf { it.kind == "android" }?.name)
     val examples = catalog.services.filter { it.sample != null }.take(4)
-    val start = snapshot
     sheets.show("Проверить маршрут", "Готово", secure = true) {
         Input("Сайт или адрес доставки", host, "Например, r1.googlevideo.com", limit = 2048) {
             host = it
@@ -74,8 +78,9 @@ internal suspend fun Client.inspect(sample: RouteGroup? = null) {
                 val match = plan.index.match(app, site)
                 ResultCard(plan, match, app, state, future = false)
                 if (pending) {
-                    val future = remember(data.revision) { SessionPlan(data) }
-                    ResultCard(future, future.index.match(app, site), app, state, future = true)
+                    val future = savedPlan
+                    if (future != null)
+                        ResultCard(future, future.index.match(app, site), app, state, future = true)
                 }
                 if (state.running) {
                     var updated by remember { mutableIntStateOf(0) }
@@ -141,14 +146,19 @@ private fun Client.ResultCard(
         return
     }
     val route = plan.routes.first { it.id == match.group.id }
-    val closed by
-        produceState<Set<String>?>(null, plan, real, state.capped, state.unavailable) {
-            if (!real)
-                value = withContext(Dispatchers.IO) { Vault.traffic(context).closed(settings) }
-        }
     val decision =
         if (real) state.decisionFor(settings, route.id)
-        else closed?.let { plan.choose(route, null, null, it, System.currentTimeMillis() / 1000) }
+        else
+            key(plan, state.capped, state.unavailable) {
+                val restrictions by
+                    produceState<TrafficRestrictions?>(null) {
+                        value =
+                            withContext(Dispatchers.IO) {
+                                Vault.traffic(context).restrictions(settings)
+                            }
+                    }
+                restrictions?.let { plan.forecast(route, it, System.currentTimeMillis() / 1000) }
+            }
     CardGroup(background = Field) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Caption("$heading  /  " + match.group.name, tone = tone, size = 12)

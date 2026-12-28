@@ -32,6 +32,14 @@ internal data class RouteDecision(
         else this
 }
 
+/** Построить прогноз без замеров, сохранив причину запрета из того же снимка архива. */
+internal fun SessionPlan.forecast(
+    route: ExitRoute,
+    restrictions: TrafficRestrictions,
+    now: Long,
+): RouteDecision =
+    choose(route, null, null, restrictions.closed, now).withAccounting(restrictions.unavailable)
+
 /** Указать конкретный пакет, не подменяя исчерпание обычным отказом сервера. */
 private fun limitReached(profile: String) =
     RouteDecision(

@@ -20,12 +20,13 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun RoutesScreen(client: Client) {
     val data = client.data
-    val prepared = client.plan
-    val catalog =
-        remember(data.catalog, prepared) {
-            prepared?.takeIf { it.settings.catalog == data.catalog }?.catalog
-                ?: ServiceCatalog.read(data.catalog)
-        }
+    val saved = client.savedPlan
+    if (saved == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val catalog = saved.catalog
+    val active = client.plan?.takeIf { it.settings.revision == client.snapshot?.revision }
     val status = client.status
     val names =
         remember(client.applied.revision) {
@@ -35,7 +36,11 @@ internal fun RoutesScreen(client: Client) {
     fun LazyListScope.savedRoutes(list: List<RouteGroup>) {
         routeRows(list) { group ->
             val fallback = group.id == ExitRoute.DEFAULT
-            val live = status.decisionFor(client.applied, group.id)?.selected
+            val matches =
+                remember(active, saved, group.id) {
+                    active?.sameConditions(saved, group.id) == true
+                }
+            val live = if (matches) status.decisionFor(client.applied, group.id)?.selected else null
             val detail = if (fallback) "Без отдельных правил" else client.members(group, catalog)
             RouteLine(
                 group,
@@ -45,7 +50,7 @@ internal fun RoutesScreen(client: Client) {
                 more =
                     if (fallback) null
                     else {
-                        { client.launch { client.routeMenu(group) } }
+                        { client.launch { client.routeMenu(group, catalog) } }
                     },
             ) {
                 client.launch { client.editGroup(group) }
@@ -171,10 +176,10 @@ private suspend fun Client.priority() {
 }
 
 /** Предложить действия над одной группой и проверить актуальность черновика. */
-private suspend fun Client.routeMenu(group: RouteGroup) {
+private suspend fun Client.routeMenu(group: RouteGroup, catalog: ServiceCatalog) {
     val old = data
     sheets.show(group.name) {
-        Caption(members(group, ServiceCatalog.read(old.catalog)))
+        Caption(members(group, catalog))
         Caption(old.target(group), tone = Mint)
         Caption(old.failure(group))
         CardGroup(background = Field) {
@@ -192,7 +197,7 @@ private suspend fun Client.routeMenu(group: RouteGroup) {
             DividerLine()
             Entry("Проверить маршрут", icon = R.drawable.ic_search) {
                 sheets.dismiss()
-                launch { inspect(group) }
+                launch { inspect(group, catalog) }
             }
             DividerLine()
             Entry("Удалить", icon = R.drawable.ic_close, tone = Rose) {
