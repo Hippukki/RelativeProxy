@@ -19,18 +19,20 @@ import org.json.JSONObject
  * @property paused Признак остановки назначенного трафика до выбора замены.
  * @property alwaysDirect Признак безусловного прямого маршрута приложения.
  * @property disabled Выключенное при переносе правило пропускается при поиске маршрута.
+ * @property protectUnknownApp Прежнее правило для приложений, которые не удалось распознать.
  */
 internal data class RouteGroup(
     val name: String,
     val items: List<RouteMember>,
     val id: String = newId(),
-    val target: String = "active",
+    val target: String = "direct",
     val ref: String? = null,
     val failure: String = "stop",
     val backup: String? = null,
     val paused: Boolean = false,
     val alwaysDirect: Boolean = false,
     val disabled: Boolean = false,
+    val protectUnknownApp: Boolean = false,
 ) {
     init {
         checkId(id)
@@ -64,6 +66,7 @@ internal data class RouteGroup(
                 "paused" to paused,
                 "alwaysDirect" to alwaysDirect,
                 "disabled" to disabled,
+                "protectUnknownApp" to protectUnknownApp,
             )
             .put("ref", ref)
             .put("backup", backup)
@@ -97,6 +100,7 @@ internal data class RouteGroup(
                     flag("paused"),
                     flag("alwaysDirect"),
                     has("disabled") && flag("disabled"),
+                    has("protectUnknownApp") && flag("protectUnknownApp"),
                 )
             }
     }

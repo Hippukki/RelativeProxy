@@ -84,7 +84,7 @@ namespace RelativeProxy
         /// Правило для трафика без совпадений.
         /// </summary>
         [DataMember(Name = "default", IsRequired = true)]
-        public RouteGroup Rest { get; set; } = RouteGroup.Default(true);
+        public RouteGroup Rest { get; set; } = RouteGroup.Default(false);
 
         /// <summary>
         /// Ограничения платных профилей без накопленных счётчиков.
@@ -121,46 +121,17 @@ namespace RelativeProxy
         public IEnumerable<RouteGroup> AllGroups => Groups.Concat(new[] { Rest });
 
         /// <summary>
+        /// Нужна ли обработка трафика, включая правила с остановкой при недоступном выходе.
+        /// </summary>
+        public bool NeedsTunnel => AllGroups.Any(group => !group.Disabled && (group.Target != "direct" || group.Paused));
+
+        /// <summary>
         /// Правила прежних двух списков без новых назначений, приостановки и резервов.
         /// </summary>
         public bool LegacyRoutes => !Single && Groups.Sum(group => group.Items.Count) <= TrafficPlan.Limit &&
             Groups.All(group => group.Id == "v1-proxy" && group.Target == "active" || group.Id == "v1-direct" && group.Target == "direct") &&
             AllGroups.All(group => !group.Paused && !group.AlwaysDirect && group.Failure == "stop" &&
                 (group.Target == "active" || group.Target == "direct") && group.Items.All(member => member.Kind == "windows" || member.Kind == "android" || member.Kind == "domain"));
-
-        /// <summary>
-        /// Создать снимок для подключения без записи реквизитов на диск.
-        /// Замена старого входа сохраняет привязку к расходу даже при разовом использовании.
-        /// </summary>
-        /// <param name="login">Введённые реквизиты подключения.</param>
-        /// <param name="slot">Существующая ячейка или отсутствие для нового входа.</param>
-        /// <param name="remember">Подготовить ячейку для записи после успешной проверки.</param>
-        /// <returns>Отдельные настройки запуска с тем же номером ревизии.</returns>
-        public ClientSettings WithLogin(Profile login, ProfileSlot slot, bool remember)
-        {
-            var next = Copy();
-            if (slot == null && remember)
-            {
-                var slots = next.Connections
-                    .Where(connection => connection.Manual)
-                    .Select(connection => new ProfileSlot(connection.Slot, connection.Name)).ToArray();
-                var label = slots.Length == 0 ? "Основной" : "Прокси";
-                int index = 2;
-                while (slots.Any(candidate => candidate.Name.Equals(label, StringComparison.OrdinalIgnoreCase)))
-                    label = "Профиль " + index++;
-                slot = ProfileSlot.Create(slots, label);
-            }
-            if (slot == null)
-            {
-                var temporary = new ConnectionRecord { Name = "Разовое подключение", Server = new ServerSpec(login) };
-                next.Connections.Add(temporary);
-                next.ActiveId = temporary.Id;
-            }
-            else
-                next.ActiveId = next.Put(slot, login).Id;
-            next.Validate();
-            return next;
-        }
 
         /// <summary>
         /// Создать независимый ключ, не содержащий адреса, реквизитов и имени.
@@ -285,15 +256,31 @@ namespace RelativeProxy
                 Rest = RouteGroup.Default(false);
 
             bool legacy = LegacyRoutes;
+            bool missing = Active == null;
             foreach (var group in AllGroups.Where(group => group.Target == "active"))
             {
                 group.Target = "profile";
-                group.Reference = ActiveId ?? NewId();
-                group.Paused |= Active == null;
+                group.Reference = ActiveId ?? Revision;
+                group.Paused |= missing;
                 group.ProtectUnknownApp = legacy && group.Id == "v1-proxy";
             }
             ActiveId = null;
             Single = false;
+        }
+
+        /// <summary>
+        /// Вернуть правила для индекса. Старый снимок из канала совместимости преобразуется на копии.
+        /// </summary>
+        /// <returns>Действующие группы и общий маршрут с явными назначениями.</returns>
+        public IEnumerable<RouteGroup> EnabledGroups()
+        {
+            var snapshot = this;
+            if (Single || AllGroups.Any(group => group.Target == "active"))
+            {
+                snapshot = Copy();
+                snapshot.BindSavedRoutes();
+            }
+            return snapshot.AllGroups.Where(group => !group.Disabled);
         }
 
         /// <summary>
@@ -347,7 +334,7 @@ namespace RelativeProxy
                     throw new DisplayError("Профиль недоступен. Перенос не выполнен.");
                 var record = new ConnectionRecord { Slot = slot.Id, Name = slot.Name, Server = new ServerSpec(old) };
                 data.Connections.Add(record);
-                if (slot.Id == selected || data.ActiveId == null)
+                if (slot.Id == selected)
                     data.ActiveId = record.Id;
             }
             data.Validate();

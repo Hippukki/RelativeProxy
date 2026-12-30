@@ -30,7 +30,7 @@ internal data class ClientSettings(
     val subscriptions: List<SubscriptionRecord> = emptyList(),
     val pools: List<ServerPool> = emptyList(),
     val groups: List<RouteGroup> = emptyList(),
-    val rest: RouteGroup = RouteGroup.rest(true),
+    val rest: RouteGroup = RouteGroup.rest(false),
     val limits: List<TrafficLimit> = emptyList(),
     val excludedApps: List<String> = emptyList(),
     val catalog: String? = null,
@@ -59,10 +59,6 @@ internal data class ClientSettings(
     /** Все группы для вычисления последствий действия, включая общий маршрут. */
     val allGroups
         get() = groups + rest
-
-    /** Нужна ли сессия с селекторами вместо прежнего одиночного HTTP-профиля. */
-    val managed
-        get() = !legacyRoutes || activeId != null && current?.manual != true
 
     /** Правила прежних двух списков без новых назначений, приостановки и резервов. */
     val legacyRoutes
@@ -187,6 +183,7 @@ internal data class ClientSettings(
                 target = "profile",
                 ref = activeId ?: revision,
                 paused = group.paused || selected == null,
+                protectUnknownApp = group.id == "v1-proxy" && legacyRoutes,
             )
         }
         val fallback =

@@ -16,12 +16,6 @@ namespace RelativeProxy
         ClientSettings settings;
 
         /// <summary>
-        /// Перенести подтверждённый вход в локальное хранилище без повторного запуска туннеля.
-        /// </summary>
-        /// <param name="snapshot">Настройки проверенного входа.</param>
-        private void OnLogin(ClientSettings snapshot) => _ = SaveLogin(snapshot);
-
-        /// <summary>
         /// Сохранить только звезду в последней редакции. Она не меняет ни план, ни ожидающие правки.
         /// </summary>
         /// <param name="id">Ключ профиля.</param>
@@ -239,26 +233,6 @@ namespace RelativeProxy
             (Page as ConnectionsViewModel)?.Refresh();
             (Page as RoutesViewModel)?.Refresh();
             (Page as TrafficViewModel)?.Refresh();
-        }
-
-        /// <summary>
-        /// Сохранить только профиль, для которого ядро подтвердило выход в интернет.
-        /// </summary>
-        /// <returns>Запись копии без смены рабочей ревизии ядра.</returns>
-        /// <param name="snapshot">Подтверждённый профиль из начального плана.</param>
-        private async Task SaveLogin(ClientSettings snapshot)
-        {
-            try
-            {
-                // Хранилище присваивает новую ревизию. Сетевой процесс продолжает присылать исходную.
-                await Persist(snapshot.Copy);
-                Navigate(Section, true);
-            }
-            catch
-            {
-                journal.Add(EventId.CredentialSaveFailed);
-                Warn("Вход выполнен. Windows не удалось сохранить данные.");
-            }
         }
     }
 }

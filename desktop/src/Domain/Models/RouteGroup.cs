@@ -35,7 +35,7 @@ namespace RelativeProxy
         /// Тип основного назначения.
         /// </summary>
         [DataMember(Name = "target", IsRequired = true)]
-        public string Target { get; set; } = "active";
+        public string Target { get; set; } = "direct";
 
         /// <summary>
         /// Идентификатор конкретного подключения либо группы серверов.
@@ -82,7 +82,7 @@ namespace RelativeProxy
         /// <summary>
         /// Создать общее назначение без условий.
         /// </summary>
-        /// <param name="proxy">Признак выбора активного профиля по умолчанию.</param>
+        /// <param name="proxy">Использовать выбор прокси из прежних настроек.</param>
         /// <returns>Общий маршрут без списка элементов.</returns>
         public static RouteGroup Default(bool proxy) => new RouteGroup
         {

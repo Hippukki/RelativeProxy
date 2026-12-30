@@ -227,7 +227,7 @@ private fun trafficSample(): ClientSettings {
 private fun checkLegacyTrafficRules(data: ClientSettings) {
     val apps =
         RouteGroup("Список", listOf(RouteMember("android", "demo.player")), "v1-proxy", "active")
-    val legacy = SessionPlan(data.copy(groups = listOf(apps), rest = RouteGroup.rest(false)))
+    val legacy = SessionPlan(data.copy(groups = listOf(apps), rest = RouteGroup.rest(false)).bindSavedRoutes())
     check(legacy.routes.single { it.legacyFallback }.id == "v1-proxy")
     val json = managedConfig(legacy.servers, legacy.routes, ProbePort())
     check(json.contains("via-v1-proxy"))

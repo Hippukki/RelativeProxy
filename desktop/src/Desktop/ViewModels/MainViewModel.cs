@@ -257,7 +257,6 @@ namespace RelativeProxy
             Connection.RecoveryChanged += RefreshButtons;
             Connection.RouteChanged += OnRoute;
             Connection.ReadingChanged += OnReading;
-            Connection.LoginVerified += OnLogin;
             Connection.Ended += OnEnd;
             SetStatus("OFF", "Отключено", "Для подключения Windows запросит права администратора.");
             LoadSettings();
@@ -484,7 +483,8 @@ namespace RelativeProxy
             Connected = Connection.Active != null;
             CanConnect = !Connection.Disconnecting && (!Connection.Busy || Connected);
             ConnectionAction = Connection.Disconnecting ? "Отключаем…" : Connected ? "Отключить" :
-                Connection.NeedsRecovery ? "Восстановить сеть" : routesUnavailable ? "Повторить" : "Подключить";
+                Connection.NeedsRecovery ? "Восстановить сеть" : routesUnavailable ? "Повторить" :
+                settings?.Connections.Count > 0 && !settings.NeedsTunnel ? "Настроить маршруты" : "Подключить";
             RefreshOverview(true);
         }
 
@@ -528,7 +528,6 @@ namespace RelativeProxy
             Connection.RecoveryChanged -= RefreshButtons;
             Connection.RouteChanged -= OnRoute;
             Connection.ReadingChanged -= OnReading;
-            Connection.LoginVerified -= OnLogin;
             Connection.Ended -= OnEnd;
             region.Dispose();
             lifetime.Dispose();

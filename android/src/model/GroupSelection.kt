@@ -67,7 +67,7 @@ internal fun ClientSettings.selectGroupServer(groupId: String, serverId: String?
             group.copy(ref = reference, paused = false)
         } else {
             if (selected == null) throw DisplayIssue("Выберите сервер.")
-            group.copy(target = "profile", ref = selected.id, paused = false)
+            group.copy(target = "profile", ref = selected.id, paused = false, protectUnknownApp = false)
         }
     val next =
         copy(groups = groups.map { if (it.id == groupId) changed else it }, pools = nextPools)

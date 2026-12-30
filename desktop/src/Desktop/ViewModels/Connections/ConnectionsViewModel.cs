@@ -149,7 +149,7 @@ internal sealed partial class ConnectionLine : ObservableObject
 }
 
 /// <summary>
-/// Фильтрация источников, назначение маршрутам, управление зависимыми назначениями и измерения задержки.
+/// Управление подключениями, просмотр связанных маршрутов и измерение задержки.
 /// </summary>
 internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposable
 {
@@ -401,7 +401,8 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             return;
         }
 
-        var groups = Data.Groups.Where(group => !group.AlwaysDirect).Prepend(Data.Rest).ToArray();
+        var snapshot = Data;
+        var groups = snapshot.Groups.Where(group => !group.AlwaysDirect).Prepend(snapshot.Rest).ToArray();
         var sheet = new SheetViewModel("Назначить маршруту", "Продолжить");
         sheet.Heading(RouteText.Profile(Data, item));
         var choice = sheet.Add(new ChoiceField("Маршрут", groups.Select(group => group.Name)
@@ -409,6 +410,11 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         sheet.CanApply = false;
         choice.Changed = () => sheet.CanApply = choice.Index >= 0;
         if (!await Host.Open(sheet)) return;
+        if (snapshot != Data || Client.Saving)
+        {
+            Client.Warn("Маршруты изменились. Откройте список заново.");
+            return;
+        }
         Client.Navigate(DesktopPage.Routes);
         if (Client.Page is RoutesViewModel routes)
             await routes.Edit(groups.ElementAtOrDefault(choice.Index), item.Id);

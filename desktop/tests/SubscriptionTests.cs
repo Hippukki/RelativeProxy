@@ -184,6 +184,8 @@ internal partial class Runner
         var chosen = saved.Connections[0];
         chosen.Favorite = true;
         saved.ActiveId = chosen.Id;
+        saved.Rest.Target = "profile";
+        saved.Rest.Reference = chosen.Id;
         saved.Catalog = Fixture("catalog-v1.json");
         saved.Pools.Add(new ServerPool { Name = "Европа", Members = { chosen.Id } });
         saved.Groups.Add(new RouteGroup

@@ -159,6 +159,10 @@ internal partial class Runner
     /// </summary>
     static void CheckAssignedRoutes()
     {
+        var initial = new ClientSettings();
+        initial.Put(new ProfileSlot(1, "Прокси"), Sample());
+        Check(!initial.NeedsTunnel && initial.ActiveId == null && initial.Rest.Target == "direct",
+            "Saving the first proxy does not start using it");
         var settings = BusinessPlan();
         var source = new SubscriptionRecord
         {

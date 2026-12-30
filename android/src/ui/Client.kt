@@ -50,7 +50,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
     var page by mutableStateOf(Section.entries.getOrNull(saved["page"] ?: 0) ?: Section.Home)
         private set
 
-    var data by mutableStateOf(ClientSettings(rest = RouteGroup.rest(false)))
+    var data by mutableStateOf(ClientSettings())
         private set
 
     var loaded by mutableStateOf(false)
@@ -216,7 +216,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
             return
         requireIdle()
         withContext(Dispatchers.IO) { Vault.reset(app) }
-        data = ClientSettings(rest = RouteGroup.rest(false))
+        data = ClientSettings()
         undoRoutes = null
         checks.clear()
         unavailable = false
@@ -360,7 +360,6 @@ internal class Client(private val app: Application, private val saved: SavedStat
         }
         if (!next.needsTunnel) {
             go(Section.Routes)
-            say("Все маршруты идут напрямую. Назначьте сервер для нужных сайтов или остального трафика.")
             return
         }
         val plan =

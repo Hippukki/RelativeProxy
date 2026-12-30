@@ -73,10 +73,7 @@ namespace RelativeProxy
             pools = settings.Pools.ToDictionary(pool => pool.Id);
             sources = settings.Subscriptions.ToDictionary(source => source.Id);
             records = settings.Connections.ToDictionary(connection => connection.Id);
-            var active = settings.Single
-                ? settings.Groups.Where(group => group.AlwaysDirect).Concat(new[] { RouteGroup.Default(true) })
-                : settings.AllGroups;
-            var groups = active.Where(group => !group.Disabled).ToArray();
+            var groups = settings.EnabledGroups().ToArray();
             Groups = groups.ToDictionary(group => group.Id);
             Catalog = ServiceCatalog.Read(settings.Catalog);
             Index = new RuleIndex(groups, Catalog);
@@ -175,7 +172,7 @@ namespace RelativeProxy
             var full = items.Where(item => item.Kind == "full").Select(item => item.Name);
             var applications = items.Where(item => item.Kind == "windows").Select(item => item.Name).ToArray();
             bool legacy = group.Id == "v1-proxy" && applications.Length > 0 &&
-                (Settings.LegacyRoutes || group.ProtectUnknownApp && group.Target == "profile");
+                group.ProtectUnknownApp && group.Target == "profile";
             return new ExitRoute(group.Id, servers, direct, domains, applications, group.AlwaysDirect, legacy, full);
         }
 
@@ -199,11 +196,10 @@ namespace RelativeProxy
             var servers = new List<string>();
             if (group.Paused)
                 return servers;
-            if (group.Target == "active" || group.Target == "profile")
+            if (group.Target == "profile")
             {
-                var id = group.Target == "active" ? Settings.ActiveId : group.Reference;
-                if (id != null && records.ContainsKey(id))
-                    servers.Add(id);
+                if (records.ContainsKey(group.Reference))
+                    servers.Add(group.Reference);
             }
             else if (pool != null)
             {

@@ -60,7 +60,7 @@ internal static partial class ClientScenarios
         var one = ConnectedExample();
         one.Single = true;
         using var single = Create(one, log, folder);
-        single.Connection.Begin(new SessionPlan(single.Settings.Copy()), false);
+        single.Connection.Begin(new SessionPlan(single.Settings.Copy()));
         single.Connection.Report("ROUTE", "bank|direct|Исключение");
         single.Navigate(DesktopPage.Routes);
         routes = (RoutesViewModel)single.Page;

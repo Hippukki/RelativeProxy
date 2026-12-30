@@ -129,7 +129,7 @@ internal partial class Runner
         CheckOverview();
         CheckGroupHistory();
         CheckPeriodSelection();
-        CheckTemporaryLogin();
+        CheckMigratedProxy();
         var date = new DateTime(2028, 2, 29);
         CheckTrafficDates(date);
         var data = BusinessPlan();
@@ -247,29 +247,27 @@ internal partial class Runner
     }
 
     /// <summary>
-    /// Проверить учёт временного входа и сохранение старой политики неизвестных приложений.
+    /// Проверить связь с пакетом и защиту нераспознанных программ при переносе прежних правил.
     /// </summary>
-    static void CheckTemporaryLogin()
+    static void CheckMigratedProxy()
     {
-        var original = new ClientSettings();
-        original.SetLegacyRules(new TrafficPlan(false, new[] { new RouteEntry(true, true, "demo.exe") }));
-        var login = original.WithLogin(Sample(), null, false);
-        var once = new SessionPlan(login);
-        Check(original.Connections.Count == 0 && !login.Active.Manual && once.Servers.ContainsKey(login.ActiveId),
-            "Temporary login counted without adding a credential");
-        var remembered = original.WithLogin(Sample(), null, true);
-        var slot = new ProfileSlot(remembered.Active.Slot, remembered.Active.Name);
-        remembered.Limits.Add(new TrafficLimit { Profile = remembered.ActiveId, Bytes = 100, Stop = true });
-        var edited = remembered.WithLogin(Sample(host: "alternate.example"), slot, false);
-        Check(edited.ActiveId == remembered.ActiveId && edited.Limits.Single().Profile == edited.ActiveId &&
-            remembered.Active.Server.Host != edited.Active.Server.Host && edited.Revision == remembered.Revision,
-            "An unsaved replacement keeps the limit and original credential");
-        Check(once.Routes.Single(route => route.LegacyFallback).Id == "v1-proxy", "Unknown process keeps v1 protection");
-        var legacyConfig = Encoding.UTF8.GetString(TunnelConfig.Managed(once.Servers, once.Routes, new EnginePorts()));
+        var slot = new ProfileSlot(1, "Основной");
+        var rules = new TrafficPlan(false, new[] { new RouteEntry(true, true, "demo.exe") });
+        var original = ClientSettings.Migrate(new[] { slot }, _ => Sample(), slot.Id, rules);
+        var id = original.ActiveId;
+        original.Limits.Add(new TrafficLimit { Profile = id, Bytes = 100, Stop = true });
+        original.BindSavedRoutes();
+        var edited = original.Copy();
+        var server = edited.Put(slot, Sample(host: "alternate.example"));
+        Check(server.Id == id && edited.Groups.Single().Reference == id && edited.Limits.Single().Profile == id &&
+            original.Connections.Single().Server.Host != server.Server.Host && edited.Revision == original.Revision,
+            "An edited profile keeps its route and limit without changing the saved credentials");
+        var plan = new SessionPlan(edited);
+        Check(plan.Routes.Single(route => route.LegacyFallback).Id == "v1-proxy", "Unknown process keeps v1 protection");
+        var legacyConfig = Encoding.UTF8.GetString(TunnelConfig.Managed(plan.Servers, plan.Routes, new EnginePorts()));
         Check(legacyConfig.Contains("\"invert\":true,\"action\":\"route\",\"outbound\":\"via-v1-proxy\""),
             "Unknown process uses the metered group");
-        edited.Groups[0].Target = "profile";
-        edited.Groups[0].Reference = edited.ActiveId;
+        edited.Groups[0].ProtectUnknownApp = false;
         Check(new SessionPlan(edited).Routes.All(route => !route.LegacyFallback), "No implicit paid fallback in edited groups");
     }
 

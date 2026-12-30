@@ -44,7 +44,7 @@ namespace RelativeProxy
             if (next == AfterDisconnect.Exit)
                 ExitReady?.Invoke();
             else if (next == AfterDisconnect.Reconnect && !routesUnavailable)
-                _ = ConnectLogin(settings.Copy(), false);
+                _ = ConnectRoutes(settings.Copy());
         }
 
         /// <summary>
@@ -78,40 +78,38 @@ namespace RelativeProxy
                 RetrySettings();
                 return;
             }
-            if (settings.Connections.Count == 0)
+            if (settings.Connections.Count == 0 && !settings.NeedsTunnel)
             {
                 ShowWindow();
                 Navigate(DesktopPage.Connections);
                 return;
             }
-            await ConnectLogin(settings.Copy(), false);
+            await ConnectRoutes(settings.Copy());
         }
 
         /// <summary>
         /// Запустить сессию по сохранённым маршрутам.
         /// </summary>
         /// <param name="snapshot">Действующий снимок подключений и правил.</param>
-        /// <param name="saveLogin">Сохранить ручной вход после успешного запроса.</param>
         /// <returns>Завершение проверки параметров запуска.</returns>
-        internal async Task ConnectLogin(ClientSettings snapshot, bool saveLogin)
+        private async Task ConnectRoutes(ClientSettings snapshot)
         {
             if (Saving || Connection.Busy || Connection.Active != null || routesUnavailable || Connection.NeedsRecovery)
                 return;
             ShowWindow();
             try
             {
-                var active = new SessionPlan(snapshot);
-                if (active.Routes.All(route => route.AllowDirect && route.Servers.Length == 0))
+                if (!snapshot.NeedsTunnel)
                 {
                     Navigate(DesktopPage.Routes);
-                    Warn("Все маршруты идут напрямую. Назначьте сервер для нужных сайтов или остального трафика.");
                     return;
                 }
+                var active = new SessionPlan(snapshot);
                 if (active.Servers.Values.Any(server => server.Scheme == "http") && !await Sheets.Ask("HTTP без шифрования",
                     "До выбранного HTTP-прокси логин и пароль передаются без шифрования.", "Подключить"))
                     return;
                 Navigate(DesktopPage.Home);
-                _ = Connection.RunAsync(active, saveLogin);
+                _ = Connection.RunAsync(active);
             }
             catch (Exception ex)
             {

@@ -132,7 +132,7 @@ namespace RelativeProxy
         {
             Sheet = new SheetViewModel(TitleFor(group), "Проверить изменения", true);
             settings = client.Settings;
-            original = group ?? new RouteGroup { Target = null };
+            original = group ?? new RouteGroup();
             save = apply;
             catalog = ServiceCatalog.Read(settings.Catalog);
             directory = client.Catalog.Directory;
@@ -141,7 +141,7 @@ namespace RelativeProxy
                 AddConditions(client.Sheets);
             if (original.Disabled)
                 enable = Sheet.Add(new ToggleField("Включить ранее выключенное правило", suggestedServer != null));
-            int initial = InitialTarget();
+            int initial = group == null ? -1 : InitialTarget();
             if (suggestedServer != null)
             {
                 int index = Array.FindIndex(eligible, server => server.Id == suggestedServer);

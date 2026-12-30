@@ -83,7 +83,7 @@ object Vault {
     @Synchronized
     internal fun load(context: Context): ClientSettings {
         val storageFile = file(context)
-        val plain = decrypt(storageFile, ALIAS, null) ?: return ClientSettings(rest = RouteGroup.rest(false))
+        val plain = decrypt(storageFile, ALIAS, null) ?: return ClientSettings()
         try {
             val text = plain.toString(Charsets.UTF_8)
             val root = JSONObject(text)
