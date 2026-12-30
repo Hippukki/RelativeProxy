@@ -203,6 +203,7 @@ function display(state) {
   showDestination(state);
   showRegion(state);
   showSiteInfo(state);
+  globalThis.groupAppearance?.update(state, mode);
   showTabInfo(state);
   if (!state.site && byId("sitePanel").open) byId("sitePanel").close();
 }

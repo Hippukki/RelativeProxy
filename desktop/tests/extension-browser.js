@@ -42,7 +42,11 @@ function packet(region) {
       basis: "default",
       routes: [
         { name: "Остальной трафик", kind: "direct" },
-        region ? { name: "Видео", kind: "vpn", region, latencyMs: 34 } : { name: "Видео", kind: "blocked" },
+        {
+          name: "Видео",
+          badge: { key: "C".repeat(32), icon: "circle-play", color: "red" },
+          ...(region ? { kind: "vpn", region, latencyMs: 34 } : { kind: "blocked" }),
+        },
         { name: "Работа", kind: "proxy", region: work, latencyMs: 71 },
       ],
       domains: [
@@ -252,6 +256,38 @@ async function verifyCatalog(worker, tab, popup, url) {
   await verifyPage(tab, url("cdn.video.test"), "nl-NL", "Europe/Amsterdam");
 }
 
+/** Проверить ручной выбор, отмену и возврат к оформлению из приложения. */
+async function verifyBadgeEditor(popup) {
+  const click = (id) => popup.evaluate((key) => document.getElementById(key).click(), id);
+  const badge = popup.locator("#route .icon");
+  assert.equal(await badge.getAttribute("data-icon"), "circle-play");
+  await click("editBadge");
+  await popup.locator("#badgeEditor").waitFor({ state: "visible" });
+  assert.equal(await popup.locator("#badgeIcons button").count(), 64);
+  assert.equal(await popup.locator("#badgeColors button").count(), 12);
+  await capture(popup, "chrome-group-style");
+  await popup.evaluate(() => {
+    const search = document.getElementById("badgeSearch");
+    search.value = "ракет";
+    search.dispatchEvent(new Event("input"));
+    document.querySelector('#badgeIcons [value="rocket"]').click();
+    document.querySelector('#badgeColors [value="mint"]').click();
+  });
+  assert.equal(await popup.locator("#badgeIcons button:not([hidden])").count(), 1);
+  assert.equal(await popup.locator("#badgePreview").getAttribute("data-icon"), "rocket");
+  await click("badgeSave");
+  assert.equal(await badge.getAttribute("data-color"), "mint");
+  await click("editBadge");
+  await click("badgeReset");
+  await popup.evaluate(() => document.querySelector("#badgeEditor [data-close]").click());
+  assert.equal(await badge.getAttribute("data-icon"), "rocket");
+  await click("editBadge");
+  await click("badgeReset");
+  await click("badgeSave");
+  assert.equal(await badge.getAttribute("data-icon"), "circle-play");
+  assert.equal(await badge.getAttribute("data-color"), "red");
+}
+
 async function verifyDirectException(tab, popup, url) {
   await tab.bringToFront();
   await popup.waitForFunction(() => document.getElementById("site").textContent === "cdn.video.test");
@@ -275,6 +311,7 @@ async function verifyDirectException(tab, popup, url) {
   assert.equal(await popup.locator("#hostLabel").innerText(), "cdn.video.test");
   assert.match(await popup.locator("#ruleReason").innerText(), /video.test/);
   await capture(popup, "chrome-route");
+  await verifyBadgeEditor(popup);
   await popup.evaluate(() => document.getElementById("sitePanel").close());
   await tab.bringToFront();
   await popup.evaluate(() => document.getElementById("check").click());

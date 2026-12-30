@@ -427,6 +427,56 @@ dl > div + div,
   background: #7dbaff19;
   color: var(--sky);
 }
+#editBadge {
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+}
+#badgeReset,
+#badgeEditor .row button {
+  margin-left: auto;
+}
+#badgeEditor .row button[aria-pressed="true"] {
+  background: #54e6c618;
+  color: var(--mint);
+}
+#badgeEditor .page > * + * {
+  margin-top: 7px;
+}
+.badgeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(41px, 1fr));
+  gap: 6px;
+}
+.badgeGrid button {
+  padding: 5px;
+  min-height: 41px;
+  color: var(--badge-tone);
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.badgeGrid button:hover:enabled {
+  background: var(--hover);
+}
+.badgeGrid button[aria-pressed="true"] {
+  border-color: var(--mint);
+  box-shadow: inset 0 0 0 1px var(--mint);
+}
+#badgeColors button span {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  color: var(--bg);
+  line-height: 21px;
+}
+#badgeColors button[aria-pressed="true"] span::after {
+  content: "✓";
+}
+#badgeEditor .copy small,
+#editBadge .copy small {
+  display: block;
+  font-weight: 400;
+}
 #route[data-kind="proxy"] .icon {
   background: #ffc58519;
   color: var(--amber);

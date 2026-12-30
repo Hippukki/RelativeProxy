@@ -913,6 +913,58 @@ function sharedBrowserFrame() {
   };
 }
 
+test("Badge keys are optional and isolated from website and region data", async () => {
+  const client = worker();
+  await settle();
+  const packet = sharedBrowserFrame();
+  const badge = { key: "A".repeat(32), icon: "sparkles", color: "violet" };
+  packet.browser.routes[1].badge = { ...badge, path: "untrusted", css: "ignored" };
+  client.frame(packet);
+  await settle();
+  const status = () => client.send("status", {}, "https://video.org/");
+  assert.deepEqual({ ...status().badge }, badge);
+  assert.equal(status().country, "NL");
+  assert.equal(client.send("status", {}, "https://work.org/").badge, undefined);
+  packet.browser.routes[1].badge.icon = "url(http://example.org)";
+  client.frame(packet);
+  await settle();
+  assert.equal(status().badge, undefined);
+  assert.equal(status().country, "NL");
+});
+
+test("Built-in group styles, independent choices and standalone domain lists", async () => {
+  const { icons, colors, resolve, desktopGroup, soloGroup } = await import("../extension/group-style.mjs");
+  const presets = JSON.parse(read("extension/appearance/group-styles.json"));
+  assert.equal(icons.size, 64);
+  assert.equal(colors.size, 12);
+  for (const style of [presets.rest, presets.fallback, ...presets.rules]) {
+    assert.ok(icons.has(style.icon));
+    assert.ok(colors.has(style.color));
+  }
+  for (const key of ["words", "items"]) {
+    const keys = presets.rules.flatMap((rule) => rule[key]);
+    assert.equal(new Set(keys).size, keys.length, "Однозначные соответствия для " + key);
+  }
+  for (const item of icons.values()) assert.match(item.path, /^M[0-9a-zA-Z. -]+$/);
+  for (const item of colors.values()) assert.match(item.hex, /^#[0-9A-F]{6}$/);
+  const auto = (group, badge) => desktopGroup({ group, badge }).auto;
+  assert.deepEqual(auto("Нейросети"), { icon: "sparkles", color: "violet" });
+  assert.equal(auto("Запрещённые соцсети").icon, "users");
+  assert.equal(auto("mailbox").icon, "layers");
+  assert.deepEqual(auto("Видео", { icon: "future", color: "mint" }), { icon: "circle-play", color: "mint" });
+  assert.deepEqual(resolve({ icon: "rocket" }, auto("Видео")), { icon: "rocket", color: "red" });
+  const policy = { domains: [
+    { name: "m.youtube.com", proxy: true }, { name: "twitch.tv", proxy: true },
+    { name: "instagram.com", proxy: true }, { name: "telegram.org", proxy: false },
+  ] };
+  const solo = (proxy, explicit = true) => soloGroup({ proxy, explicit }, policy).auto.icon;
+  assert.equal(solo(true), "circle-play");
+  assert.equal(solo(false), "messages-square");
+  assert.equal(solo(true, false), "globe");
+  policy.domains[0].name = "notyoutube.com";
+  assert.equal(solo(true), "layers");
+});
+
 test("Browser projection maps each document to its own region and keeps exceptions direct", async () => {
   const client = worker();
   await settle();
