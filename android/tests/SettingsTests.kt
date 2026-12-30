@@ -34,7 +34,8 @@ private fun checkStableIdentity(data: ClientSettings) {
     val removed = renamed.removeProfile(renamed.active)
     check(removed.activeId == null)
     val second = removed.withProfile(-1, profile)
-    check(second.current?.slot == renamed.current?.slot && second.activeId != renamed.activeId)
+    check(second.manual.last().slot == renamed.current?.slot && second.activeId == null)
+    check(second.manual.last().id != renamed.activeId && second.groups == removed.groups)
     val pinned =
         RouteGroup(
             "Ещё",

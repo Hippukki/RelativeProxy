@@ -83,16 +83,16 @@ object Vault {
     @Synchronized
     internal fun load(context: Context): ClientSettings {
         val storageFile = file(context)
-        val plain = decrypt(storageFile, ALIAS, null) ?: return ClientSettings()
+        val plain = decrypt(storageFile, ALIAS, null) ?: return ClientSettings(rest = RouteGroup.rest(false))
         try {
             val text = plain.toString(Charsets.UTF_8)
             val root = JSONObject(text)
             if (root.get("version") == 1) {
-                val migrated = ClientSettings.migrate(BundleV1.read(text))
+                val migrated = ClientSettings.migrate(BundleV1.read(text)).bindSavedRoutes()
                 write(context, migrated)
                 return migrated
             }
-            return catalogs.migrate(ClientSettings.read(root).also(::validateRoutes))
+            return catalogs.migrate(ClientSettings.read(root).also(::validateRoutes)).bindSavedRoutes()
         } finally {
             plain.fill(0)
         }
@@ -107,7 +107,7 @@ object Vault {
     @Synchronized
     internal fun save(context: Context, data: ClientSettings): ClientSettings {
         if (file(context).baseFile.exists()) check(load(context).revision == data.revision)
-        val next = data.copy(revision = newId())
+        val next = data.bindSavedRoutes().copy(revision = newId())
         write(context, next)
         return next
     }

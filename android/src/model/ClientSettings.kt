@@ -10,8 +10,8 @@ import org.json.JSONObject
  * Снимок настроек устройства с постоянными ключами, независимыми от позиции и названия.
  *
  * @property revision Версия для обнаружения устаревшего черновика.
- * @property activeId Текущий выбор для простого режима и старых правил.
- * @property single Временная работа с одним подключением без удаления групп.
+ * @property activeId Выбор сервера до переноса старых правил.
+ * @property single Режим одного подключения до переноса старых правил.
  * @property connections Все подключения, включая узлы подписок.
  * @property subscriptions Источники и последние данные провайдеров.
  * @property pools Повторно используемые списки разрешённых серверов.
@@ -177,6 +177,40 @@ internal data class ClientSettings(
         }
     }
 
+    /** Закрепить прежний выбор за каждым маршрутом один раз при чтении старых данных. */
+    fun bindSavedRoutes(): ClientSettings {
+        if (!single && activeId == null && allGroups.none { it.target == "active" }) return this
+        val selected = current
+        fun bind(group: RouteGroup): RouteGroup {
+            if (group.target != "active") return group
+            return group.copy(
+                target = "profile",
+                ref = activeId ?: revision,
+                paused = group.paused || selected == null,
+            )
+        }
+        val fallback =
+            when {
+                single -> RouteGroup.rest(true)
+                connections.isEmpty() && subscriptions.isEmpty() && activeId == null &&
+                    groups.isEmpty() && rest == RouteGroup.rest(true) -> RouteGroup.rest(false)
+                else -> rest
+            }
+        return copy(
+            activeId = null,
+            single = false,
+            groups = groups.map { group ->
+                val bound = bind(group)
+                if (single && !group.alwaysDirect) bound.copy(disabled = true) else bound
+            },
+            rest = bind(fallback),
+        )
+    }
+
+    /** Есть назначение, требующее туннеля, включая правила с остановкой трафика. */
+    val needsTunnel: Boolean
+        get() = allGroups.any { !it.disabled && (it.target != "direct" || it.paused) }
+
     /** Обновить профиль на прежнем месте без изменения его ключа или назначить ключ новому. */
     fun withProfile(index: Int, profile: Profile): ClientSettings {
         val local = manual
@@ -189,13 +223,12 @@ internal data class ClientSettings(
                             it.copy(name = profile.name, server = ServerSpec(profile))
                         else it
                     },
-                activeId = current.id,
             )
         }
         val slot =
             (1..BundleV1.PROFILE_LIMIT).first { candidate -> local.none { it.slot == candidate } }
         val record = ConnectionRecord(profile.name, ServerSpec(profile), slot = slot)
-        return copy(connections = connections + record, activeId = record.id)
+        return copy(connections = connections + record)
     }
 
     /** Удалить выбранную запись, не переназначая её правила следующему профилю. */

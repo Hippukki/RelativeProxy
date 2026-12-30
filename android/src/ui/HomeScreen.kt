@@ -135,7 +135,7 @@ internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
                 }
             } else {
                 block {
-                    Heading(if (data.single) "Подключение" else "Маршруты") {
+                    Heading("Маршруты") {
                         Action("Настроить", icon = R.drawable.ic_arrow, flat = true) {
                             client.go(Section.Routes)
                         }
@@ -203,12 +203,6 @@ internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
                             Amber,
                         ) {
                             client.launch { client.editExclusions() }
-                        }
-                        DividerLine()
-                    }
-                    data.current?.let {
-                        Entry("Активный профиль", data.display(it), R.drawable.ic_box, Sky) {
-                            client.go(Section.Profiles)
                         }
                         DividerLine()
                     }
@@ -378,7 +372,7 @@ private fun homeSummary(plan: SessionPlan, status: Status): String {
         return if (status.detail.length <= 82) status.detail else "Проверьте состояние маршрутов"
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"
     val name = plan.settings.connections.find { it.id == output }?.name ?: plan.describe(output)
-    val title = if (plan.settings.single) "Подключение" else "Остальной трафик"
+    val title = "Остальной трафик"
     return "$title\n$name"
 }
 

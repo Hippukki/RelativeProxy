@@ -18,6 +18,7 @@ import org.json.JSONObject
  * @property backup Идентификатор профиля, явно разрешённого для резерва.
  * @property paused Признак остановки назначенного трафика до выбора замены.
  * @property alwaysDirect Признак безусловного прямого маршрута приложения.
+ * @property disabled Выключенное при переносе правило пропускается при поиске маршрута.
  */
 internal data class RouteGroup(
     val name: String,
@@ -29,6 +30,7 @@ internal data class RouteGroup(
     val backup: String? = null,
     val paused: Boolean = false,
     val alwaysDirect: Boolean = false,
+    val disabled: Boolean = false,
 ) {
     init {
         checkId(id)
@@ -41,6 +43,7 @@ internal data class RouteGroup(
         if (failure == "backup") checkId(requireNotNull(backup))
         else require(backup == null && failure in setOf("stop", "direct", "immediate"))
         if (target == "direct") require(failure == "stop")
+        require(!disabled || id != "default" && !alwaysDirect)
         if (alwaysDirect)
             require(
                 id != "default" &&
@@ -60,6 +63,7 @@ internal data class RouteGroup(
                 "failure" to failure,
                 "paused" to paused,
                 "alwaysDirect" to alwaysDirect,
+                "disabled" to disabled,
             )
             .put("ref", ref)
             .put("backup", backup)
@@ -92,6 +96,7 @@ internal data class RouteGroup(
                     nullableText("backup"),
                     flag("paused"),
                     flag("alwaysDirect"),
+                    has("disabled") && flag("disabled"),
                 )
             }
     }

@@ -38,7 +38,6 @@ internal fun ClientSettings.target(group: RouteGroup): String =
         group.paused -> "Приостановлено · выберите замену"
         group.alwaysDirect -> "Всегда напрямую"
         group.target == "direct" -> "Напрямую"
-        group.target == "active" -> "Активный профиль · " + (current?.name ?: "не выбран")
         group.target == "profile" -> display(connections.find { it.id == group.ref })
         else ->
             pools.find { it.id == group.ref }?.let(::describePool) ?: "Группа серверов недоступна"

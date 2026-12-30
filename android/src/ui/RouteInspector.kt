@@ -105,11 +105,7 @@ internal suspend fun Client.inspect(
                         }
                     )
                 }
-                if (
-                    !pending &&
-                        app !in initial.excludedApps &&
-                        (!initial.single || match.group.alwaysDirect)
-                ) {
+                if (!pending && app !in initial.excludedApps) {
                     Action("Изменить правило", Modifier.fillMaxWidth(), R.drawable.ic_edit) {
                         launch { if (editGroup(match.group)) sheets.dismiss() }
                     }

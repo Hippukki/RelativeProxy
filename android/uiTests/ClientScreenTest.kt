@@ -272,11 +272,9 @@ class ClientScreenTest {
         check(Vault.load(client.context).limits.single().bytes == 2_400_000_000L)
     }
 
-    /**
-     * Звезда не трогает сеанс, смена активного профиля откладывается до ручного переподключения.
-     */
+    /** Избранное не меняет трафик. Новое назначение применяется после переподключения. */
     @Test
-    fun favoriteAndDeferredMode() {
+    fun favoriteAndDeferredAssignment() {
         simulateConnected()
         val active = client.applied
         click("Подключения")
@@ -285,14 +283,16 @@ class ClientScreenTest {
         compose.waitUntil(20_000) { !client.data.connections.first().favorite }
         check(!client.pending && client.applied === active)
         click("Франкфурт")
-        click("Выбрать")
-        click("Одно подключение")
-        click("Сохранить")
+        click("Назначить маршруту")
+        click("Остальной трафик")
+        awaitText("Проверить изменения")
+        click("Проверить изменения")
+        awaitText("Перед применением")
+        click("Сохранить на следующий запуск")
         waitForCommit()
-        check(client.pending && client.applied === active && client.data.single)
-        check(
-            client.data.activeId == "demo-de" && Vault.load(client.context).groups == active.groups
-        )
+        val saved = Vault.load(client.context)
+        check(client.pending && client.applied === active && !saved.single)
+        check(saved.activeId == null && saved.rest.ref == "demo-de" && saved.groups == active.groups)
         runBlocking(Dispatchers.Main) {
             client.save(active.copy(revision = client.data.revision), deferred = true)
         }

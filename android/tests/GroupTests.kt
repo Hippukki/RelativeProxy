@@ -11,6 +11,7 @@ import org.json.JSONArray
 internal fun checkGroups() {
     val data = groupSample()
     val plan = SessionPlan(data)
+    checkExplicitRoutes(data)
     checkCatalog(data)
     checkGlobe(plan)
     checkSeparateTwitch(releasePlan(data))
@@ -26,6 +27,40 @@ internal fun checkGroups() {
     checkCatalogConflicts(plan)
     checkTrackedConnections()
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** Один прокси и два сервера подписки могут работать вместе с прямым общим маршрутом. */
+private fun checkExplicitRoutes(data: ClientSettings) {
+    val (video, work, bank) = data.groups
+    val social = RouteGroup(
+        "Общение",
+        listOf(RouteMember("domain", "social.test")),
+        target = "profile",
+        ref = "b",
+    )
+    val legacy = data.copy(
+        groups = listOf(
+            video.copy(target = "profile", ref = "a"),
+            work.copy(target = "active", ref = null),
+            bank,
+            social,
+        )
+    )
+    val bound = legacy.bindSavedRoutes()
+    check(bound.bindSavedRoutes() == bound && bound.activeId == null && bound.needsTunnel)
+    val plan = SessionPlan(bound)
+    fun route(host: String) = plan.routes.single { it.id == plan.index.match(null, host).group.id }
+    check(route("chatgpt.com").servers == listOf("paid"))
+    check(route("youtube.com").servers == listOf("a") && route("social.test").servers == listOf("b"))
+    check(route("other.test").allowDirect && route("other.test").servers.isEmpty())
+    val single = legacy.copy(single = true).bindSavedRoutes()
+    check(single.rest.ref == "paid" && !single.single && single.activeId == null)
+    check(single.groups.filterNot { it.alwaysDirect }.all { it.disabled })
+    check(SessionPlan(single).groups.map { it.id }.toSet() == setOf(bank.id, ExitRoute.DEFAULT))
+    check(ClientSettings.read(org.json.JSONObject(single.json().toString())) == single)
+    val missing = legacy.copy(activeId = "gone").bindSavedRoutes()
+    val stopped = SessionPlan(missing).routes.single { it.id == work.id }
+    check(stopped.servers.isEmpty() && !stopped.allowDirect)
 }
 
 /** Ручной выбор отделяет только одну группу и соблюдает правила отказа и доступности. */

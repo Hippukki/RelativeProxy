@@ -54,8 +54,7 @@ class Quick : TileService() {
             settings.excludedApps.isEmpty() &&
                 plan.servers.values.none { it.scheme == "http" } &&
                 plan.routes.none { it.servers.isEmpty() && !it.allowDirect } &&
-                (settings.current != null || settings.managed) &&
-                (!settings.single || settings.current != null)
+                plan.servers.isNotEmpty()
         settings.revision.takeIf { ready }
     }
         .getOrNull()

@@ -105,11 +105,12 @@ private fun checkTransferMappings(payload: TransferBundle): ClientSettings {
     val result = draft.preview()
     check(local.json().toString() == before && result.revision == local.revision)
     check(result.subscriptions.single().url == payload.data.subscriptions.single().url)
-    check(result.connections.size == 4 && result.current?.server == payload.data.current?.server)
-    check(result.connections.first { it.id == "paid" } == original && result.activeId != "paid")
+    val imported = result.connections.single { it.id == result.groups.single { group -> group.id == "work" }.ref }
+    check(result.connections.size == 4 && imported.server == payload.data.current?.server)
+    check(result.connections.first { it.id == "paid" } == original && result.activeId == null && imported.id != "paid")
     check(result.limits.size == 2 && result.limits.first() == local.limits.first())
     check(
-        result.limits.last().profile == result.activeId && result.excludedApps == local.excludedApps
+        result.limits.last().profile == imported.id && result.excludedApps == local.excludedApps
     )
     draft.mapped["windows/bank.exe"] = "not.installed"
     check(runCatching { draft.preview() }.isFailure)
@@ -144,7 +145,9 @@ private fun checkRepeatedImport(result: ClientSettings, payload: TransferBundle)
 
 /** Переносить ссылку обновления только при самостоятельном разрешении. */
 private fun checkLinkPermission(payload: TransferBundle) {
-    val noAccess = TransferDraft(ClientSettings(), payload, emptySet()).preview()
+    val empty = ClientSettings(rest = RouteGroup.rest(false))
+    val noAccess = TransferDraft(empty, payload, emptySet()).preview()
+    check(noAccess.activeId == null && noAccess.rest == empty.rest && !noAccess.needsTunnel)
     check(noAccess.subscriptions.single().url == null)
     val restored = TransferDraft(noAccess, payload, emptySet())
     restored.access += "source"

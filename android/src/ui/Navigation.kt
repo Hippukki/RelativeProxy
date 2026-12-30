@@ -232,18 +232,22 @@ internal fun PendingChanges(client: Client) {
 internal fun ConnectButton(client: Client, modifier: Modifier = Modifier) {
     val active = client.status.running
     val data = client.data
-    val ready = data.current != null || (data.managed && !data.single)
+    val ready = data.needsTunnel
     val caption =
         when {
             active -> "Отключить"
             ready -> "Подключить"
-            data.connections.isNotEmpty() -> "Выбрать профиль"
+            data.connections.isNotEmpty() -> "Настроить маршруты"
             else -> "Добавить"
         }
     Action(
         caption,
         modifier,
-        if (active || ready) R.drawable.ic_power else R.drawable.ic_plus,
+        when {
+            active || ready -> R.drawable.ic_power
+            data.connections.isNotEmpty() -> R.drawable.ic_router
+            else -> R.drawable.ic_plus
+        },
         primary = !active,
         enabled = !client.sheets.writing,
         tone = if (active) Color(0xFFB1F8E9) else Deep,

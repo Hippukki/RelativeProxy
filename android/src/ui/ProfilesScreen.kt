@@ -169,8 +169,6 @@ internal fun ProfilesScreen(client: Client) {
                 itemsIndexed(items, key = { _, server -> "server/" + server.id }) { index, server ->
                     val first = if (index == 0) 16.dp else 0.dp
                     val last = if (index == items.lastIndex) 16.dp else 0.dp
-                    val current = server.id == data.activeId
-                    val selected = if (current) Selected else Panel
                     val reading = client.reading(server)
                     val issue =
                         client.status.restriction(server.id)
@@ -183,7 +181,7 @@ internal fun ProfilesScreen(client: Client) {
                     Column(
                         Modifier.fillMaxWidth()
                             .clip(RoundedCornerShape(first, first, last, last))
-                            .background(selected)
+                            .background(Panel)
                     ) {
                         if (index > 0) DividerLine()
                         Row(
@@ -200,8 +198,8 @@ internal fun ProfilesScreen(client: Client) {
                                 CountryFlag(server.country)
                                 Column(Modifier.weight(1f)) {
                                     Text(
-                                        server.name + if (current) " ✓" else "",
-                                        color = if (current) Mint else Fore,
+                                        server.name,
+                                        color = Fore,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 2,
@@ -313,10 +311,10 @@ private suspend fun Client.serverInfo(id: String) {
     val server = data.connections.firstOrNull { it.id == id } ?: return
     sheets.show(
         server.name,
-        "Выбрать",
+        "Назначить маршруту",
         cancel = true,
         secure = true,
-        commit = { chooseProfile(id) },
+        commit = { assignRoute(id) },
     ) {
         val item = data.connections.find { it.id == id } ?: return@show
         val source = data.subscriptions.find { it.id == item.source }
@@ -333,8 +331,8 @@ private suspend fun Client.serverInfo(id: String) {
             Property("Источник", source?.name ?: "Свой профиль")
             DividerLine()
             Property(
-                "Используют",
-                data.affected(setOf(id)).joinToString { it.name }.ifEmpty { "Нет групп" },
+                "Маршруты",
+                data.affected(setOf(id)).joinToString { it.name }.ifEmpty { "Нет назначений" },
             )
             DividerLine()
             if (reading != null) ReadingProperties(reading)
@@ -385,66 +383,19 @@ private suspend fun Client.serverInfo(id: String) {
     }
 }
 
-/** Проверить пересечение с резервом и подтвердить режим использования сервера. */
-private suspend fun Client.chooseProfile(id: String): Boolean {
+/** Открыть редактор с предложенным сервером. Отмена на любом этапе сохраняет назначения. */
+private suspend fun Client.assignRoute(id: String): Boolean {
     val before = data
-    val item =
-        before.eligible().find { it.id == id }
-            ?: throw DisplayIssue("Срок подписки истёк. Обновите список серверов.")
-    var single by mutableStateOf(before.single)
-    val reviewed = status.running
-    val accepted =
-        sheets.show(
-            "Выбрать «${item.name}»?",
-            if (reviewed) "Сохранить" else "Выбрать",
-            cancel = true,
-            secure = true,
-            commit = {
-                val resume = !single && before.allGroups.any { it.target == "active" && it.paused }
-                fun updated(group: RouteGroup) =
-                    if (resume && group.target == "active") group.copy(paused = false) else group
-                val next =
-                    before.copy(
-                        activeId = item.id,
-                        single = single,
-                        groups = before.groups.map(::updated),
-                        rest = updated(before.rest),
-                    )
-                if (
-                    !single &&
-                        next.allGroups.any { it.target == "active" && next.overlapsBackup(it) }
-                )
-                    throw DisplayIssue(
-                        "В одной из групп этот профиль уже выбран резервным. Сначала измените резерв."
-                    )
-                if (status.running != reviewed)
-                    throw DisplayIssue("Сеанс изменился. Откройте выбор ещё раз.")
-                save(next, deferred = reviewed)
-                true
-            },
-        ) {
-            if (status.running)
-                Notice("Новый выбор начнёт действовать после переподключения.", Amber)
-            Segments(listOf("По правилам", "Одно подключение"), if (single) 1 else 0) {
-                single = it == 1
-            }
-            val impacted =
-                before.allGroups.filter {
-                    !it.alwaysDirect && (single || it.target == "active" || before.single)
-                }
-            Caption(
-                if (single) "Останутся безусловные прямые исключения. Все группы сохранятся."
-                else
-                    "Сервер будет использоваться в назначениях «Активный профиль». Остальные назначения сохранятся."
-            )
-            if (!single && impacted.any { it.target == "active" && it.paused })
-                Notice("Приостановленные назначения активного профиля возобновятся.", Amber)
-            if (impacted.isNotEmpty()) Caption("Затронуты · " + impacted.joinToString { it.name })
-            if (item.server.isProxy && impacted.isNotEmpty())
-                Notice("Возможен расход платного пакета прокси.", Amber)
-        }
-    if (accepted) go(Section.Home)
-    return accepted
+    if (before.eligible().none { it.id == id })
+        throw DisplayIssue("Срок подписки истёк. Обновите список серверов.")
+    val groups = listOf(before.rest) + before.groups.filterNot { it.alwaysDirect }
+    val options = groups.map { it.id to it.name } + ("" to "Новый маршрут…")
+    val key = sheets.choose("Назначить маршруту", options) ?: return false
+    if (before.revision != data.revision)
+        throw DisplayIssue("Маршруты изменились. Откройте список заново.")
+    val saved = editGroup(groups.find { it.id == key }, suggestedServer = id)
+    if (saved) go(Section.Routes)
+    return saved
 }
 
 /** Показать затронутые маршруты и предложить замену перед удалением. */

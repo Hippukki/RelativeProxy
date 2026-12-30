@@ -53,7 +53,7 @@ namespace RelativeProxy
         /// <summary>
         /// Сохранённый режим одного подключения до переноса на явные маршруты.
         /// </summary>
-        [DataMember(Name = "single", EmitDefaultValue = false)]
+        [DataMember(Name = "single")]
         public bool Single { get; set; }
 
         /// <summary>

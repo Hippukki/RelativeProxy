@@ -10,11 +10,11 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Черновик собирает независимые условия и назначения. Единая проверка также используется быстрым
- * выбором.
- */
-internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
+/** Собрать правило с явным выходом, в том числе при переходе из карточки сервера. */
+internal suspend fun Client.editGroup(
+    original: RouteGroup? = null,
+    suggestedServer: String? = null,
+): Boolean {
     val before = data
     val fallback = original?.id == ExitRoute.DEFAULT
     val available = before.eligible().associateBy { it.id }
@@ -27,12 +27,15 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
     val options = available.map { it.key to before.display(it.value) }
     var target by
         mutableStateOf(
-            original?.let { it.target + (it.ref?.let { ref -> "/$ref" } ?: "") } ?: "active"
+            suggestedServer?.let { "profile/$it" }
+                ?: original?.let { it.target + (it.ref?.let { ref -> "/$ref" } ?: "") }
+                ?: ""
         )
     var failure by
         mutableStateOf(
             original?.let { it.failure + (it.backup?.let { ref -> "/$ref" } ?: "") } ?: "stop"
         )
+    var enabled by mutableStateOf(original?.disabled != true || suggestedServer != null)
     var paused by mutableStateOf(original?.paused ?: false)
     var draftPool by mutableStateOf<ServerPool?>(null)
     val recovery =
@@ -66,6 +69,7 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
             val ref = if (always) null else target.substringAfter('/', "").ifEmpty { null }
             val mode = if (destination == "direct") "stop" else failure.substringBefore('/')
             val backup = if (mode == "backup") failure.substringAfter('/') else null
+            if (destination.isEmpty()) throw DisplayIssue("Выберите, через что подключаться.")
             if (destination == "profile" && ref !in available)
                 throw DisplayIssue("Выберите доступный профиль.")
             if (backup != null && backup !in available)
@@ -87,6 +91,7 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
                     backup,
                     !always && paused,
                     always,
+                    disabled = !always && !enabled,
                 )
             val next =
                 before.copy(
@@ -98,7 +103,6 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
                             else -> before.groups.map { if (it.id == group.id) group else it }
                         },
                     rest = if (fallback) group else before.rest,
-                    single = false,
                 )
             if (next.overlapsBackup(group))
                 throw DisplayIssue("Укажите резерв, отличный от основного выхода.")
@@ -110,12 +114,13 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
     ) {
         if (conditions != null) Conditions(conditions)
         val locked = conditions?.alwaysDirect == true
+        if (original?.disabled == true && !locked)
+            SwitchRow("Включить ранее выключенное правило", enabled) { enabled = it }
         val targets =
             remember(draftPool) {
                 val all = (listOfNotNull(draftPool) + before.pools).distinctBy { it.id }
                 listOf(
                     "direct" to "Напрямую",
-                    "active" to ("Активный профиль · " + (before.current?.name ?: "не выбран")),
                     "new" to "Новая группа серверов",
                 ) +
                     all.map { "pool/" + it.id to "Группа · " + it.name } +
@@ -154,7 +159,7 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
                     }
                 }
         }
-        if (!locked && target != "direct") {
+        if (!locked && target.isNotEmpty() && target != "direct") {
             Picker(
                 "Если выход недоступен",
                 recovery.find { it.first == failure }?.second ?: "Выберите резерв",

@@ -21,7 +21,7 @@ internal class SessionPlan(val settings: ClientSettings) {
     /** Активные группы, включая исключения независимо от выбранного режима. */
     val groups =
         if (settings.single) settings.groups.filter { it.alwaysDirect } + RouteGroup.rest(true)
-        else settings.allGroups
+        else settings.allGroups.filterNot { it.disabled }
 
     /** Поиск условий и названия по постоянному ключу без повторных обходов при каждом измерении. */
     val groupsById = groups.associateBy { it.id }
