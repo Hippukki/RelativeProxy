@@ -140,7 +140,7 @@ namespace RelativeProxy
             if (original.Id != ExitRoute.Default)
                 AddConditions(client.Sheets);
             if (original.Disabled)
-                enable = Sheet.Add(new ToggleField("Включить ранее выключенное правило", suggestedServer != null));
+                enable = Sheet.Add(new ToggleField("Включить группу", suggestedServer != null));
             int initial = group == null ? -1 : InitialTarget();
             if (suggestedServer != null)
             {
@@ -166,8 +166,8 @@ namespace RelativeProxy
         static string TitleFor(RouteGroup group)
         {
             if (group == null)
-                return "Новый маршрут";
-            return group.Id == ExitRoute.Default ? "Остальной трафик" : "Изменить маршрут";
+                return "Новая группа";
+            return group.Id == ExitRoute.Default ? "Остальной трафик" : "Изменить группу";
         }
 
         /// <summary>
@@ -340,7 +340,7 @@ namespace RelativeProxy
             group.Name = groupName.Value.Trim();
             if (group.Name.Length == 0 || settings.Groups.Any(other => other.Id != group.Id &&
                 group.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new DisplayError("Укажите уникальное название маршрута.");
+                throw new DisplayError("Укажите уникальное название группы.");
 
             var selected = services.Values.Select(id => new RouteMember("service", id));
             var sites = domains.Value.Split('\n', StringSplitOptions.TrimEntries).Where(line => !string.IsNullOrWhiteSpace(line))

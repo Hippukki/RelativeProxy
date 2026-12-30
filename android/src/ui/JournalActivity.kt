@@ -210,11 +210,11 @@ internal fun LogRow.title() =
     when (event) {
         "AppStart" -> "Клиент запущен"
         "Connecting" -> "Подключение"
-        "GroupStopped" -> "Маршрут остановлен"
+        "GroupStopped" -> "Трафик группы остановлен"
         "TrafficWarning" -> "Достигнут порог расхода"
         "TrafficStopped" -> "Профиль остановлен по лимиту"
         "TrafficWriteFailed" -> "Статистика недоступна"
-        "GroupChanged" -> "Выход маршрута изменён"
+        "GroupChanged" -> "Выход группы изменён"
         "SubscriptionFailed" -> "Проверьте подписку"
         "SubscriptionUpdated" -> "Список серверов обновлён"
         "VpnStart" -> "Настройки VPN"

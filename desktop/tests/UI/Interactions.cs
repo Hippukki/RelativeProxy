@@ -80,7 +80,7 @@ internal static partial class ClientScenarios
         Require(!surface.IsEnabled && surface.Background is SolidColorBrush { Color.A: 0 },
             "Disabled connection list stays transparent under the panel");
         model.Sheets.Back();
-        await Click(view, "Назначить маршруту");
+        await Click(view, "Назначить группе");
         var assignment = model.Sheets.Current;
         var choices = assignment.Items.OfType<ChoiceField>().Single();
         Require(!assignment.CanApply && choices.Index < 0 && !choices.Options.Contains("Банк"),

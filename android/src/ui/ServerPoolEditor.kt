@@ -50,7 +50,7 @@ internal suspend fun Client.editPool(
                 true
             },
         ) {
-            Input("Название общей группы", name, "Например, Европа", limit = 80) { name = it }
+            Input("Название группы серверов", name, "Например, Европа", limit = 80) { name = it }
             if (shared.isNotEmpty())
                 Notice("Изменения затронут " + shared.joinToString { it.name }, Amber)
             val candidates =
@@ -123,7 +123,7 @@ internal suspend fun Client.pools() {
         reviewRoutes(before.copy(pools = before.pools.filterNot { it.id == pool.id } + pool))
     }
     sheets.show("Группы серверов", secure = true) {
-        Action("Создать группу", Modifier.fillMaxWidth(), R.drawable.ic_plus, primary = true) {
+        Action("Создать группу серверов", Modifier.fillMaxWidth(), R.drawable.ic_plus, primary = true) {
             launch { edit(null) }
         }
         CardGroup(background = Field) {

@@ -389,7 +389,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
         val stopped = plan.routes.filter { it.servers.isEmpty() && !it.allowDirect }
         if (stopped.isNotEmpty()) {
             val names = stopped.joinToString { plan.groupsById.getValue(it.id).name }
-            append("\n\nНет разрешённого выхода. Остановятся маршруты · $names.")
+            append("\n\nНет разрешённого выхода. Трафик этих групп будет остановлен · $names.")
         }
         if (plan.servers.values.any { it.scheme == "http" })
             append("\n\nHTTP передаёт логин и пароль прокси без шифрования.")

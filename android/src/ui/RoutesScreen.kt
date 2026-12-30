@@ -369,7 +369,7 @@ private fun Client.groupChanges(
         )
     appendLine(group.name + " → " + draft.target(group))
     if (group.disabled) {
-        appendLine("Правило выключено. Для этих адресов и приложений действуют остальные маршруты.")
+        appendLine("Группа выключена. Для этих адресов и приложений действуют остальные правила.")
         return@buildString
     }
     appendLine(draft.failure(group))

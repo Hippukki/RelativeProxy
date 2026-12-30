@@ -47,8 +47,8 @@ internal suspend fun Client.editGroup(
     val label =
         when {
             fallback -> "Остальной трафик"
-            original == null -> "Новый маршрут"
-            else -> "Изменить маршрут"
+            original == null -> "Новая группа"
+            else -> "Изменить группу"
         }
     return sheets.show(
         label,
@@ -63,7 +63,7 @@ internal suspend fun Client.editGroup(
                         !isSafeText(title) ||
                         before.groups.any { it.id != original?.id && it.name.equals(title, true) })
             )
-                throw DisplayIssue("Укажите уникальное название маршрута.")
+                throw DisplayIssue("Укажите уникальное название группы.")
             val always = conditions?.alwaysDirect == true
             val destination = if (always) "direct" else target.substringBefore('/')
             val ref = if (always) null else target.substringAfter('/', "").ifEmpty { null }
@@ -115,7 +115,7 @@ internal suspend fun Client.editGroup(
         if (conditions != null) Conditions(conditions)
         val locked = conditions?.alwaysDirect == true
         if (original?.disabled == true && !locked)
-            SwitchRow("Включить ранее выключенное правило", enabled) { enabled = it }
+            SwitchRow("Включить группу", enabled) { enabled = it }
         val targets =
             remember(draftPool) {
                 val all = (listOfNotNull(draftPool) + before.pools).distinctBy { it.id }
@@ -123,7 +123,7 @@ internal suspend fun Client.editGroup(
                     "direct" to "Напрямую",
                     "new" to "Новая группа серверов",
                 ) +
-                    all.map { "pool/" + it.id to "Группа · " + it.name } +
+                    all.map { "pool/" + it.id to "Группа серверов · " + it.name } +
                     options.map { "profile/" + it.first to it.second }
             }
         Picker(

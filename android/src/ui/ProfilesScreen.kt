@@ -311,7 +311,7 @@ private suspend fun Client.serverInfo(id: String) {
     val server = data.connections.firstOrNull { it.id == id } ?: return
     sheets.show(
         server.name,
-        "Назначить маршруту",
+        "Назначить группе",
         cancel = true,
         secure = true,
         commit = { assignRoute(id) },
@@ -331,8 +331,8 @@ private suspend fun Client.serverInfo(id: String) {
             Property("Источник", source?.name ?: "Свой профиль")
             DividerLine()
             Property(
-                "Маршруты",
-                data.affected(setOf(id)).joinToString { it.name }.ifEmpty { "Нет назначений" },
+                "Группы",
+                data.affected(setOf(id)).joinToString { it.name }.ifEmpty { "Нет групп" },
             )
             DividerLine()
             if (reading != null) ReadingProperties(reading)
@@ -389,10 +389,10 @@ private suspend fun Client.assignRoute(id: String): Boolean {
     if (before.eligible().none { it.id == id })
         throw DisplayIssue("Срок подписки истёк. Обновите список серверов.")
     val groups = listOf(before.rest) + before.groups.filterNot { it.alwaysDirect }
-    val options = groups.map { it.id to it.name } + ("" to "Новый маршрут…")
-    val key = sheets.choose("Назначить маршруту", options) ?: return false
+    val options = groups.map { it.id to it.name } + ("" to "Новая группа…")
+    val key = sheets.choose("Назначить группе", options) ?: return false
     if (before.revision != data.revision)
-        throw DisplayIssue("Маршруты изменились. Откройте список заново.")
+        throw DisplayIssue("Настройки изменились. Откройте список групп заново.")
     val saved = editGroup(groups.find { it.id == key }, suggestedServer = id)
     if (saved) go(Section.Routes)
     return saved
@@ -405,7 +405,7 @@ private suspend fun Client.removeProfile(item: ConnectionRecord): Boolean {
     val affected = before.affected(setOf(item.id))
     val options = before.eligible().filter { it.id != item.id }.map { it.id to before.display(it) }
     var replacement by mutableStateOf("")
-    val choices = listOf("" to "Приостановить маршруты") + options
+    val choices = listOf("" to "Приостановить группы") + options
     return sheets.show(
         "Удалить «${item.name}»?",
         "Удалить",

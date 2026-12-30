@@ -55,7 +55,7 @@ internal sealed partial class ConnectionLine : ObservableObject
         get
         {
             string value = string.Join(", ", ConnectionActions.Affected(snapshot, [Record.Id]).Select(g => g.Name));
-            return value.Length == 0 ? "Нет назначений" : value;
+            return value.Length == 0 ? "Нет групп" : value;
         }
     }
 
@@ -403,16 +403,16 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
 
         var snapshot = Data;
         var groups = snapshot.Groups.Where(group => !group.AlwaysDirect).Prepend(snapshot.Rest).ToArray();
-        var sheet = new SheetViewModel("Назначить маршруту", "Продолжить");
+        var sheet = new SheetViewModel("Назначить группе", "Продолжить");
         sheet.Heading(RouteText.Profile(Data, item));
-        var choice = sheet.Add(new ChoiceField("Маршрут", groups.Select(group => group.Name)
-            .Append("Новый маршрут…").ToArray(), -1));
+        var choice = sheet.Add(new ChoiceField("Группа", groups.Select(group => group.Name)
+            .Append("Новая группа…").ToArray(), -1));
         sheet.CanApply = false;
         choice.Changed = () => sheet.CanApply = choice.Index >= 0;
         if (!await Host.Open(sheet)) return;
         if (snapshot != Data || Client.Saving)
         {
-            Client.Warn("Маршруты изменились. Откройте список заново.");
+            Client.Warn("Настройки изменились. Откройте список групп заново.");
             return;
         }
         Client.Navigate(DesktopPage.Routes);
@@ -464,7 +464,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         var form = new SheetViewModel(Current.Name, "Закрыть") { ShowCancel = false };
         void AddAction(string label, string icon, Func<Task> run, string tone = "Mint")
             => form.Add(Host.Action(label, icon, () => { Host.Close(form); return run(); }, tone: tone));
-        AddAction("Назначить маршруту", "Shuffle", Assign);
+        AddAction("Назначить группе", "Shuffle", Assign);
         AddAction("Проверить задержку", "Activity", Check);
         AddAction("Сведения", "Info", Details);
         AddAction(Current.Favorite ? "Убрать из избранного" : "В избранное", "Star",
@@ -508,9 +508,9 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         var available = ServerPoolEditor.Eligible(Data).Where(other => other.Id != item.Id).ToArray();
         var form = new SheetViewModel("Удалить подключение?", "Удалить");
         form.Note("Профиль «" + item.Name + "» будет удалён.", "Gold");
-        form.Note(affected.Length == 0 ? "Зависимых маршрутов нет." : "Затронуты группы «" + string.Join("», «", affected) + "».");
+        form.Note(affected.Length == 0 ? "Связанных групп нет." : "Затронуты группы «" + string.Join("», «", affected) + "».");
         var replace = form.Add(new ChoiceField("Что делать с назначениями", available.Select(c => RouteText.Profile(Data, c))
-            .Prepend("Приостановить до ручного выбора").ToArray()));
+            .Prepend("Приостановить группы").ToArray()));
         form.Note("Замена платным профилем может изменить расход и видимый IP.");
         form.Submit = async () =>
         {

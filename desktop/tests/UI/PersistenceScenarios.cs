@@ -160,7 +160,7 @@ internal static partial class ClientScenarios
         var routes = (RoutesViewModel)client.Page;
         var previous = client.Settings;
         var change = routes.Open("video");
-        var editor = await WaitForSheet(client.Sheets, "Изменить маршрут");
+        var editor = await WaitForSheet(client.Sheets, "Изменить группу");
         editor.Items.OfType<TextField>().First().Value = "Кино";
         var apply = editor.Accept(client.Sheets);
         var review = await WaitForSheet(client.Sheets, "Перед применением");

@@ -180,7 +180,7 @@
                                         </Border>
                                         <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,11">
                                             <DockPanel>
-                                                <TextBlock Text="Маршруты" Style="{StaticResource Hint}" Margin="0,0,9,0" />
+                                                <TextBlock Text="Группы" Style="{StaticResource Hint}" Margin="0,0,9,0" />
                                                 <TextBlock Text="{Binding Groups}" ToolTip="{Binding Groups}" TextAlignment="Right" FontWeight="Bold" FontSize="13" />
                                             </DockPanel>
                                         </Border>
@@ -190,13 +190,13 @@
                                 <Button Content="Проверить" Tag="Activity" Command="{Binding CheckCommand}" Padding="5,6" Margin="5,0" />
                                 <Button Content="Сведения" Tag="Info" Command="{Binding DetailsCommand}" Padding="5,6" Margin="5,0" />
                             </UniformGrid>
-                            <Button x:Name="AssignRoute" Content="Назначить маршруту" Command="{Binding AssignCommand}"
+                            <Button x:Name="AssignRoute" Content="Назначить группе" Command="{Binding AssignCommand}"
                                     Tag="Shuffle" Style="{StaticResource Primary}" Margin="0,12,0,0" />
                             <Button x:Name="EditButton" Content="{Binding Current.EditLabel}" Command="{Binding EditCommand}" Tag="Pencil" Style="{StaticResource Link}" Margin="0,8,0,0" />
                             <UniformGrid x:Name="CompactActions" Columns="3" Margin="-4,8,-4,0" Visibility="Collapsed">
                                 <Button Content="Проверить" Tag="Activity" Command="{Binding CheckCommand}" Padding="5,6" Margin="4,0" />
                                 <Button Content="Сведения" Tag="Info" Command="{Binding DetailsCommand}" Padding="5,6" Margin="4,0" />
-                                <Button Content="Маршрут" Tag="Shuffle" Command="{Binding AssignCommand}" Margin="4,0" Style="{StaticResource Primary}" />
+                                <Button Content="Назначить" Tag="Shuffle" Command="{Binding AssignCommand}" Margin="4,0" Style="{StaticResource Primary}" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>

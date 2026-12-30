@@ -210,8 +210,8 @@ namespace RelativeProxy
         public Task Open(string id)
         {
             var group = data.AllGroups.FirstOrDefault(candidate => candidate.Id == id);
-            return group != null ? Edit(group) : Host.Tell("Маршрут изменился",
-                "Группа была удалена. Текущий сеанс использует прежние правила до отключения.");
+            return group != null ? Edit(group) : Host.Tell("Группа удалена",
+                "До отключения действуют прежние правила.");
         }
 
         /// <summary>

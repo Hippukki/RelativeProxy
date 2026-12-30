@@ -283,7 +283,7 @@ class ClientScreenTest {
         compose.waitUntil(20_000) { !client.data.connections.first().favorite }
         check(!client.pending && client.applied === active)
         click("Франкфурт")
-        click("Назначить маршруту")
+        click("Назначить группе")
         click("Остальной трафик")
         awaitText("Проверить изменения")
         click("Проверить изменения")
@@ -357,7 +357,7 @@ class ClientScreenTest {
         awaitText("Только Германия")
         snapshot("germany")
         click("Видео")
-        awaitText("Изменить маршрут")
+        awaitText("Изменить группу")
         compose.onNodeWithText("Изменить группу серверов").performScrollTo().performClick()
         val country = hasText("Только Германия") and hasAnyAncestor(isDialog())
         compose.onNode(country).performScrollTo().performClick()

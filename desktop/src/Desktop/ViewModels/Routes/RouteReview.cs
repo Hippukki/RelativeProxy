@@ -120,7 +120,7 @@ namespace RelativeProxy
             body.Heading(group.Name + " → " + RouteText.Target(plan.Settings, group));
             if (group.Disabled)
             {
-                body.Note("Правило выключено. Для этих адресов и программ действуют остальные маршруты.", "Gold");
+                body.Note("Группа выключена. Для этих адресов и программ действуют остальные правила.", "Gold");
                 return;
             }
             body.Note(items + RouteText.Failure(plan.Settings, group), "Sky");
