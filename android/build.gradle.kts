@@ -41,7 +41,7 @@ val prepareCore =
 val packageNotices =
     tasks.register<Sync>("packageNotices") {
         into(generated.map { it.dir("assets/licenses") })
-        from("../NOTICE.txt", "../LICENSE", "../desktop/licenses/Inter.txt")
+        from("../NOTICE.txt", "../LICENSE", "../desktop/licenses/Inter.txt", "../desktop/licenses/Lucide.txt")
         from("licenses") { include("sing-box-COPYING", "kotlin-LICENSE", "zxing-LICENSE") }
     }
 
@@ -86,7 +86,12 @@ android {
             java.setSrcDirs(listOf("src"))
             res.setSrcDirs(listOf("res", generated.map { it.dir("res") }))
             assets.setSrcDirs(
-                listOf("../shared/catalog", "../shared/art", generated.map { it.dir("assets") })
+                listOf(
+                    "../shared/catalog",
+                    "../shared/art",
+                    "../desktop/extension/appearance",
+                    generated.map { it.dir("assets") },
+                )
             )
             jniLibs.srcDir(cache.dir("native"))
         }

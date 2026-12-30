@@ -145,7 +145,7 @@ namespace RelativeProxy
             }
             var target = paused
                 ? RouteLabel.Problem(title, detail)
-                : new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
+                : new RouteLabel(title, detail,
                     RouteText.Accent(direct, proxy), connection?.Country);
             string summary = group.Id == ExitRoute.Default ? "" : "Правил · " + group.Items.Count;
             row.Update(target, summary);

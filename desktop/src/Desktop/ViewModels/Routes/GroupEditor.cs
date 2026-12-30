@@ -36,6 +36,11 @@ namespace RelativeProxy
         readonly RouteGroup original;
 
         /// <summary>
+        /// Независимый черновик оформления группы.
+        /// </summary>
+        readonly GroupAppearance appearance;
+
+        /// <summary>
         /// Просмотр изменений, проверка ядра и сохранение на странице маршрутов.
         /// </summary>
         readonly Func<ClientSettings, string, Task<bool>> save;
@@ -130,8 +135,11 @@ namespace RelativeProxy
             catalog = ServiceCatalog.Read(settings.Catalog);
             directory = client.Catalog.Directory;
             eligible = ServerPoolEditor.Eligible(settings);
+            appearance = new GroupAppearance(client.Sheets, original);
             if (original.Id != ExitRoute.Default)
                 AddConditions(client.Sheets);
+            else
+                Sheet.Add(appearance);
             target = Sheet.Add(new ChoiceField("Через что подключаться", Targets(), InitialTarget()));
             failure = Sheet.Add(new ChoiceField("Если основной выход недоступен", Policies(), InitialPolicy()));
             impact = Sheet.Note("", "Gold");
@@ -169,6 +177,7 @@ namespace RelativeProxy
         void AddConditions(SheetHost host)
         {
             groupName = Sheet.Add(new TextField("Название группы", original.Name) { MaxLength = 80 });
+            Sheet.Add(appearance);
             services = Sheet.Add(new SelectionField("Поиск сервиса", directory.Choices(catalog), Names("service"),
                 id => host.Command(() => CatalogEditor.Details(host, directory.Describe(id, catalog), "Состав набора"))));
             var sites = Names("domain").Concat(Names("full").Select(host => "full:" + host))
@@ -177,6 +186,12 @@ namespace RelativeProxy
                 string.Join(Environment.NewLine, sites), lines: 3) { MaxLength = TrafficPlan.MaxBytes });
             applications = Sheet.Add(new TextField("Программы Windows · по одному имени .exe в строке",
                 string.Join(Environment.NewLine, Names("windows")), lines: 3) { MaxLength = TrafficPlan.MaxBytes });
+            // Поиск по каталогу не затрагивает оформление. Список выбранных ключей меняют только отметки.
+            var chosen = Names("service");
+            void Preview() => appearance.Suggest(GroupStyle.Automatic(groupName.Value,
+                chosen.Concat(domains.Value.Split('\n')).Concat(applications.Value.Split('\n')).Concat(Names("android")), false));
+            services.Changed = () => { chosen = services.Values; Preview(); };
+            groupName.Changed = domains.Changed = applications.Changed = Preview;
             Sheet.Add(host.Action("Выбрать программы…", "FolderOpen", Browse));
             alwaysDirect = Sheet.Add(new ToggleField("Всегда напрямую · для программ, важнее доменов", original.AlwaysDirect));
         }
@@ -387,6 +402,8 @@ namespace RelativeProxy
             var group = SettingsCodec.Clone(original);
             if (group.Id != ExitRoute.Default)
                 ReadConditions(group);
+            group.GroupIcon = appearance.Icon;
+            group.GroupColor = appearance.Color;
             ReadTarget(next, group);
             if (group.Id == ExitRoute.Default)
                 next.Rest = group;

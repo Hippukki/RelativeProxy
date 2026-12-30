@@ -101,7 +101,6 @@ namespace RelativeProxy
             foreach (var id in entries.Keys.Union(pinned.Keys))
             {
                 labels.TryGetValue(id, out var label);
-                var icon = (string)label?["icon"] ?? "◇";
                 if (pinned.TryGetValue(id, out var selected))
                 {
                     string suffix = selected.Source == null ? " · локальный" :
@@ -110,7 +109,7 @@ namespace RelativeProxy
                         suffix += " · общий OpenAI";
                     if (selected.Source == "github")
                         suffix += " · включает npm";
-                    yield return new KeyValuePair<string, string>(id, icon + "  " + selected.Name + suffix);
+                    yield return new KeyValuePair<string, string>(id, selected.Name + suffix);
                     continue;
                 }
                 var item = entries[id];
@@ -119,7 +118,7 @@ namespace RelativeProxy
                     title += " · общий OpenAI";
                 if (item.Name == "github")
                     title += " · включает npm";
-                yield return new KeyValuePair<string, string>(id, icon + "  " + title + Warning(item));
+                yield return new KeyValuePair<string, string>(id, title + Warning(item));
             }
         }
 

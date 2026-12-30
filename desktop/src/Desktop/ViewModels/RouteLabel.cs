@@ -19,9 +19,9 @@ namespace RelativeProxy
         public string Detail { get; }
 
         /// <summary>
-        /// Символ сервиса или типа выхода.
+        /// Требуется ли выделить остановку в колонке направления.
         /// </summary>
-        public string Icon { get; }
+        public bool Warning { get; }
 
         /// <summary>
         /// Цвет значка и предупреждения.
@@ -49,26 +49,21 @@ namespace RelativeProxy
         public string Latency => Milliseconds.HasValue ? Milliseconds + " мс" : "—";
 
         /// <summary>
-        /// Требуется ли выделить заголовок цветом предупреждения.
-        /// </summary>
-        public bool Warning => Icon == "TriangleAlert";
-
-        /// <summary>
         /// Собрать две строки выхода с необязательными флагом и временем ответа.
         /// </summary>
         /// <param name="title">Заголовок.</param>
         /// <param name="detail">Пояснение под ним.</param>
-        /// <param name="icon">Значок сервиса.</param>
         /// <param name="accent">Цвет значка.</param>
         /// <param name="country">Страна, которую можно показать флагом.</param>
         /// <param name="milliseconds">Подтверждённое время ответа.</param>
         /// <param name="proxy">Признак выбранного прокси.</param>
-        public RouteLabel(string title, string detail, string icon, string accent, string country = null,
-            int? milliseconds = null, bool proxy = false)
+        /// <param name="warning">Остановка или ошибка направления.</param>
+        public RouteLabel(string title, string detail, string accent, string country = null,
+            int? milliseconds = null, bool proxy = false, bool warning = false)
         {
             Title = title;
             Detail = detail;
-            Icon = icon;
+            Warning = warning;
             Accent = accent;
             Country = country;
             Milliseconds = milliseconds;
@@ -83,7 +78,7 @@ namespace RelativeProxy
         /// <param name="limited">Сработал лимит профиля.</param>
         /// <returns>Предупреждение для карточки.</returns>
         public static RouteLabel Problem(string title, string detail, bool limited = false) =>
-            new RouteLabel(title, detail, "TriangleAlert", limited ? "Rose" : "Gold");
+            new RouteLabel(title, detail, limited ? "Rose" : "Gold", warning: true);
 
         /// <summary>
         /// Сравнить отображаемые данные, чтобы не перерисовывать неизменившиеся строки по таймеру.
@@ -91,7 +86,7 @@ namespace RelativeProxy
         /// <param name="other">Предыдущая подпись.</param>
         /// <returns>Совпадение всех видимых значений.</returns>
         public bool Matches(RouteLabel other) =>
-            other != null && Title == other.Title && Detail == other.Detail && Icon == other.Icon &&
+            other != null && Title == other.Title && Detail == other.Detail && Warning == other.Warning &&
             Accent == other.Accent && Country == other.Country && Milliseconds == other.Milliseconds && IsProxy == other.IsProxy;
     }
 }

@@ -28,13 +28,8 @@
                         <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="25" />
                     </Grid.ColumnDefinitions>
                     <DockPanel>
-                        <Border Style="{StaticResource Tile}" Margin="0,0,13,0">
-                            <Grid>
-                                <Border Background="{Binding Output.Accent, Converter={StaticResource Brush}}" Opacity=".12" CornerRadius="13" />
-                                <Path Style="{StaticResource Glyph}" Width="20" Height="20"
-                                      Data="{Binding Output.Icon, Converter={StaticResource Icon}}" Stroke="{Binding Output.Accent, Converter={StaticResource Brush}}" />
-                            </Grid>
-                        </Border>
+                        <ContentControl Content="{Binding Badge}" ContentTemplate="{StaticResource GroupBadge}"
+                                        Margin="0,0,13,0" Focusable="False" />
                         <Path DockPanel.Dock="Right" Style="{StaticResource Glyph}" Width="12" Height="12" Margin="6,0,14,0"
                               Stroke="{StaticResource Sub}" Data="{StaticResource Icon.ArrowRight}" />
                         <StackPanel VerticalAlignment="Center">

@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -18,6 +20,11 @@ namespace RelativeProxy
         /// Первая запись отвечает за обычное правило браузера при отсутствии совпавшего домена.
         /// </summary>
         readonly RouteGroup[] groups;
+
+        /// <summary>
+        /// Публичные ключи оформления без исходных идентификаторов и списков приложений.
+        /// </summary>
+        readonly Dictionary<string, (string Key, GroupStyle Style)> badges;
 
         /// <summary>
         /// Тип транспорта выбранного выхода без реквизитов и имени поставщика.
@@ -46,6 +53,9 @@ namespace RelativeProxy
                     match.Member.Kind == "tld")
                     .OrderBy(match => match.Member.Name, StringComparer.Ordinal).ToArray();
             groups = new[] { fallback.Group }.Concat(domains.Select(match => match.Group)).Distinct().ToArray();
+            badges = groups.ToDictionary(group => group.Id, group =>
+                (Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("rp-badge/" + group.Id)), 0, 16),
+                    GroupStyle.For(group)));
             var positions = groups.Select((group, index) => new { group.Id, index })
                 .ToDictionary(item => item.Id, item => item.index);
             transports = plan.Servers.ToDictionary(pair => pair.Key, pair => pair.Value.IsProxy ? "proxy" : "vpn");
@@ -108,6 +118,11 @@ namespace RelativeProxy
                 string kind = output == ExitRoute.Direct ? "direct" : output == ExitRoute.Block ? "blocked" :
                     output != null && transports.TryGetValue(output, out var transport) ? transport : "pending";
                 var entry = new JObject { ["name"] = PublicName(group.Name, "Маршрут"), ["kind"] = kind };
+                var badge = badges[group.Id];
+                entry["badge"] = new JObject
+                {
+                    ["key"] = badge.Key, ["icon"] = badge.Style.Icon.Id, ["color"] = badge.Style.Color.Id
+                };
                 if (output != null && transports.ContainsKey(output))
                 {
                     if (readings.TryGetValue(output, out var reading) && reading.Available)

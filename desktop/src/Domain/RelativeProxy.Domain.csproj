@@ -9,6 +9,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <EmbeddedResource Include="../../../shared/catalog/metadata.json;../../../shared/catalog/V2Fly-LICENSE.txt;../../../shared/catalog/dlc.dat_plain.yml"
                       LogicalName="RelativeProxy.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../extension/appearance/group-styles.json" LogicalName="RelativeProxy.group-styles.json" />
     <InternalsVisibleTo Include="RelativeProxy.Application" />
     <InternalsVisibleTo Include="RelativeProxy.Infrastructure" />
     <InternalsVisibleTo Include="RelativeProxy" />

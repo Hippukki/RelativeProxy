@@ -193,4 +193,86 @@
         <Image Source="{Binding Image}" Width="302" Height="302" RenderOptions.BitmapScalingMode="NearestNeighbor"
                AutomationProperties.Name="QR-код для переноса на Android" />
     </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:GroupAppearance}">
+        <Button Command="{Binding Edit}" Style="{StaticResource BoxButton}" AutomationProperties.Name="Оформление группы">
+            <DockPanel>
+                <ContentControl Focusable="False" Content="{Binding Preview}" ContentTemplate="{StaticResource GroupBadge}" Margin="0,0,12,0" />
+                <Path DockPanel.Dock="Right" Style="{StaticResource Glyph}" Data="{StaticResource Icon.ChevronRight}"
+                      Width="10" Height="14" Stroke="{StaticResource Sub}" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Оформление группы" FontWeight="Bold" />
+                    <TextBlock Text="{Binding Description}" Style="{StaticResource Detail}" />
+                </StackPanel>
+            </DockPanel>
+        </Button>
+    </DataTemplate>
+    <ItemsPanelTemplate x:Key="AppearanceGrid"><WrapPanel /></ItemsPanelTemplate>
+    <Style x:Key="AppearanceOption" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Width" Value="43" />
+        <Setter Property="Height" Value="43" />
+        <Setter Property="Margin" Value="0,0,6,6" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="ToolTip" Value="{Binding Name}" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+    </Style>
+    <DataTemplate DataType="{x:Type rp:GroupStylePicker}">
+        <StackPanel>
+            <DockPanel>
+                <ContentControl Focusable="False" Content="{Binding Preview}" ContentTemplate="{StaticResource GroupBadge}" Margin="0,0,12,0" />
+                <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Command="{Binding ResetCommand}" Content="Сбросить" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Preview.Icon.Name}" Style="{StaticResource Title}" />
+                    <TextBlock Text="{Binding Preview.Color.Name}" Style="{StaticResource Detail}" />
+                </StackPanel>
+            </DockPanel>
+            <DockPanel Margin="0,14,0,6">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Авто"
+                        AutomationProperties.Name="Подбирать цвет автоматически" Command="{Binding PickColorCommand}" />
+                <TextBlock Text="{Binding ColorMode}" VerticalAlignment="Center" FontWeight="Bold" />
+            </DockPanel>
+            <ItemsControl ItemsSource="{Binding Colors}" ItemsPanel="{StaticResource AppearanceGrid}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Style="{StaticResource AppearanceOption}" CommandParameter="{Binding Id}"
+                                Command="{Binding DataContext.PickColorCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                            <Grid>
+                                <Ellipse Fill="{Binding Value}" Width="23" Height="23" />
+                                <Path Name="selected" Style="{StaticResource Glyph}" Data="{StaticResource Icon.Check}"
+                                      Visibility="Collapsed" Stroke="{StaticResource Ink}" Width="12" Height="12" StrokeThickness="2.3" />
+                            </Grid>
+                        </Button>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsChosen}" Value="True">
+                                <Setter TargetName="selected" Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <DockPanel Margin="0,10,0,6">
+                <Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Авто"
+                        AutomationProperties.Name="Подбирать значок автоматически" Command="{Binding PickIconCommand}" />
+                <TextBlock Text="{Binding IconMode}" VerticalAlignment="Center" FontWeight="Bold" />
+            </DockPanel>
+            <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Поиск значка"
+                     MaxLength="64" ToolTip="Поиск по названию значка" Margin="0,0,0,10" />
+            <ItemsControl ItemsSource="{Binding Icons}" ItemsPanel="{StaticResource AppearanceGrid}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button Name="option" Style="{StaticResource AppearanceOption}" CommandParameter="{Binding Id}"
+                                Command="{Binding DataContext.PickIconCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                            <Path Style="{StaticResource Glyph}" Width="20" Height="20" Data="{Binding Value}"
+                                  Stroke="{Binding DataContext.Preview.Color.Hex, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                        </Button>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsChosen}" Value="True">
+                                <Setter TargetName="option" Property="BorderBrush" Value="{StaticResource Mint}" />
+                                <Setter TargetName="option" Property="BorderThickness" Value="2" />
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </DataTemplate>
 </ResourceDictionary>

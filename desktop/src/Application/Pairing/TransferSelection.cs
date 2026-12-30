@@ -55,6 +55,7 @@ namespace RelativeProxy
         /// <param name="data">Снимок компьютера.</param>
         /// <returns>Можно передать правила без потерь через RP1.</returns>
         public static bool SupportsLegacyRules(ClientSettings data) => data.LegacyRoutes &&
+            data.AllGroups.All(group => group.GroupIcon == null && group.GroupColor == null) &&
             !data.Groups.SelectMany(group => group.Items).Any(item => item.Kind == "android");
 
         /// <summary>
