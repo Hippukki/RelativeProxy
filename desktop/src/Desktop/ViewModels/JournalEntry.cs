@@ -75,6 +75,7 @@ namespace RelativeProxy
             ["GroupStopped"] = "Маршрут остановлен",
             ["TestOk"] = "Прокси отвечает",
             ["UserDisconnect"] = "Отключение по запросу",
+            ["WorkerSettingsInvalid"] = "Не удалось подготовить настройки подключения",
             ["WorkerConnected"] = "Сетевой процесс готов",
             ["ProxyResolved"] = "Адрес прокси получен",
             ["ConfigChecked"] = "Конфигурация проверена",

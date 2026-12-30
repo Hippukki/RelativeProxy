@@ -112,7 +112,10 @@ internal partial class Runner
     /// <param name="originalPlan">Правила до выбора сервера подписки.</param>
     static void CheckManagedWorker(Profile originalProfile, TrafficPlan originalPlan)
     {
-        var source = new SubscriptionRecord { Name = "Источник", Url = "https://provider.test/hidden-token", Auto = true };
+        var source = new SubscriptionRecord
+        {
+            Name = "Источник", Url = "https://provider.test/hidden-token", Auto = true, SendDeviceId = true
+        };
         var snapshot = ClientSettings.Migrate(new[] { new ProfileSlot(2, "Офис") }, _ => originalProfile, 2, originalPlan);
         var vpn = new ConnectionRecord { Name = "Финляндия", Source = source.Id, Server = DemoServers()["b"] };
         snapshot.Subscriptions.Add(source);
@@ -128,6 +131,10 @@ internal partial class Runner
         v2.Position = 0;
         Check(SessionProtocol.TryReadSettings(v2, out _, out _, out var applied, out var budgets) &&
             applied.Active.Server.Scheme == "hysteria2" && applied.Connections.Count == 1, "Managed settings through worker pipe");
+        var received = applied.Subscriptions.Single();
+        Check(received.Url == null && !received.Auto && !received.SendDeviceId &&
+            source.Url == "https://provider.test/hidden-token" && source.Auto && source.SendDeviceId,
+            "The worker gets no update permissions and the saved subscription keeps its device binding");
         Check(SessionProtocol.ReadStop(v2) == SessionProtocol.Stop, "Control after managed settings");
         Check(budgets.Single().Used == 8000000000L, "64-bit budget independent of settings");
         using var shortPacket = new MemoryStream(packet, 0, packet.Length - 2);

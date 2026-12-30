@@ -241,6 +241,14 @@ internal partial class Runner
             report("STOPPED", "Остановлено");
         });
         var cancelled = new TestWorker(_ => throw new Win32Exception(1223));
+        var invalid = new TestWorker(_ =>
+        {
+            var draft = data.Copy();
+            draft.Revision = "";
+            using var output = new MemoryStream();
+            try { SessionProtocol.WriteSettings(output, draft); }
+            finally { Check(output.Length == 0, "Invalid settings must fail before any bytes are sent"); }
+        });
         var broken = new TestWorker(report =>
         {
             report("GUARD", "Включено");
@@ -248,7 +256,7 @@ internal partial class Runner
             throw new IOException("test");
         });
         var silent = new TestWorker(report => report("ONLINE", "Подключено"));
-        var workers = new Queue<TestWorker>([meter, cancelled, broken, silent]);
+        var workers = new Queue<TestWorker>([meter, cancelled, invalid, broken, silent]);
         var recovery = new Queue<int>([2, 1, 0]);
         var service = new ConnectionService(archive, log, workers.Dequeue, () => Task.FromResult(recovery.Dequeue()));
         await service.RunAsync(plan, false);
@@ -256,6 +264,9 @@ internal partial class Runner
         await service.RunAsync(plan, false);
         Check(!service.ArchiveFailed && service.Status.Code == "OFF" && !service.NeedsRecovery && !service.Busy,
             "Cancelling elevation does not arm recovery");
+        await service.RunAsync(plan, false);
+        Check(service.Status.Code == "ERROR" && !service.NeedsRecovery &&
+            log.Entries().Last().Contains("event=WorkerSettingsInvalid"), "A local validation failure leaves the network alone");
         await service.RunAsync(plan, false);
         Check(service.NeedsRecovery && service.Status.Code == "RECOVER" && !service.Busy, "Unexpected channel loss requires recovery");
         await service.RunAsync(plan, false);

@@ -128,6 +128,7 @@ namespace RelativeProxy
             {
                 source.Url = null;
                 source.Auto = false;
+                source.SendDeviceId = false;
             }
             data.Validate();
             return data;

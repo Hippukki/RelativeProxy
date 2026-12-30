@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using System.Runtime.Serialization;
 using System.Text;
 
 namespace RelativeProxy
@@ -45,11 +46,21 @@ namespace RelativeProxy
         /// <param name="budgets">Расход текущих периодов до запуска.</param>
         public static void WriteSettings(Stream pipe, ClientSettings settings, TrafficSeed[] budgets = null)
         {
-            var packet = SettingsCodec.Write(new WorkerFrame
+            byte[] packet;
+            try
             {
-                Settings = SessionPlan.ForWorker(settings),
-                Budgets = budgets ?? Array.Empty<TrafficSeed>()
-            });
+                packet = SettingsCodec.Write(new WorkerFrame
+                {
+                    Settings = SessionPlan.ForWorker(settings),
+                    Budgets = budgets ?? Array.Empty<TrafficSeed>()
+                });
+            }
+            catch (Exception error) when (error is InvalidDataException or SerializationException)
+            {
+                throw new DisplayError("Не удалось подготовить настройки подключения. Проверьте подключения и маршруты.",
+                    EventId.WorkerSettingsInvalid);
+            }
+
             try
             {
                 using (var writer = new BinaryWriter(pipe, Encoding.UTF8, true))
