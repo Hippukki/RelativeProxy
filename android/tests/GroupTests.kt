@@ -23,10 +23,33 @@ internal fun checkGroups() {
     checkSavedConditions(plan)
     checkPinnedCountry(data)
     checkGroupSelection(data)
+    checkDestination(data)
     checkReplacedServers(data)
     checkCatalogConflicts(plan)
     checkTrackedConnections()
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** У выбранного подключения и резерва независимые ключи. Прямой выход не наследует резерв. */
+private fun checkDestination(data: ClientSettings) {
+    val video = data.groups.first()
+    val editor = RouteDestination(data, video, null)
+    check(editor.reference() == "europe")
+    check(editor.reserveOptions().map { it.id } == listOf("paid"))
+    editor.failure = "backup"
+    editor.reserve.id = "paid"
+    check(editor.backup() == "paid")
+    editor.selectPool(data.pools.single().copy(country = "DE"))
+    check(editor.reserveOptions().isEmpty())
+    check(runCatching { editor.backup() }.exceptionOrNull() is DisplayIssue)
+    editor.mode = "profile"
+    editor.primary.id = "paid"
+    check(runCatching { editor.backup() }.exceptionOrNull() is DisplayIssue)
+    editor.primary.selectSource("new")
+    check(editor.primary.id == null)
+    editor.mode = "direct"
+    check(editor.reference() == null && editor.backup() == null)
+    check(data.pools.single().country == null)
 }
 
 /** Один прокси и два сервера подписки могут работать вместе с прямым общим маршрутом. */
@@ -405,6 +428,14 @@ private fun checkRoutePriority(plan: SessionPlan) {
 private fun checkExitRecovery(plan: SessionPlan) {
     val data = plan.settings
     val video = data.groups.first()
+    val skipped = SessionPlan(data.copy(groups = listOf(video.copy(disabled = true)) + data.groups.drop(1)))
+    check(skipped.index.match(null, "youtube.com").group.id == ExitRoute.DEFAULT)
+    check(skipped.index.match(null, "private.files.youtube.com").group.id == "work")
+    val blocked = SessionPlan(data.copy(groups = listOf(video.copy(paused = true))))
+    val denied = blocked.routes.first { it.id == video.id }
+    check(blocked.index.match(null, "youtube.com").group.id == denied.id)
+    check(!denied.allowDirect && denied.servers.isEmpty())
+    check(blocked.choose(denied, mapOf("a" to 12), null, emptySet(), 0).selected == ExitRoute.BLOCK)
     val stream = plan.routes.first()
     val paid = plan.routes[1]
     check(stream.servers == listOf("a", "b") && !stream.allowDirect)

@@ -120,7 +120,8 @@ namespace RelativeProxy
             bool proxy = connection?.Server.IsProxy == true;
             bool missing = group.Target == "profile" && connection == null;
             bool paused = group.Paused || missing;
-            string title = group.Disabled ? "Выключено" : paused ? "Приостановлено" : TargetTitle(group, connection);
+            string title = group.Disabled ? "Отключена" : group.Paused ? "Заблокировано" :
+                missing ? "Нет сервера" : TargetTitle(group, connection);
             string detail = connection == null || paused ? RouteText.Target(data, group) : connection.Name;
             if (direct && !group.AlwaysDirect && !paused)
                 detail = "Обычная сеть";
@@ -191,6 +192,20 @@ namespace RelativeProxy
             sheet.Note("Правил · " + group.Items.Count);
             sheet.Add(Host.Action("Изменить", "Pencil", () => { Host.Close(sheet); return Edit(group); }));
             sheet.Add(Host.Action("Проверить маршрут", "Search", () => { Host.Close(sheet); return client.VerifyRoute(group); }));
+            if (!group.AlwaysDirect)
+            {
+                if (group.Disabled)
+                    sheet.Add(Host.Action("Включить группу", "Power", () => SetState(false, group.Paused)));
+                else if (group.Paused)
+                    sheet.Add(Host.Action("Снять блокировку", "Play", () => SetState(false, false)));
+                else
+                {
+                    sheet.Add(Host.Action("Отключить группу", "Power", () => SetState(true, false),
+                        "Будут действовать остальные правила, включая «Остальной трафик»."));
+                    sheet.Add(Host.Action("Заблокировать трафик", "CirclePause", () => SetState(false, true),
+                        "Остановить передачу для этой группы даже при исправном подключении.", "Rose"));
+                }
+            }
             sheet.Add(Host.Action("Удалить", "Trash2", async () =>
             {
                 var next = data.Copy();
@@ -200,6 +215,17 @@ namespace RelativeProxy
                     Host.Close(sheet);
             }, tone: "Rose"));
             await Host.Open(sheet);
+
+            async Task SetState(bool disabled, bool blocked)
+            {
+                if (!data.Groups.Contains(group))
+                    throw new DisplayError("Группа изменилась. Откройте её заново.");
+                var next = data.Copy();
+                var item = next.Groups.Single(entry => entry.Id == group.Id);
+                item.Disabled = disabled;
+                item.Paused = blocked;
+                if (await Apply(next, item.Id)) Host.Close(sheet);
+            }
         }
 
         /// <summary>

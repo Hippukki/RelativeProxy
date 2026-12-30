@@ -69,7 +69,7 @@ internal fun SessionPlan.choose(
 ): RouteDecision {
     val group = groupsById.getValue(route.id)
     if (group.paused)
-        return RouteDecision(ExitRoute.BLOCK, "Назначение приостановлено. Выберите замену.")
+        return RouteDecision(ExitRoute.BLOCK, "Трафик заблокирован в настройках маршрута. Резерв не применяется.")
     if (route.directOnly)
         return RouteDecision(
             ExitRoute.DIRECT,

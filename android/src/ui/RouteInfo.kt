@@ -78,7 +78,8 @@ internal suspend fun Client.routeInfo(id: String) {
                     editable != null &&
                     !editable.alwaysDirect &&
                     id != ExitRoute.DEFAULT &&
-                    !editable.disabled
+                    !editable.disabled &&
+                    !editable.paused
             ) {
                 Entry("Сменить сервер", "Только для этой группы", R.drawable.ic_router, Sky) {
                     launch { if (quickServer(id)) sheets.dismiss() }

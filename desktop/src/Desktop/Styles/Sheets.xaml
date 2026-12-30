@@ -79,10 +79,10 @@
         </DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate DataType="{x:Type rp:SelectionField}">
-        <StackPanel Visibility="{Binding Visible, Converter={StaticResource Show}}" IsEnabled="{Binding Enabled}">
+        <StackPanel x:Name="Selection" Visibility="{Binding Visible, Converter={StaticResource Show}}" IsEnabled="{Binding Enabled}">
             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontSize="13" Margin="0,0,0,6" />
             <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}" />
-            <ItemsControl ItemsSource="{Binding Matches}" MaxHeight="184" Margin="0,5,0,3" VirtualizingPanel.IsVirtualizing="True"
+            <ItemsControl x:Name="Results" ItemsSource="{Binding Matches}" MaxHeight="184" Margin="0,5,0,3" VirtualizingPanel.IsVirtualizing="True"
                           VirtualizingPanel.ScrollUnit="Pixel"
                           VirtualizingPanel.VirtualizationMode="Recycling">
                 <ItemsControl.Template>
@@ -113,8 +113,28 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <TextBlock x:Name="EmptyResults" Text="Совпадений нет" Visibility="Collapsed" Style="{StaticResource Hint}" />
             <TextBlock Text="{Binding Summary}" ToolTip="{Binding Summary}" Style="{StaticResource Hint}" />
         </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding ExpandOnFocus}" Value="True">
+                <Setter TargetName="Results" Property="MaxHeight" Value="264" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding ExpandOnFocus}" Value="True" />
+                    <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=Selection}" Value="False" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Results" Property="Visibility" Value="Collapsed" />
+            </MultiDataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Matches.Length}" Value="0" />
+                    <Condition Binding="{Binding IsKeyboardFocusWithin, ElementName=Selection}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="EmptyResults" Property="Visibility" Value="Visible" />
+            </MultiDataTrigger>
+        </DataTemplate.Triggers>
     </DataTemplate>
     <DataTemplate DataType="{x:Type rp:DestinationCard}">
         <Border x:Name="Card" Style="{StaticResource Card}" Background="{StaticResource Field}" Padding="16">

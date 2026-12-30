@@ -11,112 +11,47 @@ using Microsoft.Win32;
 namespace RelativeProxy
 {
     /// <summary>
-    /// Редактор условий и назначения маршрута. Единственная точка записи передаётся вызывающей страницей.
+    /// Редактор условий и назначения маршрута. Изменения попадают в настройки после общей проверки.
     /// </summary>
     internal sealed class GroupEditor
     {
         /// <summary>
-        /// Первая позиция ранее сохранённого набора после прямого выхода и нового набора.
-        /// </summary>
-        const int SavedPoolsStart = 2;
-
-        /// <summary>
-        /// Первая позиция резервного профиля после вариантов без резерва.
-        /// </summary>
-        const int BackupsStart = 3;
-
-        /// <summary>
-        /// Исходная ревизия, которую отмена оставляет без изменений.
+        /// Исходная ревизия для проверки и отмены.
         /// </summary>
         readonly ClientSettings settings;
 
         /// <summary>
-        /// Исходное правило с постоянным ключом либо новая группа.
+        /// Группа с исходным ключом и локальными изменениями состава.
         /// </summary>
         readonly RouteGroup original;
 
         /// <summary>
-        /// Просмотр изменений, проверка ядра и сохранение на странице маршрутов.
+        /// Сравнение, проверка ядра и сохранение на странице маршрутов.
         /// </summary>
         readonly Func<ClientSettings, string, Task<bool>> save;
 
         /// <summary>
-        /// Доступные серверы без истёкших подписок.
-        /// </summary>
-        readonly ConnectionRecord[] eligible;
-
-        /// <summary>
-        /// Каталог текущей версии данных для просмотра состава набора.
+        /// Закреплённые условия сервисов.
         /// </summary>
         readonly ServiceCatalog catalog;
 
         /// <summary>
-        /// Индекс при открытии редактора. Фоновая загрузка не меняет сделанный выбор.
+        /// Индекс сервисов на момент открытия редактора.
         /// </summary>
         readonly CatalogDirectory directory;
 
         /// <summary>
-        /// Введённое название группы.
+        /// Название группы сервисов, отсутствует у общего маршрута.
         /// </summary>
         TextField groupName;
 
         /// <summary>
-        /// Ручные домены по одному на строку.
+        /// Способ подключения и резерв. У существующего прямого исключения назначение фиксировано.
         /// </summary>
-        TextField domains;
+        readonly RouteDestinationEditor destination;
 
         /// <summary>
-        /// Имена исполняемых файлов Windows.
-        /// </summary>
-        TextField applications;
-
-        /// <summary>
-        /// Выбранные сервисы каталога.
-        /// </summary>
-        SelectionField services;
-
-        /// <summary>
-        /// Безусловный приоритет прямого выхода приложения.
-        /// </summary>
-        ToggleField alwaysDirect;
-
-        /// <summary>
-        /// Прямой выход, профиль или набор серверов.
-        /// </summary>
-        readonly ChoiceField target;
-
-        /// <summary>
-        /// Поведение группы при отказе.
-        /// </summary>
-        readonly ChoiceField failure;
-
-        /// <summary>
-        /// Краткое предупреждение о цене и смене видимого IP.
-        /// </summary>
-        readonly NoteItem impact;
-
-        /// <summary>
-        /// Блокировка без передачи совпавших соединений общему правилу.
-        /// </summary>
-        readonly ToggleField pause;
-
-        /// <summary>
-        /// Включение правила, которое не действовало до перехода на явные назначения.
-        /// </summary>
-        readonly ToggleField enable;
-
-        /// <summary>
-        /// Часть формы для редактирования общей группы серверов.
-        /// </summary>
-        ServerPoolEditor poolEditor;
-
-        /// <summary>
-        /// Индекс первого конкретного профиля в списке назначений.
-        /// </summary>
-        int ProfilesStart => SavedPoolsStart + settings.Pools.Count;
-
-        /// <summary>
-        /// Поля сохраняются при переходе к просмотру изменений.
+        /// Родительская панель сохраняет черновик при переходе к составу и просмотру изменений.
         /// </summary>
         public SheetViewModel Sheet { get; }
 
@@ -126,35 +61,28 @@ namespace RelativeProxy
         /// <param name="client">Сеанс приложения.</param>
         /// <param name="group">Исходная группа, null для новой.</param>
         /// <param name="apply">Проверка и запись настроек.</param>
-        /// <param name="suggestedServer">Предложенный сервер, пока пользователь не подтвердил назначение.</param>
+        /// <param name="suggestedServer">Предложенный сервер до подтверждения назначения.</param>
         public GroupEditor(MainViewModel client, RouteGroup group, Func<ClientSettings, string, Task<bool>> apply,
             string suggestedServer = null)
         {
             Sheet = new SheetViewModel(TitleFor(group), "Проверить изменения", true);
             settings = client.Settings;
-            original = group ?? new RouteGroup();
+            original = group == null ? new RouteGroup() : SettingsCodec.Clone(group);
             save = apply;
             catalog = ServiceCatalog.Read(settings.Catalog);
             directory = client.Catalog.Directory;
-            eligible = ServerPoolEditor.Eligible(settings);
             if (original.Id != ExitRoute.Default)
                 AddConditions(client.Sheets);
             if (original.Disabled)
-                enable = Sheet.Add(new ToggleField("Включить группу", suggestedServer != null));
-            int initial = group == null ? -1 : InitialTarget();
-            if (suggestedServer != null)
-            {
-                int index = Array.FindIndex(eligible, server => server.Id == suggestedServer);
-                initial = index < 0 ? -1 : ProfilesStart + index;
-            }
-            target = Sheet.Add(new ChoiceField("Через что подключаться", Targets(), initial));
-            failure = Sheet.Add(new ChoiceField("Если основной выход недоступен", Policies(), InitialPolicy()));
-            impact = Sheet.Note("", "Gold");
-            pause = Sheet.Add(new ToggleField("Приостановить передачу, сохранив совпадение правила", original.Paused));
-            target.Changed = ChangeTarget;
-            failure.Changed = Describe;
-            if (alwaysDirect != null) alwaysDirect.Changed = ChangeTarget;
-            ChangeTarget();
+                Sheet.Note("Группа отключена. Включить её можно в меню группы.", "Gold");
+            else if (original.Paused)
+                Sheet.Note(original.Id == ExitRoute.Default
+                    ? "После подтверждения выбранное подключение заменит блокировку остального трафика."
+                    : "Трафик заблокирован. Снять блокировку можно в меню группы.", "Gold");
+            if (original.AlwaysDirect)
+                Sheet.Note("Для этих программ сохранён приоритет прямого подключения.");
+            else
+                destination = new RouteDestinationEditor(client, Sheet, group, suggestedServer);
             Sheet.Submit = Review;
         }
 
@@ -178,221 +106,104 @@ namespace RelativeProxy
         string[] Names(string kind) => original.Items.Where(member => member.Kind == kind).Select(member => member.Name).ToArray();
 
         /// <summary>
-        /// Заполнить сервисы, домены и исполняемые файлы. У общего маршрута этого блока нет.
+        /// Собрать название и краткое содержание правила над выбором подключения.
         /// </summary>
         /// <param name="host">Владелец панелей.</param>
         void AddConditions(SheetHost host)
         {
             groupName = Sheet.Add(new TextField("Название группы", original.Name) { MaxLength = 80 });
-            services = Sheet.Add(new SelectionField("Поиск сервиса", directory.Choices(catalog), Names("service"),
-                id => host.Command(() => CatalogEditor.Details(host, directory.Describe(id, catalog), "Состав набора"))));
-            var sites = Names("domain").Concat(Names("full").Select(host => "full:" + host))
-                .Concat(Names("tld").Select(host => "tld:" + host));
-            domains = Sheet.Add(new TextField("Свои домены · full: для точного хоста",
-                string.Join(Environment.NewLine, sites), lines: 3) { MaxLength = TrafficPlan.MaxBytes });
-            applications = Sheet.Add(new TextField("Программы Windows · по одному имени .exe в строке",
-                string.Join(Environment.NewLine, Names("windows")), lines: 3) { MaxLength = TrafficPlan.MaxBytes });
-            Sheet.Add(host.Action("Выбрать программы…", "FolderOpen", Browse));
-            alwaysDirect = Sheet.Add(new ToggleField("Всегда напрямую · для программ, важнее доменов", original.AlwaysDirect));
+            int index = Sheet.Items.Count;
+            string label = original.AlwaysDirect ? "Программы" : "Сервисы, домены и программы";
+            Sheet.Add(host.Action(label, "List", async () =>
+            {
+                if (await EditMembers(host))
+                    Sheet.Items[index] = ((ActionItem)Sheet.Items[index]) with { Detail = Summary() };
+            }, Summary()));
         }
 
         /// <summary>
-        /// Добавить несколько имён из системного диалога, без путей к файлам.
+        /// Описать выбранные условия, включая ещё не закреплённые сервисы.
         /// </summary>
+        /// <returns>Первые три названия и число остальных условий.</returns>
+        string Summary()
+        {
+            if (original.Items.Count == 0) return "Добавить условия";
+            var names = original.Items.Take(3).ToArray();
+            var labels = directory.Choices(catalog).Where(pair => names.Any(item =>
+                item.Kind == "service" && item.Name == pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
+            return string.Join(", ", names.Select(item => item.Kind == "service" ?
+                labels.GetValueOrDefault(item.Name, item.Name) : item.Name)) +
+                (original.Items.Count > 3 ? "  +" + (original.Items.Count - 3) : "");
+        }
+
+        /// <summary>
+        /// Открыть поиск по полному каталогу, редактор доменов и выбор исполняемых файлов.
+        /// </summary>
+        /// <param name="host">Стек панелей с родительским черновиком.</param>
+        /// <returns>Истина после принятия нового состава.</returns>
+        Task<bool> EditMembers(SheetHost host)
+        {
+            var panel = new SheetViewModel("Состав группы", "Готово", true);
+            SelectionField services = null;
+            TextField domains = null;
+            if (!original.AlwaysDirect)
+            {
+                services = panel.Add(new SelectionField("Поиск сервиса", directory.Choices(catalog), Names("service"),
+                    id => host.Command(() => CatalogEditor.Details(host, directory.Describe(id, catalog), "Состав набора")))
+                    { ExpandOnFocus = true });
+                var sites = Names("domain").Concat(Names("full").Select(site => "full:" + site))
+                    .Concat(Names("tld").Select(site => "tld:" + site));
+                domains = panel.Add(new TextField("Свои домены · full: для точного хоста",
+                    string.Join(Environment.NewLine, sites), lines: 3) { MaxLength = TrafficPlan.MaxBytes });
+            }
+            var applications = panel.Add(new TextField("Программы Windows · по одному имени .exe в строке",
+                string.Join(Environment.NewLine, Names("windows")), lines: 3) { MaxLength = TrafficPlan.MaxBytes });
+            panel.Add(host.Action("Выбрать программы…", "FolderOpen", () => Browse(applications)));
+            panel.Submit = () =>
+            {
+                var items = ReadMembers(services?.Values ?? [], domains?.Value ?? "", applications.Value);
+                if (items.Count == 0) throw new DisplayError("Добавьте сервис, домен или программу.");
+                original.Items = items;
+                return Task.FromResult(true);
+            };
+            return host.Open(panel);
+        }
+
+        /// <summary>
+        /// Добавить имена выбранных программ без путей и повторов.
+        /// </summary>
+        /// <param name="applications">Список программ во вложенной панели.</param>
         /// <returns>Завершение выбора.</returns>
-        private Task Browse()
+        static Task Browse(TextField applications)
         {
             var pick = new OpenFileDialog { Filter = "Программы Windows|*.exe", Multiselect = true };
             if (pick.ShowDialog() == true)
                 applications.Value = string.Join(Environment.NewLine,
                     applications.Value.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                        .Concat(pick.FileNames.Select(Path.GetFileName)).Distinct(StringComparer.OrdinalIgnoreCase));
+                        .Concat(pick.FileNames.Select(file => Path.GetFileName(file))).Distinct(StringComparer.OrdinalIgnoreCase));
             return Task.CompletedTask;
         }
 
         /// <summary>
-        /// Собрать варианты назначения в том же порядке, что при чтении выбора.
+        /// Объединить введённые условия, сохраняя записи другой платформы.
         /// </summary>
-        /// <returns>Подписи, включая источник конкретного профиля.</returns>
-        string[] Targets()
+        /// <param name="services">Отмеченные сервисы.</param>
+        /// <param name="domains">Доменные правила по одному в строке.</param>
+        /// <param name="applications">Имена исполняемых файлов.</param>
+        /// <returns>Проверенные условия без повторов.</returns>
+        List<RouteMember> ReadMembers(string[] services, string domains, string applications)
         {
-            var choices = new List<string> { "Напрямую", "Новая группа серверов" };
-            choices.AddRange(settings.Pools.Select(pool => "Группа серверов · " + pool.Name));
-            choices.AddRange(eligible.Select(server => RouteText.Profile(settings, server)));
-            return choices.ToArray();
-        }
-
-        /// <summary>
-        /// Определить начальную позицию по ключу, не подставляя первый доступный сервер.
-        /// </summary>
-        /// <returns>Позиция в списке или −1, если назначение пропало.</returns>
-        int InitialTarget()
-        {
-            switch (original.Target)
-            {
-                case "direct":
-                    return 0;
-                case "profile":
-                    int serverIndex = Array.FindIndex(eligible, server => server.Id == original.Reference);
-                    return serverIndex < 0 ? -1 : ProfilesStart + serverIndex;
-                case "pool":
-                    int poolIndex = settings.Pools.FindIndex(pool => pool.Id == original.Reference);
-                    return poolIndex < 0 ? -1 : SavedPoolsStart + poolIndex;
-                default:
-                    return -1;
-            }
-        }
-
-        /// <summary>
-        /// Предложить только допустимые варианты отказа и резервные профили.
-        /// </summary>
-        /// <returns>Упорядоченные подписи условий отказа.</returns>
-        string[] Policies() => new[]
-        {
-            "Только выбранные серверы, затем остановка",
-            "Остановить сразу при обрыве",
-            "Перейти напрямую · видимый IP изменится"
-        }.Concat(eligible.Select(server => "Резерв · " + RouteText.Profile(settings, server))).ToArray();
-
-        /// <summary>
-        /// Найти исходное действие, сохраняя отсутствие утраченного резерва.
-        /// </summary>
-        /// <returns>Позиция политики или −1 при недоступном резерве.</returns>
-        int InitialPolicy()
-        {
-            switch (original.Failure)
-            {
-                case "direct":
-                    return 2;
-                case "immediate":
-                    return 1;
-                case "backup":
-                    int index = Array.FindIndex(eligible, server => server.Id == original.Backup);
-                    return index < 0 ? -1 : BackupsStart + index;
-                default:
-                    return 0;
-            }
-        }
-
-        /// <summary>
-        /// При безусловном исключении разрешать только прямое назначение без паузы и резерва.
-        /// </summary>
-        void ChangeTarget()
-        {
-            bool direct = alwaysDirect?.Value == true;
-            target.Enabled = pause.Enabled = !direct;
-            if (direct)
-            {
-                pause.Value = false;
-                if (target.Index != 0)
-                {
-                    target.Index = 0;
-                    return;
-                }
-            }
-
-            int selected = target.Index;
-            bool usePool = selected >= 1 && selected < ProfilesStart;
-            if (poolEditor != null)
-                foreach (var item in poolEditor.Fields) Sheet.Items.Remove(item);
-            failure.Enabled = selected != 0;
-            if (usePool)
-            {
-                var pool = selected == 1 ? new ServerPool() : settings.Pools[selected - SavedPoolsStart];
-                poolEditor = new ServerPoolEditor(settings, eligible, pool, groupName?.Value ?? "");
-                int position = Sheet.Items.IndexOf(failure);
-                foreach (var item in poolEditor.Fields) Sheet.Items.Insert(position++, item);
-            }
-            Describe();
-        }
-
-        /// <summary>
-        /// Пояснить последствия текущего выбора до перехода к итоговому просмотру.
-        /// </summary>
-        void Describe()
-        {
-            int choice = target.Index;
-            if (choice == 0)
-            {
-                impact.Text = "Будет виден IP обычной сети.";
-                return;
-            }
-            if (choice < 0)
-            {
-                impact.Text = "Выберите сервер, группу серверов или прямое подключение.";
-                return;
-            }
-            var server = choice >= ProfilesStart ? eligible[choice - ProfilesStart] : null;
-            var warning = server?.Server.IsProxy == true ? "Основной выход расходует трафик прокси. " : "";
-            int backup = failure.Index - BackupsStart;
-            if (backup >= 0 && eligible[backup].Server.IsProxy)
-                warning += "Резерв расходует трафик платного прокси. ";
-            impact.Text = warning + (failure.Index == 2 ? "При отказе изменится видимый IP." :
-                "После применения уже открытая передача может прерваться.");
-        }
-
-        /// <summary>
-        /// Проверить и объединить условия, сохраняя записи другой платформы.
-        /// </summary>
-        /// <param name="group">Редактируемая копия правила.</param>
-        void ReadConditions(RouteGroup group)
-        {
-            group.Name = groupName.Value.Trim();
-            if (group.Name.Length == 0 || settings.Groups.Any(other => other.Id != group.Id &&
-                group.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)))
-                throw new DisplayError("Укажите уникальное название группы.");
-
-            var selected = services.Values.Select(id => new RouteMember("service", id));
-            var sites = domains.Value.Split('\n', StringSplitOptions.TrimEntries).Where(line => !string.IsNullOrWhiteSpace(line))
+            var selected = services.Select(id => new RouteMember("service", id));
+            var sites = domains.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => line.StartsWith("full:", StringComparison.Ordinal) ?
                     new RouteMember("full", RouteEntry.Domain(line.Substring(5))) :
                     line.StartsWith("tld:", StringComparison.Ordinal) && Names("tld").Contains(line.Substring(4)) ?
                         new RouteMember("tld", line.Substring(4)) : new RouteMember("domain", RouteEntry.Domain(line)));
-            var programs = applications.Value.Split('\n', StringSplitOptions.TrimEntries).Where(line => !string.IsNullOrWhiteSpace(line))
+            var programs = applications.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(line => new RouteMember("windows", RouteEntry.AppName(line)));
             var retained = original.Items.Where(member => member.Kind == "android");
-            group.Items = selected.Concat(sites).Concat(programs).Concat(retained)
+            return selected.Concat(sites).Concat(programs).Concat(retained)
                 .GroupBy(member => member.Key).Select(matches => matches.First()).ToList();
-            if (group.Items.Count == 0)
-                throw new DisplayError("Добавьте сервис, домен или программу.");
-            group.AlwaysDirect = alwaysDirect.Value;
-            if (group.AlwaysDirect && group.Items.Any(member => member.Kind != "windows" && member.Kind != "android"))
-                throw new DisplayError("Исключение «Всегда напрямую» действует только для программ.");
-        }
-
-        /// <summary>
-        /// Перенести выбранное назначение и порядок отказа в черновик.
-        /// </summary>
-        /// <param name="draft">Копия настроек.</param>
-        /// <param name="group">Редактируемая копия правила.</param>
-        void ReadTarget(ClientSettings draft, RouteGroup group)
-        {
-            int choice = target.Index;
-            int policy = choice == 0 ? 0 : failure.Index;
-            if (choice < 0 || policy < 0)
-                throw new DisplayError("Укажите действующее подключение и поведение при отказе.");
-
-            group.Paused = pause.Value;
-            group.Disabled = !group.AlwaysDirect && enable?.Value == false;
-            group.ProtectUnknownApp = false;
-            group.Reference = null;
-            if (choice >= ProfilesStart)
-            {
-                group.Target = "profile";
-                group.Reference = eligible[choice - ProfilesStart].Id;
-            }
-            else if (choice >= 1)
-            {
-                group.Target = "pool";
-                group.Reference = poolEditor.ApplyTo(draft);
-            }
-            else
-                group.Target = "direct";
-
-            group.Failure = policy >= BackupsStart ? "backup" : new[] { "stop", "immediate", "direct" }[policy];
-            group.Backup = policy >= BackupsStart ? eligible[policy - BackupsStart].Id : null;
-            if (ConnectionActions.OverlapsBackup(draft, group))
-                throw new DisplayError("Резерв должен отличаться от основного выхода.");
         }
 
         /// <summary>
@@ -404,10 +215,20 @@ namespace RelativeProxy
             var next = settings.Copy();
             var group = SettingsCodec.Clone(original);
             if (group.Id != ExitRoute.Default)
-                ReadConditions(group);
-            ReadTarget(next, group);
+            {
+                group.Name = groupName.Value.Trim();
+                if (group.Name.Length == 0 || settings.Groups.Any(other => other.Id != group.Id &&
+                    group.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)))
+                    throw new DisplayError("Укажите уникальное название группы.");
+                if (group.Items.Count == 0)
+                    throw new DisplayError("Добавьте сервис, домен или программу.");
+            }
+            destination?.ApplyTo(next, group);
             if (group.Id == ExitRoute.Default)
+            {
+                group.Paused = false;
                 next.Rest = group;
+            }
             else
             {
                 int position = next.Groups.FindIndex(previous => previous.Id == group.Id);
@@ -419,6 +240,5 @@ namespace RelativeProxy
             next.Catalog = directory.Pin(next);
             return save(next, group.Id);
         }
-
     }
 }

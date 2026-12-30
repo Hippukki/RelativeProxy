@@ -347,6 +347,32 @@ class ClientScreenTest {
         }
     }
 
+    /** Поиск и отмена вложенного выбора не меняют исходное назначение или состав группы. */
+    @Test
+    fun cancelGroupComposition() {
+        val original = client.data
+        click("Маршруты")
+        click("Видео")
+        awaitText("Изменить группу")
+        click("Сервисы, домены и приложения")
+        awaitText("Состав группы")
+        val search = compose.onNodeWithContentDescription("Поиск сервиса")
+        search.performTextInput("youtube")
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("Состав · ", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        click("Отмена")
+        awaitText("Изменить группу")
+        click("Один сервер")
+        awaitText("Подключение")
+        click("Напрямую")
+        compose.onNodeWithText("Если сервер недоступен").assertDoesNotExist()
+        click("Отмена")
+        waitForCommit()
+        check(client.data == original)
+    }
+
     /** Проверить смену страны сразу для YouTube и Twitch, сохранив рабочий прокси. */
     @Test
     fun choosePoolCountry() {

@@ -56,7 +56,7 @@ namespace RelativeProxy
         public string Backup { get; set; }
 
         /// <summary>
-        /// Признак остановки назначенного трафика до выбора замены.
+        /// Правило по-прежнему совпадает, но блокирует передачу, включая резерв.
         /// </summary>
         [DataMember(Name = "paused")]
         public bool Paused { get; set; }

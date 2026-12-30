@@ -15,6 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using CommunityToolkit.Mvvm.Input;
 
 namespace RelativeProxy;
 
@@ -89,8 +90,8 @@ internal static partial class ClientScenarios
         choices.Index = 0;
         await assignment.Accept(model.Sheets);
         var draft = await WaitForSheet(model.Sheets, "Остальной трафик");
-        var output = draft.Items.OfType<ChoiceField>().First();
-        Require(output.Options[output.Index].Contains("Рабочий") && !output.Options.Contains("Активный профиль"),
+        var output = draft.Items.OfType<ServerSelection>().Single();
+        Require(output.Selected?.Id == "paid" && output.Connection.Options[output.Connection.Index] == "Свои подключения",
             "The route editor suggests a concrete server");
         model.Sheets.Back();
         Require(model.Settings.Rest.Target == "direct", "Cancelling assignment preserves routing");
@@ -107,6 +108,9 @@ internal static partial class ClientScenarios
             "Each editable group has a menu, default has none");
         await Click(view, "Действия группы");
         await Capture(view, "group-menu");
+        var actions = model.Sheets.Current.Items.OfType<ActionItem>().Select(item => item.Label).ToArray();
+        Require(actions.Contains("Отключить группу") && actions.Contains("Заблокировать трафик"),
+            "The group menu separates skipping a rule from blocking its traffic");
         model.Sheets.Back();
         model.Connection.Report("ROUTE", "video|fi|Новый выход");
         Require(routes.Groups.Single(r => r.Name == "Видео").Output.Detail.Contains("Хельсинки"), "Live route update");
@@ -201,14 +205,34 @@ internal static partial class ClientScenarios
             var changes = RouteReview.ChangedGroups(before, next, key, null).Select(group => group.Id);
             Require(changes.SequenceEqual(["video", "docs"]), "Preview includes both users of the shared pool");
             var plan = new SessionPlan(next);
+            Require(plan.Index.Match(null, "youtube.com").Group.Id == "video", "Cancelled membership edit is discarded");
             Require(plan.Routes.Single(r => r.Id == key).Servers.Single() == "fi", "Country pin restricts exits");
             return await RouteReview.Confirm(model, before, next, key);
         });
         var pending = host.Open(edit.Sheet);
         await Capture(view, "group");
-        var field = edit.Sheet.Items.OfType<ChoiceField>().Single(f => f.Label == "Выбор выхода");
+        var composition = edit.Sheet.Items.OfType<ActionItem>().Single(item => item.Label == "Сервисы, домены и программы");
+        var choose = ((IAsyncRelayCommand)composition.Command).ExecuteAsync(null);
+        var members = await WaitForSheet(host, "Состав группы");
+        var services = members.Items.OfType<SelectionField>().Single();
+        services.Query = "youTube";
+        Require(services.Matches.Any(item => item.Id == "youtube") && services.Values.Contains("twitch"),
+            "Search preserves selected services outside the results");
+        services.Matches.First(item => item.Id == "youtube").Selected = false;
+        host.Back();
+        await choose;
+        var command = edit.Sheet.Items.OfType<ActionItem>().Single(item => item.Label == "Изменить группу серверов");
+        var changePool = ((IAsyncRelayCommand)command.Command).ExecuteAsync(null);
+        var pool = await WaitForSheet(host, "Группа серверов");
+        var field = pool.Items.OfType<ChoiceField>().Single(f => f.Label == "Выбор выхода");
         field.Index = field.Options.ToList().IndexOf("Только Финляндия");
         Require(field.Index >= 0, "Country option");
+        await pool.Accept(host);
+        await changePool;
+        var recovery = edit.Sheet.Items.OfType<ChoiceField>().Single(f => f.Label == "Если сервер недоступен");
+        recovery.Index = recovery.Options.ToList().IndexOf("Перейти на резервный сервер");
+        Require(!edit.Sheet.Items.OfType<ServerSelection>().Any(), "Backup respects the pinned country");
+        recovery.Index = 0;
         var submit = edit.Sheet.Accept(host);
         await WaitForSheet(host, "Перед применением");
         await Capture(view, "review");
@@ -220,7 +244,23 @@ internal static partial class ClientScenarios
         host.Back();
         Require(!await pending, "Dismiss editor");
         var direct = new GroupEditor(model, before.Groups.Single(g => g.Id == "bank"), (_, _) => Task.FromResult(false));
-        Require(!direct.Sheet.Items.OfType<ChoiceField>().First().Enabled, "Always direct application cannot change target");
+        Require(!direct.Sheet.Items.OfType<RouteModeField>().Any(), "Existing application exception stays direct");
+        var assignment = new GroupEditor(model, before.Groups.Single(g => g.Id == "work"), (_, _) => Task.FromResult(false));
+        var mode = assignment.Sheet.Items.OfType<RouteModeField>().Single();
+        var primary = assignment.Sheet.Items.OfType<ServerSelection>().Single();
+        Require(primary.Selected?.Id == "paid" && primary.Server.Options.Count == 1, "Manual connection selected");
+        primary.Connection.Index = 1;
+        Require(primary.Selected == null && primary.Server.Options.Count == 2, "Source change clears the old server");
+        primary.Server.Index = 0;
+        var failure = assignment.Sheet.Items.OfType<ChoiceField>().Single();
+        failure.Index = failure.Options.ToList().IndexOf("Перейти на резервный сервер");
+        var backup = assignment.Sheet.Items.OfType<ServerSelection>().Last();
+        backup.Connection.Index = 1;
+        Require(backup.Server.Options.Count == 1 && backup.Server.Options[0].Contains("Хельсинки"),
+            "Primary server is not offered as backup");
+        mode.Selected = mode.Options.Single(option => option.Key == "direct");
+        Require(!assignment.Sheet.Items.OfType<ServerSelection>().Any() && !assignment.Sheet.Items.Contains(failure),
+            "Direct routing hides both server choices and recovery options");
         var fallback = new GroupEditor(model, before.Rest, (_, _) => Task.FromResult(false));
         Require(!fallback.Sheet.Items.OfType<SelectionField>().Any(), "No conditions on default route");
         var inspector = new RouteInspector(model, []);

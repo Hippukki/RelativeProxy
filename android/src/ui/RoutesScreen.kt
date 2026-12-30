@@ -179,16 +179,20 @@ private suspend fun Client.priority() {
 /** Предложить действия над одной группой и проверить актуальность черновика. */
 private suspend fun Client.routeMenu(group: RouteGroup, catalog: ServiceCatalog) {
     val old = data
+    suspend fun applyState(updated: RouteGroup) {
+        val next = old.copy(groups = old.groups.map { if (it.id == group.id) updated else it })
+        if (reviewRoutes(next, group.id)) sheets.dismiss()
+    }
     sheets.show(group.name) {
         Caption(members(group, catalog))
         Caption(old.target(group), tone = Mint)
-        Caption(old.failure(group))
+        if (!group.paused && !group.disabled) Caption(old.failure(group))
         CardGroup(background = Field) {
             Entry("Изменить назначение", icon = R.drawable.ic_edit) {
                 sheets.dismiss()
                 launch { editGroup(group) }
             }
-            if (!group.alwaysDirect && !group.disabled) {
+            if (!group.alwaysDirect && !group.disabled && !group.paused) {
                 DividerLine()
                 Entry("Сменить сервер", "Только для этой группы", R.drawable.ic_router, Sky) {
                     sheets.dismiss()
@@ -199,6 +203,37 @@ private suspend fun Client.routeMenu(group: RouteGroup, catalog: ServiceCatalog)
             Entry("Проверить маршрут", icon = R.drawable.ic_search) {
                 sheets.dismiss()
                 launch { inspect(group, catalog) }
+            }
+            if (!group.alwaysDirect) {
+                DividerLine()
+                when {
+                    group.disabled ->
+                        Entry("Включить группу", icon = R.drawable.ic_power) {
+                            launch { applyState(group.copy(disabled = false)) }
+                        }
+                    group.paused ->
+                        Entry("Снять блокировку", icon = R.drawable.ic_play) {
+                            launch { applyState(group.copy(paused = false)) }
+                        }
+                    else -> {
+                        Entry(
+                            "Отключить группу",
+                            "Будут действовать остальные правила, включая «Остальной трафик».",
+                            R.drawable.ic_power,
+                        ) {
+                            launch { applyState(group.copy(disabled = true)) }
+                        }
+                        DividerLine()
+                        Entry(
+                            "Заблокировать трафик",
+                            "Остановить передачу для этой группы даже при исправном подключении.",
+                            R.drawable.ic_shield,
+                            Rose,
+                        ) {
+                            launch { applyState(group.copy(paused = true)) }
+                        }
+                    }
+                }
             }
             DividerLine()
             Entry("Удалить", icon = R.drawable.ic_close, tone = Rose) {
@@ -369,7 +404,11 @@ private fun Client.groupChanges(
         )
     appendLine(group.name + " → " + draft.target(group))
     if (group.disabled) {
-        appendLine("Группа выключена. Для этих адресов и приложений действуют остальные правила.")
+        appendLine("Группа отключена. Действуют остальные правила. Без совпадений — " + draft.target(draft.rest) + ".")
+        return@buildString
+    }
+    if (group.paused) {
+        appendLine("Передача остановлена. Другие правила и резерв не применяются.")
         return@buildString
     }
     appendLine(draft.failure(group))

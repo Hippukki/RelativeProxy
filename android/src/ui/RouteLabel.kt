@@ -58,8 +58,8 @@ internal fun ClientSettings.planned(group: RouteGroup): ConnectionRecord? {
 
 /** Получить короткое название направления без ложного обещания типа сервера в смешанном наборе. */
 internal fun ClientSettings.ruleLabel(group: RouteGroup): RouteLabel {
-    if (group.disabled) return RouteLabel("Выключено", target(group), R.drawable.ic_layers, Hint)
-    if (group.paused) return interrupted("Выберите замену")
+    if (group.disabled) return RouteLabel("Отключена", target(group), R.drawable.ic_layers, Hint)
+    if (group.paused) return RouteLabel("Заблокировано", "Передача остановлена", R.drawable.ic_shield, Rose)
     if (group.target == "direct")
         return RouteLabel(
             "Напрямую",

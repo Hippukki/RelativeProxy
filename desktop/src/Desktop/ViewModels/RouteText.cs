@@ -85,7 +85,7 @@ namespace RelativeProxy
         public static string Target(ClientSettings data, RouteGroup group)
         {
             if (group.Paused)
-                return "Приостановлено · выберите замену";
+                return "Трафик заблокирован";
             if (group.AlwaysDirect)
                 return "Всегда напрямую";
             if (group.Target == "direct")
