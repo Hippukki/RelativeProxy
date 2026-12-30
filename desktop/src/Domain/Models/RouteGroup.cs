@@ -62,6 +62,18 @@ namespace RelativeProxy
         public bool Paused { get; set; }
 
         /// <summary>
+        /// Сохранённое выключенное правило не участвует в сопоставлении. Приостановленное правило блокирует трафик.
+        /// </summary>
+        [DataMember(Name = "disabled", EmitDefaultValue = false)]
+        public bool Disabled { get; set; }
+
+        /// <summary>
+        /// Сохранить защиту старых списков программ при неизвестном процессе Windows.
+        /// </summary>
+        [DataMember(Name = "protectUnknownApp", EmitDefaultValue = false)]
+        public bool ProtectUnknownApp { get; set; }
+
+        /// <summary>
         /// Признак безусловного прямого маршрута приложения.
         /// </summary>
         [DataMember(Name = "alwaysDirect")]
@@ -100,6 +112,7 @@ namespace RelativeProxy
                 ClientSettings.Require(Backup == null && (Failure == "stop" || Failure == "direct" || Failure == "immediate"));
             if (Target == "direct")
                 ClientSettings.Require(Failure == "stop");
+            ClientSettings.Require(!Disabled || !isDefault && !AlwaysDirect);
             if (AlwaysDirect)
                 ClientSettings.Require(!isDefault && Target == "direct" && !Paused &&
                     Items.All(member => member.Kind == "windows" || member.Kind == "android"));

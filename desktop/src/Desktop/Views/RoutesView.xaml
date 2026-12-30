@@ -6,10 +6,6 @@
     xmlns:rp="clr-namespace:RelativeProxy" Focusable="False" >
     <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="0,14,14,26">
-            <StackPanel Visibility="{Binding Single, Converter={StaticResource Show}}" Margin="0,0,0,12">
-                <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Gold}" Text="Включён один профиль. Обычные группы сохранены, прямые исключения действуют." />
-                <Button Content="Вернуться к правилам" Command="{Binding ResumeCommand}" Margin="0,9,0,0" Tag="Shuffle" />
-            </StackPanel>
             <TextBlock Visibility="{Binding Running, Converter={StaticResource Show}}" Margin="0,0,0,12" Foreground="{StaticResource Gold}"
                        TextWrapping="Wrap" Text="Изменения вступят в силу после переподключения." />
             <Border Style="{StaticResource Card}"><rp:RouteLine DataContext="{Binding Rest}" /></Border>

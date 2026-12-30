@@ -65,7 +65,7 @@ internal static partial class ClientScenarios
         var connections = (ConnectionsViewModel)model.Page;
         Require(connections.Current?.Id == "paid" && connections.Current.Status == "71 мс", "Selected paid reading");
         await Click(view, "Избранное");
-        Require(connections.Rows.Single().Favorite && model.Settings.ActiveId == "paid", "Filtering changes selection only");
+        Require(connections.Rows.Single().Favorite && model.Settings.ActiveId == null && model.Settings.Rest.Target == "direct", "Filtering changes selection only");
         await Click(view, "Избранное");
         Require(connections.Rows.Length == 3, "Restore all connections");
         connections.Query = "Финляндия";
@@ -80,9 +80,21 @@ internal static partial class ClientScenarios
         Require(!surface.IsEnabled && surface.Background is SolidColorBrush { Color.A: 0 },
             "Disabled connection list stays transparent under the panel");
         model.Sheets.Back();
-        await Click(view, "Режим подключения");
+        await Click(view, "Назначить маршруту");
+        var assignment = model.Sheets.Current;
+        var choices = assignment.Items.OfType<ChoiceField>().Single();
+        Require(!assignment.CanApply && choices.Index < 0 && !choices.Options.Contains("Банк"),
+            "The user picks a route explicitly, always-direct exceptions are protected");
         await Capture(view, "select");
+        choices.Index = 0;
+        await assignment.Accept(model.Sheets);
+        var draft = await WaitForSheet(model.Sheets, "Остальной трафик");
+        var output = draft.Items.OfType<ChoiceField>().First();
+        Require(output.Options[output.Index].Contains("Рабочий") && !output.Options.Contains("Активный профиль"),
+            "The route editor suggests a concrete server");
         model.Sheets.Back();
+        Require(model.Settings.Rest.Target == "direct", "Cancelling assignment preserves routing");
+        await Click(view, "Подключения");
         await Click(view, "Добавить");
         await Capture(view, "add");
         await Click(view, "Прокси вручную");
@@ -244,7 +256,7 @@ internal static partial class ClientScenarios
         var saved = model.Settings.Subscriptions.Single();
         Require(saved.Name == "Северный" && subscription.Name == "Моя подписка" && saved.Url == subscription.Url &&
             saved.Auto && saved.LastAttempt == 0 && saved.SendDeviceId, "Offline change retains HWID consent and original URL");
-        var profile = new ProfileEditor(model, model.Settings.Active);
+        var profile = new ProfileEditor(model, model.Settings.Connections.Single(c => c.Id == "paid"));
         var manual = profile.Show();
         await Capture(view, "manual-saved");
         Require(Find<PasswordBox>(view).Count(p => p.IsVisible) == 2, "Login and password masked");
@@ -255,6 +267,9 @@ internal static partial class ClientScenarios
         await Capture(view, "transfer");
         var transferSheet = host.Current;
         Require(transferSheet.Items.OfType<ChoiceField>().Count() == 1, "Only the network needs a choice");
+        var profiles = transferSheet.Items.OfType<SelectionField>().First();
+        Require(profiles.Values.Length == 0, "Transfer requires an explicit selection");
+        profiles.Matches.First().Selected = true;
         var review = transferSheet.Accept(host);
         await WaitForSheet(host, "Состав переноса");
         await Capture(view, "transfer-review");

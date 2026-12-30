@@ -90,8 +90,6 @@ namespace RelativeProxy
                 return "Всегда напрямую";
             if (group.Target == "direct")
                 return "Напрямую";
-            if (group.Target == "active")
-                return "Активный профиль · " + (data.Active?.Name ?? "не выбран");
             if (group.Target == "profile")
                 return Profile(data, data.Connections.Find(connection => connection.Id == group.Reference));
             var pool = data.Pools.Find(candidate => candidate.Id == group.Reference);

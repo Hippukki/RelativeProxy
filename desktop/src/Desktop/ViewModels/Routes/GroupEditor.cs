@@ -16,9 +16,9 @@ namespace RelativeProxy
     internal sealed class GroupEditor
     {
         /// <summary>
-        /// Первая позиция ранее сохранённого набора после прямого выхода, активного профиля и нового набора.
+        /// Первая позиция ранее сохранённого набора после прямого выхода и нового набора.
         /// </summary>
-        const int SavedPoolsStart = 3;
+        const int SavedPoolsStart = 2;
 
         /// <summary>
         /// Первая позиция резервного профиля после вариантов без резерва.
@@ -101,6 +101,11 @@ namespace RelativeProxy
         readonly ToggleField pause;
 
         /// <summary>
+        /// Включение правила, которое не действовало до перехода на явные назначения.
+        /// </summary>
+        readonly ToggleField enable;
+
+        /// <summary>
         /// Часть формы для редактирования общей группы серверов.
         /// </summary>
         ServerPoolEditor poolEditor;
@@ -121,18 +126,28 @@ namespace RelativeProxy
         /// <param name="client">Сеанс приложения.</param>
         /// <param name="group">Исходная группа, null для новой.</param>
         /// <param name="apply">Проверка и запись настроек.</param>
-        public GroupEditor(MainViewModel client, RouteGroup group, Func<ClientSettings, string, Task<bool>> apply)
+        /// <param name="suggestedServer">Предложенный сервер, пока пользователь не подтвердил назначение.</param>
+        public GroupEditor(MainViewModel client, RouteGroup group, Func<ClientSettings, string, Task<bool>> apply,
+            string suggestedServer = null)
         {
             Sheet = new SheetViewModel(TitleFor(group), "Проверить изменения", true);
             settings = client.Settings;
-            original = group ?? new RouteGroup();
+            original = group ?? new RouteGroup { Target = null };
             save = apply;
             catalog = ServiceCatalog.Read(settings.Catalog);
             directory = client.Catalog.Directory;
             eligible = ServerPoolEditor.Eligible(settings);
             if (original.Id != ExitRoute.Default)
                 AddConditions(client.Sheets);
-            target = Sheet.Add(new ChoiceField("Через что подключаться", Targets(), InitialTarget()));
+            if (original.Disabled)
+                enable = Sheet.Add(new ToggleField("Включить ранее выключенное правило", suggestedServer != null));
+            int initial = InitialTarget();
+            if (suggestedServer != null)
+            {
+                int index = Array.FindIndex(eligible, server => server.Id == suggestedServer);
+                initial = index < 0 ? -1 : ProfilesStart + index;
+            }
+            target = Sheet.Add(new ChoiceField("Через что подключаться", Targets(), initial));
             failure = Sheet.Add(new ChoiceField("Если основной выход недоступен", Policies(), InitialPolicy()));
             impact = Sheet.Note("", "Gold");
             pause = Sheet.Add(new ToggleField("Приостановить передачу, сохранив совпадение правила", original.Paused));
@@ -201,7 +216,7 @@ namespace RelativeProxy
         /// <returns>Подписи, включая источник конкретного профиля.</returns>
         string[] Targets()
         {
-            var choices = new List<string> { "Напрямую", "Активный профиль", "Новая группа серверов" };
+            var choices = new List<string> { "Напрямую", "Новая группа серверов" };
             choices.AddRange(settings.Pools.Select(pool => "Группа серверов · " + pool.Name));
             choices.AddRange(eligible.Select(server => RouteText.Profile(settings, server)));
             return choices.ToArray();
@@ -217,8 +232,6 @@ namespace RelativeProxy
             {
                 case "direct":
                     return 0;
-                case "active":
-                    return 1;
                 case "profile":
                     int serverIndex = Array.FindIndex(eligible, server => server.Id == original.Reference);
                     return serverIndex < 0 ? -1 : ProfilesStart + serverIndex;
@@ -279,13 +292,13 @@ namespace RelativeProxy
             }
 
             int selected = target.Index;
-            bool usePool = selected >= 2 && selected < ProfilesStart;
+            bool usePool = selected >= 1 && selected < ProfilesStart;
             if (poolEditor != null)
                 foreach (var item in poolEditor.Fields) Sheet.Items.Remove(item);
             failure.Enabled = selected != 0;
             if (usePool)
             {
-                var pool = selected == 2 ? new ServerPool() : settings.Pools[selected - SavedPoolsStart];
+                var pool = selected == 1 ? new ServerPool() : settings.Pools[selected - SavedPoolsStart];
                 poolEditor = new ServerPoolEditor(settings, eligible, pool, groupName?.Value ?? "");
                 int position = Sheet.Items.IndexOf(failure);
                 foreach (var item in poolEditor.Fields) Sheet.Items.Insert(position++, item);
@@ -304,9 +317,12 @@ namespace RelativeProxy
                 impact.Text = "Будет виден IP обычной сети.";
                 return;
             }
-            var server = choice == 1 ? settings.Active : null;
-            if (choice >= ProfilesStart)
-                server = eligible[choice - ProfilesStart];
+            if (choice < 0)
+            {
+                impact.Text = "Выберите сервер, группу серверов или прямое подключение.";
+                return;
+            }
+            var server = choice >= ProfilesStart ? eligible[choice - ProfilesStart] : null;
             var warning = server?.Server.IsProxy == true ? "Основной выход расходует трафик прокси. " : "";
             int backup = failure.Index - BackupsStart;
             if (backup >= 0 && eligible[backup].Server.IsProxy)
@@ -357,19 +373,21 @@ namespace RelativeProxy
                 throw new DisplayError("Укажите действующее подключение и поведение при отказе.");
 
             group.Paused = pause.Value;
+            group.Disabled = !group.AlwaysDirect && enable?.Value == false;
+            group.ProtectUnknownApp = false;
             group.Reference = null;
             if (choice >= ProfilesStart)
             {
                 group.Target = "profile";
                 group.Reference = eligible[choice - ProfilesStart].Id;
             }
-            else if (choice >= 2)
+            else if (choice >= 1)
             {
                 group.Target = "pool";
                 group.Reference = poolEditor.ApplyTo(draft);
             }
             else
-                group.Target = choice == 0 ? "direct" : "active";
+                group.Target = "direct";
 
             group.Failure = policy >= BackupsStart ? "backup" : new[] { "stop", "immediate", "direct" }[policy];
             group.Backup = policy >= BackupsStart ? eligible[policy - BackupsStart].Id : null;
@@ -399,7 +417,6 @@ namespace RelativeProxy
                     next.Groups[position] = group;
             }
             next.Catalog = directory.Pin(next);
-            next.Single = false;
             return save(next, group.Id);
         }
 

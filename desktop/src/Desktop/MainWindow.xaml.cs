@@ -388,9 +388,9 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Построить актуальный список ручных профилей для трея.
+    /// Построить меню управления туннелем и перехода к маршрутам.
     /// </summary>
-    /// <returns>Меню с текущей командой сеанса и отметкой активного профиля.</returns>
+    /// <returns>Меню с текущей командой сеанса.</returns>
     internal ContextMenu CreateMenu()
     {
         var menu = new ContextMenu
@@ -405,19 +405,9 @@ public partial class MainWindow : Window
             return item;
         }
         menu.Items.Add(Item("Открыть Relative Proxy", Restore));
-        var profiles = new MenuItem
-        {
-            Header = "Профили", IsEnabled = model.CanSwitch && model.Sheets.IsIdle, Style = (Style)FindResource("TrayItem")
-        };
-        if (model.Settings is { } data)
-            foreach (var record in data.Connections.Where(c => c.Manual).OrderBy(c => c.Slot))
-            {
-                var item = Item(record.Name, () => _ = model.SelectProfile(record.Id));
-                item.IsChecked = record.Id == data.ActiveId;
-                profiles.Items.Add(item);
-            }
-        profiles.Items.Add(Item("Управление профилями…", () => { Restore(); model.Navigate(DesktopPage.Connections); }));
-        menu.Items.Add(profiles);
+        var routes = Item("Настроить маршруты…", () => { Restore(); model.Navigate(DesktopPage.Routes); });
+        routes.IsEnabled = model.Settings != null && model.Sheets.IsIdle && !model.Saving;
+        menu.Items.Add(routes);
         var action = Item(model.ConnectionAction, () => model.ConnectCommand.Execute(null));
         action.IsEnabled = model.CanConnect && model.Sheets.IsIdle && !model.Saving;
         menu.Items.Add(action);

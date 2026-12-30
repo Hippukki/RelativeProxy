@@ -108,6 +108,7 @@ namespace RelativeProxy
             try
             {
                 settings = store.Load();
+                settings.BindSavedRoutes();
                 routesUnavailable = false;
             }
             catch
@@ -232,34 +233,12 @@ namespace RelativeProxy
             await Persist(prepare);
             Connection.SettingsChanged();
             if (!Pending && !Connection.NeedsRecovery)
-                SetStatus("OFF", "Отключено", settings.Active == null ? "Правила сохранены. Сейчас работает обычная сеть." :
-                    "Выбран профиль «" + settings.Active.Name + "». Сейчас работает обычная сеть.");
+                SetStatus("OFF", "Отключено", "Настройки сохранены. Сейчас работает обычная сеть.");
             else
                 RefreshButtons();
             (Page as ConnectionsViewModel)?.Refresh();
             (Page as RoutesViewModel)?.Refresh();
             (Page as TrafficViewModel)?.Refresh();
-        }
-
-        /// <summary>
-        /// Переключение из трея разрешено только без действующего сеанса.
-        /// </summary>
-        /// <param name="id">Сохранённое подключение.</param>
-        /// <returns>Обновление активного профиля.</returns>
-        public async Task SelectProfile(string id)
-        {
-            if (!CanSwitch || Sheets.IsOpen)
-                return;
-            try
-            {
-                var selected = settings.Connections.Single(item => item.Id == id && item.Manual);
-                if (settings.ActiveId != id)
-                    await EditAsync(copy => copy.ActiveId = id);
-                Navigate(DesktopPage.Home);
-                if (!Connection.NeedsRecovery)
-                    SetStatus("OFF", "Профиль выбран", selected.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
-            }
-            catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
         }
 
         /// <summary>

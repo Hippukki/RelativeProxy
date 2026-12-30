@@ -45,15 +45,15 @@ namespace RelativeProxy
         public string Revision { get; set; } = NewId();
 
         /// <summary>
-        /// Идентификатор выбранного подключения, которому следуют прежние правила.
+        /// Выбранный сервер прежней версии. Нужен только для переноса назначений.
         /// </summary>
-        [DataMember(Name = "active")]
+        [DataMember(Name = "active", EmitDefaultValue = false)]
         public string ActiveId { get; set; }
 
         /// <summary>
-        /// Признак работы через одно подключение без удаления сохранённых групп.
+        /// Сохранённый режим одного подключения до переноса на явные маршруты.
         /// </summary>
-        [DataMember(Name = "single")]
+        [DataMember(Name = "single", EmitDefaultValue = false)]
         public bool Single { get; set; }
 
         /// <summary>
@@ -269,7 +269,35 @@ namespace RelativeProxy
         public ClientSettings Copy() => SettingsCodec.Clone(this);
 
         /// <summary>
-        /// Перенести прежние назначения. Смена активного профиля по-прежнему влияет на все правила прокси.
+        /// При открытии прежних настроек закрепить сервер за каждым правилом.
+        /// В режиме одного подключения действовали только общий маршрут и прямые исключения.
+        /// </summary>
+        public void BindSavedRoutes()
+        {
+            if (Single)
+            {
+                foreach (var group in Groups)
+                    group.Disabled = !group.AlwaysDirect;
+                Rest = RouteGroup.Default(true);
+            }
+            else if (Connections.Count == 0 && ActiveId == null && Groups.Count == 0 &&
+                Rest.Target == "active" && !Rest.Paused && Rest.Failure == "stop" && Subscriptions.Count == 0)
+                Rest = RouteGroup.Default(false);
+
+            bool legacy = LegacyRoutes;
+            foreach (var group in AllGroups.Where(group => group.Target == "active"))
+            {
+                group.Target = "profile";
+                group.Reference = ActiveId ?? NewId();
+                group.Paused |= Active == null;
+                group.ProtectUnknownApp = legacy && group.Id == "v1-proxy";
+            }
+            ActiveId = null;
+            Single = false;
+        }
+
+        /// <summary>
+        /// Прочитать прежние списки до привязки правил к сохранённому серверу.
         /// </summary>
         /// <param name="plan">Проверенные правила предыдущего формата.</param>
         public void SetLegacyRules(TrafficPlan plan)
@@ -342,8 +370,6 @@ namespace RelativeProxy
             }
             record.Name = slot.Name;
             record.Server = new ServerSpec(profile);
-            if (ActiveId == null)
-                ActiveId = record.Id;
             return record;
         }
     }

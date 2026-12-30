@@ -148,11 +148,6 @@ namespace RelativeProxy
         public bool CanVerify => Section is DesktopPage.Home or DesktopPage.Routes;
 
         /// <summary>
-        /// Доступ к редактированию профилей из трея.
-        /// </summary>
-        public bool CanSwitch => !Connection.Busy && !routesUnavailable && !Saving;
-
-        /// <summary>
         /// Идёт атомарная запись. До её завершения нельзя начать сеанс с прежними данными.
         /// </summary>
         [ObservableProperty] private bool saving;

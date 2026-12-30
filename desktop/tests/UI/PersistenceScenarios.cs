@@ -106,40 +106,40 @@ internal static partial class ClientScenarios
         var old = model.Settings;
         var active = model.Running;
         delay = true;
-        var first = model.SetFavorite(old.ActiveId, true);
+        var first = model.SetFavorite("paid", true);
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Require(model.Saving && model.Settings == old && !old.Active.Favorite, "Uncommitted edits must stay private");
+            Require(model.Saving && model.Settings == old && !old.Connections.Single(c => c.Id == "paid").Favorite, "Uncommitted edits must stay private");
             try
             {
-                await model.EditAsync(next => next.Active.Name = "Старый снимок");
+                await model.EditAsync(next => next.Connections.Single(c => c.Id == "paid").Name = "Старый снимок");
                 throw new Exception("Second save must be rejected");
             }
             catch (DisplayError) { Require(model.Settings == old, "Reject overlap"); }
             model.Connection.Report("HELD", "Сеть остановлена");
             Require(!((ConnectionsViewModel)model.Page).Current.Available, "Held session resets the open server card");
             await Offline(model);
-            Require(model.Running == null && !active.Active.Favorite && model.Saving, "Worker exit does not mutate its snapshot");
+            Require(model.Running == null && !active.Connections.Single(c => c.Id == "paid").Favorite && model.Saving, "Worker exit does not mutate its snapshot");
         }
         finally { release.Set(); }
         await first;
-        Require(!model.Saving && model.Settings.Active.Favorite && !model.Pending && model.Settings != old, "Commit wins after stop");
+        Require(!model.Saving && model.Settings.Connections.Single(c => c.Id == "paid").Favorite && !model.Pending && model.Settings != old, "Commit wins after stop");
         string revision = model.Settings.Revision;
         fail = true;
         try
         {
-            await model.SetFavorite(old.ActiveId, false);
+            await model.SetFavorite("paid", false);
             throw new Exception("Failed replace must propagate");
         }
         catch (IOException)
         {
-            Require(model.Settings.Revision == revision && model.Settings.Active.Favorite && !model.Saving,
+            Require(model.Settings.Revision == revision && model.Settings.Connections.Single(c => c.Id == "paid").Favorite && !model.Saving,
                 "Rollback restores commands and leaves the screen unchanged");
         }
         delay = fail = false;
-        await model.SetFavorite(old.ActiveId, false);
-        Require(!model.Settings.Active.Favorite && model.Settings.Revision != revision, "Next edit works after rollback");
+        await model.SetFavorite("paid", false);
+        Require(!model.Settings.Connections.Single(c => c.Id == "paid").Favorite && model.Settings.Revision != revision, "Next edit works after rollback");
     }
 
     /// <summary>

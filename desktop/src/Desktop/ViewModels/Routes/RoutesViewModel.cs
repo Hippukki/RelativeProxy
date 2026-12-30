@@ -66,11 +66,6 @@ namespace RelativeProxy
         [ObservableProperty] private bool canUndo;
 
         /// <summary>
-        /// Ранее сохранённые группы временно не применяются.
-        /// </summary>
-        [ObservableProperty] private bool single;
-
-        /// <summary>
         /// Ядро работает с другим снимком.
         /// </summary>
         public bool Running => client.Running != null;
@@ -95,7 +90,6 @@ namespace RelativeProxy
             {
                 data = client.Settings;
                 active = client.Connection.Active;
-                Single = data.Single;
                 var saved = client.Pending ? new SessionPlan(data) : active;
                 var catalog = saved?.Catalog ?? ServiceCatalog.Read(data.Catalog);
                 liveGroups = active?.Groups.Keys.Where(id => active.SameConditions(saved, id)).ToHashSet();
@@ -121,20 +115,18 @@ namespace RelativeProxy
         void UpdateRow(RouteRow row)
         {
             var group = row.Group;
-            var connection = group.Target == "active" ? data.Active :
-                data.Connections.Find(profile => profile.Id == group.Reference && group.Target == "profile");
+            var connection = group.Target == "profile" ? data.Connections.Find(profile => profile.Id == group.Reference) : null;
             bool direct = group.Target == "direct";
             bool proxy = connection?.Server.IsProxy == true;
-            bool missing = (group.Target == "profile" || group.Target == "active") && connection == null;
+            bool missing = group.Target == "profile" && connection == null;
             bool paused = group.Paused || missing;
-            string title = paused ? "Приостановлено" : TargetTitle(group, connection);
-            string detail = connection == null || paused ? RouteText.Target(data, group) :
-                (group.Target == "active" ? "Активный · " : "") + connection.Name;
+            string title = group.Disabled ? "Выключено" : paused ? "Приостановлено" : TargetTitle(group, connection);
+            string detail = connection == null || paused ? RouteText.Target(data, group) : connection.Name;
             if (direct && !group.AlwaysDirect && !paused)
                 detail = "Обычная сеть";
             if (active != null)
             {
-                if (data.Single && !group.AlwaysDirect && !active.Groups.ContainsKey(group.Id))
+                if (group.Disabled && !active.Groups.ContainsKey(group.Id))
                     detail += " · Группа выключена";
                 else if (!liveGroups.Contains(group.Id))
                     // При узком окне WPF обрезает правую часть подписи.
@@ -143,7 +135,7 @@ namespace RelativeProxy
                     detail += " · Сейчас: " + (client.Decisions.TryGetValue(group.Id, out var decision)
                         ? Current(decision.Selected) : "Проверка…");
             }
-            var target = paused
+            var target = paused || group.Disabled
                 ? RouteLabel.Problem(title, detail)
                 : new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
                     RouteText.Accent(direct, proxy), connection?.Country);
@@ -226,11 +218,12 @@ namespace RelativeProxy
         /// Открыть черновик назначения.
         /// </summary>
         /// <param name="group">Изменяемая или новая группа.</param>
+        /// <param name="suggestedServer">Сервер, предложенный из раздела подключений.</param>
         /// <returns>Завершение работы с черновиком.</returns>
-        public async Task Edit(RouteGroup group)
+        public async Task Edit(RouteGroup group, string suggestedServer = null)
         {
             try
-            { await Host.Open(new GroupEditor(client, group, Apply).Sheet); }
+            { await Host.Open(new GroupEditor(client, group, Apply, suggestedServer).Sheet); }
             catch (Exception ex) { client.Warn(DisplayError.SafeMessage(ex)); }
         }
 
@@ -268,18 +261,6 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Развернуть правила вместо одного сервера.
-        /// </summary>
-        /// <returns>Результат подтверждения.</returns>
-        [RelayCommand]
-        private Task Resume()
-        {
-            var next = data.Copy();
-            next.Single = false;
-            return Host.Command(() => Apply(next, null)).ExecuteAsync(null);
-        }
-
-        /// <summary>
         /// Вернуть предыдущую конфигурацию с проверкой текущей ревизии.
         /// </summary>
         /// <returns>Окончание проверки.</returns>
@@ -310,28 +291,7 @@ namespace RelativeProxy
             var sheet = new SheetViewModel("Порядок правил") { ShowCancel = false };
             sheet.Note("«Всегда напрямую» имеет приоритет. Затем учитывается самый точный домен, правило программы " +
                 "и общий маршрут. Если программа не распознана, защищённый трафик может быть остановлен.");
-            var source = client.Running ?? data;
-            if (source.Groups.Count != 0 && TransferSelection.SupportsLegacyRules(source))
-            {
-                sheet.Add(Host.Action("Списки маршрутов", "List", () =>
-                {
-                    Host.Close(sheet);
-                    return Host.Open(new LegacyLists(Host, source.LegacyPlan(), Running ? null : SaveLists).Sheet);
-                }, Running ? "Просмотр правил действующего сеанса" : "Через прокси и напрямую"));
-            }
             return Host.Open(sheet);
-        }
-
-        /// <summary>
-        /// Применить совместимый план с той же проверкой, что и у групп.
-        /// </summary>
-        /// <param name="plan">Черновик двух списков.</param>
-        /// <returns>Завершение проверки и записи.</returns>
-        private Task<bool> SaveLists(TrafficPlan plan)
-        {
-            var next = data.Copy();
-            next.SetLegacyRules(plan);
-            return Apply(next, null);
         }
 
         /// <summary>

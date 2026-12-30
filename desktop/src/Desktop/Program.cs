@@ -149,11 +149,11 @@ namespace RelativeProxy
             using (var engine = new Engine())
                 engine.Start(profile, IPAddress.Parse("192.0.2.17"), true, TrafficPlan.Sample());
             var settings = new ClientSettings { Rest = RouteGroup.Default(false) };
-            settings.Put(new ProfileSlot(1, "Проверка"), profile);
+            var server = settings.Put(new ProfileSlot(1, "Проверка"), profile);
             settings.Groups.Add(new RouteGroup
             {
                 Name = "Сервисы",
-                Target = "active",
+                Target = "profile", Reference = server.Id,
                 Items = { new RouteMember("service", "youtube"), new RouteMember("service", "twitch") }
             });
             settings.Catalog = CatalogDirectory.Seed.Value.Pin(settings);

@@ -25,6 +25,7 @@ internal partial class Runner
         var originalPlan = TrafficPlan.Sample();
         CheckLegacyWorker(originalProfile, originalPlan);
         CheckManagedWorker(originalProfile, originalPlan);
+        CheckAssignedRoutes();
         CheckWorkerReports();
     }
 
@@ -151,6 +152,50 @@ internal partial class Runner
         snapshot.ActiveId = "removed";
         Check(new SessionPlan(snapshot).Routes.Single().Servers.Length == 0 &&
             !new SessionPlan(snapshot).Routes.Single().AllowDirect, "Missing server never authorizes direct");
+    }
+
+    /// <summary>
+    /// Проверить независимость назначений после переноса и передачи через рабочий канал.
+    /// </summary>
+    static void CheckAssignedRoutes()
+    {
+        var settings = BusinessPlan();
+        var source = new SubscriptionRecord
+        {
+            Name = "VPN", Url = "https://provider.test/subscription", Auto = true, SendDeviceId = true
+        };
+        settings.Subscriptions.Add(source);
+        foreach (var server in settings.Connections.Where(item => item.Id != "paid"))
+            server.Source = source.Id;
+        var work = settings.Groups.Single(group => group.Id == "work");
+        work.Target = "active";
+        work.Reference = null;
+        var video = settings.Groups.Single(group => group.Id == "video");
+        video.Target = "profile";
+        video.Reference = "a";
+        settings.Groups.Add(new RouteGroup
+        {
+            Name = "Общение", Target = "profile", Reference = "b", Items = { new RouteMember("domain", "social.test") }
+        });
+        var missing = settings.Copy();
+        missing.ActiveId = "removed";
+        missing.BindSavedRoutes();
+        var blocked = new SessionPlan(missing).Routes.Single(route => route.Id == "work");
+        Check(!blocked.AllowDirect && blocked.Servers.Length == 0, "Missing previous selection stays blocked");
+        settings.BindSavedRoutes();
+        settings.Put(new ProfileSlot(2, "Другой прокси"), Sample());
+        settings.BindSavedRoutes();
+        Check(work.Reference == "paid" && settings.ActiveId == null && settings.AllGroups.All(group => group.Target != "active"),
+            "Migration is idempotent and adding another server changes no assignment");
+        using var buffer = new MemoryStream();
+        SessionProtocol.WriteSettings(buffer, settings);
+        buffer.Position = 0;
+        Check(SessionProtocol.TryReadSettings(buffer, out _, out _, out var received, out _), "Independent assignments decoded");
+        var plan = new SessionPlan(received);
+        ExitRoute Route(string domain) => plan.Routes.Single(route => route.Id == plan.Index.Match(null, domain).Group.Id);
+        Check(Route("chatgpt.com").Servers.Single() == "paid" && Route("youtube.com").Servers.Single() == "a" &&
+            Route("social.test").Servers.Single() == "b" && Route("other.test").DirectOnly && received.Connections.Count == 3,
+            "The worker gets a proxy and two VPN exits simultaneously, with direct default and no unused profiles");
     }
 
     /// <summary>

@@ -13,7 +13,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace RelativeProxy;
 
 /// <summary>
-/// Строка подключения. Выбор в списке отделён от назначения активного профиля.
+/// Сведения о сервере и маршрутах, которые на него ссылаются.
 /// </summary>
 internal sealed partial class ConnectionLine : ObservableObject
 {
@@ -55,7 +55,7 @@ internal sealed partial class ConnectionLine : ObservableObject
         get
         {
             string value = string.Join(", ", ConnectionActions.Affected(snapshot, [Record.Id]).Select(g => g.Name));
-            return value.Length == 0 ? "—" : value;
+            return value.Length == 0 ? "Нет назначений" : value;
         }
     }
 
@@ -75,12 +75,7 @@ internal sealed partial class ConnectionLine : ObservableObject
     public bool First { get; }
 
     /// <summary>
-    /// Выбран для следующего сеанса.
-    /// </summary>
-    public bool Active { get; }
-
-    /// <summary>
-    /// Сохранённая звезда.
+    /// Отметка избранного.
     /// </summary>
     public bool Favorite => Record.Favorite;
 
@@ -135,7 +130,6 @@ internal sealed partial class ConnectionLine : ObservableObject
         First = first;
         Star = star;
         Configure = configure;
-        Active = item.Id == data.ActiveId;
         snapshot = data;
     }
 
@@ -155,7 +149,7 @@ internal sealed partial class ConnectionLine : ObservableObject
 }
 
 /// <summary>
-/// Фильтрация источников, выбор режима, управление зависимыми назначениями и измерения задержки.
+/// Фильтрация источников, назначение маршрутам, управление зависимыми назначениями и измерения задержки.
 /// </summary>
 internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposable
 {
@@ -230,7 +224,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     [ObservableProperty] private bool measuring;
 
     /// <summary>
-    /// Инициализировать список с сохранённым активным профилем.
+    /// Подготовить список подключений для просмотра и проверки.
     /// </summary>
     /// <param name="owner">Клиент.</param>
     public ConnectionsViewModel(MainViewModel owner)
@@ -304,7 +298,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// </summary>
     public void Refresh()
     {
-        string previous = Current?.Id ?? Data.ActiveId;
+        string previous = Current?.Id;
         string query = Query.Trim();
         var sources = Data.Subscriptions.ToDictionary(s => s.Id);
         var next = new List<ConnectionLine>();
@@ -393,43 +387,31 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     private Task Star() => Current?.Star is IAsyncRelayCommand command ? command.ExecuteAsync(null) : Task.CompletedTask;
 
     /// <summary>
-    /// Подтвердить изменение выбранного сервера и режима применения.
+    /// Открыть редактор маршрута с предложенным сервером. Назначение меняется только после подтверждения.
     /// </summary>
-    /// <returns>Завершение выбора.</returns>
+    /// <returns>Завершение редактирования или отмена выбора маршрута.</returns>
     [RelayCommand]
-    internal async Task Select()
+    internal async Task Assign()
     {
-        if (Current == null)
-            return;
+        if (Current == null) return;
         var item = Current.Record;
-        var data = Data;
         if (Expired().Contains(item.Source))
         {
-            Client.Warn("Срок действия подписки истёк. Обновите её перед выбором.");
+            Client.Warn("Срок действия подписки истёк. Сначала обновите её.");
             return;
         }
-        var sheet = new SheetViewModel("Выбрать подключение", "Выбрать");
-        sheet.Heading(RouteText.Profile(data, item));
-        var mode = sheet.Add(new ChoiceField("Как применить", ["По правилам", "Одно подключение"], data.Single ? 1 : 0));
-        sheet.Note("По правилам изменятся назначения «Активный профиль». В режиме одного подключения сохраняются безусловные прямые исключения. Все группы останутся в настройках.");
-        var resume = data.AllGroups.Any(g => g.Target == "active" && g.Paused)
-            ? sheet.Add(new ToggleField("Возобновить приостановленные правила активного профиля")) : null;
-        sheet.Submit = async () =>
-        {
-            var next = data.Copy();
-            next.ActiveId = item.Id;
-            next.Single = mode.Index == 1;
-            if (resume?.Value == true)
-                foreach (var group in next.AllGroups.Where(g => g.Target == "active"))
-                    group.Paused = false;
-            if ((data.ActiveId != item.Id || data.Single != next.Single || resume?.Value == true) &&
-                !await RouteReview.Confirm(Client, data, next, null))
-                return false;
-            await Client.SaveAsync(next);
-            return true;
-        };
-        if (await Host.Open(sheet))
-            Client.Navigate(DesktopPage.Home);
+
+        var groups = Data.Groups.Where(group => !group.AlwaysDirect).Prepend(Data.Rest).ToArray();
+        var sheet = new SheetViewModel("Назначить маршруту", "Продолжить");
+        sheet.Heading(RouteText.Profile(Data, item));
+        var choice = sheet.Add(new ChoiceField("Маршрут", groups.Select(group => group.Name)
+            .Append("Новый маршрут…").ToArray(), -1));
+        sheet.CanApply = false;
+        choice.Changed = () => sheet.CanApply = choice.Index >= 0;
+        if (!await Host.Open(sheet)) return;
+        Client.Navigate(DesktopPage.Routes);
+        if (Client.Page is RoutesViewModel routes)
+            await routes.Edit(groups.ElementAtOrDefault(choice.Index), item.Id);
     }
 
     /// <summary>
@@ -476,7 +458,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         var form = new SheetViewModel(Current.Name, "Закрыть") { ShowCancel = false };
         void AddAction(string label, string icon, Func<Task> run, string tone = "Mint")
             => form.Add(Host.Action(label, icon, () => { Host.Close(form); return run(); }, tone: tone));
-        AddAction("Выбрать", "Check", Select);
+        AddAction("Назначить маршруту", "Shuffle", Assign);
         AddAction("Проверить задержку", "Activity", Check);
         AddAction("Сведения", "Info", Details);
         AddAction(Current.Favorite ? "Убрать из избранного" : "В избранное", "Star",

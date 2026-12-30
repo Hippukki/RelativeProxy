@@ -88,7 +88,7 @@ internal static partial class ClientScenarios
         watch.Restart();
         var write = ((IAsyncRelayCommand)page.Current.Star).ExecuteAsync(null);
         double busyMs = watch.Elapsed.TotalMilliseconds;
-        Require(model.Saving && !model.CanSwitch, "The dispatcher is available while committing a snapshot");
+        Require(model.Saving, "The dispatcher is available while committing a snapshot");
         await write;
         await Layout(window);
         Require(page.Current is { Favorite: true, Id: "srv-4095" }, "Persist favorite without losing the filtered server");

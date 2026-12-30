@@ -78,8 +78,7 @@ namespace RelativeProxy
                 RetrySettings();
                 return;
             }
-            if (settings.Connections.Count == 0 && settings.AllGroups.Any(group => group.Target == "active") ||
-                settings.Single && settings.Active == null)
+            if (settings.Connections.Count == 0)
             {
                 ShowWindow();
                 Navigate(DesktopPage.Connections);
@@ -89,7 +88,7 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Запустить сессию из сохранённой конфигурации или редактора разового входа.
+        /// Запустить сессию по сохранённым маршрутам.
         /// </summary>
         /// <param name="snapshot">Действующий снимок подключений и правил.</param>
         /// <param name="saveLogin">Сохранить ручной вход после успешного запроса.</param>
@@ -102,10 +101,10 @@ namespace RelativeProxy
             try
             {
                 var active = new SessionPlan(snapshot);
-                if (snapshot.Active == null && active.Routes.All(route => route.Servers.Length == 0 && !route.AllowDirect))
+                if (active.Routes.All(route => route.AllowDirect && route.Servers.Length == 0))
                 {
-                    Navigate(DesktopPage.Connections);
-                    Warn("Выберите доступный сервер или исправьте назначения в разделе «Маршруты».");
+                    Navigate(DesktopPage.Routes);
+                    Warn("Все маршруты идут напрямую. Назначьте сервер для нужных сайтов или остального трафика.");
                     return;
                 }
                 if (active.Servers.Values.Any(server => server.Scheme == "http") && !await Sheets.Ask("HTTP без шифрования",

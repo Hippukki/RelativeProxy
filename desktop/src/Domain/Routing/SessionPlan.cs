@@ -76,7 +76,7 @@ namespace RelativeProxy
             var active = settings.Single
                 ? settings.Groups.Where(group => group.AlwaysDirect).Concat(new[] { RouteGroup.Default(true) })
                 : settings.AllGroups;
-            var groups = active.ToArray();
+            var groups = active.Where(group => !group.Disabled).ToArray();
             Groups = groups.ToDictionary(group => group.Id);
             Catalog = ServiceCatalog.Read(settings.Catalog);
             Index = new RuleIndex(groups, Catalog);
@@ -174,7 +174,8 @@ namespace RelativeProxy
             var domains = items.Where(item => item.Kind == "domain" || item.Kind == "tld").Select(item => item.Name);
             var full = items.Where(item => item.Kind == "full").Select(item => item.Name);
             var applications = items.Where(item => item.Kind == "windows").Select(item => item.Name).ToArray();
-            bool legacy = group.Id == "v1-proxy" && Settings.LegacyRoutes && applications.Length > 0;
+            bool legacy = group.Id == "v1-proxy" && applications.Length > 0 &&
+                (Settings.LegacyRoutes || group.ProtectUnknownApp && group.Target == "profile");
             return new ExitRoute(group.Id, servers, direct, domains, applications, group.AlwaysDirect, legacy, full);
         }
 
