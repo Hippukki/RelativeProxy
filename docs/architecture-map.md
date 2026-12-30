@@ -111,7 +111,7 @@ sequenceDiagram
 
 Допустим, группе «Видео» разрешены только два VPN-сервера. Если разрешено переключение между ними, при отказе первого контроллер попробует второй. Если оба недоступны, группа остановится. Рабочий прокси по-прежнему обслуживает «Работу». Перевести на него видео можно только при явном разрешении в настройках.
 
-Сравните метки из [ExitRoute.cs](../desktop/src/Domain/Routing/ExitRoute.cs) и [ExitRoute.kt](../android/src/routing/ExitRoute.kt). Для группы `video` с активным профилем `a` путь проходит через `via-video` → `cap-a` → `out-a`.
+Сравните метки из [ExitRoute.cs](../desktop/src/Domain/Routing/ExitRoute.cs) и [ExitRoute.kt](../android/src/routing/ExitRoute.kt). Для группы `video` с выбранным для неё сервером `a` путь проходит через `via-video` → `cap-a` → `out-a`.
 
 | Метка | Роль |
 | --- | --- |
