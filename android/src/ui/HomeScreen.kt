@@ -146,7 +146,7 @@ internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
                     val members =
                         if (group.id == ExitRoute.DEFAULT) "Без отдельных правил"
                         else client.members(group, plan.catalog)
-                    RouteLine(
+                    client.RouteLine(
                         group,
                         members,
                         liveLabel(plan, group, status),
@@ -396,7 +396,7 @@ private fun liveLabel(plan: SessionPlan, group: RouteGroup, status: Status): Rou
     }
     val decision =
         status.decisionFor(settings, group.id)
-            ?: return RouteLabel("Проверка…", "Ожидаем выход", R.drawable.ic_router, Sky)
+            ?: return RouteLabel("Проверка…", "Ожидаем выход", Sky)
     val output = decision.selected
     if (output == ExitRoute.BLOCK) {
         return when {
@@ -408,10 +408,10 @@ private fun liveLabel(plan: SessionPlan, group: RouteGroup, status: Status): Rou
 
     val measurement = status.checks[output]
     if (measurement?.available == false)
-        return RouteLabel("Нет ответа", "Проверьте сеть", R.drawable.ic_warn, Amber, failed = true)
+        return RouteLabel("Нет ответа", "Проверьте сеть", Amber, failed = true)
     if (output == ExitRoute.DIRECT) return directLabel(group, measurement?.milliseconds)
     val profile = settings.connections.find { it.id == output } ?: return interrupted("Нет профиля")
-    return measuredLabel(group, profile, measurement)
+    return measuredLabel(profile, measurement)
 }
 
 /** Уточнить, запланирован ли прямой выход или выбран после сбоя. */
@@ -422,12 +422,11 @@ private fun directLabel(group: RouteGroup, delay: Int?): RouteLabel {
             group.target == "direct" -> "Обычная сеть"
             else -> "Прямой резерв"
         }
-    return RouteLabel("Напрямую", detail, group.icon(true, false), Mint, latency = delay)
+    return RouteLabel("Напрямую", detail, Mint, latency = delay)
 }
 
 /** Подписать проверенный профиль и не показывать устаревшую страну, пока идёт измерение. */
 private fun measuredLabel(
-    group: RouteGroup,
     profile: ConnectionRecord,
     measurement: ExitReading?,
 ): RouteLabel {
@@ -441,7 +440,6 @@ private fun measuredLabel(
     return RouteLabel(
         country,
         profile.shortName(),
-        group.icon(false, proxy),
         if (proxy) Amber else Sky,
         latency = measurement?.milliseconds,
     )
@@ -449,7 +447,7 @@ private fun measuredLabel(
 
 /** Общая строка обзора и редактора. При крупном шрифте колонки располагаются друг под другом. */
 @Composable
-internal fun RouteLine(
+internal fun Client.RouteLine(
     group: RouteGroup,
     detail: String,
     output: RouteLabel,
@@ -473,7 +471,7 @@ internal fun RouteLine(
     val right: @Composable () -> Unit = {
         Text(
             output.title,
-            color = if (output.failed) output.accent else Fore,
+            color = output.accent,
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             lineHeight = 18.sp,
@@ -496,7 +494,7 @@ internal fun RouteLine(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Tile(output.icon, output.accent)
+            GroupBadge(remember(group) { groupStyles.resolve(group) })
             if (wideText)
                 Column(Modifier.weight(1f)) {
                     left()

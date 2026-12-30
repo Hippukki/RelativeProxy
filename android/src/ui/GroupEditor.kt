@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
     val before = data
     val fallback = original?.id == ExitRoute.DEFAULT
+    var appearance by mutableStateOf(GroupChoice(original?.groupIcon, original?.groupColor))
     val available = before.eligible().associateBy { it.id }
     val conditions =
         if (fallback) null
@@ -87,6 +88,8 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
                     backup,
                     !always && paused,
                     always,
+                    appearance.icon,
+                    appearance.color,
                 )
             val next =
                 before.copy(
@@ -108,6 +111,11 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
             reviewRoutes(next.copy(catalog = pinned), group.id)
         },
     ) {
+        if (conditions != null)
+            Input("Название группы", conditions.name, "Например, Видео", limit = 80) {
+                conditions.name = it
+            }
+        AppearanceButton(conditions, appearance) { appearance = it }
         if (conditions != null) Conditions(conditions)
         val locked = conditions?.alwaysDirect == true
         val targets =

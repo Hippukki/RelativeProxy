@@ -69,6 +69,8 @@ internal fun checkCatalog(sample: ClientSettings) {
         val directory = store.directory
         val release = directory.release
         val choices = directory.choices(ServiceCatalog.read(null))
+        check(choices.toMap().getValue("youtube").startsWith("YouTube"))
+        check(directory.shortcuts(ServiceCatalog.read(null)).none { it.second.startsWith("▶") })
         val time = (System.nanoTime() - start) / 1000000
         System.gc()
         val retained = used() - initial
