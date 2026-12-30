@@ -53,9 +53,8 @@ namespace RelativeProxy
         /// Проверить совместимость всех правил с прежним форматом, исключая потерю части условий.
         /// </summary>
         /// <param name="data">Снимок компьютера.</param>
-        /// <returns>Можно передать правила без потерь через RP1.</returns>
+        /// <returns>Условия можно представить двумя списками сайтов и программ.</returns>
         public static bool SupportsLegacyRules(ClientSettings data) => data.LegacyRoutes &&
-            data.AllGroups.All(group => group.GroupIcon == null && group.GroupColor == null) &&
             !data.Groups.SelectMany(group => group.Items).Any(item => item.Kind == "android");
 
         /// <summary>
@@ -92,7 +91,8 @@ namespace RelativeProxy
                 throw new DisplayError("Настройки изменились. Подготовьте передачу заново.");
             if (!Extended && (access.Count != 0 || limits || chosen.Any(server => !server.Manual)))
                 throw new DisplayError("Для RP1 снимите отметки у ссылок, лимитов и серверов подписок.");
-            if (!Extended && Rules && !SupportsLegacyRules(data))
+            if (!Extended && Rules && (!SupportsLegacyRules(data) ||
+                data.AllGroups.Any(group => group.GroupIcon != null || group.GroupColor != null)))
                 throw new DisplayError("Эти правила несовместимы с RP1. Выберите новый формат или передайте только профили.");
 
             var sources = new HashSet<string>(chosen.Select(server => server.Source));

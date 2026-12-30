@@ -74,7 +74,7 @@ namespace RelativeProxy
             sources = settings.Subscriptions.ToDictionary(source => source.Id);
             records = settings.Connections.ToDictionary(connection => connection.Id);
             var active = settings.Single
-                ? settings.Groups.Where(group => group.AlwaysDirect).Concat(new[] { RouteGroup.Default(true) })
+                ? settings.Groups.Where(group => group.AlwaysDirect).Concat(new[] { RouteGroup.Default(true, settings.Rest) })
                 : settings.AllGroups;
             var groups = active.ToArray();
             Groups = groups.ToDictionary(group => group.Id);

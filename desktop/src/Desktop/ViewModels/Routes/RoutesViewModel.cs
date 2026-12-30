@@ -331,6 +331,13 @@ namespace RelativeProxy
         {
             var next = data.Copy();
             next.SetLegacyRules(plan);
+            var prior = data.AllGroups.ToDictionary(group => group.Id);
+            foreach (var group in next.AllGroups)
+            {
+                if (!prior.TryGetValue(group.Id, out var saved)) continue;
+                group.GroupIcon = saved.GroupIcon;
+                group.GroupColor = saved.GroupColor;
+            }
             return Apply(next, null);
         }
 

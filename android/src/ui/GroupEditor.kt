@@ -91,6 +91,12 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
                     appearance.icon,
                     appearance.color,
                 )
+            // При смене только оформления сохраняем режим подключения, порядок условий и выпуск каталога.
+            val styled = original?.copy(groupIcon = appearance.icon, groupColor = appearance.color)
+            val onlyStyle =
+                styled != null && styled != original && pools == before.pools &&
+                    styled.items.toSet() == group.items.toSet() && styled.copy(items = group.items) == group
+            val edited = if (onlyStyle) requireNotNull(styled) else group
             val next =
                 before.copy(
                     pools = pools,
@@ -98,15 +104,15 @@ internal suspend fun Client.editGroup(original: RouteGroup? = null): Boolean {
                         when {
                             fallback -> before.groups
                             original == null -> before.groups + group
-                            else -> before.groups.map { if (it.id == group.id) group else it }
+                            else -> before.groups.map { if (it.id == group.id) edited else it }
                         },
-                    rest = if (fallback) group else before.rest,
-                    single = false,
+                    rest = if (fallback) edited else before.rest,
+                    single = onlyStyle && before.single,
                 )
             if (next.overlapsBackup(group))
                 throw DisplayIssue("Укажите резерв, отличный от основного выхода.")
             val pinned =
-                if (conditions == null) next.catalog
+                if (onlyStyle || conditions == null) next.catalog
                 else withContext(Dispatchers.Default) { conditions.directory.pin(next) }
             reviewRoutes(next.copy(catalog = pinned), group.id)
         },

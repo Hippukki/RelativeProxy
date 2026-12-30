@@ -254,9 +254,14 @@
                         AutomationProperties.Name="Подбирать значок автоматически" Command="{Binding PickIconCommand}" />
                 <TextBlock Text="{Binding IconMode}" VerticalAlignment="Center" FontWeight="Bold" />
             </DockPanel>
-            <TextBox Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="Поиск значка"
-                     MaxLength="64" ToolTip="Поиск по названию значка" Margin="0,0,0,10" />
-            <ItemsControl ItemsSource="{Binding Icons}" ItemsPanel="{StaticResource AppearanceGrid}">
+            <Grid Margin="0,0,0,10">
+                <TextBox Name="searchIcon" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}"
+                         MaxLength="64" AutomationProperties.Name="Поиск значка" />
+                <TextBlock Name="searchHint" Text="Поиск значка" Margin="12,0" VerticalAlignment="Center"
+                           IsHitTestVisible="False" Visibility="Collapsed" Foreground="{StaticResource Sub}" />
+            </Grid>
+            <TextBlock Name="noIcons" Text="Значки не найдены" Style="{StaticResource Detail}" Visibility="Collapsed" />
+            <ItemsControl Name="iconList" ItemsSource="{Binding Icons}" ItemsPanel="{StaticResource AppearanceGrid}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Button Name="option" Style="{StaticResource AppearanceOption}" CommandParameter="{Binding Id}"
@@ -274,5 +279,13 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </StackPanel>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="searchIcon" Property="Text" Value="">
+                <Setter TargetName="searchHint" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <Trigger SourceName="iconList" Property="HasItems" Value="False">
+                <Setter TargetName="noIcons" Property="Visibility" Value="Visible" />
+            </Trigger>
+        </DataTemplate.Triggers>
     </DataTemplate>
 </ResourceDictionary>

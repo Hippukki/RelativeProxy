@@ -358,6 +358,13 @@ class ClientScreenTest {
         snapshot("germany")
         click("Видео")
         awaitText("Изменить маршрут")
+        compose.onNodeWithText("Оформление группы").performScrollTo().performClick()
+        awaitText("Сбросить")
+        compose.onNodeWithContentDescription("Мятный").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Ракета").performScrollTo().performClick()
+        click("Готово")
+        awaitText("Ракета · Мятный")
+        check(client.data.groups.single { it.id == "demo-video" }.groupIcon == null)
         compose.onNodeWithText("Изменить группу серверов").performScrollTo().performClick()
         val country = hasText("Только Германия") and hasAnyAncestor(isDialog())
         compose.onNode(country).performScrollTo().performClick()
@@ -370,6 +377,8 @@ class ClientScreenTest {
         awaitText("Только Финляндия")
         snapshot("finland")
         val plan = SessionPlan(Vault.load(client.context))
+        val video = plan.settings.groups.single { it.id == "demo-video" }
+        check(video.groupIcon == "rocket" && video.groupColor == "mint")
         check(plan.routes.first { it.id == "demo-video" }.servers == listOf("demo-fi"))
         check(plan.routes.first { it.id == "demo-office" }.servers == listOf("demo-work"))
         check(

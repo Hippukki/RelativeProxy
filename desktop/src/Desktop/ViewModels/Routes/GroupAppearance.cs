@@ -44,8 +44,13 @@ internal sealed partial class GroupAppearance : ObservableObject
     /// <summary>
     /// Показать закреплённые поля, в том числе при частичном выборе.
     /// </summary>
-    public string Description => (Icon == null ? "Авто" : Preview.Icon.Name) + " · " +
-        (Color == null ? "цвет автоматически" : Preview.Color.Name);
+    public string Description => (Icon, Color) switch
+    {
+        (null, null) => $"Авто · {Preview.Icon.Name} · {Preview.Color.Name}",
+        (null, _) => $"{Preview.Icon.Name} (авто) · {Preview.Color.Name}",
+        (_, null) => $"{Preview.Icon.Name} · {Preview.Color.Name} (авто)",
+        _ => $"{Preview.Icon.Name} · {Preview.Color.Name}"
+    };
 
     /// <summary>
     /// Подготовить независимый черновик оформления.
@@ -156,7 +161,8 @@ internal sealed partial class GroupStylePicker : ObservableObject
     /// <param name="value">Ключ значка или автоматический режим.</param>
     partial void OnIconChanged(string value)
     {
-        foreach (var item in symbols) item.IsChosen = item.Id == Preview.Icon.Id;
+        var selected = Preview.Icon.Id;
+        foreach (var item in symbols) item.IsChosen = item.Id == selected;
     }
 
     /// <summary>
@@ -165,7 +171,8 @@ internal sealed partial class GroupStylePicker : ObservableObject
     /// <param name="value">Ключ цвета или автоматический режим.</param>
     partial void OnColorChanged(string value)
     {
-        foreach (var item in Colors) item.IsChosen = item.Id == Preview.Color.Id;
+        var selected = Preview.Color.Id;
+        foreach (var item in Colors) item.IsChosen = item.Id == selected;
     }
 
     /// <summary>
@@ -179,8 +186,8 @@ internal sealed partial class GroupStylePicker : ObservableObject
         automatic = suggestion;
         Icon = selectedIcon;
         Color = selectedColor;
-        foreach (var item in symbols) item.IsChosen = item.Id == Preview.Icon.Id;
-        foreach (var item in Colors) item.IsChosen = item.Id == Preview.Color.Id;
+        if (Icon == null) OnIconChanged(null);
+        if (Color == null) OnColorChanged(null);
     }
 
     /// <summary>

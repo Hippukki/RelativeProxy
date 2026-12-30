@@ -19,16 +19,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.PathParser
 
 /** Цвет всегда из локальной палитры. */
 private val GroupColor.tone
@@ -37,7 +36,7 @@ private val GroupColor.tone
 /** Все пути Lucide имеют область 24 × 24. Повторный замер задержки не пересоздаёт геометрию. */
 @Composable
 private fun GroupSymbol(icon: GroupIcon, color: Color) {
-    val path = remember(icon) { PathParser.createPathFromPathData(icon.path).asComposePath() }
+    val path = remember(icon) { PathParser().parsePathString(icon.path).toPath() }
     Canvas(Modifier.size(22.dp)) {
         scale(size.width / 24f, pivot = Offset.Zero) {
             drawPath(
@@ -93,9 +92,16 @@ internal fun Client.AppearanceButton(
         GroupBadge(style)
         Column(Modifier.weight(1f)) {
             Text("Оформление группы", fontWeight = FontWeight.Bold)
-            val symbol = if (choice.icon == null) "Авто" else style.icon.name
-            val tone = if (choice.color == null) "цвет автоматически" else style.color.name
-            Caption("$symbol · $tone")
+            val symbol = style.icon.name
+            val tone = style.color.name
+            Caption(
+                when {
+                    choice.icon == null && choice.color == null -> "Авто · $symbol · $tone"
+                    choice.icon == null -> "$symbol (авто) · $tone"
+                    choice.color == null -> "$symbol · $tone (авто)"
+                    else -> "$symbol · $tone"
+                }
+            )
         }
         Symbol(R.drawable.ic_chev, Hint, 14)
     }

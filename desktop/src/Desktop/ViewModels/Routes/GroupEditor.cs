@@ -393,6 +393,24 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Форма меняет порядок условий и наборов. При смене только оформления оставляем исходный
+        /// порядок, режим подключения и закреплённый выпуск каталога.
+        /// </summary>
+        /// <param name="draft">Настройки после правок общего набора.</param>
+        /// <param name="group">Черновик без новых параметров оформления.</param>
+        /// <returns>Назначения, условия и группы серверов сохранились.</returns>
+        bool SameRoute(ClientSettings draft, RouteGroup group)
+        {
+            if (!group.Items.Select(item => item.Key).ToHashSet().SetEquals(original.Items.Select(item => item.Key)))
+                return false;
+            var ordered = SettingsCodec.Clone(group);
+            ordered.Items = original.Items;
+            return RouteReview.Same(original, ordered) &&
+                RouteReview.Same(settings.Pools.OrderBy(pool => pool.Id).ToArray(),
+                    draft.Pools.OrderBy(pool => pool.Id).ToArray());
+        }
+
+        /// <summary>
         /// Подготовить полное изменение без перезаписи исходной конфигурации.
         /// </summary>
         /// <returns>Истина после подтверждения пользователем и успешной записи.</returns>
@@ -402,9 +420,18 @@ namespace RelativeProxy
             var group = SettingsCodec.Clone(original);
             if (group.Id != ExitRoute.Default)
                 ReadConditions(group);
+            ReadTarget(next, group);
+            bool styling = original.GroupIcon != appearance.Icon || original.GroupColor != appearance.Color;
+            if (styling && SameRoute(next, group))
+            {
+                var styled = settings.Copy();
+                var saved = styled.AllGroups.Single(item => item.Id == group.Id);
+                saved.GroupIcon = appearance.Icon;
+                saved.GroupColor = appearance.Color;
+                return save(styled, group.Id);
+            }
             group.GroupIcon = appearance.Icon;
             group.GroupColor = appearance.Color;
-            ReadTarget(next, group);
             if (group.Id == ExitRoute.Default)
                 next.Rest = group;
             else

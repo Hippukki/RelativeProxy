@@ -83,10 +83,12 @@ namespace RelativeProxy
         /// Создать общее назначение без условий.
         /// </summary>
         /// <param name="proxy">Признак выбора активного профиля по умолчанию.</param>
+        /// <param name="appearance">Источник оформления общей строки в режиме одного подключения.</param>
         /// <returns>Общий маршрут без списка элементов.</returns>
-        public static RouteGroup Default(bool proxy) => new RouteGroup
+        public static RouteGroup Default(bool proxy, RouteGroup appearance = null) => new RouteGroup
         {
-            Id = ExitRoute.Default, Name = "Остальной трафик", Target = proxy ? "active" : "direct"
+            Id = ExitRoute.Default, Name = "Остальной трафик", Target = proxy ? "active" : "direct",
+            GroupIcon = appearance?.GroupIcon, GroupColor = appearance?.GroupColor
         };
 
         /// <summary>

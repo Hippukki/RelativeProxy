@@ -165,7 +165,9 @@ namespace RelativeProxy
                 pool.Name.Equals(other.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new DisplayError("Назовите группу серверов. У двух наборов должны быть разные названия.");
 
-            pool.Members = servers.Values.ToList();
+            var members = servers.Values;
+            if (!pool.Members.ToHashSet().SetEquals(members))
+                pool.Members = members.ToList();
             if (pool.Members.Count == 0)
                 throw new DisplayError("Отметьте хотя бы один разрешённый сервер.");
             if (pin.Index < 0) throw new DisplayError("Выберите способ назначения выхода.");

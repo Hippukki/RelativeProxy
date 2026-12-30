@@ -186,6 +186,7 @@ internal static partial class ClientScenarios
         await model.SaveAsync(before);
         var edit = new GroupEditor(model, before.Groups.First(g => g.Id == "video"), async (next, key) =>
         {
+            Require(next.Groups.Single(g => g.Id == key).GroupColor == "mint", "Style retained when editing server pool");
             var changes = RouteReview.ChangedGroups(before, next, key, null).Select(group => group.Id);
             Require(changes.SequenceEqual(["video", "docs"]), "Preview includes both users of the shared pool");
             var plan = new SessionPlan(next);
@@ -194,6 +195,29 @@ internal static partial class ClientScenarios
         });
         var pending = host.Open(edit.Sheet);
         await Capture(view, "group");
+        var appearance = edit.Sheet.Items.OfType<GroupAppearance>().Single();
+        await Click(view, "Оформление группы");
+        var styleSheet = await WaitForSheet(host, "Оформление группы");
+        var picker = styleSheet.Items.OfType<GroupStylePicker>().Single();
+        Require(picker.Icons.Count() == 64 && picker.Colors.Length == 12, "All group symbols and colors");
+        await Capture(view, "group-style");
+        picker.Query = "ракет";
+        Require(picker.Icons.Single().Id == "rocket", "Symbol lookup");
+        await Click(view, "Ракета");
+        await Click(view, "Мятный");
+        Require(picker.Preview.Icon.Id == "rocket" && picker.Preview.Color.Id == "mint", "Live style preview");
+        await Click(view, "Подбирать цвет автоматически");
+        Require(picker.Preview.Color.Id == "red" && picker.Icon == "rocket", "Reset just the color");
+        host.Back();
+        await Layout(view);
+        Require(appearance.Icon == null && appearance.Color == null, "Discard local style changes");
+        await Click(view, "Оформление группы");
+        await WaitForSheet(host, "Оформление группы");
+        await Click(view, "Мятный");
+        await Click(view, "Готово");
+        await Layout(view);
+        Require(appearance.Color == "mint" && before.Groups.Single(g => g.Id == "video").GroupColor == null,
+            "Accepted group style is local to the unsaved route");
         var field = edit.Sheet.Items.OfType<ChoiceField>().Single(f => f.Label == "Выбор выхода");
         field.Index = field.Options.ToList().IndexOf("Только Финляндия");
         Require(field.Index >= 0, "Country option");

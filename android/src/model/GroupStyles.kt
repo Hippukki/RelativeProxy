@@ -32,10 +32,12 @@ internal class GroupStyles(data: JSONObject) {
     private val rest = read(data.getJSONObject("rest"))
 
     init {
-        data.getJSONArray("rules").readItems(128) {
-            val style = read(this)
-            for (word in getJSONArray("words").strings(512)) words[word] = style
-            for (item in getJSONArray("items").strings(512)) items[item] = style
+        val rules = data.getJSONArray("rules")
+        for (index in 0 until rules.length()) {
+            val rule = rules.getJSONObject(index)
+            val style = read(rule)
+            for (word in rule.getJSONArray("words").strings(512)) words[word] = style
+            for (item in rule.getJSONArray("items").strings(512)) items[item] = style
         }
     }
 
@@ -65,7 +67,10 @@ internal class GroupStyles(data: JSONObject) {
 
     /** Для неизвестного ключа из более новой версии подобрать только соответствующее поле. */
     fun resolve(auto: GroupStyle, choice: GroupChoice) =
-        GroupStyle(icons[choice.icon] ?: auto.icon, colors[choice.color] ?: auto.color)
+        GroupStyle(
+            choice.icon?.let(icons::get) ?: auto.icon,
+            choice.color?.let(colors::get) ?: auto.color,
+        )
 
     fun resolve(group: RouteGroup) =
         resolve(

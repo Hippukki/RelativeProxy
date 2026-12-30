@@ -259,7 +259,7 @@ private suspend fun Client.about() {
             "Прокси и VPN для Android 10 и новее. Настраивайте маршруты для приложений и сайтов или переносите профили с ПК по QR-коду."
         )
         Caption(
-            "© 2026 Hippukki · GPL-3.0-or-later. Программа предоставляется без гарантии.\n\nsing-box 1.14.10 · ZXing · Kotlin · Jetpack Compose · Inter"
+            "© 2026 Hippukki · GPL-3.0-or-later. Программа предоставляется без гарантии.\n\nsing-box 1.14.10 · ZXing · Kotlin · Jetpack Compose · Inter · Lucide"
         )
         Action("Лицензии", icon = R.drawable.ic_doc) {
             launch {
@@ -269,6 +269,7 @@ private suspend fun Client.about() {
                                 "licenses/NOTICE.txt",
                                 "licenses/LICENSE",
                                 "licenses/Inter.txt",
+                                "licenses/Lucide.txt",
                                 "V2Fly-LICENSE.txt",
                                 "licenses/zxing-LICENSE",
                                 "licenses/kotlin-LICENSE",
