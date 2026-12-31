@@ -78,16 +78,16 @@ internal static partial class ClientScenarios
         await inspect;
         model.Navigate(DesktopPage.Connections);
         var next = model.Settings.Copy();
-        next.Active.Name = "Работа";
+        next.Connections.Single(c => c.Id == "paid").Name = "Работа";
         await model.SaveAsync(next);
         var connections = (ConnectionsViewModel)model.Page;
         Require(connections.Current.Status == "71 мс", "Labels keep a compatible reading");
         next = model.Settings.Copy();
-        next.Active.Server = new ServerSpec("https", "paid.example", 443, "changed", "demo");
+        next.Connections.Single(c => c.Id == "paid").Server = new ServerSpec("https", "paid.example", 443, "changed", "demo");
         await model.SaveAsync(next);
         Require(!connections.Current.Available && connections.Current.Address == "—", "Changed credentials retire the old reading");
         next = model.Settings.Copy();
-        next.Active.Server = new ServerSpec("https", "changed.example", 443, "fixture", "demo");
+        next.Connections.Single(c => c.Id == "paid").Server = new ServerSpec("https", "changed.example", 443, "fixture", "demo");
         await model.SaveAsync(next);
         Require(!connections.Current.Available && model.Checks["paid"].Milliseconds == 71, "Actual exit remains measured independently");
         model.Navigate(DesktopPage.Home);
@@ -130,7 +130,7 @@ internal static partial class ClientScenarios
             home.Frame.Links.Length == 0, "Retire all readings after held failure");
         await Capture(view, "held");
         await Offline(model);
-        Require(model.Running == null && !model.Pending && model.Settings.Active.Server.Host == "changed.example",
+        Require(model.Running == null && !model.Pending && model.Settings.Connections.Single(c => c.Id == "paid").Server.Host == "changed.example",
             "Session stopped, deferred snapshot applied");
     }
 

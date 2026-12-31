@@ -130,19 +130,7 @@
                                             <TextBlock Text="{Binding Status}" FontSize="13" />
                                         </StackPanel>
                                         <StackPanel VerticalAlignment="Center">
-                                            <DockPanel>
-                                                <Path DockPanel.Dock="Right" Style="{StaticResource Glyph}" Data="{StaticResource Icon.Check}" Margin="6,0"
-                                                      Stroke="{StaticResource Mint}" Width="13" Height="13" Visibility="{Binding Active, Converter={StaticResource Show}}" />
-                                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Title}">
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding Active}" Value="True"><Setter Property="Foreground" Value="{StaticResource Mint}" /></DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </DockPanel>
+                                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Style="{StaticResource Title}" />
                                             <TextBlock Style="{StaticResource Hint}" Margin="0,6,0,0"><Run Text="{Binding Country, Mode=OneWay}" /> · <Run Text="{Binding Protocol, Mode=OneWay}" /></TextBlock>
                                         </StackPanel>
                                     </DockPanel>
@@ -202,21 +190,13 @@
                                 <Button Content="Проверить" Tag="Activity" Command="{Binding CheckCommand}" Padding="5,6" Margin="5,0" />
                                 <Button Content="Сведения" Tag="Info" Command="{Binding DetailsCommand}" Padding="5,6" Margin="5,0" />
                             </UniformGrid>
-                            <Button x:Name="ChooseMode" Command="{Binding SelectCommand}" Tag="SlidersHorizontal" Margin="0,12,0,0">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource Primary}">
-                                        <Setter Property="Content" Value="Выбрать" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Current.Active}" Value="True"><Setter Property="Content" Value="Режим подключения" /></DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
+                            <Button x:Name="AssignRoute" Content="Назначить группе" Command="{Binding AssignCommand}"
+                                    Tag="Shuffle" Style="{StaticResource Primary}" Margin="0,12,0,0" />
                             <Button x:Name="EditButton" Content="{Binding Current.EditLabel}" Command="{Binding EditCommand}" Tag="Pencil" Style="{StaticResource Link}" Margin="0,8,0,0" />
                             <UniformGrid x:Name="CompactActions" Columns="3" Margin="-4,8,-4,0" Visibility="Collapsed">
                                 <Button Content="Проверить" Tag="Activity" Command="{Binding CheckCommand}" Padding="5,6" Margin="4,0" />
                                 <Button Content="Сведения" Tag="Info" Command="{Binding DetailsCommand}" Padding="5,6" Margin="4,0" />
-                                <Button Content="Выбрать" Tag="Check" Command="{Binding SelectCommand}" Margin="4,0" Style="{StaticResource Primary}" />
+                                <Button Content="Назначить" Tag="Shuffle" Command="{Binding AssignCommand}" Margin="4,0" Style="{StaticResource Primary}" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>

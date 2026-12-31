@@ -115,9 +115,10 @@ internal static partial class ClientScenarios
         await submit;
         Require(task.IsCompleted || form.Sheet.Closed, "Profile stored after confirmation");
         await task;
-        var created = model.Settings.Active;
+        var created = model.Settings.Connections.Single(c => c.Name == "Резерв");
         Require(created.Name == "Резерв" && created.Server.Host == "reserve.example" && created.Server.Password == "test-only" &&
-            model.Running == null, "Save and select without elevation");
+            model.Running == null && model.Settings.ActiveId == null && !new SessionPlan(model.Settings).Servers.ContainsKey(created.Id),
+            "Saving a profile does not assign it to any route");
         Require(fields[3].Value == "" && fields[4].Value == "", "Secrets cleared when leaving editor");
         var revision = model.Settings.Revision;
         var edit = new ProfileEditor(model, created);
@@ -129,7 +130,7 @@ internal static partial class ClientScenarios
         await pending;
         host.Back();
         await editing;
-        Require(model.Settings.Revision == revision && model.Settings.Active.Name == "Резерв", "Cancellation preserves profile");
+        Require(model.Settings.Revision == revision && model.Settings.Connections.Single(c => c.Id == created.Id).Name == "Резерв", "Cancellation preserves profile");
         var page = (ConnectionsViewModel)model.Page;
         page.Current = page.Rows.Single(item => item.Id == created.Id);
         var menu = page.MoreCommand.ExecuteAsync(null);
@@ -138,7 +139,7 @@ internal static partial class ClientScenarios
         var remove = await WaitForSheet(host, "Удалить подключение?");
         remove.Items.OfType<ChoiceField>().Single().Index = 1;
         await remove.Accept(host);
-        Require(!model.Settings.Connections.Any(c => c.Id == created.Id) && model.Settings.Active != null, "Explicit replacement");
+        Require(!model.Settings.Connections.Any(c => c.Id == created.Id) && model.Settings.Rest.Target == "direct", "Deleting an unused profile preserves assignments");
     }
 
     /// <summary>
@@ -200,6 +201,7 @@ internal static partial class ClientScenarios
         var host = model.Sheets;
         bool sent = false;
         var transfer = new TransferEditor(host, model.Settings, [network]).Show(() => { sent = true; return model.Settings; });
+        host.Current.Items.OfType<SelectionField>().First().Matches.First().Selected = true;
         var review = host.Current.Accept(host);
         var confirm = await WaitForSheet(host, "Состав переноса");
         await confirm.Accept(host);

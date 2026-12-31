@@ -25,7 +25,7 @@ namespace RelativeProxy
         {
             var group = Groups[route.Id];
             if (group.Paused)
-                return new RouteDecision(ExitRoute.Block, "Назначение приостановлено. Выберите замену.");
+                return new RouteDecision(ExitRoute.Block, "Трафик заблокирован в настройках маршрута. Резерв не применяется.");
             if (route.DirectOnly)
                 return new RouteDecision(ExitRoute.Direct, group.AlwaysDirect ?
                     "Приложение всегда использует обычную сеть." : "Сайт увидит IP обычной сети.");

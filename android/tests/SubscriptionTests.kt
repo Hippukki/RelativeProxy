@@ -151,6 +151,7 @@ private fun initialSubscription(
         first.next.copy(
             connections = listOf(chosen) + first.next.connections.drop(1),
             activeId = chosen.id,
+            rest = RouteGroup.rest(false).copy(target = "profile", ref = chosen.id),
             pools = listOf(pool),
             groups = listOf(group),
             catalog = File("../../shared/tests/catalog-v1.json").readText(),

@@ -326,8 +326,6 @@ namespace RelativeProxy
                 replacements.TryGetValue(old.Id, out var selected);
                 replacement.Index = Array.FindIndex(choices, item => item.Id == selected) + 1;
                 var targets = ConnectionActions.Affected(next, new[] { old.Id }).Select(group => group.Name).ToList();
-                if (next.ActiveId == old.Id)
-                    targets.Add("активное подключение");
                 summary.Text = "Затронуты · " + string.Join(", ", targets) + ". " +
                     "Выбрано замен · " + replacements.Count + ". Прокси может расходовать платный пакет. " +
                     "Без замены используются только оставшиеся разрешённые серверы. Если их нет, передача остановится.";

@@ -56,11 +56,6 @@ namespace RelativeProxy
         ISessionWorker worker;
 
         /// <summary>
-        /// Сохранить разовый вход только после первого успешного измерения.
-        /// </summary>
-        bool saveLoginOnSuccess;
-
-        /// <summary>
         /// Ожидаемое действие при штатной остановке.
         /// </summary>
         AfterDisconnect afterStop;
@@ -146,11 +141,6 @@ namespace RelativeProxy
         public event Action<AfterDisconnect> Ended;
 
         /// <summary>
-        /// Запрос сохранения ранее подтверждённых пользователем реквизитов.
-        /// </summary>
-        public event Action<ClientSettings> LoginVerified;
-
-        /// <summary>
         /// Подключить службы текущего пользователя без запуска сетевого процесса.
         /// </summary>
         /// <param name="archive">Дневные срезы пользователя.</param>
@@ -193,8 +183,7 @@ namespace RelativeProxy
         /// Подготовить изолированный план и сбросить показания прежнего процесса.
         /// </summary>
         /// <param name="plan">Проверенный план запуска.</param>
-        /// <param name="saveLogin">Сохранить вход после подтверждения.</param>
-        internal void Begin(SessionPlan plan, bool saveLogin)
+        internal void Begin(SessionPlan plan)
         {
             if (Busy || NeedsRecovery)
                 throw new InvalidOperationException();
@@ -203,7 +192,6 @@ namespace RelativeProxy
             disconnecting = false;
             afterStop = AfterDisconnect.Stay;
             Active = plan;
-            saveLoginOnSuccess = saveLogin;
             Status.BeginSession();
             journal.Add(EventId.StartManaged);
             SetStatus("STAGE", "Ожидаем разрешения", "Windows запросит права для TUN и блокировки прямого выхода.");
@@ -213,15 +201,14 @@ namespace RelativeProxy
         /// Вести подключение до закрытия канала и завершения всех записей.
         /// </summary>
         /// <param name="plan">Проверенный план на момент подтверждения.</param>
-        /// <param name="saveLogin">Сохранить подтверждённый разовый вход.</param>
         /// <returns>Завершение подключения, включая обработку отказа Windows.</returns>
-        public async Task RunAsync(SessionPlan plan, bool saveLogin)
+        public async Task RunAsync(SessionPlan plan)
         {
             if (Busy || NeedsRecovery)
                 return;
             try
             {
-                Begin(plan, saveLogin);
+                Begin(plan);
                 await RunWorker(worker, plan.Settings);
             }
             catch (Win32Exception error) when (error.NativeErrorCode == 1223)
@@ -302,7 +289,7 @@ namespace RelativeProxy
 
             worker = null;
             Active = null;
-            saveLoginOnSuccess = browserRequested = Pending = false;
+            browserRequested = Pending = false;
             ClearSessionReadings();
             uptime.Reset();
             disconnecting = Busy = false;

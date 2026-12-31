@@ -209,7 +209,7 @@ namespace RelativeProxy
                 var catalog = ServiceCatalog.Read(data.Catalog);
                 Welcome = !Running && data.Connections.Count == 0 && data.Groups.Count == 0;
                 HasRoutes = !Welcome;
-                Heading = data.Single ? "Подключение и исключения" : "Маршруты";
+                Heading = "Маршруты";
                 Rows = plan.Groups.Values.OrderBy(g => g.Id == ExitRoute.Default)
                     .Select(g => new RouteRow(g, g.Id == ExitRoute.Default ? "Без отдельных правил" : RouteText.Items(catalog, g),
                         Client.Sheets.Command(() => Details(g)))).ToArray();
@@ -376,8 +376,6 @@ namespace RelativeProxy
         /// <returns>Конкретный профиль или отсутствие фиксированного назначения.</returns>
         ConnectionRecord PlannedProfile(RouteGroup group)
         {
-            if (group.Target == "active")
-                return data.Active;
             if (group.Target == "profile")
                 return plan.FindProfile(group.Reference);
             var pool = data.Pools.Find(candidate => candidate.Id == group.Reference);

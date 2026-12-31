@@ -56,14 +56,6 @@ namespace RelativeProxy
             var catalog = ServiceCatalog.Read(next.Catalog);
             bool running = client.Running != null;
             var body = new SheetViewModel("Перед применением", running ? "Сохранить на следующий запуск" : "Применить", true);
-            if (next.Single)
-            {
-                body.Heading("Одно подключение · " + RouteText.Profile(next, next.Active));
-                body.Note("Применяются только безусловные прямые исключения. Другие группы остаются в настройках." +
-                    (next.Active?.Server.IsProxy == true ? " Прокси может расходовать платный пакет." : ""), "Gold");
-            }
-            if (before.Single && !next.Single)
-                body.Note("Режим одного подключения сменится работой по правилам.", "Gold");
             var impact = CatalogImpact.Compare(before, next);
             if (impact.Details.Count > 0)
             {
@@ -86,7 +78,7 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Найти назначения, на которые повлияет сохранение, включая общие наборы и активный профиль.
+        /// Найти назначения, на которые повлияет сохранение, включая общие наборы и изменённый сервер.
         /// </summary>
         /// <param name="before">Сохранённые назначения.</param>
         /// <param name="next">Проверяемый черновик.</param>
@@ -105,15 +97,11 @@ namespace RelativeProxy
                 affected.UnionWith(ConnectionActions.Affected(next, new[] { editedProfile }).Select(group => group.Id));
 
             bool catalogChanged = before.Catalog != next.Catalog;
-            bool showAll = catalogChanged || before.Single != next.Single;
             foreach (var group in next.AllGroups)
             {
-                if (next.Single && !group.AlwaysDirect)
-                    continue;
-
-                bool profileChanged = affected.Contains(group.Id) || group.Target == "active" && before.ActiveId != next.ActiveId;
+                bool profileChanged = affected.Contains(group.Id);
                 bool poolChanged = group.Target == "pool" && changedPools.Contains(group.Reference);
-                if (showAll || group.Id == preferred || profileChanged || poolChanged ||
+                if (catalogChanged || group.Id == preferred || profileChanged || poolChanged ||
                     !prior.TryGetValue(group.Id, out var old) || !Same(group, old))
                     yield return group;
             }
@@ -130,6 +118,17 @@ namespace RelativeProxy
         {
             string items = group.Items.Count > 0 ? RouteText.Items(catalog, group) + "\n" : "";
             body.Heading(group.Name + " → " + RouteText.Target(plan.Settings, group));
+            if (group.Disabled)
+            {
+                body.Note("Группа отключена. Действуют остальные правила. Без совпадений — " +
+                    RouteText.Target(plan.Settings, plan.Settings.Rest) + ".", "Gold");
+                return;
+            }
+            if (group.Paused)
+            {
+                body.Note(items + "Передача остановлена. Другие правила и резерв не применяются.", "Gold");
+                return;
+            }
             body.Note(items + RouteText.Failure(plan.Settings, group), "Sky");
 
             var route = plan.Routes.FirstOrDefault(item => item.Id == group.Id);

@@ -27,7 +27,7 @@ internal class TransferDraft(
     /** Ссылки обновления, которые можно сохранить на телефоне. */
     val access = mutableSetOf<String>()
 
-    /** Условный ключ для ссылки на невыбранный активный профиль. */
+    /** Ключ для отсутствующего сервера в старых назначениях. */
     private val emptyActive = newId()
 
     /** Серверы, которых нет в пакете, включая отсутствующий активный выбор. */
@@ -36,7 +36,7 @@ internal class TransferDraft(
             val usesActive = data.single || data.allGroups.any { it.target == "active" }
             val keepLocal = incoming.legacy && local.current != null
             if (incoming.rules && data.activeId == null && usesActive && !keepLocal)
-                put(emptyActive, "Активный профиль компьютера")
+                put(emptyActive, "Сервер из прежних правил компьютера")
         }
 
     /** Выбранные вручную замены непереданных подключений. */
@@ -79,7 +79,7 @@ internal class TransferDraft(
         val active = identifiers[key]?.takeUnless { key in unresolved }
         if (data.single && active == null)
             throw DisplayIssue(
-                "Для одного подключения выберите замену активному профилю или откажитесь от переноса правил."
+                "Укажите сервер для остального трафика или откажитесь от переноса правил."
             )
         return active
     }
@@ -124,14 +124,7 @@ internal class TransferDraft(
         val profiles = TransferProfiles(local)
         val merged = profiles.merge(data, access, useLimits)
         val identifiers = profiles.identifiers
-        if (!replaceRules) {
-            val firstUse =
-                local.connections.isEmpty() && local.groups.isEmpty() && local.activeId == null
-            if (!firstUse) return merged
-            return merged.copy(
-                activeId = identifiers[data.activeId] ?: merged.connections.firstOrNull()?.id
-            )
-        }
+        if (!replaceRules) return merged
 
         val unresolved = mapMissing(identifiers)
         val active = chooseActive(identifiers, unresolved)
@@ -144,7 +137,7 @@ internal class TransferDraft(
             }
         val next =
             merged.copy(
-                activeId = active ?: local.activeId,
+                activeId = active,
                 single = data.single,
                 pools = pools,
                 groups = data.groups.map { remapGroup(it, identifiers, unresolved, active) },
@@ -157,6 +150,6 @@ internal class TransferDraft(
                 previousCatalog = if (incoming.legacy) local.previousCatalog else local.catalog,
             )
         RuleIndex(next.allGroups, ServiceCatalog.read(next.catalog))
-        return next
+        return next.bindSavedRoutes()
     }
 }

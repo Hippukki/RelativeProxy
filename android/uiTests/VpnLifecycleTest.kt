@@ -44,9 +44,8 @@ class VpnLifecycleTest {
         val local =
             ClientSettings(
                 revision = original.revision,
-                activeId = sample.activeId,
                 connections = sample.manual,
-                rest = RouteGroup.rest(true).copy(paused = true),
+                rest = RouteGroup.rest(false).copy(target = "profile", ref = "demo-work", paused = true),
             )
         check(SessionPlan(local).routes.all { it.servers.isEmpty() && !it.allowDirect })
         try {

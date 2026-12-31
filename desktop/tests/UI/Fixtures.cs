@@ -65,7 +65,7 @@ namespace RelativeProxy
         /// <param name="model">Тестируемая модель.</param>
         private static void Online(MainViewModel model)
         {
-            model.Connection.Begin(new SessionPlan(model.Settings.Copy()), false);
+            model.Connection.Begin(new SessionPlan(model.Settings.Copy()));
             model.Connection.Report("READING", "de|34|192.0.2.41,DE");
             model.Connection.Report("READING", "fi|52|192.0.2.42,FI");
             model.Connection.Report("READING", "paid|71|203.0.113.8,NL");

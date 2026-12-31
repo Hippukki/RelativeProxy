@@ -191,7 +191,7 @@ namespace RelativeProxy
                 ShowPreview(domain, process);
                 ShowObservation(domain, process);
                 Selected = match.Group;
-                sheet.CanApply = !plan.Settings.Single || Selected.AlwaysDirect;
+                sheet.CanApply = true;
                 notes.Text = ModeHint();
             }
             catch (DisplayError error)
@@ -207,8 +207,6 @@ namespace RelativeProxy
         /// <returns>Пояснение действий в текущем режиме.</returns>
         string ModeHint()
         {
-            if (plan.Settings.Single && !Selected.AlwaysDirect)
-                return "Сейчас работает режим одного подключения.";
             return running ? "Показано решение текущего сеанса для новых соединений." :
                 "Туннель отключён. Это прогноз после подключения.";
         }

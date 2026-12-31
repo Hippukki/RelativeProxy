@@ -28,13 +28,16 @@ internal fun checkSettings(old: BundleV1, desktop: String?) {
 /** Не перенести привязку удалённого профиля на нового владельца той же ячейки. */
 private fun checkStableIdentity(data: ClientSettings) {
     val profile = requireNotNull(data.activeProfile)
+    val fresh = ClientSettings().withProfile(-1, profile)
+    check(fresh.activeId == null && fresh.rest.target == "direct" && !fresh.needsTunnel)
     val renamed = data.withProfile(data.active, profile.copy(name = "Новый"))
     check(renamed.activeId == data.activeId && renamed.activeProfile?.name == "Новый")
     check(renamed.copy(connections = renamed.connections.reversed()).activeProfile?.name == "Новый")
     val removed = renamed.removeProfile(renamed.active)
     check(removed.activeId == null)
     val second = removed.withProfile(-1, profile)
-    check(second.current?.slot == renamed.current?.slot && second.activeId != renamed.activeId)
+    check(second.manual.last().slot == renamed.current?.slot && second.activeId == null)
+    check(second.manual.last().id != renamed.activeId && second.groups == removed.groups)
     val pinned =
         RouteGroup(
             "Ещё",

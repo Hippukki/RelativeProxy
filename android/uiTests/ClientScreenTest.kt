@@ -5,7 +5,9 @@ package app.relativeproxy
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -272,11 +274,9 @@ class ClientScreenTest {
         check(Vault.load(client.context).limits.single().bytes == 2_400_000_000L)
     }
 
-    /**
-     * Звезда не трогает сеанс, смена активного профиля откладывается до ручного переподключения.
-     */
+    /** Избранное не меняет трафик. Новое назначение применяется после переподключения. */
     @Test
-    fun favoriteAndDeferredMode() {
+    fun favoriteAndDeferredAssignment() {
         simulateConnected()
         val active = client.applied
         click("Подключения")
@@ -285,14 +285,16 @@ class ClientScreenTest {
         compose.waitUntil(20_000) { !client.data.connections.first().favorite }
         check(!client.pending && client.applied === active)
         click("Франкфурт")
-        click("Выбрать")
-        click("Одно подключение")
-        click("Сохранить")
+        click("Назначить группе")
+        click("Остальной трафик")
+        awaitText("Проверить изменения")
+        click("Проверить изменения")
+        awaitText("Перед применением")
+        click("Сохранить на следующий запуск")
         waitForCommit()
-        check(client.pending && client.applied === active && client.data.single)
-        check(
-            client.data.activeId == "demo-de" && Vault.load(client.context).groups == active.groups
-        )
+        val saved = Vault.load(client.context)
+        check(client.pending && client.applied === active && !saved.single)
+        check(saved.activeId == null && saved.rest.ref == "demo-de" && saved.groups == active.groups)
         runBlocking(Dispatchers.Main) {
             client.save(active.copy(revision = client.data.revision), deferred = true)
         }
@@ -347,6 +349,41 @@ class ClientScreenTest {
         }
     }
 
+    /** Поиск и отмена вложенного выбора не меняют исходное назначение или состав группы. */
+    @Test
+    fun cancelGroupComposition() {
+        val original = client.data
+        click("Маршруты")
+        click("Видео")
+        awaitText("Изменить группу")
+        click("Сервисы, домены и приложения")
+        awaitText("Состав группы")
+        val search = compose.onNodeWithContentDescription("Поиск сервиса")
+        search.performTextInput("youtube")
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasContentDescription("Состав · ", substring = true))
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        click("Отмена")
+        awaitText("Изменить группу")
+        click("Один сервер")
+        awaitText("Подключение")
+        // Выбираем режим редактора, а не одноимённые строки маршрутов за панелью.
+        val directMode =
+            compose.onNode(
+                hasText("Напрямую") and hasClickAction() and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and
+                    hasAnyAncestor(isDialog())
+            )
+        if (!directMode.isDisplayed()) directMode.performScrollTo()
+        directMode.performClick()
+        directMode.assertIsSelected()
+        compose.onNodeWithText("Если сервер недоступен").assertDoesNotExist()
+        click("Отмена")
+        waitForCommit()
+        check(client.data == original)
+    }
+
     /** Проверить смену страны сразу для YouTube и Twitch, сохранив рабочий прокси. */
     @Test
     fun choosePoolCountry() {
@@ -357,7 +394,7 @@ class ClientScreenTest {
         awaitText("Только Германия")
         snapshot("germany")
         click("Видео")
-        awaitText("Изменить маршрут")
+        awaitText("Изменить группу")
         compose.onNodeWithText("Изменить группу серверов").performScrollTo().performClick()
         val country = hasText("Только Германия") and hasAnyAncestor(isDialog())
         compose.onNode(country).performScrollTo().performClick()

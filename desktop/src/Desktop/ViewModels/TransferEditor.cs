@@ -79,8 +79,7 @@ namespace RelativeProxy
             networks = available;
             network = sheet.Add(new ChoiceField("Частная сеть компьютера", networks.Select(adapter => adapter.ToString()).ToArray()));
             var choices = data.Connections.Select(server => KeyValuePair.Create(server.Id, RouteText.Profile(data, server)));
-            profiles = sheet.Add(new SelectionField("Выберите подключения · поиск по названию", choices,
-                data.Active == null ? [] : [data.ActiveId]));
+            profiles = sheet.Add(new SelectionField("Выберите подключения · поиск по названию", choices, []));
             rules = sheet.Add(new ToggleField("Включить правила, исключения и общий маршрут"));
             limits = sheet.Add(new ToggleField("Передать настройки лимитов без истории расхода"));
             var sources = data.Subscriptions.Where(source => source.Url != null)
@@ -102,7 +101,7 @@ namespace RelativeProxy
             var preview = new SheetViewModel("Состав переноса", "Показать QR", true);
             preview.Heading(choice.Summary);
             preview.Note(string.Join("\n", choice.Selected(settings).Select(server => RouteText.Profile(settings, server))));
-            if (choice.Rules) preview.Note("Правила · " + string.Join(", ", settings.AllGroups.Select(group => group.Name)));
+            if (choice.Rules) preview.Note("Правила · " + string.Join(", ", settings.AllGroups.Where(group => !group.Disabled).Select(group => group.Name)));
             DescribeExtended(preview, choice.ExtendedBundle(settings));
             preview.Note("Подтверждайте передачу только после сверки кода на обоих устройствах.");
             if (!await host.Open(preview)) return false;

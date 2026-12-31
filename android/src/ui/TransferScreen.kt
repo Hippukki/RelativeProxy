@@ -148,10 +148,8 @@ internal suspend fun Client.reviewTransfer(incoming: TransferBundle) {
                 Heading("Маршруты")
                 SwitchRow("Заменить правила телефона правилами компьютера", rules) { rules = it }
                 Caption(
-                    settings.allGroups.joinToString("\n") { it.name + " → " + settings.target(it) }
+                    settings.bindSavedRoutes().allGroups.joinToString("\n") { it.name + " → " + settings.target(it) }
                 )
-                if (settings.single)
-                    Caption("На компьютере выбран режим одного подключения. Группы сохранятся.")
                 if (settings.catalog != null && settings.catalog != data.catalog)
                     Caption(
                         "Закреплённые адреса компьютера сохранятся независимо от версии V2Fly на телефоне."
@@ -197,7 +195,7 @@ private suspend fun Client.finishTransfer(draft: TransferDraft, next: ClientSett
         append("Новых подключений · " + (next.connections.size - draft.local.connections.size))
         append("\nНовых лимитов · " + (next.limits.size - draft.local.limits.size))
         append("\nСсылок для обновления выбрано · " + draft.access.size)
-        append("\nАктивный профиль · " + (next.current?.name ?: "не выбран"))
+        append("\nОстальной трафик · " + next.target(next.rest))
         if (draft.replaceRules) {
             append(
                 "\n\nТекущие группы и общий маршрут будут заменены. Системные исключения телефона сохранятся."
