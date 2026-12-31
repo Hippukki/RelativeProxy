@@ -28,8 +28,8 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Surface" CornerRadius="12" Background="{TemplateBinding Background}"
                                 Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
-                            <DockPanel>
-                                <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Icon}}"
+                            <DockPanel x:Name="NavContent" VerticalAlignment="Center">
+                                <Path x:Name="Symbol" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Icon}}"
                                       Style="{StaticResource Glyph}" Width="17" Height="17" />
                                 <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Margin="12,0,0,0" />
                             </DockPanel>
@@ -38,8 +38,18 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Surface" Property="Background" Value="#22384A" />
                             </Trigger>
-                            <DataTrigger Binding="{Binding Compact, RelativeSource={RelativeSource AncestorType=rp:MainWindow}}" Value="True">
+                            <DataTrigger Binding="{Binding MenuLayout, RelativeSource={RelativeSource AncestorType=rp:MainWindow}}"
+                                         Value="{x:Static rp:NavigationLayout.Icons}">
+                                <Setter TargetName="NavContent" Property="HorizontalAlignment" Value="Center" />
                                 <Setter TargetName="Label" Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding MenuLayout, RelativeSource={RelativeSource AncestorType=rp:MainWindow}}"
+                                         Value="{x:Static rp:NavigationLayout.Stacked}">
+                                <Setter TargetName="Surface" Property="Padding" Value="1,2" />
+                                <Setter TargetName="Symbol" Property="DockPanel.Dock" Value="Top" />
+                                <Setter TargetName="Label" Property="HorizontalAlignment" Value="Center" />
+                                <Setter TargetName="Label" Property="Margin" Value="0,3,0,0" />
+                                <Setter TargetName="Label" Property="FontSize" Value="11" />
                             </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -90,10 +100,12 @@
             <DockPanel x:Name="Shell" IsEnabled="{Binding Sheets.IsIdle}">
                 <Border x:Name="Rail" Width="208" Background="{StaticResource Rail}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
                     <DockPanel x:Name="Navigation" Margin="14,0,14,14">
-                        <DockPanel DockPanel.Dock="Top" Height="79" Background="Transparent" MouseLeftButtonDown="DragTitle">
-                            <Image Source="/RelativeProxy;component/Assets/mark.png" Width="32" Height="32" Margin="7,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" />
-                            <TextBlock x:Name="Brand" Text="Relative Proxy" FontWeight="Bold" FontSize="16" />
-                        </DockPanel>
+                        <Border DockPanel.Dock="Top" Height="79" Background="Transparent" MouseLeftButtonDown="DragTitle">
+                            <StackPanel x:Name="BrandRow" Orientation="Horizontal">
+                                <Image Source="/RelativeProxy;component/Assets/mark.png" Width="32" Height="32" Margin="7,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" />
+                                <TextBlock x:Name="Brand" Text="Relative Proxy" FontWeight="Bold" FontSize="16" />
+                            </StackPanel>
+                        </Border>
                         <StackPanel DockPanel.Dock="Top">
                         <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Home}"
                                 Content="Обзор" Tag="LayoutGrid" ToolTip="Обзор · Ctrl+1" />
@@ -117,7 +129,7 @@
                             <Button Style="{StaticResource Row}" Padding="6,5" MinHeight="53"
                                     Command="{Binding GuardInfoCommand}" Foreground="{Binding GuardTone, Converter={StaticResource Brush}}"
                                     ToolTip="{Binding GuardCaption}" AutomationProperties.Name="Защита при обрыве">
-                                <DockPanel>
+                                <DockPanel x:Name="GuardRow">
                                     <Path Style="{StaticResource Glyph}" Data="{StaticResource Icon.ShieldCheck}" Width="17" Height="17" />
                                     <StackPanel x:Name="GuardDetail" Margin="9,0,0,0" VerticalAlignment="Center">
                                         <TextBlock FontWeight="Bold" Text="Защита при обрыве" FontSize="12" />

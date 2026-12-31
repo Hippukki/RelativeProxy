@@ -210,7 +210,7 @@ internal static partial class ClientScenarios
                 model.Navigate(target);
                 await Layout(view);
                 timings.Add(watch.Elapsed.TotalMilliseconds);
-                Require(view.Compact == (w < 876), "Responsive navigation at " + w);
+                Require((view.MenuLayout == NavigationLayout.Icons) == (w < 876), "Responsive navigation at " + w);
                 var content = (FrameworkElement)view.Content;
                 var screen = Find<ContentControl>(content).Single(c => c.Name == "ContentArea");
                 Require(screen.ActualWidth >= 500 && screen.ActualHeight > 420, "Missing content at " + w);
