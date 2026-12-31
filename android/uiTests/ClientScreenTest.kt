@@ -66,17 +66,23 @@ class ClientScreenTest {
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { check(it.client === client) }
         compose.onNodeWithText("Черновик").assertIsDisplayed()
-        // При восстановлении клавиатуры координаты нижней панели ещё могут измениться.
-        // Активируем действие самой кнопки и проверяем сообщение, которое видит пользователь.
-        compose
-            .onNode(hasText("Сохранить") and hasAnyAncestor(isDialog()))
-            .assertIsDisplayed()
-            .assertIsEnabled()
-            .performSemanticsAction(SemanticsActions.OnClick)
+        // После пересоздания окна клавиатура и сообщение об ошибке могут сдвинуть обе кнопки.
+        // Проверяем доступность кнопки и вызываем её действие без привязки к координатам.
+        fun editorAction(label: String) {
+            compose
+                .onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isDialog()))
+                .assertIsDisplayed()
+                .assertIsEnabled()
+                .performSemanticsAction(SemanticsActions.OnClick)
+        }
+
+        editorAction("Сохранить")
         compose.onNodeWithText("Заполните все поля.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Черновик").assertExists()
-        click("Отмена")
+        editorAction("Отмена")
+        compose.runOnIdle { check(client.sheets.current == null) }
         compose.onNodeWithText("Новый профиль").assertDoesNotExist()
+        compose.onNodeWithText("Черновик").assertDoesNotExist()
         check(client.data == before && Vault.load(client.context) == before)
     }
 
