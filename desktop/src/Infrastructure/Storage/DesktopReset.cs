@@ -79,7 +79,7 @@ internal static class DesktopReset
         if (!IsDirectory(root)) yield break;
         foreach (var (folder, pattern) in new[]
         {
-            ("", @"(?:client\.v2|subscriptions\.key)" + protectedSuffix),
+            ("", @"(?:client\.v2|subscriptions\.key|preferences)" + protectedSuffix),
             ("Traffic", "[0-9]{8}" + protectedSuffix),
             ("Logs", @"relative-proxy(?:\.previous)?\.log"),
             ("catalog", @"(?:state\.json|[0-9]{14}-[a-f0-9]{64}\.yml)(?:\.tmp)?")

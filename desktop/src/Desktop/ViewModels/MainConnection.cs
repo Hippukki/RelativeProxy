@@ -105,8 +105,7 @@ namespace RelativeProxy
                     return;
                 }
                 var active = new SessionPlan(snapshot);
-                if (active.Servers.Values.Any(server => server.Scheme == "http") && !await Sheets.Ask("HTTP без шифрования",
-                    "До выбранного HTTP-прокси логин и пароль передаются без шифрования.", "Подключить"))
+                if (!await HttpWarning.Confirm(this, active.Servers.Keys.Select(active.FindProfile), "Подключить"))
                     return;
                 Navigate(DesktopPage.Home);
                 _ = Connection.RunAsync(active);

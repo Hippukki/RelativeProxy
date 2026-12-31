@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -19,6 +20,41 @@ internal sealed partial class SheetHost : ObservableObject
     /// Незавершённые сценарии от основной формы до верхнего подтверждения.
     /// </summary>
     private readonly Stack<SheetViewModel> sheets = new();
+
+    /// <summary>
+    /// Общий таймер коротких сообщений. Повторный успех продлевает показ последнего результата.
+    /// </summary>
+    private readonly DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(3) };
+
+    /// <summary>
+    /// Неблокирующее подтверждение действия без реквизитов и содержимого буфера обмена.
+    /// </summary>
+    [ObservableProperty] private string notice;
+
+    /// <summary>
+    /// Подготовить скрытие уведомлений на диспетчере окна.
+    /// </summary>
+    public SheetHost() => timeout.Tick += (_, _) => ClearNotice();
+
+    /// <summary>
+    /// Сообщить об успехе без смены редактора и перехвата фокуса.
+    /// </summary>
+    /// <param name="message">Короткий результат выполненного действия.</param>
+    internal void Notify(string message)
+    {
+        timeout.Stop();
+        Notice = message;
+        timeout.Start();
+    }
+
+    /// <summary>
+    /// Убрать результат по таймеру или перед следующим вопросом.
+    /// </summary>
+    private void ClearNotice()
+    {
+        timeout.Stop();
+        Notice = null;
+    }
 
     /// <summary>
     /// Только верхняя панель доступна с клавиатуры.
@@ -45,6 +81,7 @@ internal sealed partial class SheetHost : ObservableObject
     /// <returns>Истина, если изменения приняты.</returns>
     public Task<bool> Open(SheetViewModel sheet)
     {
+        ClearNotice();
         sheets.Push(sheet);
         Current = sheet;
         return sheet.Result.Task;
@@ -81,7 +118,11 @@ internal sealed partial class SheetHost : ObservableObject
     /// Отменить только верхний диалог.
     /// </summary>
     [RelayCommand]
-    public void Back() => Close(Current);
+    public void Back()
+    {
+        if (Current?.CanGoBack == true)
+            Close(Current);
+    }
 
     /// <summary>
     /// Запросить отдельное подтверждение потенциально опасного действия.
@@ -92,8 +133,8 @@ internal sealed partial class SheetHost : ObservableObject
     /// <returns>Ответ пользователя.</returns>
     public Task<bool> Ask(string title, string message, string action)
     {
-        var sheet = new SheetViewModel(title, action);
-        sheet.Note(message, "Gold");
+        var sheet = new SheetViewModel(title, action) { IsDialog = true };
+        sheet.Note(message, "Text");
         return Open(sheet);
     }
 
@@ -104,9 +145,9 @@ internal sealed partial class SheetHost : ObservableObject
     /// <param name="message">Текст без секретов.</param>
     /// <param name="tone">Ключ цвета в теме.</param>
     /// <returns>Завершение просмотра.</returns>
-    public Task<bool> Tell(string title, string message, string tone = "Muted")
+    public Task<bool> Tell(string title, string message, string tone = "Text")
     {
-        var sheet = new SheetViewModel(title, "Понятно") { ShowCancel = false };
+        var sheet = new SheetViewModel(title, "Понятно") { IsDialog = true, ShowCancel = false };
         sheet.Note(message, tone);
         return Open(sheet);
     }

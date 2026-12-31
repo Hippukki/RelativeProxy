@@ -85,8 +85,10 @@ namespace RelativeProxy
             var sources = data.Subscriptions.Where(source => source.Url != null)
                 .Select(source => KeyValuePair.Create(source.Id, source.Name)).ToArray();
             if (sources.Length > 0) links = sheet.Add(new SelectionField("Отдельно разрешить передачу ссылок подписок", sources, []));
-            sheet.Note("Пароли выбранных серверов нужны для входа. Без ссылки на подписку телефон получит только выбранные узлы. " +
-                "Со ссылкой он сможет запросить у поставщика весь список.", "Gold");
+            sheet.Heading("Что получит телефон");
+            sheet.Note("Выбранные серверы и пароли для входа.");
+            if (links != null)
+                sheet.Note("Если передать ссылку на подписку, телефон сможет запросить у поставщика весь список серверов.", "Gold");
             sheet.Submit = Review;
         }
 

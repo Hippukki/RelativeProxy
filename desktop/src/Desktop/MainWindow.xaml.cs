@@ -123,6 +123,9 @@ public partial class MainWindow : Window
         DataContext = model = viewModel;
         lastPage = model.Section;
         ContentArea.RenderTransform = pagePosition;
+        PageFrame.RenderTransform = MenuToggle.RenderTransform = BrandClip.RenderTransform = menuEdge;
+        WindowActions.RenderTransform = Brand.RenderTransform = menuCounterShift;
+        BrandMark.RenderTransform = logoShift;
         WheelScroll.Attach(this);
         SourceInitialized += (_, _) =>
         {
@@ -188,18 +191,7 @@ public partial class MainWindow : Window
         else if (!e.WidthChanged) return;
 
         double width = e.NewSize.Width / scale;
-        const double pageWithMargins = 760;
-        Rail.Width = Math.Clamp(width - pageWithMargins, 68, 208);
-        MenuLayout = Rail.Width switch
-        {
-            < 116 => NavigationLayout.Icons,
-            < 208 => NavigationLayout.Stacked,
-            _ => NavigationLayout.Expanded
-        };
-        bool expanded = MenuLayout == NavigationLayout.Expanded;
-        Navigation.Margin = expanded ? new Thickness(14, 0, 14, 12) : new Thickness(10, 0, 10, 12);
-        BrandRow.HorizontalAlignment = GuardRow.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
-        Brand.Visibility = GuardDetail.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        FitMenu(width);
         Shortcut.Visibility = width < 986 ? Visibility.Collapsed : Visibility.Visible;
         CheckText.Visibility = width < 790 ? Visibility.Collapsed : Visibility.Visible;
         double inset = 14 + Math.Clamp((width - 720) / 5, 0, 14);

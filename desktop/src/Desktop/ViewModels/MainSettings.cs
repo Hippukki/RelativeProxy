@@ -187,6 +187,7 @@ namespace RelativeProxy
                 settings = await Task.Run(() =>
                 {
                     var next = prepare();
+                    Local.ForgetChanged(settings, next);
                     store.Commit(next);
                     return next;
                 });

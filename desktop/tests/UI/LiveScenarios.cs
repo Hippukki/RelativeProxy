@@ -217,7 +217,8 @@ internal static partial class ClientScenarios
                 var shell = Find<DockPanel>(content).Single(p => p.Name == "Shell");
                 var rail = Find<Border>(shell).Single(p => p.Name == "Rail");
                 var buttons = Find<Button>(rail).OrderBy(b => b.TranslatePoint(default, rail).Y).ToList();
-                Require(buttons.Count == 9, "All navigation actions at " + w);
+                Require(buttons.Count == 10 && buttons[0] == view.MenuToggle, "Menu toggle and nine navigation actions at " + w);
+                CheckBrand(view);
                 for (int i = 1; i < buttons.Count; i++)
                 {
                     var previous = buttons[i - 1];

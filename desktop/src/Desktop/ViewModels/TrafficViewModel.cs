@@ -315,8 +315,12 @@ namespace RelativeProxy
                     Days = points;
                 ShowBudgets(budgets, seeds);
                 ShowTotals(selected, points.Sum(day => day.Total) ?? 0);
-                Sources = Data.Subscriptions.Select(s => client.Sheets.Action(s.Name, "Layers",
-                    () => client.Sheets.Tell(s.Name, SubscriptionEditor.Summary(s)), "Данные провайдера отдельно от счётчика устройства", "Sky")).ToArray();
+                Sources = Data.Subscriptions.Select(s => client.Sheets.Action(s.Name, "Layers", () =>
+                {
+                    var details = new SheetViewModel(s.Name, "Понятно") { IsDialog = true, ShowCancel = false };
+                    SubscriptionEditor.AddSummary(details, s);
+                    return client.Sheets.Open(details);
+                }, "Данные провайдера отдельно от счётчика устройства", "Sky")).ToArray();
             }
             catch (Exception)
             {
