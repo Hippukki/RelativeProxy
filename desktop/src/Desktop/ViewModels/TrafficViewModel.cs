@@ -23,11 +23,6 @@ namespace RelativeProxy
     internal sealed record DirectionCard(string Label, string Total, string Detail, string Tone, bool Selected, ICommand Select);
 
     /// <summary>
-    /// Строка расшифровки по группе, приложению или сервису.
-    /// </summary>
-    internal sealed record TrafficTotal(string Label, string Total, string Down, string Up);
-
-    /// <summary>
     /// Наблюдаемый расход за день. Отсутствие наблюдений не подменяется нулём.
     /// </summary>
     internal sealed record DayPoint(string Label, long? Total, long Down, long Up);
@@ -71,6 +66,16 @@ namespace RelativeProxy
         /// Способ детализации.
         /// </summary>
         int breakdown;
+
+        /// <summary>
+        /// Каждая разбивка сохраняет свой поиск, порядок и страницу до ухода из раздела.
+        /// </summary>
+        private readonly TrafficTable[] tables =
+        [
+            new("Группа", "Найти группу"),
+            new("Сервис", "Найти сервис"),
+            new("Приложение", "Найти приложение")
+        ];
 
         /// <summary>
         /// Направление выбранной карточки.
@@ -158,14 +163,19 @@ namespace RelativeProxy
         [ObservableProperty] private ActionItem[] sources;
 
         /// <summary>
-        /// Разбивка текущих данных без повторного суммирования.
+        /// Видимая разбивка трафика.
         /// </summary>
-        [ObservableProperty] private TrafficTotal[] totals;
+        [ObservableProperty] private TrafficTable table;
 
         /// <summary>
-        /// Ошибка чтения либо причина отсутствия данных.
+        /// Перенести фокус в поиск по команде окна.
         /// </summary>
-        [ObservableProperty] private string message;
+        internal event Action FindRequested;
+
+        /// <summary>
+        /// Запросить выделение текущего текста поиска без изменения выдачи.
+        /// </summary>
+        internal void Find() => FindRequested?.Invoke();
 
         /// <summary>
         /// Открыть последний расчётный период.
@@ -174,6 +184,7 @@ namespace RelativeProxy
         public TrafficViewModel(MainViewModel owner)
         {
             client = owner;
+            table = tables[0];
         }
 
         /// <summary>
@@ -303,7 +314,7 @@ namespace RelativeProxy
                 if (Days == null || !Days.SequenceEqual(points))
                     Days = points;
                 ShowBudgets(budgets, seeds);
-                ShowTotals(selected);
+                ShowTotals(selected, points.Sum(day => day.Total) ?? 0);
                 Sources = Data.Subscriptions.Select(s => client.Sheets.Action(s.Name, "Layers",
                     () => client.Sheets.Tell(s.Name, SubscriptionEditor.Summary(s)), "Данные провайдера отдельно от счётчика устройства", "Sky")).ToArray();
             }
@@ -313,10 +324,9 @@ namespace RelativeProxy
                     return;
                 revision = -1;
                 Days = [];
-                Totals = [];
                 Directions = [];
                 Limits = [];
-                Message = "Не удалось прочитать статистику. Проверьте доступ к локальному хранилищу.";
+                Table.Update([], 0, "Не удалось прочитать статистику. Проверьте доступ к локальному хранилищу.");
             }
         }
 
@@ -416,7 +426,8 @@ namespace RelativeProxy
         /// Вывести расшифровку по выбранному измерению.
         /// </summary>
         /// <param name="selected">Уже отфильтрованный трафик.</param>
-        void ShowTotals(TrafficRow[] selected)
+        /// <param name="periodBytes">Объём всех дней на графике в байтах.</param>
+        void ShowTotals(TrafficRow[] selected, long periodBytes)
         {
             Breakdowns = new[] { "По группам", "По сервисам", "По приложениям" }
                 .Select((label, i) => Tab(label, breakdown == i, () => breakdown = i)).ToArray();
@@ -426,10 +437,11 @@ namespace RelativeProxy
                 : selected.Any(r => Key(r) != null)
                     ? selected.GroupBy(r => Key(r) ?? "Без разбивки").Select(g => (g.Key, g.AsEnumerable()))
                     : [];
-            Totals = groups.OrderByDescending(g => g.Rows.Sum(r => r.Total)).Select(g => new TrafficTotal(g.Label,
-                TrafficDates.Format(g.Rows.Sum(r => r.Total)), "↓ " + TrafficDates.Format(g.Rows.Sum(r => r.Down)),
-                "↑ " + TrafficDates.Format(g.Rows.Sum(r => r.Up)))).ToArray();
-            Message = selected.Length == 0 ? "Нет данных за выбранный период." : Totals.Length == 0 ? "Нет данных для разбивки." : "";
+            var totals = groups.Select(g => new TrafficTotal(g.Label ?? "", g.Rows.Sum(r => r.Total),
+                g.Rows.Sum(r => r.Down), g.Rows.Sum(r => r.Up))).ToArray();
+            var current = tables[breakdown];
+            current.Update(totals, periodBytes, selected.Length == 0 ? "Нет данных за выбранный период." : "Нет данных для разбивки.");
+            Table = current;
         }
 
         /// <summary>

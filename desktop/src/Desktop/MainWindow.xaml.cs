@@ -241,6 +241,7 @@ public partial class MainWindow : Window
         if (key == Key.F11 || key == Key.Escape && beforeFull != null) ToggleFullScreen();
         else if (modifiers != ModifierKeys.Control) return false;
         else if (key is >= Key.D1 and <= Key.D4) model.Navigate((DesktopPage)(key - Key.D1));
+        else if (key == Key.F && model.Page is TrafficViewModel traffic) traffic.Find();
         else if (key == Key.K) model.VerifyCommand.Execute(null);
         else if (key == Key.L) model.LogsCommand.Execute(null);
         else return false;
