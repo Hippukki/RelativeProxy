@@ -72,13 +72,6 @@ internal fun RoutesScreen(client: Client) {
                 PendingChanges(client)
                 Spacer(Modifier.height(12.dp))
             }
-        if (data.single)
-            item {
-                Notice("Одно подключение · группы выключены", Amber, "К правилам") {
-                    client.launch { client.reviewRoutes(data.copy(single = false)) }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
         savedRoutes(listOf(data.rest))
         block {
             Heading("Группы сервисов") {
@@ -139,7 +132,6 @@ internal fun RoutesScreen(client: Client) {
                     client.launch {
                         client.reviewRoutes(
                             data.copy(
-                                single = old.single,
                                 groups = old.groups,
                                 rest = old.rest,
                                 pools = old.pools,
@@ -187,16 +179,20 @@ private suspend fun Client.priority() {
 /** Предложить действия над одной группой и проверить актуальность черновика. */
 private suspend fun Client.routeMenu(group: RouteGroup, catalog: ServiceCatalog) {
     val old = data
+    suspend fun applyState(updated: RouteGroup) {
+        val next = old.copy(groups = old.groups.map { if (it.id == group.id) updated else it })
+        if (reviewRoutes(next, group.id)) sheets.dismiss()
+    }
     sheets.show(group.name) {
         Caption(members(group, catalog))
         Caption(old.target(group), tone = Mint)
-        Caption(old.failure(group))
+        if (!group.paused && !group.disabled) Caption(old.failure(group))
         CardGroup(background = Field) {
             Entry("Изменить назначение", icon = R.drawable.ic_edit) {
                 sheets.dismiss()
                 launch { editGroup(group) }
             }
-            if (!group.alwaysDirect && !old.single) {
+            if (!group.alwaysDirect && !group.disabled && !group.paused) {
                 DividerLine()
                 Entry("Сменить сервер", "Только для этой группы", R.drawable.ic_router, Sky) {
                     sheets.dismiss()
@@ -207,6 +203,37 @@ private suspend fun Client.routeMenu(group: RouteGroup, catalog: ServiceCatalog)
             Entry("Проверить маршрут", icon = R.drawable.ic_search) {
                 sheets.dismiss()
                 launch { inspect(group, catalog) }
+            }
+            if (!group.alwaysDirect) {
+                DividerLine()
+                when {
+                    group.disabled ->
+                        Entry("Включить группу", icon = R.drawable.ic_power) {
+                            launch { applyState(group.copy(disabled = false)) }
+                        }
+                    group.paused ->
+                        Entry("Снять блокировку", icon = R.drawable.ic_play) {
+                            launch { applyState(group.copy(paused = false)) }
+                        }
+                    else -> {
+                        Entry(
+                            "Отключить группу",
+                            "Будут действовать остальные правила, включая «Остальной трафик».",
+                            R.drawable.ic_power,
+                        ) {
+                            launch { applyState(group.copy(disabled = true)) }
+                        }
+                        DividerLine()
+                        Entry(
+                            "Заблокировать трафик",
+                            "Остановить передачу для этой группы даже при исправном подключении.",
+                            R.drawable.ic_shield,
+                            Rose,
+                        ) {
+                            launch { applyState(group.copy(paused = true)) }
+                        }
+                    }
+                }
             }
             DividerLine()
             Entry("Удалить", icon = R.drawable.ic_close, tone = Rose) {
@@ -241,7 +268,7 @@ internal suspend fun Client.reviewRoutes(change: ClientSettings, focus: String? 
         try {
             plan =
                 withContext(Dispatchers.Default) {
-                    if (draft.single) RuleIndex(draft.allGroups, catalog)
+                    if (draft.groups.any { it.disabled }) RuleIndex(draft.allGroups, catalog)
                     SessionPlan(draft)
                 }
             break
@@ -327,12 +354,11 @@ private fun ClientSettings.changedGroups(before: ClientSettings, focus: String?)
     val previousPools = before.pools.associateBy { it.id }
     val changedPools = pools.filter { previousPools[it.id] != it }.map { it.id }.toSet()
     val catalogChanged = before.catalog != catalog
-    if (catalogChanged || before.single != single) return allGroups
+    if (catalogChanged) return allGroups
     return allGroups.filter { group ->
         group.id == focus ||
             previous[group.id] != group ||
-            group.target == "pool" && group.ref in changedPools ||
-            group.target == "active" && before.activeId != activeId
+            group.target == "pool" && group.ref in changedPools
     }
 }
 
@@ -345,9 +371,6 @@ private fun Client.routeChanges(
 ): String = buildString {
     val draft = plan.settings
     append(exclusionChanges(before, draft))
-    if (before.single && draft.single && before.catalog != draft.catalog)
-        appendLine("Одно подключение · группы пока не действуют.")
-    if (before.single && !draft.single) append("Возврат к работе по правилам.\n\n")
     val routes = plan.routes.associateBy { it.id }
     for (group in draft.changedGroups(before, focus)) {
         append(groupChanges(group, routes[group.id], plan, catalog))
@@ -380,6 +403,14 @@ private fun Client.groupChanges(
                 excluded.joinToString { installed[it.name] ?: it.name }
         )
     appendLine(group.name + " → " + draft.target(group))
+    if (group.disabled) {
+        appendLine("Группа отключена. Действуют остальные правила. Без совпадений — " + draft.target(draft.rest) + ".")
+        return@buildString
+    }
+    if (group.paused) {
+        appendLine("Передача остановлена. Другие правила и резерв не применяются.")
+        return@buildString
+    }
     appendLine(draft.failure(group))
     if (group.items.isNotEmpty()) appendLine("Состав · " + members(group, catalog))
     if (route == null) return@buildString

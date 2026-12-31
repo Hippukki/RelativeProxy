@@ -148,11 +148,6 @@ namespace RelativeProxy
         public bool CanVerify => Section is DesktopPage.Home or DesktopPage.Routes;
 
         /// <summary>
-        /// Доступ к редактированию профилей из трея.
-        /// </summary>
-        public bool CanSwitch => !Connection.Busy && !routesUnavailable && !Saving;
-
-        /// <summary>
         /// Идёт атомарная запись. До её завершения нельзя начать сеанс с прежними данными.
         /// </summary>
         [ObservableProperty] private bool saving;
@@ -262,7 +257,6 @@ namespace RelativeProxy
             Connection.RecoveryChanged += RefreshButtons;
             Connection.RouteChanged += OnRoute;
             Connection.ReadingChanged += OnReading;
-            Connection.LoginVerified += OnLogin;
             Connection.Ended += OnEnd;
             SetStatus("OFF", "Отключено", "Для подключения Windows запросит права администратора.");
             LoadSettings();
@@ -489,7 +483,8 @@ namespace RelativeProxy
             Connected = Connection.Active != null;
             CanConnect = !Connection.Disconnecting && (!Connection.Busy || Connected);
             ConnectionAction = Connection.Disconnecting ? "Отключаем…" : Connected ? "Отключить" :
-                Connection.NeedsRecovery ? "Восстановить сеть" : routesUnavailable ? "Повторить" : "Подключить";
+                Connection.NeedsRecovery ? "Восстановить сеть" : routesUnavailable ? "Повторить" :
+                settings?.Connections.Count > 0 && !settings.NeedsTunnel ? "Настроить маршруты" : "Подключить";
             RefreshOverview(true);
         }
 
@@ -533,7 +528,6 @@ namespace RelativeProxy
             Connection.RecoveryChanged -= RefreshButtons;
             Connection.RouteChanged -= OnRoute;
             Connection.ReadingChanged -= OnReading;
-            Connection.LoginVerified -= OnLogin;
             Connection.Ended -= OnEnd;
             region.Dispose();
             lifetime.Dispose();

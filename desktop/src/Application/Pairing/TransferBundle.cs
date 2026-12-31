@@ -58,10 +58,14 @@ namespace RelativeProxy
             if (chosen.Any(id => !records.ContainsKey(id)))
                 throw new DisplayError("Состав подключений изменился. Откройте перенос заново.");
             var snapshot = data.Copy();
+            snapshot.BindSavedRoutes();
             snapshot.Revision = ClientSettings.NewId();
             snapshot.PreviousCatalog = null;
             if (rules)
-                snapshot.Catalog = ServiceCatalog.ForTransfer(data);
+            {
+                snapshot.Groups.RemoveAll(group => group.Disabled);
+                snapshot.Catalog = ServiceCatalog.ForTransfer(snapshot);
+            }
             snapshot.Connections.RemoveAll(connection => !chosen.Contains(connection.Id));
             var sources = new HashSet<string>(snapshot.Connections.Select(connection => connection.Source).Where(id => id != null));
             snapshot.Subscriptions.RemoveAll(source => !sources.Contains(source.Id));
@@ -78,8 +82,7 @@ namespace RelativeProxy
             snapshot.ExcludedApps.Clear();
             if (!rules)
             {
-                snapshot.Single = false;
-                snapshot.Rest = RouteGroup.Default(true);
+                snapshot.Rest = RouteGroup.Default(false);
                 snapshot.Groups.Clear();
                 snapshot.Pools.Clear();
                 snapshot.Catalog = null;
@@ -90,8 +93,6 @@ namespace RelativeProxy
                 snapshot.Pools.RemoveAll(pool => !pools.Contains(pool.Id));
             }
             var references = rules ? ConnectionActions.Referenced(snapshot) : new HashSet<string>();
-            if (!chosen.Contains(snapshot.ActiveId) && !references.Contains(snapshot.ActiveId))
-                snapshot.ActiveId = null;
             references.ExceptWith(chosen);
             Missing = references.OrderBy(id => id, StringComparer.Ordinal).Select(id => new TransferReference
             {

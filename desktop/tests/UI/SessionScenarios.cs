@@ -29,7 +29,7 @@ internal static partial class ClientScenarios
         model.Navigate(DesktopPage.Connections);
         var profiles = (ConnectionsViewModel)model.Page;
         await profiles.StarCommand.ExecuteAsync(null);
-        Require(profiles.Current.Favorite && !active.Active.Favorite && !model.Pending,
+        Require(profiles.Current.Favorite && !active.Connections.Single(c => c.Id == "paid").Favorite && !model.Pending,
             "A star changes only the saved list");
         Require(model.Connection.Active.Settings == active && model.Decisions["work"].Selected == "paid",
             "A favorite does not replace the live plan or its decisions");
@@ -60,7 +60,7 @@ internal static partial class ClientScenarios
         var one = ConnectedExample();
         one.Single = true;
         using var single = Create(one, log, folder);
-        single.Connection.Begin(new SessionPlan(single.Settings.Copy()), false);
+        single.Connection.Begin(new SessionPlan(single.Settings.Copy()));
         single.Connection.Report("ROUTE", "bank|direct|Исключение");
         single.Navigate(DesktopPage.Routes);
         routes = (RoutesViewModel)single.Page;
@@ -68,7 +68,9 @@ internal static partial class ClientScenarios
             "Single connection mode excludes disabled groups");
         Require(routes.Exceptions.Single().Output.Detail.Contains("Сейчас: Напрямую"),
             "Always-direct rules still have an effective exit");
-        await single.EditAsync(data => data.Single = false);
+        Require(single.Settings.ActiveId == null && !single.Settings.Single && single.Settings.Rest.Reference == "paid",
+            "The previous selection becomes the concrete default route");
+        await single.EditAsync(data => data.Groups.Single(group => group.Id == "video").Disabled = false);
         Require(Detail("video").Contains("После переподключения"), "Leaving single mode is deferred");
         await Offline(single);
     }

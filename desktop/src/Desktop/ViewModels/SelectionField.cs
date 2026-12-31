@@ -16,6 +16,11 @@ namespace RelativeProxy;
 internal sealed partial class SelectionField : EditorField
 {
     /// <summary>
+    /// Раскрывать список результатов только во время работы с полем поиска.
+    /// </summary>
+    public bool ExpandOnFocus { get; init; }
+
+    /// <summary>
     /// Полный список вариантов.
     /// </summary>
     private readonly SelectionOption[] all;

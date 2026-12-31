@@ -29,7 +29,6 @@ internal fun ConnectionRecord.shortName() = (if (server.isProxy) "Прокси" 
 internal fun ClientSettings.planned(group: RouteGroup): ConnectionRecord? {
     val profile =
         when (group.target) {
-            "active" -> activeId
             "profile" -> group.ref
             "pool" -> {
                 val pool = pools.find { it.id == group.ref } ?: return null
@@ -44,7 +43,8 @@ internal fun ClientSettings.planned(group: RouteGroup): ConnectionRecord? {
 
 /** Получить короткое название направления без ложного обещания типа сервера в смешанном наборе. */
 internal fun ClientSettings.ruleLabel(group: RouteGroup): RouteLabel {
-    if (group.paused) return interrupted("Выберите замену")
+    if (group.disabled) return RouteLabel("Отключена", target(group), Hint)
+    if (group.paused) return RouteLabel("Заблокировано", "Передача остановлена", Rose)
     if (group.target == "direct")
         return RouteLabel(
             "Напрямую",
@@ -54,10 +54,9 @@ internal fun ClientSettings.ruleLabel(group: RouteGroup): RouteLabel {
     val profile = planned(group)
     if (profile != null) {
         val proxy = profile.server.isProxy
-        val detail = if (group.target == "active") "Активный · " + profile.name else profile.name
         return RouteLabel(
             if (proxy) "Прокси" else "VPN",
-            detail,
+            profile.name,
             if (proxy) Amber else Sky,
         )
     }

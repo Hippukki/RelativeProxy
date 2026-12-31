@@ -19,7 +19,7 @@ internal fun ClientSettings.selectGroupServer(groupId: String, serverId: String?
     val group =
         groups.find { it.id == groupId && !it.alwaysDirect }
             ?: throw DisplayIssue("Это назначение нельзя переключить из карточки.")
-    if (single) throw DisplayIssue("Сначала вернитесь к работе по правилам.")
+    if (single || group.disabled) throw DisplayIssue("Сначала включите правило в «Маршрутах».")
     val selected = eligible().find { it.id == serverId }
     if (serverId != null && selected == null)
         throw DisplayIssue("Сервер недоступен. Проверьте подписку.")
@@ -67,7 +67,7 @@ internal fun ClientSettings.selectGroupServer(groupId: String, serverId: String?
             group.copy(ref = reference, paused = false)
         } else {
             if (selected == null) throw DisplayIssue("Выберите сервер.")
-            group.copy(target = "profile", ref = selected.id, paused = false)
+            group.copy(target = "profile", ref = selected.id, paused = false, protectUnknownApp = false)
         }
     val next =
         copy(groups = groups.map { if (it.id == groupId) changed else it }, pools = nextPools)

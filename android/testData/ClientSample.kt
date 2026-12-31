@@ -9,7 +9,6 @@ import org.json.JSONArray
 internal fun clientSample(): ClientSettings {
     val draft =
         ClientSettings(
-            activeId = "demo-work",
             connections =
                 listOf(
                     ConnectionRecord(

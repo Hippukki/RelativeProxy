@@ -136,7 +136,7 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Обновить задержку и сохранить данные входа только после успешной проверки активного профиля.
+        /// Обновить сведения о проверенном выходе по его постоянному ключу.
         /// </summary>
         /// <param name="message">Ключ выхода, задержка в миллисекундах и сведения об IP.</param>
         void UpdateReading(string message)
@@ -147,11 +147,6 @@ namespace RelativeProxy
             var id = fields[0];
             checks[id] = new ExitReading(milliseconds, ExitInfo.Decode(fields[2]));
             ReadingChanged?.Invoke(id);
-            if (saveLoginOnSuccess && milliseconds > 0 && id == Active.Settings.ActiveId)
-            {
-                saveLoginOnSuccess = false;
-                LoginVerified?.Invoke(Active.Settings);
-            }
         }
 
         /// <summary>
@@ -319,8 +314,7 @@ namespace RelativeProxy
         {
             if (!decisions.TryGetValue(ExitRoute.Default, out var decision))
                 return fallback;
-            string label = Active.Settings.Single ? "Подключение" : "Остальной трафик";
-            return label + " · " + ExitName(decision.Selected);
+            return "Остальной трафик · " + ExitName(decision.Selected);
         }
 
         /// <summary>

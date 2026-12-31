@@ -33,7 +33,7 @@ public partial class ConnectionsView : UserControl
         DetailPanel.MaxHeight = narrow ? 235 : double.PositiveInfinity;
         SelectionCard.Padding = new Thickness(compact ? 11 : 17);
         Facts.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        ChooseMode.Visibility = EditButton.Visibility = DetailActions.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        AssignRoute.Visibility = EditButton.Visibility = DetailActions.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         CompactActions.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
     }
 

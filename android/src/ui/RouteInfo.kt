@@ -78,7 +78,8 @@ internal suspend fun Client.routeInfo(id: String) {
                     editable != null &&
                     !editable.alwaysDirect &&
                     id != ExitRoute.DEFAULT &&
-                    !data.single
+                    !editable.disabled &&
+                    !editable.paused
             ) {
                 Entry("Сменить сервер", "Только для этой группы", R.drawable.ic_router, Sky) {
                     launch { if (quickServer(id)) sheets.dismiss() }
@@ -88,9 +89,7 @@ internal suspend fun Client.routeInfo(id: String) {
             Entry("Проверить маршрут", "Прогноз и текущий выход", R.drawable.ic_search) {
                 launch { inspect(group, plan.catalog) }
             }
-            if (
-                current && same && editable != null && (!plan.settings.single || group.alwaysDirect)
-            ) {
+            if (current && same && editable != null) {
                 DividerLine()
                 Entry("Изменить назначение", "Условия, серверы и резерв", R.drawable.ic_settings) {
                     launch { if (editGroup(editable)) sheets.dismiss() }

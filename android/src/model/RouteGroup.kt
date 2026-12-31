@@ -16,21 +16,25 @@ import org.json.JSONObject
  * @property ref Идентификатор конкретного подключения либо группы серверов.
  * @property failure Действие при недоступности выбранного выхода.
  * @property backup Идентификатор профиля, явно разрешённого для резерва.
- * @property paused Признак остановки назначенного трафика до выбора замены.
+ * @property paused Правило по-прежнему совпадает, но блокирует передачу, включая резерв.
  * @property groupIcon Ключ выбранного вручную значка или автоматический подбор.
  * @property groupColor Независимый ключ цвета или автоматический подбор.
  * @property alwaysDirect Признак безусловного прямого маршрута приложения.
+ * @property disabled Отключённое правило пропускается при поиске маршрута.
+ * @property protectUnknownApp Прежнее правило для приложений, которые не удалось распознать.
  */
 internal data class RouteGroup(
     val name: String,
     val items: List<RouteMember>,
     val id: String = newId(),
-    val target: String = "active",
+    val target: String = "direct",
     val ref: String? = null,
     val failure: String = "stop",
     val backup: String? = null,
     val paused: Boolean = false,
     val alwaysDirect: Boolean = false,
+    val disabled: Boolean = false,
+    val protectUnknownApp: Boolean = false,
     val groupIcon: String? = null,
     val groupColor: String? = null,
 ) {
@@ -47,6 +51,7 @@ internal data class RouteGroup(
         if (failure == "backup") checkId(requireNotNull(backup))
         else require(backup == null && failure in setOf("stop", "direct", "immediate"))
         if (target == "direct") require(failure == "stop")
+        require(!disabled || id != "default" && !alwaysDirect)
         if (alwaysDirect)
             require(
                 id != "default" &&
@@ -66,6 +71,8 @@ internal data class RouteGroup(
                 "failure" to failure,
                 "paused" to paused,
                 "alwaysDirect" to alwaysDirect,
+                "disabled" to disabled,
+                "protectUnknownApp" to protectUnknownApp,
             )
             .put("ref", ref)
             .put("backup", backup)
@@ -100,6 +107,8 @@ internal data class RouteGroup(
                     nullableText("backup"),
                     flag("paused"),
                     flag("alwaysDirect"),
+                    has("disabled") && flag("disabled"),
+                    has("protectUnknownApp") && flag("protectUnknownApp"),
                     nullableText("groupIcon"),
                     nullableText("groupColor"),
                 )

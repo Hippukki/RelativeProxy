@@ -52,16 +52,22 @@ internal fun checkVaultMigration(context: Context) {
         val before = cipher.iv + cipher.doFinal(old.json().toString().toByteArray())
         file.writeBytes(before)
         val migrated = Vault.load(testContext)
-        check(migrated.profiles == old.profiles && migrated.activeProfile == old.activeProfile)
-        check(migrated.effectiveRules == old.effectiveRules)
+        check(migrated.profiles == old.profiles && migrated.activeId == null)
+        val route = migrated.groups.single { it.id == "v1-proxy" }
+        check(route.target == "profile" && route.ref == migrated.manual[1].id)
+        check(migrated.rest.target == "direct" && migrated.groups.any { it.id == "v1-direct" })
         val after = file.readBytes()
         check(
             !after.contentEquals(before) &&
                 !String(after, Charsets.UTF_8).contains("old-test-password")
         )
         check(migrated == Vault.load(testContext) && file.readBytes().contentEquals(after))
-        val next = Vault.save(testContext, migrated.copy(activeId = migrated.manual.first().id))
-        check(Vault.load(testContext) == next && next.activeProfile == old.profiles.first())
+        val edited = migrated.groups.map {
+            if (it.id == route.id) it.copy(ref = migrated.manual.first().id) else it
+        }
+        val next = Vault.save(testContext, migrated.copy(groups = edited))
+        check(Vault.load(testContext) == next && next.activeId == null)
+        check(next.groups.single { it.id == route.id }.ref == next.manual.first().id)
         check(runCatching { Vault.save(testContext, migrated) }.isFailure)
         check(Vault.load(testContext) == next)
         val savedSettings = file.readBytes()

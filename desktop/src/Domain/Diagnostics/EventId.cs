@@ -310,6 +310,10 @@ namespace RelativeProxy
         /// <summary>
         /// Не удалось получить или сохранить статистику устройства.
         /// </summary>
-        TrafficUnavailable
+        TrafficUnavailable,
+        /// <summary>
+        /// Локальные настройки не удалось подготовить для передачи сетевому процессу.
+        /// </summary>
+        WorkerSettingsInvalid
     }
 }

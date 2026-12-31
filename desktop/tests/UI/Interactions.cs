@@ -15,6 +15,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using CommunityToolkit.Mvvm.Input;
 
 namespace RelativeProxy;
 
@@ -65,7 +66,7 @@ internal static partial class ClientScenarios
         var connections = (ConnectionsViewModel)model.Page;
         Require(connections.Current?.Id == "paid" && connections.Current.Status == "71 мс", "Selected paid reading");
         await Click(view, "Избранное");
-        Require(connections.Rows.Single().Favorite && model.Settings.ActiveId == "paid", "Filtering changes selection only");
+        Require(connections.Rows.Single().Favorite && model.Settings.ActiveId == null && model.Settings.Rest.Target == "direct", "Filtering changes selection only");
         await Click(view, "Избранное");
         Require(connections.Rows.Length == 3, "Restore all connections");
         connections.Query = "Финляндия";
@@ -80,9 +81,21 @@ internal static partial class ClientScenarios
         Require(!surface.IsEnabled && surface.Background is SolidColorBrush { Color.A: 0 },
             "Disabled connection list stays transparent under the panel");
         model.Sheets.Back();
-        await Click(view, "Режим подключения");
+        await Click(view, "Назначить группе");
+        var assignment = model.Sheets.Current;
+        var choices = assignment.Items.OfType<ChoiceField>().Single();
+        Require(!assignment.CanApply && choices.Index < 0 && !choices.Options.Contains("Банк"),
+            "The user picks a route explicitly, always-direct exceptions are protected");
         await Capture(view, "select");
+        choices.Index = 0;
+        await assignment.Accept(model.Sheets);
+        var draft = await WaitForSheet(model.Sheets, "Остальной трафик");
+        var output = draft.Items.OfType<ServerSelection>().Single();
+        Require(output.Selected?.Id == "paid" && output.Connection.Options[output.Connection.Index] == "Свои подключения",
+            "The route editor suggests a concrete server");
         model.Sheets.Back();
+        Require(model.Settings.Rest.Target == "direct", "Cancelling assignment preserves routing");
+        await Click(view, "Подключения");
         await Click(view, "Добавить");
         await Capture(view, "add");
         await Click(view, "Прокси вручную");
@@ -95,6 +108,9 @@ internal static partial class ClientScenarios
             "Each editable group has a menu, default has none");
         await Click(view, "Действия группы");
         await Capture(view, "group-menu");
+        var actions = model.Sheets.Current.Items.OfType<ActionItem>().Select(item => item.Label).ToArray();
+        Require(actions.Contains("Отключить группу") && actions.Contains("Заблокировать трафик"),
+            "The group menu separates skipping a rule from blocking its traffic");
         model.Sheets.Back();
         model.Connection.Report("ROUTE", "video|fi|Новый выход");
         Require(routes.Groups.Single(r => r.Name == "Видео").Output.Detail.Contains("Хельсинки"), "Live route update");
@@ -190,6 +206,7 @@ internal static partial class ClientScenarios
             var changes = RouteReview.ChangedGroups(before, next, key, null).Select(group => group.Id);
             Require(changes.SequenceEqual(["video", "docs"]), "Preview includes both users of the shared pool");
             var plan = new SessionPlan(next);
+            Require(plan.Index.Match(null, "youtube.com").Group.Id == "video", "Cancelled membership edit is discarded");
             Require(plan.Routes.Single(r => r.Id == key).Servers.Single() == "fi", "Country pin restricts exits");
             return await RouteReview.Confirm(model, before, next, key);
         });
@@ -218,9 +235,28 @@ internal static partial class ClientScenarios
         await Layout(view);
         Require(appearance.Color == "mint" && before.Groups.Single(g => g.Id == "video").GroupColor == null,
             "Accepted group style is local to the unsaved route");
-        var field = edit.Sheet.Items.OfType<ChoiceField>().Single(f => f.Label == "Выбор выхода");
+        var composition = edit.Sheet.Items.OfType<ActionItem>().Single(item => item.Label == "Сервисы, домены и программы");
+        var choose = ((IAsyncRelayCommand)composition.Command).ExecuteAsync(null);
+        var members = await WaitForSheet(host, "Состав группы");
+        var services = members.Items.OfType<SelectionField>().Single();
+        services.Query = "youTube";
+        Require(services.Matches.Any(item => item.Id == "youtube") && services.Values.Contains("twitch"),
+            "Search preserves selected services outside the results");
+        services.Matches.First(item => item.Id == "youtube").Selected = false;
+        host.Back();
+        await choose;
+        var command = edit.Sheet.Items.OfType<ActionItem>().Single(item => item.Label == "Изменить группу серверов");
+        var changePool = ((IAsyncRelayCommand)command.Command).ExecuteAsync(null);
+        var pool = await WaitForSheet(host, "Группа серверов");
+        var field = pool.Items.OfType<ChoiceField>().Single(f => f.Label == "Выбор выхода");
         field.Index = field.Options.ToList().IndexOf("Только Финляндия");
         Require(field.Index >= 0, "Country option");
+        await pool.Accept(host);
+        await changePool;
+        var recovery = edit.Sheet.Items.OfType<ChoiceField>().Single(f => f.Label == "Если сервер недоступен");
+        recovery.Index = recovery.Options.ToList().IndexOf("Перейти на резервный сервер");
+        Require(!edit.Sheet.Items.OfType<ServerSelection>().Any(), "Backup respects the pinned country");
+        recovery.Index = 0;
         var submit = edit.Sheet.Accept(host);
         await WaitForSheet(host, "Перед применением");
         await Capture(view, "review");
@@ -232,7 +268,23 @@ internal static partial class ClientScenarios
         host.Back();
         Require(!await pending, "Dismiss editor");
         var direct = new GroupEditor(model, before.Groups.Single(g => g.Id == "bank"), (_, _) => Task.FromResult(false));
-        Require(!direct.Sheet.Items.OfType<ChoiceField>().First().Enabled, "Always direct application cannot change target");
+        Require(!direct.Sheet.Items.OfType<RouteModeField>().Any(), "Existing application exception stays direct");
+        var assignment = new GroupEditor(model, before.Groups.Single(g => g.Id == "work"), (_, _) => Task.FromResult(false));
+        var mode = assignment.Sheet.Items.OfType<RouteModeField>().Single();
+        var primary = assignment.Sheet.Items.OfType<ServerSelection>().Single();
+        Require(primary.Selected?.Id == "paid" && primary.Server.Options.Count == 1, "Manual connection selected");
+        primary.Connection.Index = 1;
+        Require(primary.Selected == null && primary.Server.Options.Count == 2, "Source change clears the old server");
+        primary.Server.Index = 0;
+        var failure = assignment.Sheet.Items.OfType<ChoiceField>().Single();
+        failure.Index = failure.Options.ToList().IndexOf("Перейти на резервный сервер");
+        var backup = assignment.Sheet.Items.OfType<ServerSelection>().Last();
+        backup.Connection.Index = 1;
+        Require(backup.Server.Options.Count == 1 && backup.Server.Options[0].Contains("Хельсинки"),
+            "Primary server is not offered as backup");
+        mode.Selected = mode.Options.Single(option => option.Key == "direct");
+        Require(!assignment.Sheet.Items.OfType<ServerSelection>().Any() && !assignment.Sheet.Items.Contains(failure),
+            "Direct routing hides both server choices and recovery options");
         var fallback = new GroupEditor(model, before.Rest, (_, _) => Task.FromResult(false));
         Require(!fallback.Sheet.Items.OfType<SelectionField>().Any(), "No conditions on default route");
         var inspector = new RouteInspector(model, []);
@@ -268,7 +320,7 @@ internal static partial class ClientScenarios
         var saved = model.Settings.Subscriptions.Single();
         Require(saved.Name == "Северный" && subscription.Name == "Моя подписка" && saved.Url == subscription.Url &&
             saved.Auto && saved.LastAttempt == 0 && saved.SendDeviceId, "Offline change retains HWID consent and original URL");
-        var profile = new ProfileEditor(model, model.Settings.Active);
+        var profile = new ProfileEditor(model, model.Settings.Connections.Single(c => c.Id == "paid"));
         var manual = profile.Show();
         await Capture(view, "manual-saved");
         Require(Find<PasswordBox>(view).Count(p => p.IsVisible) == 2, "Login and password masked");
@@ -279,6 +331,9 @@ internal static partial class ClientScenarios
         await Capture(view, "transfer");
         var transferSheet = host.Current;
         Require(transferSheet.Items.OfType<ChoiceField>().Count() == 1, "Only the network needs a choice");
+        var profiles = transferSheet.Items.OfType<SelectionField>().First();
+        Require(profiles.Values.Length == 0, "Transfer requires an explicit selection");
+        profiles.Matches.First().Selected = true;
         var review = transferSheet.Accept(host);
         await WaitForSheet(host, "Состав переноса");
         await Capture(view, "transfer-review");

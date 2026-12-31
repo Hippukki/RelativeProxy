@@ -22,12 +22,11 @@ internal static partial class ClientScenarios
     private static void Menu(MainWindow window, bool active)
     {
         var menu = window.CreateMenu();
-        var profiles = (MenuItem)menu.Items[1];
+        var routes = (MenuItem)menu.Items[1];
         var connect = (MenuItem)menu.Items[2];
-        Require(menu.Items.Count == 5 && profiles.IsEnabled == !active, "Tray profile availability");
+        Require(menu.Items.Count == 5 && routes.IsEnabled && routes.Items.Count == 0 &&
+            (string)routes.Header == "Настроить маршруты…", "Tray opens routes without a profile switch");
         Require((string)connect.Header == (active ? "Отключить" : "Подключить") && connect.IsEnabled, "Tray action");
-        Require(profiles.Items.OfType<MenuItem>().Single(item => item.IsChecked).Header.ToString() == "Рабочий",
-            "Active manual profile shown in the tray");
         menu.Measure(new Size(400, 500));
         menu.Arrange(new Rect(menu.DesiredSize));
         menu.UpdateLayout();

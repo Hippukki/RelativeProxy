@@ -47,7 +47,7 @@ namespace RelativeProxy
         /// Тип основного назначения.
         /// </summary>
         [DataMember(Name = "target", IsRequired = true)]
-        public string Target { get; set; } = "active";
+        public string Target { get; set; } = "direct";
 
         /// <summary>
         /// Идентификатор конкретного подключения либо группы серверов.
@@ -68,10 +68,22 @@ namespace RelativeProxy
         public string Backup { get; set; }
 
         /// <summary>
-        /// Признак остановки назначенного трафика до выбора замены.
+        /// Правило по-прежнему совпадает, но блокирует передачу, включая резерв.
         /// </summary>
         [DataMember(Name = "paused")]
         public bool Paused { get; set; }
+
+        /// <summary>
+        /// Сохранённое выключенное правило не участвует в сопоставлении. Приостановленное правило блокирует трафик.
+        /// </summary>
+        [DataMember(Name = "disabled", EmitDefaultValue = false)]
+        public bool Disabled { get; set; }
+
+        /// <summary>
+        /// Сохранить защиту старых списков программ при неизвестном процессе Windows.
+        /// </summary>
+        [DataMember(Name = "protectUnknownApp", EmitDefaultValue = false)]
+        public bool ProtectUnknownApp { get; set; }
 
         /// <summary>
         /// Признак безусловного прямого маршрута приложения.
@@ -82,7 +94,7 @@ namespace RelativeProxy
         /// <summary>
         /// Создать общее назначение без условий.
         /// </summary>
-        /// <param name="proxy">Признак выбора активного профиля по умолчанию.</param>
+        /// <param name="proxy">Использовать выбор прокси из прежних настроек.</param>
         /// <param name="appearance">Источник оформления общей строки в режиме одного подключения.</param>
         /// <returns>Общий маршрут без списка элементов.</returns>
         public static RouteGroup Default(bool proxy, RouteGroup appearance = null) => new RouteGroup
@@ -116,6 +128,7 @@ namespace RelativeProxy
                 ClientSettings.Require(Backup == null && (Failure == "stop" || Failure == "direct" || Failure == "immediate"));
             if (Target == "direct")
                 ClientSettings.Require(Failure == "stop");
+            ClientSettings.Require(!Disabled || !isDefault && !AlwaysDirect);
             if (AlwaysDirect)
                 ClientSettings.Require(!isDefault && Target == "direct" && !Paused &&
                     Items.All(member => member.Kind == "windows" || member.Kind == "android"));

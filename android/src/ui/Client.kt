@@ -245,12 +245,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
             val result = withContext(NonCancellable + Dispatchers.IO) { Vault.save(app, next) }
             val changed = data.replacedServers(result)
             checks.keys.removeAll(changed)
-            if (
-                changed.isNotEmpty() ||
-                    data.activeId != result.activeId ||
-                    data.single != result.single
-            )
-                undoRoutes = null
+            if (changed.isNotEmpty()) undoRoutes = null
             data = result
             refreshTraffic++
         } catch (error: Exception) {
@@ -363,31 +358,22 @@ internal class Client(private val app: Application, private val saved: SavedStat
 
     /** Переподключать можно только тот сеанс, для которого пользователь увидел предупреждение. */
     private suspend fun confirmStart(restart: Boolean) {
-        val profile = data.current
         val expected = if (restart) snapshot else Tunnel.snapshot
         val next = data
-        if (profile == null && (!data.managed || data.single)) {
-            if (data.connections.isEmpty()) addConnection() else go(Section.Profiles)
+        if (next.connections.isEmpty() && !next.needsTunnel) {
+            addConnection()
             return
         }
-        if (
-            data.single &&
-                data.subscriptions
-                    .find { it.id == profile?.source }
-                    ?.expired(System.currentTimeMillis() / 1000) == true
-        )
-            throw DisplayIssue("Подписка истекла. Обновите её или выберите другое подключение.")
+        if (!next.needsTunnel) {
+            go(Section.Routes)
+            return
+        }
         val plan =
             savedPlan?.takeIf { it.settings.revision == next.revision }
                 ?: withContext(Dispatchers.Default) { SessionPlan(next) }
         if (sheets.current != null || next.revision != data.revision) return
         val text = (if (restart) "Текущие соединения прервутся. " else "") + connectionPrompt(plan)
-        val title =
-            when {
-                restart -> "Переподключить VPN?"
-                data.single -> "Подключить «" + profile?.name + "»?"
-                else -> "Подключить по правилам?"
-            }
+        val title = if (restart) "Переподключить VPN?" else "Подключить по правилам?"
         if (!sheets.confirm(title, text, if (restart) "Переподключить" else "Подключить")) return
         if (data.revision != next.revision || expected !== Tunnel.snapshot)
             throw DisplayIssue("Сеанс изменился. Проверьте настройки ещё раз.")
@@ -401,10 +387,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
     /** Перечислить предупреждения об оплате, незащищённом входе и системных исключениях. */
     private fun connectionPrompt(plan: SessionPlan): String = buildString {
         val settings = plan.settings
-        val mode =
-            if (settings.single) settings.current?.server?.description ?: "выбранный профиль"
-            else "маршрутизация по правилам"
-        append("Android создаст локальный VPN. Используется $mode. ")
+        append("Android создаст локальный VPN и направит трафик по правилам. ")
         append(
             "Для проверки выходов и DNS применяется Cloudflare. HTTP-прокси передают только TCP."
         )
@@ -412,7 +395,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
         val stopped = plan.routes.filter { it.servers.isEmpty() && !it.allowDirect }
         if (stopped.isNotEmpty()) {
             val names = stopped.joinToString { plan.groupsById.getValue(it.id).name }
-            append("\n\nНет разрешённого выхода. Остановятся маршруты · $names.")
+            append("\n\nНет разрешённого выхода. Трафик этих групп будет остановлен · $names.")
         }
         if (plan.servers.values.any { it.scheme == "http" })
             append("\n\nHTTP передаёт логин и пароль прокси без шифрования.")
@@ -432,9 +415,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
 
 /** Сравнить применяемые настройки без номера записи, флажков избранного и снимка для отката. */
 private fun ClientSettings.sameSessionSettings(other: ClientSettings): Boolean =
-    activeId == other.activeId &&
-        single == other.single &&
-        groups == other.groups &&
+    groups == other.groups &&
         pools == other.pools &&
         rest == other.rest &&
         limits == other.limits &&

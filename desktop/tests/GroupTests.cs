@@ -66,6 +66,11 @@ internal partial class Runner
         Check(GroupStyle.For(received).Icon.Id == "sparkles" && GroupStyle.For(received).Color.Id == "mint",
             "Newer icon falls back independently");
         Check(GroupStyle.For(data.Rest).Icon.Id == "globe", "Rest keeps its own icon");
+        var legacy = data.Copy();
+        legacy.Single = true;
+        legacy.Rest.GroupColor = "mint";
+        legacy.BindSavedRoutes();
+        Check(!legacy.Single && legacy.Rest.GroupColor == "mint", "Legacy route conversion keeps fallback appearance");
         var options = CatalogDirectory.Seed.Value.Choices(ServiceCatalog.Read(null)).ToDictionary();
         Check(options["youtube"].StartsWith("YouTube") && options["chatgpt"].StartsWith("ChatGPT"),
             "No symbol prefix in the catalog");
@@ -274,6 +279,20 @@ internal partial class Runner
     /// <param name="data">Исходные назначения и разрешённые серверы.</param>
     static void CheckFailureOptions(ClientSettings data)
     {
+        var disabled = data.Copy();
+        disabled.Groups[0].Disabled = true;
+        var skipped = new SessionPlan(disabled);
+        Check(skipped.Index.Match(null, "youtube.com").Group.Id == ExitRoute.Default &&
+            skipped.Index.Match(null, "private.files.youtube.com").Group.Id == "work",
+            "Disabling a group leaves other matches and the default route in force");
+        var blocked = data.Copy();
+        blocked.Groups[0].Paused = true;
+        var denied = new SessionPlan(blocked);
+        var video = denied.Routes.Single(route => route.Id == "video");
+        Check(denied.Index.Match(null, "youtube.com").Group.Id == video.Id &&
+            !video.AllowDirect && video.Servers.Length == 0 &&
+            denied.Choose(video, new Dictionary<string, int> { ["a"] = 12 }, null, null, 0).Selected == ExitRoute.Block,
+            "A manual block still matches even with a healthy primary");
         var backup = data.Copy();
         backup.Groups[0].Failure = "backup";
         backup.Groups[0].Backup = "paid";

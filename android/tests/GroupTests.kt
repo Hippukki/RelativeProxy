@@ -12,6 +12,7 @@ internal fun checkGroups() {
     val data = groupSample()
     val plan = SessionPlan(data)
     checkGroupAppearance(data)
+    checkExplicitRoutes(data)
     checkCatalog(data)
     checkGlobe(plan)
     checkSeparateTwitch(releasePlan(data))
@@ -23,6 +24,7 @@ internal fun checkGroups() {
     checkSavedConditions(plan)
     checkPinnedCountry(data)
     checkGroupSelection(data)
+    checkDestination(data)
     checkReplacedServers(data)
     checkCatalogConflicts(plan)
     checkTrackedConnections()
@@ -49,6 +51,65 @@ private fun checkGroupAppearance(data: ClientSettings) {
     check(styles.resolve(group.copy(groupColor = null)).color.id == "red")
     check(styles.resolve(group.copy(target = "direct", ref = null)) == styles.resolve(group))
     check(!data.rest.json().has("groupIcon") && !data.rest.json().has("groupColor"))
+    val legacy = data.copy(single = true, rest = data.rest.copy(groupColor = "mint"))
+    val migrated = legacy.bindSavedRoutes()
+    check(!migrated.single && migrated.rest.groupColor == "mint")
+}
+
+/** У выбранного подключения и резерва независимые ключи. Прямой выход не наследует резерв. */
+private fun checkDestination(data: ClientSettings) {
+    val video = data.groups.first()
+    val editor = RouteDestination(data, video, null)
+    check(editor.reference() == "europe")
+    check(editor.reserveOptions().map { it.id } == listOf("paid"))
+    editor.failure = "backup"
+    editor.reserve.id = "paid"
+    check(editor.backup() == "paid")
+    editor.selectPool(data.pools.single().copy(country = "DE"))
+    check(editor.reserveOptions().isEmpty())
+    check(runCatching { editor.backup() }.exceptionOrNull() is DisplayIssue)
+    editor.mode = "profile"
+    editor.primary.id = "paid"
+    check(runCatching { editor.backup() }.exceptionOrNull() is DisplayIssue)
+    editor.primary.selectSource("new")
+    check(editor.primary.id == null)
+    editor.mode = "direct"
+    check(editor.reference() == null && editor.backup() == null)
+    check(data.pools.single().country == null)
+}
+
+/** Один прокси и два сервера подписки могут работать вместе с прямым общим маршрутом. */
+private fun checkExplicitRoutes(data: ClientSettings) {
+    val (video, work, bank) = data.groups
+    val social = RouteGroup(
+        "Общение",
+        listOf(RouteMember("domain", "social.test")),
+        target = "profile",
+        ref = "b",
+    )
+    val legacy = data.copy(
+        groups = listOf(
+            video.copy(target = "profile", ref = "a"),
+            work.copy(target = "active", ref = null),
+            bank,
+            social,
+        )
+    )
+    val bound = legacy.bindSavedRoutes()
+    check(bound.bindSavedRoutes() == bound && bound.activeId == null && bound.needsTunnel)
+    val plan = SessionPlan(bound)
+    fun route(host: String) = plan.routes.single { it.id == plan.index.match(null, host).group.id }
+    check(route("chatgpt.com").servers == listOf("paid"))
+    check(route("youtube.com").servers == listOf("a") && route("social.test").servers == listOf("b"))
+    check(route("other.test").allowDirect && route("other.test").servers.isEmpty())
+    val single = legacy.copy(single = true).bindSavedRoutes()
+    check(single.rest.ref == "paid" && !single.single && single.activeId == null)
+    check(single.groups.filterNot { it.alwaysDirect }.all { it.disabled })
+    check(SessionPlan(single).groups.map { it.id }.toSet() == setOf(bank.id, ExitRoute.DEFAULT))
+    check(ClientSettings.read(org.json.JSONObject(single.json().toString())) == single)
+    val missing = legacy.copy(activeId = "gone").bindSavedRoutes()
+    val stopped = SessionPlan(missing).routes.single { it.id == work.id }
+    check(stopped.servers.isEmpty() && !stopped.allowDirect)
 }
 
 /** Ручной выбор отделяет только одну группу и соблюдает правила отказа и доступности. */
@@ -393,6 +454,14 @@ private fun checkRoutePriority(plan: SessionPlan) {
 private fun checkExitRecovery(plan: SessionPlan) {
     val data = plan.settings
     val video = data.groups.first()
+    val skipped = SessionPlan(data.copy(groups = listOf(video.copy(disabled = true)) + data.groups.drop(1)))
+    check(skipped.index.match(null, "youtube.com").group.id == ExitRoute.DEFAULT)
+    check(skipped.index.match(null, "private.files.youtube.com").group.id == "work")
+    val blocked = SessionPlan(data.copy(groups = listOf(video.copy(paused = true))))
+    val denied = blocked.routes.first { it.id == video.id }
+    check(blocked.index.match(null, "youtube.com").group.id == denied.id)
+    check(!denied.allowDirect && denied.servers.isEmpty())
+    check(blocked.choose(denied, mapOf("a" to 12), null, emptySet(), 0).selected == ExitRoute.BLOCK)
     val stream = plan.routes.first()
     val paid = plan.routes[1]
     check(stream.servers == listOf("a", "b") && !stream.allowDirect)

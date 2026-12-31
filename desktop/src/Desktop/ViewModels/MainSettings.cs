@@ -16,12 +16,6 @@ namespace RelativeProxy
         ClientSettings settings;
 
         /// <summary>
-        /// Перенести подтверждённый вход в локальное хранилище без повторного запуска туннеля.
-        /// </summary>
-        /// <param name="snapshot">Настройки проверенного входа.</param>
-        private void OnLogin(ClientSettings snapshot) => _ = SaveLogin(snapshot);
-
-        /// <summary>
         /// Сохранить только звезду в последней редакции. Она не меняет ни план, ни ожидающие правки.
         /// </summary>
         /// <param name="id">Ключ профиля.</param>
@@ -108,6 +102,7 @@ namespace RelativeProxy
             try
             {
                 settings = store.Load();
+                settings.BindSavedRoutes();
                 routesUnavailable = false;
             }
             catch
@@ -232,54 +227,12 @@ namespace RelativeProxy
             await Persist(prepare);
             Connection.SettingsChanged();
             if (!Pending && !Connection.NeedsRecovery)
-                SetStatus("OFF", "Отключено", settings.Active == null ? "Правила сохранены. Сейчас работает обычная сеть." :
-                    "Выбран профиль «" + settings.Active.Name + "». Сейчас работает обычная сеть.");
+                SetStatus("OFF", "Отключено", "Настройки сохранены. Сейчас работает обычная сеть.");
             else
                 RefreshButtons();
             (Page as ConnectionsViewModel)?.Refresh();
             (Page as RoutesViewModel)?.Refresh();
             (Page as TrafficViewModel)?.Refresh();
-        }
-
-        /// <summary>
-        /// Переключение из трея разрешено только без действующего сеанса.
-        /// </summary>
-        /// <param name="id">Сохранённое подключение.</param>
-        /// <returns>Обновление активного профиля.</returns>
-        public async Task SelectProfile(string id)
-        {
-            if (!CanSwitch || Sheets.IsOpen)
-                return;
-            try
-            {
-                var selected = settings.Connections.Single(item => item.Id == id && item.Manual);
-                if (settings.ActiveId != id)
-                    await EditAsync(copy => copy.ActiveId = id);
-                Navigate(DesktopPage.Home);
-                if (!Connection.NeedsRecovery)
-                    SetStatus("OFF", "Профиль выбран", selected.Name + "  ·  Нажмите «Подключить» для запуска туннеля.");
-            }
-            catch (Exception ex) { Warn(DisplayError.SafeMessage(ex)); }
-        }
-
-        /// <summary>
-        /// Сохранить только профиль, для которого ядро подтвердило выход в интернет.
-        /// </summary>
-        /// <returns>Запись копии без смены рабочей ревизии ядра.</returns>
-        /// <param name="snapshot">Подтверждённый профиль из начального плана.</param>
-        private async Task SaveLogin(ClientSettings snapshot)
-        {
-            try
-            {
-                // Хранилище присваивает новую ревизию. Сетевой процесс продолжает присылать исходную.
-                await Persist(snapshot.Copy);
-                Navigate(Section, true);
-            }
-            catch
-            {
-                journal.Add(EventId.CredentialSaveFailed);
-                Warn("Вход выполнен. Windows не удалось сохранить данные.");
-            }
         }
     }
 }

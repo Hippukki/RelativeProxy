@@ -18,15 +18,8 @@ internal class SessionPlan(val settings: ClientSettings) {
     /** Источники для проверки истечения доступа. */
     private val sources = settings.subscriptions.associateBy { it.id }
 
-    /** Активные группы, включая исключения независимо от выбранного режима. */
-    val groups =
-        if (settings.single)
-            settings.groups.filter { it.alwaysDirect } +
-                RouteGroup.rest(true).copy(
-                    groupIcon = settings.rest.groupIcon,
-                    groupColor = settings.rest.groupColor,
-                )
-        else settings.allGroups
+    /** Действующие правила с явными назначениями, включая перенесённые исключения. */
+    val groups = settings.bindSavedRoutes().allGroups.filterNot { it.disabled }
 
     /** Поиск условий и названия по постоянному ключу без повторных обходов при каждом измерении. */
     val groupsById = groups.associateBy { it.id }
@@ -97,7 +90,9 @@ internal class SessionPlan(val settings: ClientSettings) {
         val items = conditions[group.id].orEmpty().mapNotNull { it.member }
         val domains = items.filter { it.kind == "domain" || it.kind == "tld" }.map { it.name }
         val applications = items.filter { it.kind == "android" }.map { it.name }
-        val legacy = group.id == "v1-proxy" && settings.legacyRoutes && applications.isNotEmpty()
+        val legacy =
+            group.id == "v1-proxy" && applications.isNotEmpty() &&
+                group.protectUnknownApp && group.target == "profile"
         return ExitRoute(
             group.id,
             servers,
@@ -116,10 +111,7 @@ internal class SessionPlan(val settings: ClientSettings) {
      */
     private fun primaryServers(group: RouteGroup, pool: ServerPool?): List<String> {
         if (group.paused) return emptyList()
-        if (group.target == "active" || group.target == "profile") {
-            val id = if (group.target == "active") settings.activeId else group.ref
-            return listOfNotNull(records[id]?.id)
-        }
+        if (group.target == "profile") return listOfNotNull(records[group.ref]?.id)
         if (pool == null) return emptyList()
         return pool.members.filter { id ->
             val profile = records[id] ?: return@filter false

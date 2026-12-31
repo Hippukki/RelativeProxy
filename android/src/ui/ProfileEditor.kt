@@ -77,6 +77,7 @@ internal suspend fun Client.editProfile(record: ConnectionRecord? = null): Boole
                 true
             },
         ) {
+            if (profile == null) Caption("После сохранения назначьте прокси в разделе «Маршруты».")
             Input("Название", name, "Рабочий профиль", limit = Profile.NAME_LIMIT) { name = it }
             Segments(listOf("HTTP", "HTTPS"), if (tls) 1 else 0) { tls = it == 1 }
             if (tls) Caption("Нужны TLS и действительный сертификат сервера.")
@@ -111,6 +112,6 @@ internal suspend fun Client.editProfile(record: ConnectionRecord? = null): Boole
         }
     password = ""
     login = ""
-    if (changed) go(Section.Home)
+    if (changed) go(Section.Profiles)
     return changed
 }

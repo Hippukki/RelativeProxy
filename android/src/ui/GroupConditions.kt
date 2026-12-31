@@ -10,8 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * Один механизм отметок для каталога, программ, серверов и импорта. Фильтр не сбрасывает скрытые
@@ -67,12 +67,12 @@ internal fun Client.applications(
 /**
  * Черновик условий. До подтверждения сохраняет также отсутствующие приложения и правила Windows.
  *
- * @param group Исходное правило или null для новой группы.
+ * @property group Исходное правило или null для новой группы.
  * @property directory Текущий выпуск поиска.
  * @property catalog Закреплённые условия, с которыми открыт редактор.
  */
 internal class GroupConditions(
-    group: RouteGroup?,
+    private val group: RouteGroup?,
     val directory: CatalogDirectory,
     val catalog: ServiceCatalog,
 ) {
@@ -90,8 +90,21 @@ internal class GroupConditions(
             (names("domain") + names("full").map { "full:$it" } + names("tld").map { "tld:$it" })
                 .joinToString("\n")
         )
-    var alwaysDirect by mutableStateOf(group?.alwaysDirect == true)
+    val applicationsOnly = group?.alwaysDirect == true
+    var query by mutableStateOf("")
     var showDomains by mutableStateOf(domains.isNotBlank())
+
+    /** Перенести только состав группы. Отмена вложенной панели не изменяет родительский черновик. */
+    fun copyMembersFrom(source: GroupConditions) {
+        services = source.services
+        applications = source.applications
+        windows = source.windows
+        domains = source.domains
+        showDomains = source.showDomains
+    }
+
+    /** Сохранить исходные условия другой платформы и ранее добавленные доменные зоны. */
+    fun editCopy() = GroupConditions(group, directory, catalog).also { it.copyMembersFrom(this) }
 
     /** Собрать и проверить итоговые условия перед сравнением маршрутов. */
     fun members(): List<RouteMember> {
@@ -114,7 +127,7 @@ internal class GroupConditions(
             } catch (_: Exception) {
                 throw DisplayIssue("Проверьте домены. Укажите по одному сайту в строке.")
             }
-        if (alwaysDirect && (sites.isNotEmpty() || services.isNotEmpty()))
+        if (applicationsOnly && (sites.isNotEmpty() || services.isNotEmpty()))
             throw DisplayIssue("Правило «Всегда напрямую» действует только для приложений.")
         val items =
             services.map { RouteMember("service", it) } +
@@ -126,55 +139,118 @@ internal class GroupConditions(
     }
 }
 
-/** Привязать средства выбора сервисов, приложений и доменов к одному черновику. */
+/** Краткое описание состава и переход к выбору без потери настроек подключения. */
 @Composable
 internal fun Client.Conditions(fields: GroupConditions) =
     with(fields) {
+        val labels = remember(directory, catalog) { directory.choices(catalog).toMap() }
+        val summary =
+            (services.map { labels[it] ?: it } + domains.lineSequence().filter { it.isNotBlank() }.toList() +
+                applications.map { installed[it] ?: it } + windows)
+                .joinToString(limit = 3)
+                .ifEmpty { "Добавить условия" }
+        CardGroup(background = Field) {
+            Entry(
+                if (applicationsOnly) "Приложения" else "Сервисы, домены и приложения",
+                summary,
+                R.drawable.ic_layers,
+            ) {
+                launch {
+                    val copy = editCopy()
+                    val accepted =
+                        sheets.show(
+                            "Состав группы",
+                            "Готово",
+                            cancel = true,
+                            secure = true,
+                            commit = {
+                                copy.members()
+                                true
+                            },
+                        ) {
+                            MemberFields(copy)
+                        }
+                    if (accepted) copyMembersFrom(copy)
+                }
+            }
+        }
+    }
+
+/** Поиск по идентификатору и названию набора. Выбор сохраняется при смене запроса. */
+@Composable
+private fun Client.ServiceSearch(fields: GroupConditions) =
+    with(fields) {
         val options = remember(directory, catalog) { directory.choices(catalog) }
         val labels = remember(options) { options.toMap() }
+        var expanded by remember { mutableStateOf(query.isNotEmpty()) }
         Heading("Сервисы") {
-            Action("Все наборы", icon = R.drawable.ic_search, flat = true) {
-                launch {
-                    chooseMany("Сервисы", options, services) {
-                            sheets.info("Состав набора", directory.describe(it, catalog))
+            Action(if (expanded) "Свернуть" else "Все сервисы", flat = true) {
+                expanded = !expanded
+            }
+        }
+        Box(Modifier.onFocusChanged { if (it.hasFocus) expanded = true }) {
+            SearchInput(query, "Поиск сервиса") {
+                query = it
+                expanded = true
+            }
+        }
+        if (expanded) {
+            val matches =
+                remember(options, query) {
+                    val needle = query.trim()
+                    options.filter { (id, label) ->
+                        label.contains(needle, true) || id.contains(needle, true)
+                    }
+                }
+            if (matches.isEmpty()) Caption("Совпадений нет")
+            else
+                CardGroup(background = Field) {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 244.dp)) {
+                        items(matches, key = { it.first }) { (key, label) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.weight(1f)) {
+                                    SwitchRow(label, key in services) {
+                                        services = if (it) services + key else services - key
+                                    }
+                                }
+                                IconAction(R.drawable.ic_info, "Состав · $label") {
+                                    launch {
+                                        sheets.info("Состав набора", directory.describe(key, catalog))
+                                    }
+                                }
+                            }
                         }
-                        ?.let { services = it }
+                    }
                 }
-            }
         }
-        val popular = remember(directory, catalog) { directory.shortcuts(catalog).take(6) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            popular.forEach { (key, label) ->
-                FilterChip(
-                    selected = key in services,
-                    onClick = {
-                        services = if (key in services) services - key else services + key
-                    },
-                    label = { Text(label, fontSize = 12.sp) },
-                )
-            }
-        }
-        val extra = services.filter { key -> popular.none { it.first == key } }
-        if (extra.isNotEmpty()) Caption(extra.joinToString { labels[it] ?: it }, tone = Mint)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Action("Приложения", icon = R.drawable.ic_home) {
-                launch {
-                    chooseMany("Приложения Android", applications(applications), applications)
-                        ?.let { applications = it }
+        if (services.isNotEmpty())
+            Caption(services.joinToString { labels[it] ?: it }, tone = Mint)
+    }
+
+/** Редактировать сайты и приложения с сохранением отсутствующих пакетов и имён программ Windows. */
+@Composable
+private fun Client.MemberFields(fields: GroupConditions) =
+    with(fields) {
+        if (!applicationsOnly) {
+            ServiceSearch(fields)
+            if (showDomains)
+                Input(
+                    "Домены · full: для точного хоста",
+                    domains,
+                    "По одному в строке",
+                    lines = 3,
+                    limit = 65536,
+                ) {
+                    domains = it
                 }
-            }
-            Action("Свои домены", icon = R.drawable.ic_plus) { showDomains = true }
+            else Action("Свои домены", icon = R.drawable.ic_plus) { showDomains = true }
         }
-        if (showDomains)
-            Input(
-                "Домены · full: для точного хоста",
-                domains,
-                "По одному в строке",
-                lines = 3,
-                limit = 65536,
-            ) {
-                domains = it
+        Action("Выбрать приложения", icon = R.drawable.ic_search) {
+            launch {
+                chooseMany("Приложения Android", applications(applications), applications)
+                    ?.let { applications = it }
             }
+        }
         if (applications.isNotEmpty()) Caption(applications.joinToString { installed[it] ?: it })
         windows.forEach { exe ->
             Picker("Программа Windows", "Сопоставить $exe") {
@@ -184,11 +260,6 @@ internal fun Client.Conditions(fields: GroupConditions) =
                         windows = windows - exe
                     }
                 }
-            }
-        }
-        if (applications.isNotEmpty() || windows.isNotEmpty() || alwaysDirect) {
-            SwitchRow("Всегда напрямую", alwaysDirect, "Для приложений, важнее доменов") {
-                alwaysDirect = it
             }
         }
     }

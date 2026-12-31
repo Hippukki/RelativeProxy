@@ -108,6 +108,12 @@ internal partial class Runner
             bundle.Settings.ExcludedApps.Count == 0, "Manual mapping and local-only exclusions");
         Check(SettingsCodec.Write(settings).SequenceEqual(before) && settings.Revision != bundle.Settings.Revision,
             "Projection does not change the original");
+        var old = settings.Copy();
+        old.Single = true;
+        var migrated = new TransferBundle(old, ids, true, Array.Empty<string>(), false);
+        Check(migrated.Settings.ActiveId == null && !migrated.Settings.Single && migrated.Settings.Rest.Reference == "paid" &&
+            migrated.Settings.Groups.Single().AlwaysDirect && migrated.Missing.Length == 0,
+            "The confirmed transfer includes the effective default and exceptions without reviving dormant rules");
         var approved = new TransferBundle(settings, ids, false, new[] { "source" }, false);
         Check(!approved.Settings.Subscriptions.Single().SendDeviceId && settings.Subscriptions.Single().SendDeviceId,
             "The phone needs its own device binding consent even when receiving the URL");
