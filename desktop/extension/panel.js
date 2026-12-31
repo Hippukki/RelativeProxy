@@ -179,14 +179,20 @@
   /**
    * Открыть локальные правила без сохранения при редактировании.
    * @param {boolean} [useSite] Подставить текущий домен в форму.
+   * @param {string[]} [additions] Домены для предварительного просмотра с маршрутом сайта.
    */
-  function rules(useSite = false) {
+  function rules(useSite = false, additions = []) {
     if (byId("reloadHint").hidden === false) {
       byId("reloadHint").scrollIntoView({ block: "nearest" });
       return;
     }
     restoreSelection();
     draft = state.rules.items.map((row) => ({ ...row }));
+    if (additions.length) {
+      const proxy = desktopRoutes.soloRoute(mode.policy, profile.site).proxy;
+      draft = draft.filter((item) => !additions.includes(item.name));
+      draft.unshift(...additions.map((name) => ({ kind: "domain", name, proxy })));
+    }
     byId("rulesLocked").hidden = !state.enabled;
     byId("newRule").hidden = state.enabled;
     byId("saveRules").hidden = state.enabled;
@@ -336,6 +342,14 @@
       byId("save").click();
   });
   byId("toggle").onclick = toggleConnection;
+  /** Подготовить изменения без записи в хранилище и без переключения прокси. */
+  globalThis.draftTabDomains = (hosts) => {
+    if (!state || state.mode !== "solo" || state.enabled || waiting || !byId("reloadHint").hidden)
+      return "Для редактирования отключите прокси и повторите проверку.";
+    const names = new Set([...state.rules.items.map((item) => item.name), ...hosts]);
+    if (names.size > maxDomains) return `Можно добавить до ${maxDomains} сайтов.`;
+    rules(false, hosts);
+  };
   byId("routing").onclick = () => rules();
   byId("addCurrent").onclick = () => {
     byId("sitePanel").close();

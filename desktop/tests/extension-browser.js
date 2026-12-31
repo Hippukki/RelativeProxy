@@ -288,6 +288,30 @@ async function verifyBadgeEditor(popup) {
   assert.equal(await badge.getAttribute("data-color"), "red");
 }
 
+/** Проверить, что появление прокрутки не меняет переносы текста и запрошенную высоту popup. */
+async function verifyTabLayout(popup) {
+  const [expanded, compact, restored] = await popup.evaluate(async () => {
+    await document.fonts.ready;
+    const panel = document.getElementById("tabPanel");
+    const page = panel.querySelector(".page");
+    const measure = (height) => {
+      panel.style.maxHeight = height + "px";
+      return {
+        scrolls: page.scrollHeight > page.clientHeight,
+        layout: [page.clientWidth, page.scrollHeight, document.getElementById("comparison").offsetTop],
+      };
+    };
+    try {
+      return [measure(800), measure(300), measure(800)];
+    } finally {
+      panel.style.removeProperty("max-height");
+    }
+  });
+  assert.ok(!expanded.scrolls && compact.scrolls);
+  assert.deepEqual(compact.layout, expanded.layout);
+  assert.deepEqual(restored, expanded);
+}
+
 async function verifyDirectException(tab, popup, url) {
   await tab.bringToFront();
   await popup.waitForFunction(() => document.getElementById("site").textContent === "cdn.video.test");
@@ -317,6 +341,7 @@ async function verifyDirectException(tab, popup, url) {
   await popup.evaluate(() => document.getElementById("check").click());
   await popup.waitForFunction(() => document.getElementById("result").dataset.ok === "true");
   assert.match(await popup.locator("#zoneActual").innerText(), /Europe\/Amsterdam/);
+  await verifyTabLayout(popup);
   await capture(popup, "chrome-comparison");
   await popup.evaluate(() => document.getElementById("tabPanel").close());
   await verifyPage(tab, url("files.video.test"), "en-US", "UTC");
@@ -326,6 +351,62 @@ async function verifyDirectException(tab, popup, url) {
   assert.equal(await popup.locator("#actions").isVisible(), false);
   await capture(popup, "chrome-direct");
   await verifyPage(tab, url("cdn.video.test"), "nl-NL", "Europe/Amsterdam");
+}
+
+/** Проверить домены реального вложенного документа и черновик на локальном стенде. */
+async function verifyTabDomains(worker, tab, popup, url) {
+  await tab.bringToFront();
+  await tab.evaluate((src) => new Promise((resolve) => {
+    const frame = document.createElement("iframe");
+    frame.onload = () => resolve();
+    frame.src = src;
+    document.body.append(frame);
+  }), url("work.test") + "embedded?test=private");
+  const child = tab.frames().find((frame) => frame.url().startsWith(url("work.test")));
+  await child.evaluate((src) => fetch(src, { mode: "no-cors" }).then(() => true),
+    url("files.video.test") + "logo?ignored=1");
+  const click = (selector) => popup.evaluate((key) => document.querySelector(key).click(), selector);
+  // В профиле Playwright нет зарегистрированного приложения. Подменяем только локальный ответ.
+  await worker.evaluate(() => {
+    canInspect = canDomains = true;
+    port = {
+      postMessage(query) {
+        if (query.domains === "lookup") {
+          finishInspection("ok", query.hosts.map((host) => host === "work.test"
+            ? { id: "widget", name: "Widget", count: 6, apps: 0 } : null));
+        } else {
+          globalThis.testPreview = query;
+          finishInspection("opened");
+        }
+      },
+    };
+  });
+  try {
+    await popup.waitForFunction(() => profile?.site === "cdn.video.test" && profile.canInspect);
+    await click("#check");
+    await popup.waitForFunction(() => document.getElementById("domainSummary").textContent.includes("другой выход"));
+    await click("#tabDomains");
+    await popup.locator("#domainRows .different").waitFor();
+    const rows = await popup.locator("#domainRows").innerText();
+    assert.match(rows, /Widget/);
+    assert.match(rows, /files\.video\.test/);
+    assert.doesNotMatch(rows, /private|ignored|embedded/);
+    await click("#domainRows .line");
+    assert.match(await popup.locator("#domainTitle").innerText(), /Widget/);
+    await click("#domainRows .card.check input");
+    await click("#domainApply");
+    await popup.waitForFunction(() => document.getElementById("domainNote").textContent.includes("Откройте Desktop"));
+    assert.deepEqual(await worker.evaluate(() => globalThis.testPreview), {
+      domains: "preview", site: "cdn.video.test", hosts: ["work.test"], service: "widget",
+    });
+    await click("#domainPanel [data-close]");
+  } finally {
+    await worker.evaluate(() => {
+      canInspect = canDomains = false;
+      port = null;
+      delete globalThis.testPreview;
+    });
+  }
 }
 
 /**
@@ -450,6 +531,7 @@ async function checkBrowser(extension, port) {
   const context = await chromium.launchPersistentContext("", {
     channel: "chromium",
     headless: true,
+    ignoreDefaultArgs: ["--hide-scrollbars"],
     locale: "en-US",
     timezoneId: "UTC",
     args: [
@@ -479,6 +561,7 @@ async function checkBrowser(extension, port) {
     await verifyManyHosts(worker, tab, url);
     await verifyCatalog(worker, tab, popup, url);
     await verifyDirectException(tab, popup, url);
+    await verifyTabDomains(worker, tab, popup, url);
     await verifyStoppedRoute(worker, tab, popup, url);
     await verifyCleanup(worker, tab, popup, url);
     await popup.close();

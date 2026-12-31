@@ -47,6 +47,11 @@ namespace RelativeProxy
         readonly Func<string, CancellationToken, Task<bool>> inspect;
 
         /// <summary>
+        /// Сопоставление доменов или открытие редактора по явному запросу из Chrome.
+        /// </summary>
+        readonly Func<DomainQuery, CancellationToken, Task<string>> domains;
+
+        /// <summary>
         /// Источник состояний туннеля и получатель запроса региона.
         /// </summary>
         readonly ConnectionService connection;
@@ -56,10 +61,13 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="connection">Служба текущего подключения.</param>
         /// <param name="inspect">Обработчик запроса в потоке интерфейса.</param>
-        public ChromeRegion(ConnectionService connection, Func<string, CancellationToken, Task<bool>> inspect)
+        /// <param name="domains">Проверка доменов вкладки в Desktop.</param>
+        public ChromeRegion(ConnectionService connection, Func<string, CancellationToken, Task<bool>> inspect,
+            Func<DomainQuery, CancellationToken, Task<string>> domains = null)
         {
             this.connection = connection;
             this.inspect = inspect;
+            this.domains = domains;
             connection.BrowserMessage += Accept;
             connection.StatusChanged += OnStatus;
             connection.Ended += OnEnd;
@@ -223,7 +231,7 @@ namespace RelativeProxy
                 if (Registered())
                 {
                     CheckFiles();
-                    publisher = new RegionPublisher(Relay, inspect);
+                    publisher = new RegionPublisher(Relay, inspect, domains);
                 }
             }
             catch { failed = true; }
@@ -240,7 +248,7 @@ namespace RelativeProxy
             if (enable)
             {
                 CheckFiles();
-                var link = new RegionPublisher(Relay, inspect);
+                var link = new RegionPublisher(Relay, inspect, domains);
                 try
                 {
                     using (var key = Registry.CurrentUser.CreateSubKey(RegionWire.RegistryKey))

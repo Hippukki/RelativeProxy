@@ -84,17 +84,19 @@ namespace RelativeProxy
                 byte[] packet;
                 try { packet = RegionWire.Read(input); }
                 catch (EndOfStreamException) { return; }
-                string result = "unavailable";
-                if (RegionWire.InspectionSite(packet.AsMemory(4)) != null && Registered())
+                bool domains = DomainQuery.Parse(packet.AsMemory(4)) != null;
+                string result = domains ? "{\"domainResult\":{\"result\":\"unavailable\"}}" :
+                    "{\"inspectResult\":\"unavailable\"}";
+                if ((domains || RegionWire.InspectionSite(packet.AsMemory(4)) != null) && Registered())
                 {
-                    try { result = await Inspect(packet, app, name).ConfigureAwait(false); }
+                    try { result = await Inspect(packet, app, name, domains).ConfigureAwait(false) ?? result; }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                     catch (TimeoutException) { }
                     catch (OperationCanceledException) { }
                     catch (System.ComponentModel.Win32Exception) { }
                 }
-                Send(output, RegionWire.Frame("{\"inspectResult\":\"" + result + "\"}"));
+                Send(output, RegionWire.Frame(result));
             }
         }
 
@@ -104,15 +106,16 @@ namespace RelativeProxy
         /// <param name="packet">Проверенный запрос с префиксом длины.</param>
         /// <param name="app">Фиксированный путь внутри той же поставки.</param>
         /// <param name="name">Имя пользовательского канала публикации.</param>
-        /// <returns>Результат перехода, занятое окно или отказ.</returns>
-        static async Task<string> Inspect(byte[] packet, string app, string name)
+        /// <param name="domains">Запрос доменов обслуживает только уже открытый Desktop.</param>
+        /// <returns>Ответ Desktop в формате JSON или null при отказе.</returns>
+        static async Task<string> Inspect(byte[] packet, string app, string name, bool domains)
         {
             using var pipe = new NamedPipeClientStream(".", name + RegionWire.InspectionSuffix, PipeDirection.InOut,
                 PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Identification);
             try { await pipe.ConnectAsync(600).ConfigureAwait(false); }
             catch (TimeoutException)
             {
-                if (!Registered() || !File.Exists(app)) return "unavailable";
+                if (domains || !Registered() || !File.Exists(app)) return null;
                 using var process = Process.Start(new ProcessStartInfo(app)
                 {
                     UseShellExecute = false,
@@ -120,12 +123,23 @@ namespace RelativeProxy
                 });
                 await pipe.ConnectAsync(8000).ConfigureAwait(false);
             }
-            if (!Registered() || !RegionWire.Verify(pipe.SafePipeHandle, false, app)) return "unavailable";
+            if (!Registered() || !RegionWire.Verify(pipe.SafePipeHandle, false, app)) return null;
             using var timeout = new CancellationTokenSource(4000);
             await pipe.WriteAsync(packet, timeout.Token).ConfigureAwait(false);
+            if (domains)
+            {
+                var prefix = new byte[4];
+                await pipe.ReadExactlyAsync(prefix, timeout.Token).ConfigureAwait(false);
+                int length = BitConverter.ToInt32(prefix);
+                if (length is <= 0 or > RegionWire.Limit) return null;
+                var reply = new byte[length];
+                await pipe.ReadExactlyAsync(reply, timeout.Token).ConfigureAwait(false);
+                return System.Text.Encoding.UTF8.GetString(reply);
+            }
             var result = new byte[1];
             await pipe.ReadExactlyAsync(result, timeout.Token).ConfigureAwait(false);
-            return result[0] switch { 1 => "opened", 2 => "busy", _ => "unavailable" };
+            var status = result[0] switch { 1 => "opened", 2 => "busy", _ => "unavailable" };
+            return "{\"inspectResult\":\"" + status + "\"}";
         }
 
         /// <summary>

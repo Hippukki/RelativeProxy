@@ -85,6 +85,7 @@ internal partial class Runner
     {
         CheckBrowserProjection();
         CheckInspectionRequest();
+        CheckRelatedDomains();
         if (OperatingSystem.IsWindows()) CheckInspectionPipe().GetAwaiter().GetResult();
         CheckBrowserRegionEvents();
         CheckBrowserSignals();
@@ -103,6 +104,9 @@ internal partial class Runner
         {
             var browser = document.RootElement.GetProperty("browser");
             var routes = browser.GetProperty("routes").EnumerateArray().ToArray();
+            var outputs = routes.Where(route => route.GetProperty("kind").GetString() is "vpn" or "proxy")
+                .Select(route => route.GetProperty("exitIndex").GetInt32());
+            Check(outputs.Order().SequenceEqual([0, 1]), "Opaque output numbers are local to the packet");
             var badge = routes.Single(route => route.GetProperty("kind").GetString() == "vpn").GetProperty("badge");
             Check(badge.GetProperty("icon").GetString() == "circle-play" &&
                 badge.GetProperty("color").GetString() == "red" &&
@@ -210,6 +214,55 @@ internal partial class Runner
     }
 
     /// <summary>
+    /// Проверить минимальный формат команды и раздельный учёт ответов программ.
+    /// </summary>
+    static void CheckRelatedDomains()
+    {
+        static DomainQuery Parse(string body) => DomainQuery.Parse(Encoding.UTF8.GetBytes(body));
+        const string lookup = """{"domains":"lookup","site":"shop.test","hosts":["pay.test"]}""";
+        const string preview = """{"domains":"preview","site":"shop.test","hosts":["pay.test"],"service":"payments"}""";
+        Check(Parse(lookup) is { Preview: false, Hosts: ["pay.test"] } &&
+            Parse(preview) is { Preview: true, Service: "payments" }, "Domain queries are explicit");
+        foreach (var invalid in new[] {
+            lookup.Replace("lookup", "save"), lookup.Replace("pay.test", "https://pay.test/private"),
+            lookup.Replace("pay.test", "127.0.0.1"), lookup.Replace("shop.test", "SHOP.test"),
+            lookup.Replace("pay.test", "pay.test\",\"pay.test"), preview.Replace("preview", "lookup"),
+            preview.Replace("payments", "../data"), preview.Replace("pay.test", "pay.test\",\"more.test"),
+            lookup.Replace("]}", "],\"site\":\"other.test\"}"), lookup.Replace("]}", "],\"save\":true}"),
+            lookup.Replace("[\"pay.test\"]", "[]"), lookup.Replace("[\"pay.test\"]", "false"),
+            JsonSerializer.Serialize(new { domains = "lookup", site = "a.test",
+                hosts = Enumerable.Range(0, DomainQuery.Maximum + 1).Select(i => "a" + i + ".test") })
+        }) Check(Parse(invalid) == null, "Reject unknown, excessive or unsafe domain request");
+
+        static RouteObservation Seen(string app, string host, string exit) => new(
+            new TrafficFlow([ExitRoute.RoutePrefix + "video"], ExitRoute.OutboundPrefix + exit,
+                "tun-in", host, "", app));
+        var replies = new[] {
+            Seen("player.exe", "cdn.test", "first"), Seen("player.exe", "cdn.test", "backup"),
+            Seen("other.exe", "cdn.test", "other"), Seen("", "api.test", "hidden"),
+            Seen("player.exe", "127.0.0.1", "unknown"), Seen("other.exe", "different.test", "other")
+        };
+        Check(RouteObservation.Latest(replies, "Player.exe") is [{ Domain: "cdn.test", Exit: "backup" }],
+            "The latest actual exit is specific to the application, not just to the host");
+        Check(RouteObservation.Latest([], "player.exe").Length == 0, "Empty session has no previous observations");
+
+        var saved = ServiceCatalog.Read(null);
+        var catalog = CatalogDirectory.Seed.Value;
+        var matches = catalog.FindServices(["js.stripe.com", "m.stripe.network", "notstripe.com", "api.anthropic.com"], saved);
+        Check(matches[0]?.Id == "stripe" && matches[1] == matches[0] && matches[2] == null &&
+            matches[3]?.Id == "anthropic", "Local service grouping respects label boundaries and excludes categories");
+        var test = LimitDirectory(TagA, new()
+        {
+            ["payments"] = ["domain:pay.test", "domain:shared.test"],
+            ["widget"] = ["full:widget.pay.test", "domain:shared.test"],
+            ["category-other"] = ["domain:other.test"]
+        });
+        var result = test.FindServices(["widget.pay.test", "sub.widget.pay.test", "shared.test", "other.test"], saved);
+        Check(result[0]?.Id == "widget" && result[1]?.Id == "payments" && result[2] == null && result[3] == null,
+            "Exact match over suffix, no ambiguous suggestions or broad categories");
+    }
+
+    /// <summary>
     /// Пройти оба направления обмена на отдельном канале без регистрации в Chrome.
     /// </summary>
     /// <returns>Завершение проверки на Windows.</returns>
@@ -243,6 +296,15 @@ internal partial class Runner
             await client.ReadExactlyAsync(result, token);
             await response;
             Check(captured == "video.example" && result[0] == (available ? 1 : 2), "Window navigation reply");
+            const string reply = """{"domainResult":{"result":"ok","matches":[null]}}""";
+            var lookup = RegionPublisher.Respond(server, (_, _) => throw new InvalidOperationException(), token,
+                (query, _) => Task.FromResult(query.Hosts.Single() == "cdn.example" ? reply : ""));
+            await client.WriteAsync(RegionWire.Frame(
+                """{"domains":"lookup","site":"video.example","hosts":["cdn.example"]}"""), token);
+            var responseBytes = new byte[RegionWire.Frame(reply).Length];
+            await client.ReadExactlyAsync(responseBytes, token);
+            await lookup;
+            Check(responseBytes.SequenceEqual(RegionWire.Frame(reply)), "Domain replies use a separate framed response");
         }
     }
 

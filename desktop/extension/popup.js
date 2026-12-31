@@ -309,6 +309,7 @@ function showSiteInfo(state) {
  * @param {Object} state Текущий прогноз.
  */
 function showTabInfo(state) {
+  globalThis.domainPanelUI?.reset(state);
   const ready = state.status === "ready" && Boolean(state.site);
   byId("tabPanelTitle").textContent = "Регион страницы";
   byId("checkedSite").textContent = state.site || "";
@@ -323,7 +324,7 @@ function showTabInfo(state) {
   byId("checkAgain").disabled = false;
   byId("reloadTab").hidden = !state.site;
   byId("tabNotice").textContent = ready
-    ? "Сверяем только язык и часовой пояс этой вкладки. Координаты определяются приблизительно по IP и доступны странице с вашего разрешения."
+    ? "Проверка языка и часового пояса относится к основной странице. У вложенных страниц может быть другой маршрут."
     : messages[state.status]?.[1] || "Регион браузера сохранён.";
 }
 
@@ -379,6 +380,7 @@ async function inspectTab() {
   showTabInfo(expected);
   openPanel("tabPanel");
   byId("tabPanelTitle").textContent = "Проверка вкладки";
+  void globalThis.domainPanelUI?.summary(version);
   byId("checkAgain").disabled = true;
   result.textContent = "Проверяем вкладку…";
   result.dataset.ok = "";

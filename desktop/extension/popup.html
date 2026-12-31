@@ -10,6 +10,7 @@
     <script src="routes.js" defer></script>
     <script src="popup.js" defer></script>
     <script src="panel.js" defer></script>
+    <script src="domains-panel.js" defer></script>
     <script src="appearance.js" type="module"></script>
   </head>
   <body>
@@ -229,8 +230,8 @@
           правило для сайта и подтверждённый регион выхода.
         </p>
         <p>
-          Проверка вкладки сравнивает язык и часовой пояс. Домен передаётся в Desktop только по вашей команде.
-          Адрес страницы целиком остаётся в Chrome.
+          Проверка вкладки сравнивает язык, часовой пояс и маршруты доменов. При открытии «Доменов вкладки»
+          в режиме «С Desktop» имена передаются в локальный каталог. Полные адреса остаются в Chrome.
         </p>
         <p>
           В самостоятельном режиме прокси и правила работают только в текущем профиле Chrome. Авторизацию и
@@ -278,8 +279,9 @@
         </button>
         <p id="ruleReason"></p>
         <p class="hint" id="siteNotice"></p>
+        <button id="siteDomains" class="sub" aria-haspopup="dialog" hidden>Домены вкладки</button>
         <p class="hint" id="shareNotice" hidden>
-          В проверку маршрута Desktop будет передано только имя сайта, без пути и параметров.
+          «Проверить в Desktop» передаст только имя сайта, без пути и параметров.
         </p>
       </div>
       <div class="buttons">
@@ -333,6 +335,15 @@
             <dd><span id="zoneExpected"></span><span id="zoneActual" hidden></span></dd>
           </div>
         </dl>
+        <div class="card" id="domainCard" hidden>
+          <button class="line" id="tabDomains" aria-haspopup="dialog">
+            <span class="copy">
+              <strong>Домены вкладки</strong>
+              <small id="domainSummary"></small>
+            </span>
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+          </button>
+        </div>
         <p class="hint" id="tabNotice"></p>
       </div>
       <div class="buttons">
@@ -352,6 +363,24 @@
           </svg>
           Проверить
         </button>
+      </div>
+    </dialog>
+    <dialog id="domainPanel" aria-labelledby="domainTitle">
+      <header>
+        <h2 id="domainTitle">Домены вкладки</h2>
+        <button class="square quiet" data-close aria-label="Закрыть">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18" /></svg>
+        </button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+        <p class="hint" id="domainSource"></p>
+        <div id="domainRows"></div>
+        <p class="hint" id="domainNote" role="status"></p>
+      </div>
+      <div class="buttons">
+        <button class="sub" id="domainBack">Назад</button>
+        <button id="domainApply" hidden>Проверить в Desktop</button>
       </div>
     </dialog>
     <dialog id="editor" aria-labelledby="editorTitle">

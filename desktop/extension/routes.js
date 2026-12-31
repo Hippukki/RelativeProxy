@@ -164,6 +164,8 @@ const desktopRoutes = (() => {
     const geo = region?.state === "ready" ? validateRegion(region, null) : null;
     if (geo && country && country !== geo.country) throw Error("Region mismatch");
     const route = { kind, name, country, geo, latencyMs, status: region?.state || "pending" };
+    if (remote && Number.isSafeInteger(entry.exitIndex) && entry.exitIndex >= 0)
+      route.exitIndex = entry.exitIndex;
     // Неизвестное оформление не влияет на решение о маршруте и регионе.
     const { key, icon, color } = entry.badge || {};
     const valid = (value) => typeof value === "string" && /^[a-z0-9-]{1,64}$/.test(value);
