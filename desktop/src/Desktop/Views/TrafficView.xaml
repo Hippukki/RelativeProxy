@@ -46,8 +46,8 @@
             </Setter.Value></Setter>
         </Style>
     </UserControl.Resources>
-    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,1,14,26">
+    <ScrollViewer Style="{StaticResource PageScroll}">
+        <StackPanel Margin="0,1,5,26">
             <ItemsControl ItemsSource="{Binding Periods}" Style="{StaticResource Segments}" />
             <ContentControl Content="{Binding BillingChoice}" Focusable="False" />
             <ItemsControl ItemsSource="{Binding Directions}" Margin="-6,15,-6,15">

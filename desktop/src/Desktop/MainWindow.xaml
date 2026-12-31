@@ -90,11 +90,10 @@
             <DockPanel x:Name="Shell" IsEnabled="{Binding Sheets.IsIdle}">
                 <Border x:Name="Rail" Width="208" Background="{StaticResource Rail}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
                     <DockPanel x:Name="Navigation" Margin="14,0,14,14">
-                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="79" Background="Transparent"
-                                    MouseLeftButtonDown="DragTitle">
+                        <DockPanel DockPanel.Dock="Top" Height="79" Background="Transparent" MouseLeftButtonDown="DragTitle">
                             <Image Source="/RelativeProxy;component/Assets/mark.png" Width="32" Height="32" Margin="7,0,9,0" RenderOptions.BitmapScalingMode="HighQuality" />
                             <TextBlock x:Name="Brand" Text="Relative Proxy" FontWeight="Bold" FontSize="16" />
-                        </StackPanel>
+                        </DockPanel>
                         <StackPanel DockPanel.Dock="Top">
                         <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Home}"
                                 Content="Обзор" Tag="LayoutGrid" ToolTip="Обзор · Ctrl+1" />
@@ -129,8 +128,12 @@
                         </StackPanel>
                     </DockPanel>
                 </Border>
-                <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Height="78" x:Name="TitleBar" Background="Transparent" Margin="28,0,18,0" MouseLeftButtonDown="DragTitle">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" MinHeight="62" MaxHeight="78" />
+                        <RowDefinition Height="9*" />
+                    </Grid.RowDefinitions>
+                    <DockPanel x:Name="TitleBar" Background="Transparent" Margin="28,0,17,0" MouseLeftButtonDown="DragTitle">
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                             <Button Visibility="{Binding CanVerify, Converter={StaticResource Show}}" Command="{Binding VerifyCommand}"
                                     Tag="Search" Margin="0,0,10,0" ToolTip="Проверить маршрут · Ctrl+K" AutomationProperties.Name="Проверить маршрут">
@@ -155,9 +158,9 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="25" />
                     </DockPanel>
-                    <ContentControl x:Name="ContentArea" Content="{Binding Page}" Margin="28,0,14,0" MaxWidth="1284"
+                    <ContentControl x:Name="ContentArea" Grid.Row="1" Content="{Binding Page}" Margin="28,0,14,0" MaxWidth="1284"
                                     Focusable="False" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                </DockPanel>
+                </Grid>
             </DockPanel>
             <rp:SheetOverlay DataContext="{Binding Sheets}" />
             <Grid Background="Transparent" Cursor="Wait" Visibility="{Binding Saving, Converter={StaticResource Show}}">
