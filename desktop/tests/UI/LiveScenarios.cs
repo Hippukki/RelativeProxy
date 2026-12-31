@@ -178,6 +178,7 @@ internal static partial class ClientScenarios
         {
             view.Width = next;
             await Layout(view);
+            if (next == 876) await Capture(view, "expanding-menu");
             Require(view.ContentArea.ActualWidth >= pageWidth - 1, $"Page narrowed while expanding at {next}");
             pageWidth = view.ContentArea.ActualWidth;
             bool onRight = Grid.GetColumn(card) == 1;

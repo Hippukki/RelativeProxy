@@ -40,8 +40,8 @@
                         </DockPanel>
                     </StackPanel>
                 </Border>
-                <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="False">
-                    <ItemsControl x:Name="Body" Margin="21,7,21,13" ItemsSource="{Binding Items}" KeyboardNavigation.TabIndex="0">
+                <ScrollViewer x:Name="Scroll" Style="{StaticResource ScrollArea}">
+                    <ItemsControl x:Name="Body" Margin="21,7,5,13" ItemsSource="{Binding Items}" KeyboardNavigation.TabIndex="0">
                         <ItemsControl.Style>
                             <Style TargetType="ItemsControl">
                                 <Style.Triggers>

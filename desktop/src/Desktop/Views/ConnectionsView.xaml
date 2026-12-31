@@ -64,7 +64,6 @@
                 <Grid.RowDefinitions><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                 <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition x:Name="DetailColumn" Width="0.66*" /></Grid.ColumnDefinitions>
                 <ListBox x:Name="Servers" ItemsSource="{Binding Rows}" SelectedItem="{Binding Current, Mode=TwoWay}" Background="Transparent"
-                         ScrollViewer.VerticalScrollBarVisibility="Visible"
                          BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Foreground="{StaticResource Text}"
                          VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
                          AutomationProperties.Name="Подключения" HorizontalContentAlignment="Stretch" PreviewKeyDown="ListKey">
@@ -142,7 +141,7 @@
                 </ListBox>
                 <ScrollViewer Grid.Column="1" x:Name="DetailPanel" Margin="22,14,0,0">
                     <ScrollViewer.Style>
-                        <Style TargetType="ScrollViewer" BasedOn="{StaticResource PageScroll}">
+                        <Style TargetType="ScrollViewer" BasedOn="{StaticResource ScrollArea}">
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Current}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
                             </Style.Triggers>
@@ -154,6 +153,8 @@
                                 <Image Style="{StaticResource FlagImage}" Source="{Binding Current.Code, Converter={StaticResource Flag}}" Margin="0,0,11,0" />
                                 <Button DockPanel.Dock="Right" Style="{StaticResource Bare}" ToolTip="Другие действия" AutomationProperties.Name="Другие действия"
                                         Tag="Ellipsis" Command="{Binding MoreCommand}" />
+                                <Button x:Name="CompactEdit" DockPanel.Dock="Right" Visibility="Collapsed" Tag="Pencil"
+                                        Style="{StaticResource Link}" Content="{Binding Current.EditLabel}" Command="{Binding EditCommand}" />
                                 <StackPanel>
                                     <TextBlock Text="{Binding Current.Name}" Style="{StaticResource H2}" ToolTip="{Binding Current.Name}" />
                                     <TextBlock Text="{Binding Current.Country}" Style="{StaticResource Hint}" Margin="0,5,0,0" />
@@ -198,7 +199,7 @@
                                 <Button Content="Сведения" Tag="Info" Command="{Binding DetailsCommand}" Padding="5,6" Margin="4,0" />
                                 <Button Content="Назначить" Tag="Shuffle" Command="{Binding AssignCommand}" Margin="4,0" Style="{StaticResource Primary}" />
                             </UniformGrid>
-                            <Button Content="{Binding Current.EditLabel}" Command="{Binding EditCommand}" Tag="Pencil" Style="{StaticResource Link}" Margin="0,8,0,0" />
+                            <Button x:Name="EditButton" Content="{Binding Current.EditLabel}" Command="{Binding EditCommand}" Tag="Pencil" Style="{StaticResource Link}" Margin="0,8,0,0" />
                         </StackPanel>
                     </Border>
                 </ScrollViewer>

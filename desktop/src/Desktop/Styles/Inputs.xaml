@@ -80,7 +80,7 @@
                                Focusable="False" AllowsTransparency="True" PopupAnimation="Fade">
                             <Border Width="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}" CornerRadius="10"
                                     Background="{StaticResource Elev}" BorderBrush="{StaticResource Edge}" BorderThickness="1" Padding="4">
-                                <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                                <ScrollViewer CanContentScroll="True" Style="{StaticResource ScrollArea}">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained" />
                                 </ScrollViewer>
                             </Border>
@@ -123,7 +123,7 @@
     </Style>
     <Style TargetType="ListBox">
         <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
-        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Visible" />
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
         <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
         <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
@@ -143,12 +143,6 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-    </Style>
-    <!-- Место под полосу постоянно, чтобы изменение высоты не меняло ширину строк. -->
-    <Style TargetType="ScrollViewer" x:Key="PageScroll">
-        <Setter Property="Focusable" Value="False" />
-        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
-        <Setter Property="VerticalScrollBarVisibility" Value="Visible" />
     </Style>
     <Style TargetType="ScrollBar">
         <Setter Property="Width" Value="9" />
