@@ -68,7 +68,11 @@ internal static partial class ClientScenarios
         var scroll = Find<ScrollViewer>(traffic).First();
         var search = Find<TextBox>(traffic).Single(t => t.Name == "TrafficSearch");
         var rows = Find<ItemsControl>(traffic).Single(c => c.Name == "TrafficRows");
-        bool Visible(string text) => Find<TextBlock>(traffic).Any(t => t.IsVisible && t.Text == text);
+        // Подпись формируется из трёх Run, включая выделенную часть имени.
+        string Cell(TextBlock text) => text.ToolTip is string
+            ? string.Concat(text.Inlines.OfType<Run>().Select(run => run.Text))
+            : text.Text;
+        bool Visible(string text) => Find<TextBlock>(traffic).Any(t => t.IsVisible && Cell(t) == text);
         bool HasNext() => Find<Button>(traffic).Any(b => b.IsVisible && AutomationProperties.GetName(b) == "Следующая страница");
         async Task Search(string query)
         {
@@ -82,9 +86,6 @@ internal static partial class ClientScenarios
         Require(rows.Items.Count == 1 && Visible("Найдено 1 из 1001") && !HasNext(), "Find a service beyond the first page");
         await Click(view, "По приложениям");
         Require(search.Text == "" && rows.Items.Count == 10 && Visible("1–10 из 28"), "The application list has its own search");
-        var topRow = Find<TextBlock>(rows.ItemContainerGenerator.ContainerFromIndex(0)).Where(t => t.IsVisible).Select(t => t.Text);
-        Require(topRow.SequenceEqual(["chrome.exe", "38,5%", "924 МБ", "825,6 МБ", "98,4 МБ"]),
-            "The first row combines both days and shows share, total, received and sent bytes in order");
         var directions = page.Directions;
         var limits = page.Limits;
         var sources = page.Sources;
@@ -94,22 +95,25 @@ internal static partial class ClientScenarios
             await Layout(view);
             Require(view.HandleKey(Key.F, ModifierKeys.Control), "Open the search from the traffic page");
             await Capture(view, "traffic-table" + suffix);
+            var topRow = Find<TextBlock>(rows.ItemContainerGenerator.ContainerFromIndex(0)).Where(t => t.IsVisible).Select(Cell).ToArray();
+            Require(topRow.SequenceEqual(["chrome.exe", "38,5%", "924 МБ", "825,6 МБ", "98,4 МБ"]),
+                "Name, share, total, received and sent for both days: " + string.Join(" | ", topRow));
             double top = search.TranslatePoint(default, scroll).Y;
             Require(top >= 0 && top + search.ActualHeight <= scroll.ViewportHeight, "Ctrl+F brings the search into view");
             Require(rows.ActualWidth > 0 && rows.ActualWidth <= scroll.ViewportWidth + 1 &&
-                Find<TextBlock>(rows).Count(t => t.Text.EndsWith(".exe", StringComparison.Ordinal)) == 10,
+                Find<TextBlock>(rows).Count(t => Cell(t).EndsWith(".exe", StringComparison.Ordinal)) == 10,
                 "Only ten application names rendered within the viewport");
             await Click(view, "Следующая страница");
             Require(Visible("11–20 из 28"), "Next page range");
             double offset = scroll.VerticalOffset;
             double beforeSearch = search.TranslatePoint(default, scroll).Y;
             await Search("eDge");
+            await Capture(view, "traffic-search" + suffix);
             Require(rows.Items.Count == 3 && Visible("Найдено 3 из 28") && Visible("7,5%") && !HasNext(),
                 "Search across all pages keeps the share of the original period");
             Require(Visible("msedge.exe") && Find<TextBlock>(rows).SelectMany(t => t.Inlines.OfType<Run>()).Count(r =>
                 r.Background != null && string.Equals(r.Text, "edge", StringComparison.OrdinalIgnoreCase)) == 3,
                 "Highlight matches without breaking names");
-            await Capture(view, "traffic-search" + suffix);
             Require(offset > 0 && Math.Abs(scroll.VerticalOffset - offset) <= 1 &&
                 Math.Abs(search.TranslatePoint(default, scroll).Y - beforeSearch) <= 1, "Filtering to three rows keeps the search in place");
             await Click(view, "Очистить поиск");
