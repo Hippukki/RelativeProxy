@@ -29,6 +29,11 @@ internal sealed class ProfileEditor
     private readonly ConnectionRecord original;
 
     /// <summary>
+    /// Подтверждение для проверенного черновика действует только до закрытия редактора.
+    /// </summary>
+    private ServerSpec confirmedDraft;
+
+    /// <summary>
     /// Поля сохраняют значения при возврате из проверки.
     /// </summary>
     private readonly TextField name, host, port, user, pass;
@@ -58,8 +63,7 @@ internal sealed class ProfileEditor
         Sheet = new SheetViewModel(current == null ? "Новый профиль" : "Изменить профиль", "Сохранить", true);
         name = Sheet.Add(new TextField("Название профиля", current?.Name) { MaxLength = 28 });
         scheme = Sheet.Add(new ChoiceField("Протокол прокси", ["HTTP", "HTTPS"], draft?.Scheme == "http" ? 0 : 1));
-        Sheet.Add(client.Sheets.Action("Как выбрать протокол", "CircleHelp", () => client.Sheets.Tell("HTTP или HTTPS?",
-            "Выберите протокол самого прокси. HTTPS требует действительного сертификата. При HTTP данные входа передаются серверу без шифрования.")));
+        Sheet.Add(client.Sheets.Action("Как выбрать протокол", "CircleHelp", ProtocolHelp));
         host = Sheet.Add(new TextField("Адрес сервера", draft?.Host) { MaxLength = 253 });
         port = Sheet.Add(new TextField("Порт", draft?.Port.ToString()) { MaxLength = 5 });
         user = Sheet.Add(new TextField("Логин", draft?.User, true) { MaxLength = 256 });
@@ -72,7 +76,26 @@ internal sealed class ProfileEditor
         if (current == null)
             Sheet.Note("После сохранения назначьте прокси в разделе «Маршруты».");
         Sheet.Submit = Submit;
-        Sheet.Closing += () => user.Value = pass.Value = "";
+        Sheet.Closing += () =>
+        {
+            confirmedDraft = null;
+            user.Value = pass.Value = "";
+        };
+    }
+
+    /// <summary>
+    /// Объяснить различие протоколов отдельно от подтверждения подключения.
+    /// </summary>
+    /// <returns>Возврат к черновику.</returns>
+    private Task ProtocolHelp()
+    {
+        var help = new SheetViewModel("HTTP или HTTPS?", "Понятно") { IsDialog = true, ShowCancel = false };
+        help.Note("Выберите протокол, который поддерживает ваш прокси.", "Text");
+        help.Heading("HTTPS");
+        help.Note("Соединение с прокси зашифровано. Серверу нужен действительный сертификат.");
+        help.Heading("HTTP");
+        help.Note("Логин и пароль передаются прокси без шифрования.", "Gold");
+        return client.Sheets.Open(help);
     }
 
     /// <summary>
@@ -86,6 +109,27 @@ internal sealed class ProfileEditor
     /// </summary>
     /// <returns>Проверенные данные подключения.</returns>
     private Profile Input() => new(scheme.Index == 1 ? "https" : "http", host.Value, port.Value.Trim(), user.Value, pass.Value);
+
+    /// <summary>
+    /// Для неизменённого профиля использовать общее согласие, для новых реквизитов дождаться сохранения.
+    /// </summary>
+    /// <param name="profile">Проверенные поля редактора.</param>
+    /// <returns>Можно начать сетевую проверку.</returns>
+    internal Task<bool> ConfirmHttp(Profile profile)
+    {
+        if (profile.Scheme != "http")
+            return Task.FromResult(true);
+        var draft = new ServerSpec(profile);
+        if (draft.SameConnection(original?.Server))
+            return HttpWarning.Confirm(client, [original], "Проверить");
+        if (draft.SameConnection(confirmedDraft))
+            return Task.FromResult(true);
+        return HttpWarning.Ask(client.Sheets, [profile.Address], "Проверить", () =>
+        {
+            confirmedDraft = draft;
+            return Task.CompletedTask;
+        }, draft: true);
+    }
 
     /// <summary>
     /// Проверить CONNECT без запуска системного туннеля.
@@ -106,13 +150,12 @@ internal sealed class ProfileEditor
                 if (blocked.Contains(original.Id))
                     throw new DisplayError("Проверка остановлена по лимиту. Откройте раздел «Трафик».");
             }
-            if (profile.Scheme == "http" && !await client.Sheets.Ask("Проверка HTTP",
-                "Пароль передаётся до прокси без шифрования.", "Проверить"))
+            if (!await ConfirmHttp(profile) || Sheet.Closed)
                 return;
             var clock = Stopwatch.StartNew();
             await Task.Run(() => Probe.CheckProxy(profile, Probe.Resolve(profile, Sheet.Token)), Sheet.Token);
             if (!Sheet.Closed)
-                await client.Sheets.Tell("Прокси отвечает", "Сервер принял CONNECT за " + clock.ElapsedMilliseconds + " мс. Сеть не менялась.", "Mint");
+                client.Sheets.Notify($"Прокси отвечает · {clock.ElapsedMilliseconds} мс");
         }
         finally
         {
@@ -135,6 +178,17 @@ internal sealed class ProfileEditor
         if (!await RouteReview.Confirm(client, settings, next, null, server.Id))
             return false;
         await client.SaveAsync(next);
+        if (server.Server.SameConnection(confirmedDraft))
+        {
+            try { await client.Local.RememberHttp([server]); }
+            catch (DisplayError)
+            {
+                await client.Sheets.Tell("Профиль сохранён",
+                    "Запомнить выбор не удалось. При следующем подключении или проверке появится предупреждение об HTTP.", "Gold");
+                return true;
+            }
+        }
+        client.Sheets.Notify("Профиль сохранён");
         return true;
     }
 }

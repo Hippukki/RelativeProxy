@@ -23,6 +23,16 @@
             <Trigger SourceName="details" Property="Text" Value=""><Setter TargetName="details" Property="Visibility" Value="Collapsed" /></Trigger>
         </DataTemplate.Triggers>
     </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:FactItem}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="3*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Label}" Foreground="{StaticResource Muted}" FontSize="13" TextWrapping="Wrap" Margin="0,0,10,0" />
+            <TextBlock Grid.Column="1" Text="{Binding Value}" FontWeight="SemiBold" TextAlignment="Right" TextWrapping="Wrap" />
+        </Grid>
+    </DataTemplate>
     <DataTemplate DataType="{x:Type rp:NoteItem}">
         <TextBlock Name="caption" Text="{Binding Text}" TextWrapping="Wrap" FontSize="13" LineHeight="20"
                    Foreground="{Binding Tone, Converter={StaticResource Brush}}" />

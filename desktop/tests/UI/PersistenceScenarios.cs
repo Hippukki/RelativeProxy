@@ -24,7 +24,7 @@ internal static partial class ClientScenarios
         using (sampleLog) sampleLog.Add(EventId.AppExit);
         Require(sampleLog.Closed, "File writer has stopped before deletion");
         string root = Path.Combine(folder, "Reset");
-        string[] owned = ["client.v2.dpapi", "subscriptions.key.dpapi", @"Traffic\20260101.dpapi",
+        string[] owned = ["client.v2.dpapi", "subscriptions.key.dpapi", "preferences.dpapi", @"Traffic\20260101.dpapi",
             @"Logs\relative-proxy.log", @"Logs\relative-proxy.previous.log", @"catalog\state.json",
             @"catalog\20261228120000-" + new string('b', 64) + ".yml", "client.v2.dpapi." + new string('a', 32) + ".new"];
         string[] other = [@"Logs\export.log", @"Traffic\notes.dpapi", @"catalog\custom.yml", "other.txt"];

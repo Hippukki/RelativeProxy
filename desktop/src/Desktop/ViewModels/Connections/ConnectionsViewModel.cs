@@ -353,7 +353,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
         foreach (var source in Data.Subscriptions)
         {
             form.Heading(source.Name);
-            form.Note(SubscriptionEditor.Summary(source));
+            SubscriptionEditor.AddSummary(form, source);
             form.Note(source.Auto ? "Автообновление включено" : "Автообновление отключено");
             form.Add(Host.Action("Обновить и настроить", "RefreshCw", () => { Host.Close(form); return Subscription(source); }));
             form.Add(Host.Action("Удалить источник", "Trash2", async () =>
@@ -445,9 +445,9 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
             return Task.CompletedTask;
         var sheet = new SheetViewModel(Current.Name, "Закрыть") { ShowCancel = false };
         sheet.Note(RouteText.Profile(Data, Current.Record), "Mint");
-        sheet.Note(Current.Protocol);
-        sheet.Note(Current.Measurement);
-        sheet.Note("Группы · " + Current.Groups);
+        sheet.Add(new FactItem("Протокол", Current.Protocol));
+        sheet.Add(new FactItem("Проверка", Current.Measurement));
+        sheet.Add(new FactItem("Группы", Current.Groups));
         sheet.Add(Host.Action(Current.EditLabel, "Pencil", () => { Host.Close(sheet); return Edit(); }));
         return Host.Open(sheet);
     }
@@ -561,8 +561,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
                 return;
             var expired = Expired();
             var items = candidates.Where(c => !blocked.Contains(c.Id) && !expired.Contains(c.Record.Source)).ToArray();
-            if (items.Any(c => c.Record.Server.Scheme == "http") && !await Host.Ask("Проверка HTTP",
-                "Данные входа HTTP передаются до прокси без шифрования.", "Проверить"))
+            if (!await HttpWarning.Confirm(Client, items.Select(c => c.Record), "Проверить"))
                 return;
             int done = 0;
             foreach (var row in items)

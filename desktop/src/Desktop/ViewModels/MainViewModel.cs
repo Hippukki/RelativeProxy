@@ -83,6 +83,11 @@ namespace RelativeProxy
         internal ClientSettings Settings => routesUnavailable ? null : settings;
 
         /// <summary>
+        /// Настройки интерфейса и подтверждения только для этого компьютера.
+        /// </summary>
+        internal DesktopPreferences Local { get; }
+
+        /// <summary>
         /// Фактическая конфигурация ядра, возможно отличная от сохранённой.
         /// </summary>
         internal ClientSettings Running => Connection.Active?.Settings;
@@ -244,9 +249,12 @@ namespace RelativeProxy
         /// <param name="catalog">Источник обновлений сервисов.</param>
         /// <param name="key">Ключ подписок.</param>
         /// <param name="events">Журнал событий.</param>
-        public MainViewModel(SettingsStore settingsStore, ConnectionService connection, CatalogStore catalog, Func<byte[]> key, Journal events)
+        /// <param name="local">Локальные предпочтения текущего пользователя.</param>
+        public MainViewModel(SettingsStore settingsStore, ConnectionService connection, CatalogStore catalog, Func<byte[]> key,
+            Journal events, DesktopPreferences local = null)
         {
             store = settingsStore;
+            Local = local ?? new DesktopPreferences();
             Connection = connection;
             Catalog = catalog;
             SubscriptionKey = key;
@@ -524,7 +532,7 @@ namespace RelativeProxy
             disposed = true;
             lifetime.Cancel();
             while (Sheets.IsOpen)
-                Sheets.Back();
+                Sheets.Close(Sheets.Current);
             (Page as IDisposable)?.Dispose();
             Connection.StatusChanged -= SetStatus;
             Connection.RecoveryChanged -= RefreshButtons;

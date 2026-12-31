@@ -222,8 +222,9 @@ namespace RelativeProxy
                         // Локальное подтверждение использует окно WPF. В отдельном процессе ждать UAC можно в фоне.
                         var connection = new ConnectionService(TrafficStorage.Archive, journal, () => new Session(),
                             () => WindowsStartup.Admin() ? Task.FromResult(Recover()) : Task.Run(Recover));
-                        using var model = new MainViewModel(UserSettings.Store, connection,
-                            CatalogStore.Local, UserSettings.SubscriptionKey, journal);
+                        var preferences = new ProtectedFile("preferences.dpapi");
+                        using var model = new MainViewModel(UserSettings.Store, connection, CatalogStore.Local,
+                            UserSettings.SubscriptionKey, journal, new DesktopPreferences(preferences.Read, preferences.Write));
                         var window = new MainWindow(model);
                         Application.Current.MainWindow = window;
                         window.StartDesktop(minimized, wake);

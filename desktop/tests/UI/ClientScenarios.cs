@@ -249,6 +249,7 @@ internal static partial class ClientScenarios
         active.Close();
         using var editors = Create(Example(), log, folder);
         var editorView = Open(editors);
+        await Messages(editors, editorView);
         await CatalogChanges(editors, editorView);
         await Import(editors, editorView);
         await Profiles(editors, editorView);
@@ -258,6 +259,7 @@ internal static partial class ClientScenarios
         await LargeList(log, folder);
         await DelayedSave(log, folder);
         await ResetConfirmation(log, folder);
+        await HttpConfirmations(log, folder);
         await FavoriteAndGroups(log, folder);
         await MovedService(log, folder);
         await SlowHistory(log, folder);

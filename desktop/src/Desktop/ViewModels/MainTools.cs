@@ -30,16 +30,25 @@ internal sealed partial class MainViewModel
             auto.HasValue ? "Открывать в трее без подключения" : "Windows не предоставила доступ к автозапуску.")
         { Enabled = auto.HasValue });
         sheet.Add(Sheets.Action("Защита при обрыве", "ShieldCheck", GuardInfo, "Фильтры и восстановление сети"));
+        if (Local.HasHttpConfirmations)
+        {
+            ActionItem reset = null;
+            reset = Sheets.Action("Вернуть предупреждения HTTP", "RotateCcw", async () =>
+            {
+                await Local.ResetHttpConfirmations();
+                if (sheet.Closed) return;
+                sheet.Items.Remove(reset);
+                Sheets.Notify("Предупреждения HTTP включены");
+            }, "Снова спрашивать перед подключением и проверкой всех HTTP-прокси на этом ПК");
+            sheet.Add(reset);
+        }
         sheet.Add(Sheets.Action("Регион Chrome", "Globe", Chrome, region.Title, "Sky"));
         if (Settings != null)
             sheet.Add(Sheets.Action("Перенос на Android", "QrCode", Transfer, "Подключения и правила", "Sky"));
         sheet.Add(Sheets.Action("Журнал", "ScrollText", ShowJournal, "События и экспорт"));
         if (Settings != null)
             sheet.Add(Sheets.Action("Каталог сервисов", "Library", ShowCatalog, "Обновления V2Fly"));
-        string version = typeof(MainViewModel).Assembly.GetName().Version.ToString(3);
-        sheet.Add(Sheets.Action("О приложении", "Info", () => Sheets.Tell(Program.Title,
-            "Версия " + version + "\nCopyright © 2026 Hippukki\n\nGPL-3.0-or-later. Условия распространения и сторонние компоненты описаны в LICENSE, NOTICE.txt и THIRD_PARTY.txt."),
-            "Версия и лицензия", "Sky"));
+        sheet.Add(Sheets.Action("О приложении", "Info", About, "Версия и лицензия", "Sky"));
         sheet.Add(Sheets.Action("Сбросить все данные", "Trash2", ResetDesktop,
             "Удалить профили, правила и историю на этом ПК", "Rose"));
         sheet.Submit = () =>
@@ -53,10 +62,25 @@ internal sealed partial class MainViewModel
                     journal.Add(EventId.SettingsUnavailable);
                     throw new DisplayError("Не удалось изменить настройку автозапуска.");
                 }
+                Sheets.Notify("Настройки сохранены");
             }
             return Task.FromResult(true);
         };
         await Sheets.Open(sheet);
+    }
+
+    /// <summary>
+    /// Показать версию и условия распространения без выхода из настроек.
+    /// </summary>
+    /// <returns>Возврат к настройкам.</returns>
+    private Task About()
+    {
+        var dialog = new SheetViewModel(Program.Title, "Понятно") { IsDialog = true, ShowCancel = false };
+        dialog.Add(new FactItem("Версия", typeof(MainViewModel).Assembly.GetName().Version.ToString(3)));
+        dialog.Add(new FactItem("Лицензия", "GPL-3.0-or-later"));
+        dialog.Note("Условия распространения и сведения о сторонних компонентах приведены в LICENSE, NOTICE.txt и THIRD_PARTY.txt.");
+        dialog.Note("Copyright © 2026 Hippukki");
+        return Sheets.Open(dialog);
     }
 
     /// <summary>
@@ -82,12 +106,14 @@ internal sealed partial class MainViewModel
 
         CheckIdle();
         var confirmation = new SheetViewModel("Сбросить все данные?", "Удалить и выйти") { CanApply = false };
-        confirmation.Note("Для вашей учётной записи Windows будут удалены профили и пароли Desktop, подписки, " +
-            "правила, лимиты, история трафика, журнал и загруженный каталог. Автозапуск и связь с Chrome отключатся.", "Gold");
-        confirmation.Note("Сброс затронет установленную и переносную версии. Данные расширения, телефона и ваши экспорты сохранятся.");
-        confirmation.Note("Подписки у провайдера останутся действующими. Если устройство привязано, после сброса " +
-            "провайдер может посчитать этот ПК новым устройством и занять ещё одно место.", "Gold");
-        confirmation.Note("Приложение закроется. При следующем запуске его можно настроить с нуля.");
+        confirmation.Note("Сброс затронет установленную и переносную версии для вашей учётной записи Windows.", "Text");
+        confirmation.Heading("Что удалится");
+        confirmation.Note("Профили и пароли Desktop, подписки, правила, лимиты, история трафика, журнал и загруженный каталог. Автозапуск и связь с Chrome отключатся.");
+        confirmation.Heading("Что сохранится");
+        confirmation.Note("Данные расширения и телефона, экспортированные файлы и подписки у провайдера.");
+        confirmation.Heading("Привязка устройства");
+        confirmation.Note("Если ПК привязан к подписке, провайдер может посчитать его новым устройством и занять ещё одно место.", "Gold");
+        confirmation.Note("Приложение закроется. При следующем запуске его можно настроить заново.");
         var consent = confirmation.Add(new ToggleField("Понимаю, что отменить удаление нельзя"));
         consent.Changed = () => confirmation.CanApply = consent.Value;
         if (!await Sheets.Open(confirmation) || !consent.Value || disposed) return;
@@ -104,11 +130,15 @@ internal sealed partial class MainViewModel
     internal async Task GuardInfo()
     {
         var sheet = new SheetViewModel("Защита сети", "Понятно") { ShowCancel = false };
-        sheet.Heading(GuardCaption);
-        sheet.Note("Сессия разрешает только заданные выходы. Прямые маршруты показывают сайтам обычный IP. " +
-            "Для HTTP и HTTPS недоступна передача UDP. При отказе сервера действует выбранный порядок замены.");
-        sheet.Note("После сбоя сетевого процесса блокировка может сохраниться. Ручное отключение снимает блокировку. " +
-            "После перезагрузки подключитесь заново.");
+        sheet.Add(new FactItem("Защита при обрыве", GuardCaption));
+        sheet.Heading("Если сервер недоступен");
+        sheet.Note("Клиент проверит разрешённые для группы выходы в заданном порядке. Если доступных вариантов нет, передача остановится.");
+        sheet.Heading("При ручном отключении");
+        sheet.Note("Блокировка снимется. Приложения смогут использовать обычную сеть Windows.");
+        sheet.Heading("Ограничения");
+        sheet.Note("При прямом подключении сайты видят ваш обычный IP. HTTP- и HTTPS-прокси не передают UDP.");
+        sheet.Heading("После сбоя");
+        sheet.Note("Блокировка может сохраниться. После перезагрузки подключитесь заново.");
         if (Connection.Busy)
             sheet.Note("Перед восстановлением сети отключите туннель.", "Gold");
         else
@@ -132,12 +162,15 @@ internal sealed partial class MainViewModel
         var title = sheet.Add(new NoteItem(region.Title, "Mint", true));
         var detail = sheet.Note(region.Detail);
         sheet.Heading("Первая настройка");
-        var feedback = sheet.Note("", "Sky");
         Task Copy(string value, string success)
         {
             try
-            { Clipboard.SetText(value); feedback.Text = success; }
-            catch (Exception) { feedback.Text = "Буфер обмена занят. Повторите копирование."; }
+            {
+                Clipboard.SetText(value);
+                sheet.Error = null;
+                Sheets.Notify(success);
+            }
+            catch (Exception) { sheet.Error = "Буфер обмена занят. Повторите копирование."; }
             return Task.CompletedTask;
         }
         sheet.Add(Sheets.Action("Откройте chrome://extensions", "Copy",
@@ -156,11 +189,7 @@ internal sealed partial class MainViewModel
             "Globe", async () =>
             {
                 bool add = !region.Enabled;
-                if (add && !await Sheets.Ask("Связать Desktop и Chrome?",
-                    "Desktop зарегистрирует модуль связи для текущего пользователя Windows. " +
-                    "При подключении к туннелю и расширению GeoJS получит IP каждого используемого браузером прокси и VPN.\n\n" +
-                    "Chrome получит названия групп, правила сайтов, регион и примерные координаты. " +
-                    "Сайтам потребуется разрешение на геолокацию. Связь можно отключить здесь.", "Включить связь"))
+                if (add && !await ConfirmChrome())
                     return;
                 try
                 { region.SetEnabled(add); }
@@ -172,7 +201,8 @@ internal sealed partial class MainViewModel
                 sheet.Items[toggleIndex] = Toggle();
             });
         sheet.Add(Toggle());
-        sheet.Note("При ошибках HTTP/3 полностью закройте Chrome. Кнопка ниже отключает QUIC для всех сайтов до выхода из браузера.");
+        sheet.Heading("Если возникает ошибка HTTP/3");
+        sheet.Note("Полностью закройте Chrome. Кнопка ниже отключит QUIC для всех сайтов до выхода из браузера.");
         sheet.Add(Sheets.Action("Запустить Chrome без QUIC", "Globe", () =>
         {
             ChromeLauncher.StartWithoutQuic();
@@ -183,6 +213,21 @@ internal sealed partial class MainViewModel
         timer.Start();
         sheet.Closing += timer.Stop;
         await Sheets.Open(sheet);
+    }
+
+    /// <summary>
+    /// До регистрации связи явно назвать получателей данных.
+    /// </summary>
+    /// <returns>Согласие на включение связи с расширением.</returns>
+    private Task<bool> ConfirmChrome()
+    {
+        var dialog = new SheetViewModel("Связать Desktop и Chrome?", "Включить связь") { IsDialog = true };
+        dialog.Note("Desktop зарегистрирует модуль связи для текущего пользователя Windows. Связь можно отключить здесь.", "Text");
+        dialog.Heading("Что получит GeoJS");
+        dialog.Note("Когда туннель работает и расширение связано с Desktop, GeoJS получает IP всех прокси и VPN, которые использует браузер.", "Gold");
+        dialog.Heading("Что получит Chrome");
+        dialog.Note("Названия групп, правила сайтов, регион и примерные координаты. Сайтам потребуется разрешение на геолокацию.");
+        return Sheets.Open(dialog);
     }
 
     /// <summary>

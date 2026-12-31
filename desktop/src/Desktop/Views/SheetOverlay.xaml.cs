@@ -14,7 +14,7 @@ using System.Windows.Threading;
 namespace RelativeProxy;
 
 /// <summary>
-/// Переходы между боковыми формами, удержание фокуса и восстановление позиции при возврате.
+/// Переходы между формами и диалогами, удержание фокуса и восстановление позиции при возврате.
 /// </summary>
 public partial class SheetOverlay : UserControl
 {
@@ -82,8 +82,11 @@ public partial class SheetOverlay : UserControl
         IsHitTestVisible = true;
         Visibility = Visibility.Visible;
         bool returning = offsets.TryGetValue(next, out var saved);
-        Transitions.Enter(Panel, Slide, opening ? 46 : returning ? -11 : 12,
-            opening ? 230 : returning ? 140 : 160, opening ? .45 : .78);
+        if (next.IsDialog)
+            Transitions.Enter(Panel, Slide, 0, 145, .55);
+        else
+            Transitions.Enter(Panel, Slide, opening ? 46 : returning ? -11 : 12,
+                opening ? 230 : returning ? 140 : 160, opening ? .45 : .78);
         if (opening)
             Shade.BeginAnimation(OpacityProperty, Transitions.Enabled
                 ? new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(165)) { FillBehavior = FillBehavior.Stop }
@@ -92,7 +95,9 @@ public partial class SheetOverlay : UserControl
         Dispatcher.InvokeAsync(() =>
         {
             if (Panel.DataContext != next || next.Closed) return;
-            if (!Body.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)))
+            if (next.IsDialog)
+                (next.ShowCancel ? Cancel : Confirm).Focus();
+            else if (!Body.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)))
                 Panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
             Scroll.ScrollToVerticalOffset(saved?.Value ?? 0);
         }, DispatcherPriority.Loaded);
@@ -125,7 +130,8 @@ public partial class SheetOverlay : UserControl
             return;
         }
         var duration = TimeSpan.FromMilliseconds(130);
-        var slide = new DoubleAnimation(Slide.X, 28, duration)
+        double endOffset = Panel.DataContext is SheetViewModel { IsDialog: true } ? 0 : 28;
+        var slide = new DoubleAnimation(Slide.X, endOffset, duration)
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn },
             FillBehavior = FillBehavior.Stop

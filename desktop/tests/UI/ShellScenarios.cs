@@ -34,6 +34,73 @@ internal static partial class ClientScenarios
     }
 
     /// <summary>
+    /// Проверить строку логотипа после компоновки при разных размерах окна.
+    /// </summary>
+    /// <param name="view">Окно после завершения изменения ширины.</param>
+    private static void CheckBrand(MainWindow view)
+    {
+        double logo = view.BrandMark.TranslatePoint(default, view.Rail).X;
+        double toggle = view.MenuToggle.TranslatePoint(default, view.Rail).X;
+        Require(view.BrandMark.IsVisible && view.BrandMark.ActualWidth == 32 && view.BrandMark.ActualHeight == 32 &&
+            logo >= 0 && logo + view.BrandMark.ActualWidth <= toggle + 1, "Full logo beside the menu toggle");
+        Require(view.MenuArrow.IsVisible && view.MenuArrow.ActualHeight >= 30 && view.MenuToggle.IsEnabled &&
+            toggle + view.MenuToggle.ActualWidth <= view.Rail.ActualWidth + 1, "Arrow stays inside the menu");
+        Require(view.Brand.IsVisible == (view.MenuLayout == NavigationLayout.Expanded), "Brand only in full menu");
+        if (view.Brand.IsVisible)
+            Require(view.Brand.TranslatePoint(default, view.Rail).X + view.Brand.ActualWidth <= toggle + 1,
+                "The arrow does not cover the brand");
+        Require(view.PageFrame.TranslatePoint(default, view.Shell).X >= view.Rail.ActualWidth - 1,
+            "The menu has its own column");
+    }
+
+    /// <summary>
+    /// Проверить ручной режим, возврат к адаптивному меню и доступность подписей в самом узком окне.
+    /// </summary>
+    /// <param name="model">Сеанс с настройками в памяти.</param>
+    /// <param name="view">Главное окно клиента.</param>
+    /// <returns>Восстановление исходного размера и страницы обзора.</returns>
+    private static async Task ToggleNavigation(MainViewModel model, MainWindow view)
+    {
+        double original = view.Width;
+        var page = model.Page;
+        view.Width = 1000;
+        await Layout(view);
+        double contentWidth = view.ContentArea.ActualWidth;
+        await Click(view, "Свернуть меню");
+        Require(model.Local.MenuCollapsed && view.MenuLayout == NavigationLayout.Icons &&
+            view.Rail.ActualWidth == 68 && view.ContentArea.ActualWidth >= contentWidth + 139 &&
+            model.Page == page, "Manual collapse expands the current page without replacing it");
+        await Capture(view, "menu-collapsed");
+        view.Width = 920;
+        await Layout(view);
+        CheckBrand(view);
+        Require(view.MenuLayout == NavigationLayout.Icons && view.ArrowDirection.ScaleX < 0,
+            "Resize keeps manual collapse and the expand arrow");
+        view.Width = 664;
+        await Layout(view);
+        await Click(view, "Развернуть меню");
+        Require(!model.Local.MenuCollapsed && view.MenuLayout == NavigationLayout.Stacked &&
+            view.Rail.ActualWidth == 116, "Manual expansion in a narrow window uses stacked labels");
+        model.Navigate(DesktopPage.Traffic);
+        await Capture(view, "menu-narrow-labels");
+        var columns = Find<TrafficColumns>(view.ContentArea).First();
+        Require(columns.ActualWidth + 1 >= columns.ColumnDefinitions.Sum(column => column.MinWidth),
+            "The minimum window with labels still fits all traffic columns");
+        view.Width = 1000;
+        await Layout(view);
+        CheckBrand(view);
+        Require(view.MenuLayout == NavigationLayout.Expanded && view.ArrowDirection.ScaleX > 0,
+            "Expansion restores the automatic full menu");
+        view.Width = 664;
+        await Layout(view);
+        Require(view.MenuLayout == NavigationLayout.Icons && !model.Local.MenuCollapsed,
+            "Automatic collapse does not change the stored preference");
+        view.Width = original;
+        model.Navigate(DesktopPage.Home);
+        await Layout(view);
+    }
+
+    /// <summary>
     /// Пройти горячие клавиши и отменить подтверждение отключения.
     /// </summary>
     /// <param name="model">Клиент в памяти.</param>
@@ -70,6 +137,7 @@ internal static partial class ClientScenarios
         ApplicationCommands.Close.Execute(null, journal);
         view.HandleKey(Key.D1, ModifierKeys.Control);
         await Layout(view);
+        await ToggleNavigation(model, view);
         var button = Find<Button>(view).First(b => AutomationProperties.GetName(b) == "Видео");
         string help = AutomationProperties.GetHelpText(button);
         Require(help.Contains("Германия") && help.Contains("34 мс") && help.Contains("8,7 ГБ"), "Accessible route details");

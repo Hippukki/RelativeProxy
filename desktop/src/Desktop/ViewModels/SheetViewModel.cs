@@ -11,7 +11,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace RelativeProxy;
 
 /// <summary>
-/// Состояние боковой панели. Поля привязаны к черновику до успешного подтверждения.
+/// Состояние панели или диалога. Поля привязаны к черновику до успешного подтверждения.
 /// </summary>
 internal sealed partial class SheetViewModel : ObservableObject
 {
@@ -41,6 +41,11 @@ internal sealed partial class SheetViewModel : ObservableObject
     public double Width { get; }
 
     /// <summary>
+    /// Показать короткое сообщение или вопрос по центру окна в том же стеке, что и редактор.
+    /// </summary>
+    public bool IsDialog { get; init; }
+
+    /// <summary>
     /// Альтернативное действие у форм, для которых достаточно одной кнопки.
     /// </summary>
     public bool ShowCancel { get; init; } = true;
@@ -68,7 +73,14 @@ internal sealed partial class SheetViewModel : ObservableObject
     /// <summary>
     /// Индикатор сохранения или загрузки.
     /// </summary>
-    [ObservableProperty] private bool busy;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanGoBack))]
+    private bool busy;
+
+    /// <summary>
+    /// После подтверждения дождаться записи выбора, чтобы отмена не расходилась с сохранённым ответом.
+    /// </summary>
+    public bool CanGoBack => !IsDialog || !Busy;
 
     /// <summary>
     /// Обработчик проверки и записи. Возврат false оставляет форму открытой.

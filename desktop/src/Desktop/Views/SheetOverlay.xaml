@@ -5,6 +5,9 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:rp="clr-namespace:RelativeProxy"
              x:Name="Host" Focusable="False" KeyboardNavigation.TabNavigation="Cycle"
+             IsEnabled="{Binding Current.CanGoBack, FallbackValue=True}"
+             AutomationProperties.IsDialog="{Binding Current.IsDialog, FallbackValue=False}"
+             AutomationProperties.Name="{Binding Current.Title, FallbackValue=''}"
              KeyboardNavigation.ControlTabNavigation="Cycle" ClipToBounds="True">
     <Grid>
         <Button x:Name="Shade" Background="#AD030914" Style="{StaticResource Bare}" Focusable="False"
@@ -14,7 +17,23 @@
             </Button.Template>
         </Button>
         <Border x:Name="Panel" Width="{Binding Width}" MaxWidth="{Binding ActualWidth, ElementName=Host}"
-                HorizontalAlignment="Right" Background="#131E2E" BorderBrush="{StaticResource Edge}" BorderThickness="1,0,0,0">
+                Background="#131E2E" BorderBrush="{StaticResource Edge}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="HorizontalAlignment" Value="Right" />
+                    <Setter Property="BorderThickness" Value="1,0,0,0" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsDialog}" Value="True">
+                            <Setter Property="HorizontalAlignment" Value="Center" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                            <Setter Property="MaxHeight" Value="480" />
+                            <Setter Property="Margin" Value="16" />
+                            <Setter Property="BorderThickness" Value="1" />
+                            <Setter Property="CornerRadius" Value="18" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <Border.RenderTransform><TranslateTransform x:Name="Slide" /></Border.RenderTransform>
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="21,17,21,12">
@@ -22,25 +41,76 @@
                             Style="{StaticResource Bare}" Width="40" Height="40" Padding="0" Background="#202F43"
                             VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                             AutomationProperties.Name="Закрыть" ToolTip="Закрыть · Esc" Margin="8,0,0,0" />
+                    <Path Width="21" Height="21" Margin="0,0,10,0" Visibility="{Binding IsDialog, Converter={StaticResource Show}}">
+                        <Path.Style>
+                            <Style TargetType="Path" BasedOn="{StaticResource Glyph}">
+                                <Setter Property="Data" Value="{StaticResource Icon.Info}" />
+                                <Setter Property="Stroke" Value="{StaticResource Sky}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowCancel}" Value="True">
+                                        <Setter Property="Data" Value="{StaticResource Icon.TriangleAlert}" />
+                                        <Setter Property="Stroke" Value="{StaticResource Gold}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Path.Style>
+                    </Path>
                     <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" MaxHeight="88" ToolTip="{Binding Title}" />
                 </DockPanel>
-                <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="21,13,21,18">
+                <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="BorderThickness" Value="0,1,0,0" />
+                            <Setter Property="Padding" Value="21,13,21,18" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsDialog}" Value="True">
+                                    <Setter Property="BorderThickness" Value="0" />
+                                    <Setter Property="Padding" Value="21,0,21,20" />
+                                    <Setter Property="HorizontalAlignment" Value="Right" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <StackPanel>
                         <TextBlock Text="{Binding Error}" Foreground="{StaticResource Rose}" TextWrapping="Wrap" FontSize="13"
                                    AutomationProperties.LiveSetting="Assertive" MaxHeight="110" ToolTip="{Binding Error}" />
                         <ProgressBar Height="3" IsIndeterminate="True" Foreground="{StaticResource Mint}"
                                      Visibility="{Binding Busy, Converter={StaticResource Show}}" />
                         <DockPanel Margin="0,4,0,0">
-                            <Button Content="Отмена" Height="44" Width="140" Margin="0,0,10,0"
+                            <Button x:Name="Cancel" Content="Отмена" Height="44" Margin="0,0,10,0"
                                     Visibility="{Binding ShowCancel, Converter={StaticResource Show}}"
-                                    Command="{Binding DataContext.BackCommand, ElementName=Host}" />
-                            <Button Style="{StaticResource Primary}" Content="{Binding Apply}" Height="44" IsEnabled="{Binding CanApply}"
+                                    Command="{Binding DataContext.BackCommand, ElementName=Host}">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                        <Setter Property="Width" Value="140" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDialog}" Value="True">
+                                                <Setter Property="Width" Value="104" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button x:Name="Confirm" Style="{StaticResource Primary}" Content="{Binding Apply}" MinWidth="118"
+                                    Height="44" IsEnabled="{Binding CanApply}"
                                     IsDefault="{Binding DataContext.IsOpen, ElementName=Host}"
                                     Command="{Binding AcceptCommand}" CommandParameter="{Binding DataContext, ElementName=Host}" />
                         </DockPanel>
                     </StackPanel>
                 </Border>
-                <ScrollViewer x:Name="Scroll" Style="{StaticResource ScrollArea}">
+                <ScrollViewer x:Name="Scroll">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer" BasedOn="{StaticResource ScrollArea}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsDialog}" Value="True">
+                                    <Setter Property="Focusable" Value="True" />
+                                </DataTrigger>
+                                <Trigger Property="ScrollableHeight" Value="0">
+                                    <Setter Property="Focusable" Value="False" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ScrollViewer.Style>
                     <ItemsControl x:Name="Body" Margin="21,7,5,13" ItemsSource="{Binding Items}" KeyboardNavigation.TabIndex="0">
                         <ItemsControl.Style>
                             <Style TargetType="ItemsControl">

@@ -14,6 +14,11 @@ namespace RelativeProxy;
 internal sealed record ActionItem(string Label, string Icon, ICommand Command, string Detail = null, string Tone = "Mint");
 
 /// <summary>
+/// Параметр для чтения. Подпись и значение переносятся независимо от длины текста.
+/// </summary>
+internal sealed record FactItem(string Label, string Value);
+
+/// <summary>
 /// Пояснение или заголовок в панели.
 /// </summary>
 internal sealed partial class NoteItem(string caption, string color = "Muted", bool heading = false) : ObservableObject

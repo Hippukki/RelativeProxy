@@ -21,9 +21,10 @@ namespace RelativeProxy
         /// <param name="folder">Место тестового каталога.</param>
         /// <param name="beforeWrite">Имитация задержки или ошибки перед заменой файла.</param>
         /// <param name="history">Замена архива для проверок медленного чтения.</param>
+        /// <param name="local">Изолированное хранилище локальных предпочтений.</param>
         /// <returns>Продуктовая модель клиента без регистрации служб Windows.</returns>
         private static MainViewModel Create(ClientSettings data, Journal log, string folder, Action beforeWrite = null,
-            TrafficArchive history = null)
+            TrafficArchive history = null, DesktopPreferences local = null)
         {
             var credentials = data.Connections.Where(item => item.Manual)
                 .ToDictionary(item => item.Slot.ToString(), item => item.Server.Proxy());
@@ -42,7 +43,7 @@ namespace RelativeProxy
                 SeedHistory(archive);
             }
             var connection = new ConnectionService(archive, log, () => new Session(), () => throw new InvalidOperationException());
-            return new MainViewModel(store, connection, new CatalogStore(folder), () => Enumerable.Repeat((byte)1, 32).ToArray(), log);
+            return new MainViewModel(store, connection, new CatalogStore(folder), () => Enumerable.Repeat((byte)1, 32).ToArray(), log, local);
         }
 
         /// <summary>

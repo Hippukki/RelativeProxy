@@ -77,7 +77,7 @@ namespace RelativeProxy
             status = Sheet.Note("", "Gold");
             if (source != null)
             {
-                Sheet.Note(Summary(source));
+                AddSummary(Sheet, source);
                 Sheet.Add(host.Action("Сохранить без обновления", "Check", SaveWithoutRefresh));
             }
             Sheet.Submit = Check;
@@ -87,18 +87,19 @@ namespace RelativeProxy
         /// <summary>
         /// Показать данные поставщика отдельно от измерений на устройстве.
         /// </summary>
+        /// <param name="sheet">Редактор подписки, список или окно сведений.</param>
         /// <param name="source">Сведения о подписке.</param>
-        /// <returns>Данные с датой получения и отметками отсутствующих значений.</returns>
-        public static string Summary(SubscriptionRecord source)
+        public static void AddSummary(SheetViewModel sheet, SubscriptionRecord source)
         {
-            string Date(long? value) => value.HasValue && value > 0
+            static string Date(long? value) => value.HasValue && value > 0
                 ? DateTimeOffset.FromUnixTimeSeconds(value.Value).LocalDateTime.ToString("g") : "Нет данных";
-            string Bytes(long? value) => TrafficDates.Format(value);
-            return "Провайдер · сведения на " + Date(source.LastSuccess) + Environment.NewLine +
-                "Срок действия · " + Date(source.Expires) + Environment.NewLine +
-                "Получено · " + Bytes(source.Download) + "     Отправлено · " + Bytes(source.Upload) +
-                "     Лимит · " + Bytes(source.Total) + Environment.NewLine +
-                "Последняя попытка · " + Date(source.LastAttempt) + Environment.NewLine + (source.Result ?? "Нет данных");
+            sheet.Add(new FactItem("Данные провайдера", Date(source.LastSuccess)));
+            sheet.Add(new FactItem("Срок действия", Date(source.Expires)));
+            sheet.Add(new FactItem("Получено", TrafficDates.Format(source.Download)));
+            sheet.Add(new FactItem("Отправлено", TrafficDates.Format(source.Upload)));
+            sheet.Add(new FactItem("Лимит", TrafficDates.Format(source.Total)));
+            sheet.Add(new FactItem("Последняя попытка", Date(source.LastAttempt)));
+            sheet.Note(source.Result ?? "Нет данных");
         }
 
         /// <summary>
@@ -117,6 +118,7 @@ namespace RelativeProxy
             saved.Name = ReadName(existing.Id);
             saved.Auto = automatic.Value;
             await client.SaveAsync(next);
+            host.Notify("Настройки подписки сохранены");
             host.Close(Sheet, true);
         }
 
@@ -206,7 +208,11 @@ namespace RelativeProxy
                 var change = new SubscriptionChange(settings, source, preview, now);
                 var approved = await Preview(host, change, preview, now);
                 cancel.ThrowIfCancellationRequested();
-                if (approved != null) await client.SaveAsync(approved);
+                if (approved != null)
+                {
+                    await client.SaveAsync(approved);
+                    host.Notify(existing == null ? "Подписка добавлена" : "Подписка обновлена");
+                }
                 else if (change.Error != null && SameSource(source)) await client.SaveAsync(change.Next);
                 else
                 {
