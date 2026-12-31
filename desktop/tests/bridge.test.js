@@ -277,7 +277,7 @@ function bridgeTabs() {
 function runBridge(chrome, state) {
   let timer = 0;
   vm.runInNewContext(
-    read("extension/routes.js") + "\n" + read("extension/worker.js"),
+    ["routes.js", "tab-domains.js", "worker.js"].map((file) => read("extension/" + file)).join("\n"),
     {
       chrome,
       URL,
@@ -1304,6 +1304,79 @@ test("Only an explicit popup request forwards one verified hostname to a compati
   channel.disconnect();
   await settle();
   assert.equal(replies.at(-1), "unavailable");
+});
+
+test("Tab domains use the active document, distinguish projections and forward only selected hosts", async () => {
+  const client = worker();
+  await settle();
+  const outbound = [];
+  client.connections[0].postMessage = (data) => outbound.push(structuredClone(data));
+  client.frame({ state: "desktop_off", canInspect: true, canDomains: true });
+  client.frame(sharedBrowserFrame());
+  await settle();
+  const page = { id: 2, url: "https://video.org/checkout?secret=value" };
+  client.chrome.tabs.query = async () => [page];
+  let documentId = "current";
+  const resources = ["https://cdn.video.org/one", "https://cdn.video.org/two", "https://127.0.0.1/",
+    "https://localhost/", "https://user:password@files.video.org/pay?token=value", "data:text/plain,private"];
+  client.chrome.scripting.executeScript = async ({ target, world, func, args }) => {
+    assert.equal(target.tabId, 2);
+    assert.equal(target.allFrames, true);
+    assert.equal(world, "ISOLATED");
+    const result = vm.runInNewContext("(" + func.toString() + ")(limit)", {
+      URL, location: new URL(page.url), limit: args[0],
+      performance: { getEntriesByType: () => resources.map((name) => ({ name })) },
+    });
+    return [{ frameId: 0, documentId, result },
+      { frameId: 3, result: { site: "work.org", hosts: ["closed.work.org"] } }];
+  };
+  const sender = { id, url: base + "popup.html" };
+  const query = (action, extra = {}) => new Promise((resolve) => client.chrome.runtime.onMessage.emit(
+    { type: "tabDomains", action, site: "video.org", tabId: 2, solo: false, ...extra },
+    sender, (reply) => resolve(structuredClone(reply)),
+  ));
+  client.chrome.runtime.onMessage.emit({ type: "tabDomains", action: "lookup" },
+    { id, tab, url: page.url }, () => assert.fail("Page cannot request domains"));
+  const summary = await query("summary");
+  assert.deepEqual(summary.rows.map((row) => [row.host, row.same]), [
+    ["video.org", true], ["work.org", false], ["cdn.video.org", true],
+    ["files.video.org", false], ["closed.work.org", false],
+  ]);
+  assert.deepEqual(outbound, []);
+  const lookup = query("lookup");
+  await settle();
+  assert.deepEqual(outbound, [{ domains: "lookup", site: "video.org", hosts: summary.rows.map((row) => row.host) }]);
+  const service = { id: "payments", name: "Payments", count: 8, apps: 0 };
+  client.frame({ domainResult: { result: "ok", matches: [null, service, null, null, null] } });
+  assert.deepEqual((await lookup).rows[1].service, service);
+  const selection = { documentId, selected: ["work.org"], service: "payments" };
+  const preview = query("preview", selection);
+  await settle();
+  assert.deepEqual(outbound[1], { domains: "preview", site: "video.org", hosts: ["work.org"], service: "payments" });
+  client.frame({ domainResult: { result: "opened" } });
+  assert.equal((await preview).result, "opened");
+  assert.equal(client.send("status", {}, "https://video.org").status, "ready");
+  const grouped = sharedBrowserFrame();
+  grouped.browser.routes[1].exitIndex = 0;
+  grouped.browser.routes.push({ ...grouped.browser.routes[1], name: "Одна страна", exitIndex: 1 });
+  grouped.browser.routes.push({ ...grouped.browser.routes[1], name: "Общий выход" });
+  grouped.browser.domains.push(["media.test", 4, ""], ["chat.test", 5, ""]);
+  resources.push("https://media.test/", "https://chat.test/");
+  client.frame(grouped);
+  await settle();
+  const sameCountry = await query("summary");
+  assert.equal(sameCountry.rows.find((row) => row.host === "media.test").same, false);
+  assert.equal(sameCountry.rows.find((row) => row.host === "chat.test").same, true);
+  assert.equal((await query("preview", { ...selection, selected: ["invented.test"] })).result, "changed");
+  documentId = "reloaded";
+  assert.equal((await query("preview", selection)).result, "changed");
+  resources.push(...Array.from({ length: 100 }, (_, i) => "https://asset" + i + ".test/path"));
+  const bounded = await query("summary");
+  assert.equal(bounded.limited, true);
+  assert.equal(bounded.rows.length, 64);
+  page.incognito = true;
+  assert.equal((await query("lookup")).result, "changed");
+  assert.equal(outbound.length, 2);
 });
 
 test("Latency changes leave matching regions in place and reject invalid readings", async () => {

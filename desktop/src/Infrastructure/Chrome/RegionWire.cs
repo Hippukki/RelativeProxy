@@ -56,7 +56,7 @@ namespace RelativeProxy
         /// <summary>
         /// Сообщение об ожидании Desktop.
         /// </summary>
-        public const string Waiting = "{\"state\":\"desktop_off\",\"canInspect\":true}";
+        public const string Waiting = "{\"state\":\"desktop_off\",\"canInspect\":true,\"canDomains\":true}";
 
         /// <summary>
         /// Сообщение о прямом подключении Chrome.
@@ -173,17 +173,25 @@ namespace RelativeProxy
                 if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("inspect", out var value) ||
                     value.ValueKind != JsonValueKind.String || root.EnumerateObject().Count() != 1) return null;
                 string site = value.GetString();
-                if (site == "") return site;
-                if (site.Length > 253 || site.EndsWith(".localhost", StringComparison.Ordinal)) return null;
-                var labels = site.Split('.');
-                if (labels.Length < 2 || labels[^1].All(char.IsAsciiDigit)) return null;
-                foreach (string label in labels)
-                    if (label.Length is 0 or > 63 || label[0] == '-' || label[^1] == '-' ||
-                        !label.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-')) return null;
-                return site;
+                return site == "" || IsSite(site) ? site : null;
             }
             catch (JsonException) { return null; }
             catch (InvalidOperationException) { return null; }
+        }
+
+        /// <summary>
+        /// Разрешить только канонические имена сайтов без порта, пути, IP и реквизитов.
+        /// </summary>
+        /// <param name="site">Имя в нижнем регистре ASCII.</param>
+        /// <returns>Допустимый домен для локальной проверки.</returns>
+        public static bool IsSite(string site)
+        {
+            if (string.IsNullOrEmpty(site) || site.Length > 253 ||
+                site.EndsWith(".localhost", StringComparison.Ordinal)) return false;
+            var labels = site.Split('.');
+            return labels.Length >= 2 && !labels[^1].All(char.IsAsciiDigit) &&
+                labels.All(label => label.Length is > 0 and <= 63 && label[0] != '-' && label[^1] != '-' &&
+                    label.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '-'));
         }
 
         /// <summary>

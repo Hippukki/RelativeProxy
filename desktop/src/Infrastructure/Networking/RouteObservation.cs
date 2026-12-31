@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.Serialization;
 
 namespace RelativeProxy
@@ -12,6 +14,17 @@ namespace RelativeProxy
     [DataContract]
     internal sealed class RouteObservation
     {
+        /// <summary>
+        /// Выбрать по последнему распознанному ответу каждого домена только для одной программы.
+        /// </summary>
+        /// <param name="observed">Ответы текущего сеанса от ранних к поздним.</param>
+        /// <param name="app">Имя исполняемого файла.</param>
+        /// <returns>Снимок без IP-адресов, путей и соединений с неизвестным процессом.</returns>
+        internal static RouteObservation[] Latest(IEnumerable<RouteObservation> observed, string app) =>
+            observed.Reverse().Where(item => !string.IsNullOrEmpty(item.App) &&
+                string.Equals(item.App, app, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(item.Domain))
+                .DistinctBy(item => item.Domain).ToArray();
+
         /// <summary>
         /// Время первого ответа в секундах Unix.
         /// </summary>

@@ -112,6 +112,8 @@ namespace RelativeProxy
             IReadOnlyDictionary<string, ExitReading> readings, IReadOnlyDictionary<string, RegionData> regions)
         {
             var entries = new JArray();
+            // Локальные номера одного снимка позволяют сравнить группы без передачи ключей профилей.
+            var outputs = new Dictionary<string, int>();
             foreach (var group in groups)
             {
                 selected.TryGetValue(group.Id, out var output);
@@ -125,6 +127,8 @@ namespace RelativeProxy
                 };
                 if (output != null && transports.ContainsKey(output))
                 {
+                    if (!outputs.ContainsKey(output)) outputs.Add(output, outputs.Count);
+                    entry["exitIndex"] = outputs[output];
                     if (readings.TryGetValue(output, out var reading) && reading.Available)
                     {
                         if (reading.Milliseconds <= 60000) entry["latencyMs"] = reading.Milliseconds;

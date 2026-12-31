@@ -32,6 +32,11 @@ namespace RelativeProxy
         readonly Func<string, CancellationToken, Task<bool>> inspect;
 
         /// <summary>
+        /// Сопоставление доменов или открытие редактора по явному запросу из Chrome.
+        /// </summary>
+        readonly Func<DomainQuery, CancellationToken, Task<string>> domains;
+
+        /// <summary>
         /// Имя канала пользователя.
         /// </summary>
         readonly string name;
@@ -72,10 +77,13 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="host">Путь к исполняемому файлу моста.</param>
         /// <param name="inspect">Обработчик явного перехода из Chrome.</param>
-        public RegionPublisher(string host, Func<string, CancellationToken, Task<bool>> inspect)
+        /// <param name="domains">Проверка доменов вкладки в Desktop.</param>
+        public RegionPublisher(string host, Func<string, CancellationToken, Task<bool>> inspect,
+            Func<DomainQuery, CancellationToken, Task<string>> domains = null)
         {
             relay = host;
             this.inspect = inspect;
+            this.domains = domains;
             name = RegionWire.PipeName;
             acl = new PipeSecurity();
             acl.SetAccessRuleProtection(true, false);
@@ -109,7 +117,7 @@ namespace RelativeProxy
                         continue;
                     if (commands)
                     {
-                        await Respond(pipe, inspect, cancel).ConfigureAwait(false);
+                        await Respond(pipe, inspect, cancel, domains).ConfigureAwait(false);
                         continue;
                     }
                     var connected = pipe;
@@ -133,20 +141,27 @@ namespace RelativeProxy
         /// <param name="pipe">Проверенный канал отдельного запроса.</param>
         /// <param name="inspect">Переход на проверку сайта или возврат занятого окна.</param>
         /// <param name="cancel">Сигнал выключения интеграции.</param>
+        /// <param name="domains">Проверка доменов по локальному каталогу.</param>
         /// <returns>Завершение ответа мосту.</returns>
         internal static async Task Respond(System.IO.Stream pipe, Func<string, CancellationToken, Task<bool>> inspect,
-            CancellationToken cancel)
+            CancellationToken cancel, Func<DomainQuery, CancellationToken, Task<string>> domains = null)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
             timeout.CancelAfter(3000);
             var length = new byte[4];
             await pipe.ReadExactlyAsync(length, timeout.Token).ConfigureAwait(false);
             int size = BitConverter.ToInt32(length);
-            if (size is <= 0 or > RegionWire.InspectionLimit) return;
+            if (size is <= 0 or > RegionWire.Limit) return;
             var bytes = new byte[size];
             await pipe.ReadExactlyAsync(bytes, timeout.Token).ConfigureAwait(false);
             var site = RegionWire.InspectionSite(bytes);
-            if (site == null) return;
+            if (site == null)
+            {
+                if (domains == null || DomainQuery.Parse(bytes) is not DomainQuery request) return;
+                var reply = await domains(request, timeout.Token).ConfigureAwait(false);
+                await pipe.WriteAsync(RegionWire.Frame(reply), timeout.Token).ConfigureAwait(false);
+                return;
+            }
             bool opened = await inspect(site, timeout.Token).ConfigureAwait(false);
             await pipe.WriteAsync(new byte[] { opened ? (byte)1 : (byte)2 }, timeout.Token).ConfigureAwait(false);
         }

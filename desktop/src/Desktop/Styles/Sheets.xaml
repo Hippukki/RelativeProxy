@@ -87,7 +87,7 @@
                           VirtualizingPanel.VirtualizationMode="Recycling">
                 <ItemsControl.Template>
                     <ControlTemplate TargetType="ItemsControl">
-                        <ScrollViewer Focusable="False" CanContentScroll="True" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer Style="{StaticResource ScrollArea}" CanContentScroll="True">
                             <ItemsPresenter />
                         </ScrollViewer>
                     </ControlTemplate>

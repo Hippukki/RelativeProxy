@@ -12,7 +12,7 @@ namespace RelativeProxy
     /// <summary>
     /// Связывает имена V2Fly с локальным оформлением. Сеанс читает только результат явного выбора.
     /// </summary>
-    internal sealed class CatalogDirectory
+    internal sealed partial class CatalogDirectory
     {
         /// <summary>
         /// Метаданные Relative Proxy без доменных условий.

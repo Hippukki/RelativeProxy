@@ -19,5 +19,6 @@
   <ItemGroup>
     <Compile Include="RegionHost.cs" />
     <Compile Include="../src/Infrastructure/Chrome/RegionWire.cs" />
+    <Compile Include="../src/Infrastructure/Chrome/DomainQuery.cs" />
   </ItemGroup>
 </Project>

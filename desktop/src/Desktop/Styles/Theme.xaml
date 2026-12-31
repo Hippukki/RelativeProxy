@@ -198,6 +198,12 @@
         <Setter Property="Padding" Value="10,7" />
         <Setter Property="MaxWidth" Value="530" />
     </Style>
+    <!-- Место под полосу постоянно, чтобы изменение высоты не меняло ширину строк. -->
+    <Style x:Key="ScrollArea" TargetType="ScrollViewer">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="VerticalScrollBarVisibility" Value="Visible" />
+    </Style>
     <Style x:Key="TrayMenu" TargetType="ContextMenu">
         <Setter Property="Template">
             <Setter.Value>
@@ -229,7 +235,7 @@
                         <Popup x:Name="PART_Popup" Placement="Right" IsOpen="{TemplateBinding IsSubmenuOpen}"
                                AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
                             <Border Style="{StaticResource Card}" Padding="6" CornerRadius="12">
-                                <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                <ScrollViewer MaxHeight="420" Style="{StaticResource ScrollArea}">
                                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
                                 </ScrollViewer>
                             </Border>

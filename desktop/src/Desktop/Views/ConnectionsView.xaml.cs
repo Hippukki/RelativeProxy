@@ -24,17 +24,20 @@ public partial class ConnectionsView : UserControl
     /// <param name="e">Размер рабочей области.</param>
     private void Fit(object sender, SizeChangedEventArgs e)
     {
+        if (!e.WidthChanged) return;
         bool narrow = e.NewSize.Width < 727;
+        bool belowList = Grid.GetRow(DetailPanel) == 1;
+        if (narrow == belowList) return;
+
         DetailColumn.Width = narrow ? new GridLength(0) : new GridLength(.66, GridUnitType.Star);
         Grid.SetColumn(DetailPanel, narrow ? 0 : 1);
         Grid.SetRow(DetailPanel, narrow ? 1 : 0);
         DetailPanel.Margin = new Thickness(narrow ? 0 : 22, 14, 0, 0);
-        bool compact = narrow && e.NewSize.Height < 575;
         DetailPanel.MaxHeight = narrow ? 235 : double.PositiveInfinity;
-        SelectionCard.Padding = new Thickness(compact ? 11 : 17);
-        Facts.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
-        AssignRoute.Visibility = EditButton.Visibility = DetailActions.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-        CompactActions.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        SelectionCard.Padding = new Thickness(narrow ? 11 : 17);
+        Facts.Visibility = AssignRoute.Visibility = EditButton.Visibility = DetailActions.Visibility =
+            narrow ? Visibility.Collapsed : Visibility.Visible;
+        CompactEdit.Visibility = CompactActions.Visibility = narrow ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
