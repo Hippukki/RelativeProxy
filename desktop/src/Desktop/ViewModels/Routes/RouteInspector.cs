@@ -113,6 +113,12 @@ namespace RelativeProxy
                 };
             }
             sheet.Add(application);
+            sheet.Add(client.Sheets.Action("Домены программы", "List", async () =>
+            {
+                var previous = client.Settings;
+                await new ProgramDomains(client, plan, observed).Show(application.Value);
+                if (previous != client.Settings) Close();
+            }, "Последние ответы в этом сеансе"));
             sheet.Add(notes);
             sheet.Add(forecast);
             sheet.Add(estimate);

@@ -4,8 +4,8 @@
 <UserControl x:Class="RelativeProxy.RoutesView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:rp="clr-namespace:RelativeProxy" Focusable="False" >
-    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto">
-        <StackPanel Margin="0,14,14,26">
+    <ScrollViewer Style="{StaticResource ScrollArea}">
+        <StackPanel Margin="0,14,5,26">
             <TextBlock Visibility="{Binding Running, Converter={StaticResource Show}}" Margin="0,0,0,12" Foreground="{StaticResource Gold}"
                        TextWrapping="Wrap" Text="Изменения вступят в силу после переподключения." />
             <Border Style="{StaticResource Card}"><rp:RouteLine DataContext="{Binding Rest}" /></Border>

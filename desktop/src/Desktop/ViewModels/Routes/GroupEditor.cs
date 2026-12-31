@@ -67,12 +67,15 @@ namespace RelativeProxy
         /// <param name="group">Исходная группа, null для новой.</param>
         /// <param name="apply">Проверка и запись настроек.</param>
         /// <param name="suggestedServer">Предложенный сервер до подтверждения назначения.</param>
+        /// <param name="additions">Условия из проверки доменов, добавляемые только в черновик.</param>
         public GroupEditor(MainViewModel client, RouteGroup group, Func<ClientSettings, string, Task<bool>> apply,
-            string suggestedServer = null)
+            string suggestedServer = null, IEnumerable<RouteMember> additions = null)
         {
             Sheet = new SheetViewModel(TitleFor(group), "Проверить изменения", true);
             settings = client.Settings;
             original = group == null ? new RouteGroup() : SettingsCodec.Clone(group);
+            if (additions != null)
+                original.Items = original.Items.Concat(additions).DistinctBy(item => item.Key).ToList();
             save = apply;
             catalog = ServiceCatalog.Read(settings.Catalog);
             directory = client.Catalog.Directory;

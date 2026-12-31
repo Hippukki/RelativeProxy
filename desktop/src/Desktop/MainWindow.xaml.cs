@@ -17,23 +17,45 @@ using System.Windows.Threading;
 namespace RelativeProxy;
 
 /// <summary>
+/// Расположение подписей зависит от доступной ширины меню.
+/// </summary>
+public enum NavigationLayout
+{
+    /// <summary>
+    /// Только значки с подсказками.
+    /// </summary>
+    Icons,
+
+    /// <summary>
+    /// Подпись под значком.
+    /// </summary>
+    Stacked,
+
+    /// <summary>
+    /// Подпись справа от значка.
+    /// </summary>
+    Expanded
+}
+
+/// <summary>
 /// Оболочка WPF отвечает за фокус, горячие клавиши и представление системного окна.
 /// </summary>
 public partial class MainWindow : Window
 {
     /// <summary>
-    /// Признак свёрнутого меню для шаблонов навигации.
+    /// Режим отображения кнопок навигации.
     /// </summary>
-    public static readonly DependencyProperty CompactProperty =
-        DependencyProperty.Register(nameof(Compact), typeof(bool), typeof(MainWindow));
+    public static readonly DependencyProperty MenuLayoutProperty =
+        DependencyProperty.Register(nameof(MenuLayout), typeof(NavigationLayout), typeof(MainWindow),
+            new PropertyMetadata(NavigationLayout.Expanded));
 
     /// <summary>
-    /// Оставить только значки на узком экране.
+    /// Вариант меню для текущей ширины окна.
     /// </summary>
-    public bool Compact
+    public NavigationLayout MenuLayout
     {
-        get => (bool)GetValue(CompactProperty);
-        private set => SetValue(CompactProperty, value);
+        get => (NavigationLayout)GetValue(MenuLayoutProperty);
+        private set => SetValue(MenuLayoutProperty, value);
     }
 
     /// <summary>
@@ -109,7 +131,7 @@ public partial class MainWindow : Window
         };
         model.PropertyChanged += ModelChanged;
         model.JournalRequested += PresentJournal;
-        SizeChanged += (_, _) => Fit();
+        SizeChanged += Fit;
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Minimized) Hide();
@@ -152,25 +174,37 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Подстроить отступы, шапку и навигацию в логических единицах WPF.
+    /// Подстроить ширину меню и отступов, сохранив место под страницу при раскрытии меню.
     /// </summary>
-    private void Fit()
+    /// <param name="sender">Главное окно.</param>
+    /// <param name="e">Предыдущий и новый размеры в логических единицах WPF.</param>
+    private void Fit(object sender, SizeChangedEventArgs e)
     {
-        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
         // При высоком DPI рабочая область может оказаться меньше минимального макета в 664 × 560.
-        double scale = Math.Min(1, Math.Min(ActualWidth / 664, ActualHeight / 560));
-        Viewport.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
-        double width = ActualWidth / scale;
-        Compact = width < 876;
-        Rail.Width = Compact ? 68 : 208;
-        Navigation.Margin = new Thickness(Compact ? 10 : 14, 0, Compact ? 10 : 14, 12);
-        Brand.Visibility = GuardDetail.Visibility = Compact ? Visibility.Collapsed : Visibility.Visible;
+        double scale = Math.Min(1, Math.Min(e.NewSize.Width / 664, e.NewSize.Height / 560));
+        if (scale != Viewport.LayoutTransform.Value.M11)
+            Viewport.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
+        else if (!e.WidthChanged) return;
+
+        double width = e.NewSize.Width / scale;
+        const double pageWithMargins = 760;
+        Rail.Width = Math.Clamp(width - pageWithMargins, 68, 208);
+        MenuLayout = Rail.Width switch
+        {
+            < 116 => NavigationLayout.Icons,
+            < 208 => NavigationLayout.Stacked,
+            _ => NavigationLayout.Expanded
+        };
+        bool expanded = MenuLayout == NavigationLayout.Expanded;
+        Navigation.Margin = expanded ? new Thickness(14, 0, 14, 12) : new Thickness(10, 0, 10, 12);
+        BrandRow.HorizontalAlignment = GuardRow.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        Brand.Visibility = GuardDetail.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         Shortcut.Visibility = width < 986 ? Visibility.Collapsed : Visibility.Visible;
         CheckText.Visibility = width < 790 ? Visibility.Collapsed : Visibility.Visible;
-        double inset = width < 790 ? 14 : 28;
+        double inset = 14 + Math.Clamp((width - 720) / 5, 0, 14);
         TitleBar.Margin = new Thickness(inset, 0, 17, 0);
         ContentArea.Margin = new Thickness(inset, 0, inset - 14, 0);
-        TitleBar.Height = ActualHeight < 670 ? 62 : 78;
     }
 
     /// <summary>

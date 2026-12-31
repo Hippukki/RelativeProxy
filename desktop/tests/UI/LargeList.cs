@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 
@@ -47,6 +48,9 @@ internal static partial class ClientScenarios
         var scroll = Find<ScrollViewer>(list).First();
         Require(scroll.ScrollableHeight > 0 && VirtualizingPanel.GetScrollUnit(list) == ScrollUnit.Pixel,
             "Long lists scroll in pixels");
+        var track = Find<ScrollBar>(scroll).First(bar => bar.Orientation == Orientation.Vertical).Track;
+        double rowWidth = scroll.ViewportWidth;
+        Require(track.IsVisible, "A long list has a visible scroll thumb");
         if (Transitions.Enabled && System.Windows.SystemParameters.WheelScrollLines > 0)
         {
             bool TurnWheel(int delta)
@@ -83,6 +87,8 @@ internal static partial class ClientScenarios
         page.Query = "Подключение 4095";
         await Layout(window);
         Require(page.Rows.Length == 1 && page.Current.Id == "srv-4095", "Filter the full list and expose last row");
+        Require(!track.IsVisible && Math.Abs(scroll.ViewportWidth - rowWidth) < 1,
+            "Filtering hides the scroll thumb without moving the row");
         Console.WriteLine($"WPF — {ClientSettings.MaxConnections} servers, {realized} visual rows. " +
             $"In-memory storage + layout {loadMs:F1} ms, connections {listMs:F1} ms, filter {watch.Elapsed.TotalMilliseconds:F1} ms.");
         watch.Restart();

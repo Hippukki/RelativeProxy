@@ -4,8 +4,8 @@
 <UserControl x:Class="RelativeProxy.HomeView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:rp="clr-namespace:RelativeProxy" Focusable="False" x:Name="View" SizeChanged="FitCaption">
-    <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" ScrollChanged="ScrollMap">
-        <StackPanel Margin="0,1,14,12">
+    <ScrollViewer Style="{StaticResource ScrollArea}" ScrollChanged="ScrollMap">
+        <StackPanel Margin="0,1,5,12">
             <Border BorderThickness="1" CornerRadius="19" MinHeight="200" BorderBrush="#24515C">
                 <Border.Style>
                     <Style TargetType="Border">

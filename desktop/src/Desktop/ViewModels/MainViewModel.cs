@@ -252,7 +252,9 @@ namespace RelativeProxy
             SubscriptionKey = key;
             journal = events;
             region = new ChromeRegion(connection, (site, token) =>
-                dispatcher.InvokeAsync(() => OpenFromChrome(site), DispatcherPriority.Normal, token).Task);
+                dispatcher.InvokeAsync(() => OpenFromChrome(site), DispatcherPriority.Normal, token).Task,
+                (query, token) => dispatcher.InvokeAsync(() => InspectDomains(query, token),
+                    DispatcherPriority.Normal, token).Task.Unwrap());
             Connection.StatusChanged += SetStatus;
             Connection.RecoveryChanged += RefreshButtons;
             Connection.RouteChanged += OnRoute;

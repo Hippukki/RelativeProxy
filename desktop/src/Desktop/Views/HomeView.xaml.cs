@@ -38,7 +38,10 @@ public partial class HomeView : UserControl
     /// <param name="sender">Страница.</param>
     /// <param name="e">Размер рабочей области.</param>
     private void FitCaption(object sender, SizeChangedEventArgs e)
-        => CaptionWidth = System.Math.Max(210, (e.NewSize.Width - 14) * .42 - 12);
+    {
+        if (e.WidthChanged)
+            CaptionWidth = System.Math.Max(210, (e.NewSize.Width - 14) * .42 - 12);
+    }
 
     /// <summary>
     /// Сохранить скругление справа без обрезки левого края карты.

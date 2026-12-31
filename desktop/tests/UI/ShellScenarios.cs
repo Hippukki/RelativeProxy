@@ -57,8 +57,13 @@ internal static partial class ClientScenarios
         Require(browser.Items.OfType<TextField>().Select(field => field.Value)
             .SequenceEqual(new[] { "www.youtube.com", "chrome.exe" }), "Chrome host and application prefilled");
         Require(!model.OpenFromChrome("example.org") && model.Sheets.Current == browser, "Preserve current editor");
+        Require(browser.Items.OfType<ActionItem>().Any(item => item.Label == "Домены программы"), "App domains belong in Ctrl+K");
+        var preview = new DomainQuery("www.youtube.com", ["js.stripe.com"], true, null);
+        var busy = await model.InspectDomains(preview, default);
+        Require(busy.Contains("busy") && model.Sheets.Current == browser, "Never replace an open editor");
         model.Sheets.Back();
         await Layout(view);
+        await DomainEditor(model);
         Require(view.HandleKey(Key.L, ModifierKeys.Control), "Journal shortcut");
         var journal = view.OwnedWindows.OfType<JournalWindow>().Single();
         Require(journal.IsVisible && model.Sheets.IsIdle, "Journal opens in a separate window");
@@ -100,5 +105,53 @@ internal static partial class ClientScenarios
         var notice = new TrayNotice("Часть маршрутов недоступна", "Видео · нет разрешённых серверов", () => { });
         Require(!notice.ShowInTaskbar && !notice.ShowActivated && notice.Topmost, "Background warning must not activate");
         notice.Close();
+    }
+
+    /// <summary>
+    /// Пройти переход из расширения и отменить черновик, не меняя маршрут и настройки.
+    /// </summary>
+    /// <param name="model">Клиент с тестовыми группами и локальным каталогом.</param>
+    /// <returns>Закрытие вложенных панелей.</returns>
+    private static async Task DomainEditor(MainViewModel model)
+    {
+        var host = model.Sheets;
+        var original = model.Settings;
+        var query = new DomainQuery("www.youtube.com", ["js.stripe.com"], false, null);
+        string reply = await model.InspectDomains(query, default);
+        Require(reply.Contains("\"id\":\"stripe\"") && !reply.Contains("youtube") && host.IsIdle,
+            "Lookup returns only catalog hints without opening Windows UI");
+        var changed = await model.InspectDomains(query with { Preview = true, Service = "youtube" }, default);
+        Require(changed.Contains("changed") && host.IsIdle, "Revalidate the selected service");
+        var opened = await model.InspectDomains(query with { Preview = true }, default);
+        Require(opened.Contains("opened"), "Explicit draft from Chrome");
+        var target = await WaitForSheet(host, "Добавить в группу");
+        var group = target.Items.OfType<ChoiceField>().Single();
+        Require(group.Options[group.Index].Contains("Видео"), "Suggest the saved group of the top-level site");
+        var edit = target.Accept(host);
+        var editor = await WaitForSheet(host, "Изменить группу");
+        Require(editor.Items.OfType<ActionItem>().Any(item => item.Detail?.Contains("js.stripe.com") == true),
+            "Draft includes only the selected host");
+        host.Back();
+        await edit;
+        host.Back();
+        Require(host.IsIdle && model.Settings == original &&
+            original.Groups.All(entry => entry.Items.All(item => item.Name != "js.stripe.com")),
+            "Cancellation leaves the stored rules untouched");
+
+        static RouteObservation Seen(string app, string domain) => new(new TrafficFlow(
+            [ExitRoute.RoutePrefix + "video"], ExitRoute.OutboundPrefix + "de", "tun-in", domain, "", app));
+        var program = new ProgramDomains(model, model.Connection.Active, [
+            Seen("player.exe", "js.stripe.com"), Seen("player.exe", "m.stripe.network"), Seen("other.exe", "other.test")
+        ]);
+        var inspection = program.Show("player.exe");
+        var list = await WaitForSheet(host, "Домены программы");
+        var row = list.Items.OfType<ActionItem>().Single();
+        Require(row.Label.EndsWith(" · 2", StringComparison.Ordinal) && row.Detail.Contains("Видео"),
+            "One service and its actual route, excluding other applications");
+        row.Command.Execute(null);
+        var addresses = host.Current.Items.OfType<SelectionField>().Single();
+        Require(addresses.Values.Length == 0, "Several observed hosts require explicit selection");
+        host.Dismiss(list);
+        await inspection;
     }
 }

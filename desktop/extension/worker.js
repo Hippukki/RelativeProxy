@@ -11,7 +11,7 @@
  */
 "use strict";
 
-if (typeof importScripts === "function") importScripts("routes.js");
+if (typeof importScripts === "function") importScripts("routes.js", "tab-domains.js");
 
 /** Пары регистраций в изолированном контексте и на самой странице. */
 const ids = ["region-position", "region-page"];
@@ -609,6 +609,7 @@ function receiveDesktopPacket(frame) {
 
 /** Новый мост объявляет поддержку перехода отдельно, старые версии только публикуют состояние. */
 let canInspect = false;
+let canDomains = false;
 
 /** Ровно один ответ для отправившей запрос панели. */
 let inspection;
@@ -616,29 +617,31 @@ let inspection;
 /**
  * Завершить запрос без передачи данных страницы другим обработчикам.
  * @param {string} result Ответ локального клиента.
+ * @param {Object[]} [matches] Сервисы из локального каталога в порядке запроса.
  */
-function finishInspection(result = "unavailable") {
+function finishInspection(result = "unavailable", matches) {
   if (!inspection) return;
   const { resolve, timer } = inspection;
   inspection = undefined;
   clearTimeout(timer);
-  resolve({ result });
+  resolve(matches ? { result, matches } : { result });
 }
 
 /**
  * Удостовериться, что имя из панели по-прежнему соответствует активной обычной вкладке.
  * @param {string} site Имя хоста, пустая строка только для открытия окна.
- * @returns {Promise<Object>} Краткий статус без данных запроса.
+ * @param {Object} [query] Проверенный запрос доменов вкладки.
+ * @returns {Promise<Object>} Состояние окна или подсказки каталога.
  */
-async function openDesktop(site) {
+async function openDesktop(site, query = null) {
   const channel = port;
   if (!channel || !canInspect || typeof site !== "string") return { result: "unavailable" };
-  if (site !== "") {
+  if (!query && site !== "") {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!eligible(tab) || !tab.url || desktopRoutes.hostname(new URL(tab.url).hostname, true) !== site)
       return { result: "changed" };
   }
-  if (channel !== port || !canInspect || standalone) return { result: "unavailable" };
+  if (channel !== port || !canInspect || (query && !canDomains) || standalone) return { result: "unavailable" };
   if (inspection) return { result: "busy" };
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
@@ -651,9 +654,9 @@ async function openDesktop(site) {
         connect();
       }
     }, 14000);
-    inspection = { resolve, timer };
+    inspection = { resolve, timer, domains: Boolean(query) };
     try {
-      channel.postMessage({ inspect: site });
+      channel.postMessage(query || { inspect: site });
     } catch {
       finishInspection();
     }
@@ -671,6 +674,7 @@ function connect() {
     return;
   }
   port = channel;
+  canDomains = false;
   canInspect = false;
 
   /** Перезапустить таймер ожидания следующего сообщения. */
@@ -698,13 +702,24 @@ function connect() {
   });
   channel.onMessage.addListener((packet) => {
     if (port !== channel) return;
+    if (packet?.domainResult !== undefined) {
+      if (inspection?.domains) {
+        const { result, matches } = packet.domainResult || {};
+        finishInspection(result || "unavailable", matches);
+      }
+      return;
+    }
     if (packet?.inspectResult !== undefined) {
+      if (inspection?.domains) return;
       finishInspection(
         ["opened", "busy"].includes(packet.inspectResult) ? packet.inspectResult : "unavailable",
       );
       return;
     }
-    if (packet?.state === "desktop_off" && packet.canInspect === true) canInspect = true;
+    if (packet?.state === "desktop_off" && packet.canInspect === true) {
+      canInspect = true;
+      canDomains = packet.canDomains === true;
+    }
     restartWatchdog();
     receiveDesktopPacket(packet);
   });
@@ -738,6 +753,10 @@ function handleMessage(message, sender, reply) {
     return;
   }
   if (sender.url !== chrome.runtime.getURL("popup.html")) return;
+  if (message?.type === "tabDomains") {
+    tabDomains.request(message).then(reply, () => reply({ result: "unavailable" }));
+    return true;
+  }
   if (message?.type === "inspect") {
     openDesktop(message.site).then(reply, () => reply({ result: "unavailable" }));
     return true;

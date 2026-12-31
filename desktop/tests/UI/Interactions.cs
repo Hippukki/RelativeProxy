@@ -55,6 +55,28 @@ internal static partial class ClientScenarios
     }
 
     /// <summary>
+    /// Проверить ширину списка при сжатии и восстановлении окна, включая вложенные списки.
+    /// </summary>
+    /// <param name="window">Окно приложения или журнала.</param>
+    /// <param name="area">Панель с прокручиваемым содержимым.</param>
+    /// <returns>Восстановление исходной высоты.</returns>
+    private static async Task ResizeLists(Window window, FrameworkElement area)
+    {
+        var lists = Find<ScrollContentPresenter>(area)
+            .Where(item => item.IsVisible && item.TemplatedParent is ScrollViewer { Name: not "PART_ContentHost" })
+            .Select(item => (View: item, Width: item.ActualWidth)).ToArray();
+        Require(lists.Length > 0, "Expected a scrollable area in " + window.Title);
+        foreach (double height in new[] { window.MinHeight, window.Height })
+        {
+            window.Height = height;
+            await Layout(window);
+            foreach (var list in lists)
+                Require(list.Width > 0 && Math.Abs(list.View.ActualWidth - list.Width) < 1,
+                    $"Resizing {window.Title} changed the width of a list at {height}");
+        }
+    }
+
+    /// <summary>
     /// Проверить команды строк, навигацию мышью и раздельное состояние групп.
     /// </summary>
     /// <param name="model">Сеанс.</param>
@@ -161,6 +183,7 @@ internal static partial class ClientScenarios
         await Click(view, "Журнал");
         var log = view.OwnedWindows.OfType<JournalWindow>().Single();
         await Capture(log, "journal");
+        await ResizeLists(log, log.Rows);
         var journal = (JournalViewModel)log.DataContext;
         journal.Filter = 3;
         Require(journal.Events.Cast<JournalEntry>().All(entry => entry.Level == "ERROR") &&
@@ -329,6 +352,7 @@ internal static partial class ClientScenarios
         var transfer = new TransferEditor(host, model.Settings, [new PairNetwork("Loopback", IPAddress.Loopback, IPAddress.Loopback)]);
         var transferTask = transfer.Show(() => model.Settings.Copy());
         await Capture(view, "transfer");
+        await ResizeLists(view, Find<SheetOverlay>(view).Single().Scroll);
         var transferSheet = host.Current;
         Require(transferSheet.Items.OfType<ChoiceField>().Count() == 1, "Only the network needs a choice");
         var profiles = transferSheet.Items.OfType<SelectionField>().First();

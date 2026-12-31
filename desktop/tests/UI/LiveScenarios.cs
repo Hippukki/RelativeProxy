@@ -135,6 +135,60 @@ internal static partial class ClientScenarios
     }
 
     /// <summary>
+    /// Проверить, что при перетаскивании одной границы содержимое не прыгает в обратную сторону.
+    /// </summary>
+    /// <param name="model">Модель с подключениями, группами и историей трафика.</param>
+    /// <param name="view">Окно с применёнными шаблонами WPF.</param>
+    /// <returns>Завершение серии измерений.</returns>
+    private static async Task ResizePages(MainViewModel model, MainWindow view)
+    {
+        view.Width = 800;
+        foreach (var target in Enum.GetValues<DesktopPage>())
+        {
+            view.Height = 960;
+            model.Navigate(target);
+            await Layout(view);
+            var connections = Find<ConnectionsView>(view.ContentArea).FirstOrDefault();
+            FrameworkElement content = connections == null ? view.ContentArea : connections.Servers;
+            var viewport = Find<ScrollContentPresenter>(content).First();
+            double width = viewport.ActualWidth;
+            double height = viewport.ActualHeight;
+            double windowHeight = view.ActualHeight;
+            foreach (int next in new[] { 780, 710, 671, 670, 669, 640, 638, 637, 636, 620, 560 })
+            {
+                view.Height = next;
+                await Layout(view);
+                double loss = height - viewport.ActualHeight;
+                Require(Math.Abs(viewport.ActualWidth - width) < 1, $"Changing height moved {target} sideways at {next}");
+                Require(loss >= -1 && loss <= windowHeight - view.ActualHeight + 1,
+                    $"Vertical jump on {target} at {next}, lost {loss} DIP");
+                height = viewport.ActualHeight;
+                windowHeight = view.ActualHeight;
+            }
+        }
+
+        model.Navigate(DesktopPage.Connections);
+        view.Width = 664;
+        await Layout(view);
+        var card = Find<ConnectionsView>(view.ContentArea).Single().DetailPanel;
+        Require(Grid.GetRow(card) == 1, "Narrow window keeps the selection below the list");
+        bool movedRight = false;
+        double pageWidth = view.ContentArea.ActualWidth;
+        foreach (int next in new[] { 720, 789, 790, 828, 837, 875, 876, 920, 968, 977, 1100 })
+        {
+            view.Width = next;
+            await Layout(view);
+            if (next == 876) await Capture(view, "expanding-menu");
+            Require(view.ContentArea.ActualWidth >= pageWidth - 1, $"Page narrowed while expanding at {next}");
+            pageWidth = view.ContentArea.ActualWidth;
+            bool onRight = Grid.GetColumn(card) == 1;
+            Require(!movedRight || onRight, $"Selection returned below the list at {next}");
+            movedRight = onRight;
+        }
+        Require(movedRight, "Wide window has room for the selection beside the list");
+    }
+
+    /// <summary>
     /// Измерить переключения и проверить крупную отрисовку, короткое и узкое окна.
     /// </summary>
     /// <param name="model">Модель.</param>
@@ -142,6 +196,7 @@ internal static partial class ClientScenarios
     /// <returns>Окончание теста.</returns>
     private static async Task Layouts(MainViewModel model, MainWindow view)
     {
+        await ResizePages(model, view);
         var watch = Stopwatch.StartNew();
         var timings = new System.Collections.Generic.List<double>();
         var pages = Enum.GetValues<DesktopPage>();
@@ -155,7 +210,7 @@ internal static partial class ClientScenarios
                 model.Navigate(target);
                 await Layout(view);
                 timings.Add(watch.Elapsed.TotalMilliseconds);
-                Require(view.Compact == (w < 876), "Responsive navigation at " + w);
+                Require((view.MenuLayout == NavigationLayout.Icons) == (w < 876), "Responsive navigation at " + w);
                 var content = (FrameworkElement)view.Content;
                 var screen = Find<ContentControl>(content).Single(c => c.Name == "ContentArea");
                 Require(screen.ActualWidth >= 500 && screen.ActualHeight > 420, "Missing content at " + w);
