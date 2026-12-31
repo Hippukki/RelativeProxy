@@ -26,6 +26,18 @@ namespace RelativeProxy
         public string Name { get; set; }
 
         /// <summary>
+        /// Выбранный вручную значок. Отсутствие значения включает подбор по группе.
+        /// </summary>
+        [DataMember(Name = "groupIcon", EmitDefaultValue = false)]
+        public string GroupIcon { get; set; }
+
+        /// <summary>
+        /// Независимый ключ цвета из встроенной палитры.
+        /// </summary>
+        [DataMember(Name = "groupColor", EmitDefaultValue = false)]
+        public string GroupColor { get; set; }
+
+        /// <summary>
         /// Состав группы сайтов, программ и сервисов.
         /// </summary>
         [DataMember(Name = "items", IsRequired = true)]
@@ -83,10 +95,12 @@ namespace RelativeProxy
         /// Создать общее назначение без условий.
         /// </summary>
         /// <param name="proxy">Использовать выбор прокси из прежних настроек.</param>
+        /// <param name="appearance">Источник оформления общей строки в режиме одного подключения.</param>
         /// <returns>Общий маршрут без списка элементов.</returns>
-        public static RouteGroup Default(bool proxy) => new RouteGroup
+        public static RouteGroup Default(bool proxy, RouteGroup appearance = null) => new RouteGroup
         {
-            Id = ExitRoute.Default, Name = "Остальной трафик", Target = proxy ? "active" : "direct"
+            Id = ExitRoute.Default, Name = "Остальной трафик", Target = proxy ? "active" : "direct",
+            GroupIcon = appearance?.GroupIcon, GroupColor = appearance?.GroupColor
         };
 
         /// <summary>
@@ -97,6 +111,8 @@ namespace RelativeProxy
         {
             ClientSettings.CheckId(Id);
             ClientSettings.CheckLabel(Name, 80);
+            if (GroupIcon != null) ClientSettings.CheckId(GroupIcon);
+            if (GroupColor != null) ClientSettings.CheckId(GroupColor);
             ClientSettings.Require((Id == ExitRoute.Default) == isDefault && Items != null &&
                 (isDefault ? Items.Count == 0 : Items.Count > 0));
             foreach (var item in Items)

@@ -148,6 +148,6 @@ namespace RelativeProxy
         /// <param name="before">Данные до изменения.</param>
         /// <param name="after">Данные после изменения.</param>
         /// <returns>Истина при эквивалентности снимков.</returns>
-        static bool Same<T>(T before, T after) => SettingsCodec.Write(before).SequenceEqual(SettingsCodec.Write(after));
+        internal static bool Same<T>(T before, T after) => SettingsCodec.Write(before).SequenceEqual(SettingsCodec.Write(after));
     }
 }

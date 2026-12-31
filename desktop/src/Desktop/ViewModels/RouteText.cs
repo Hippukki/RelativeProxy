@@ -29,22 +29,6 @@ namespace RelativeProxy
         }
 
         /// <summary>
-        /// Выбрать пиктограмму по составу и назначению, не анализируя пользовательское имя.
-        /// </summary>
-        /// <param name="group">Группа сервисов.</param>
-        /// <param name="direct">Направление работает напрямую.</param>
-        /// <param name="proxy">Сервер является HTTP- или HTTPS-прокси.</param>
-        /// <returns>Пиктограмма строки.</returns>
-        public static string Symbol(RouteGroup group, bool direct, bool proxy)
-        {
-            if (direct)
-                return group.AlwaysDirect ? "Landmark" : "Globe";
-            if (group.Items.Any(item => item.Kind == "service" && (item.Name == "youtube" || item.Name == "twitch")))
-                return "CirclePlay";
-            return proxy ? "BriefcaseBusiness" : "ShieldCheck";
-        }
-
-        /// <summary>
         /// Обозначить назначения одинаковыми цветами во всех сводках.
         /// </summary>
         /// <param name="direct">Прямой выход.</param>

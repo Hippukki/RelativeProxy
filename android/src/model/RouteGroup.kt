@@ -17,6 +17,8 @@ import org.json.JSONObject
  * @property failure Действие при недоступности выбранного выхода.
  * @property backup Идентификатор профиля, явно разрешённого для резерва.
  * @property paused Правило по-прежнему совпадает, но блокирует передачу, включая резерв.
+ * @property groupIcon Ключ выбранного вручную значка или автоматический подбор.
+ * @property groupColor Независимый ключ цвета или автоматический подбор.
  * @property alwaysDirect Признак безусловного прямого маршрута приложения.
  * @property disabled Отключённое правило пропускается при поиске маршрута.
  * @property protectUnknownApp Прежнее правило для приложений, которые не удалось распознать.
@@ -33,10 +35,14 @@ internal data class RouteGroup(
     val alwaysDirect: Boolean = false,
     val disabled: Boolean = false,
     val protectUnknownApp: Boolean = false,
+    val groupIcon: String? = null,
+    val groupColor: String? = null,
 ) {
     init {
         checkId(id)
         checkLabel(name, 80)
+        groupIcon?.let(::checkId)
+        groupColor?.let(::checkId)
         require(
             (id == "default") == items.isEmpty() && items.distinctBy { it.key }.size == items.size
         )
@@ -70,6 +76,8 @@ internal data class RouteGroup(
             )
             .put("ref", ref)
             .put("backup", backup)
+            .put("groupIcon", groupIcon)
+            .put("groupColor", groupColor)
 
     /** Вернуть видимое название без реквизитов. */
     override fun toString() = name
@@ -101,6 +109,8 @@ internal data class RouteGroup(
                     flag("alwaysDirect"),
                     has("disabled") && flag("disabled"),
                     has("protectUnknownApp") && flag("protectUnknownApp"),
+                    nullableText("groupIcon"),
+                    nullableText("groupColor"),
                 )
             }
     }

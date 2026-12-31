@@ -26,6 +26,11 @@ namespace RelativeProxy
         readonly RouteGroup original;
 
         /// <summary>
+        /// Независимый черновик оформления группы.
+        /// </summary>
+        readonly GroupAppearance appearance;
+
+        /// <summary>
         /// Сравнение, проверка ядра и сохранение на странице маршрутов.
         /// </summary>
         readonly Func<ClientSettings, string, Task<bool>> save;
@@ -71,8 +76,11 @@ namespace RelativeProxy
             save = apply;
             catalog = ServiceCatalog.Read(settings.Catalog);
             directory = client.Catalog.Directory;
+            appearance = new GroupAppearance(client.Sheets, original);
             if (original.Id != ExitRoute.Default)
                 AddConditions(client.Sheets);
+            else
+                Sheet.Add(appearance);
             if (original.Disabled)
                 Sheet.Note("Группа отключена. Включить её можно в меню группы.", "Gold");
             else if (original.Paused)
@@ -112,14 +120,25 @@ namespace RelativeProxy
         void AddConditions(SheetHost host)
         {
             groupName = Sheet.Add(new TextField("Название группы", original.Name) { MaxLength = 80 });
+            Sheet.Add(appearance);
+            groupName.Changed = Preview;
             int index = Sheet.Items.Count;
             string label = original.AlwaysDirect ? "Программы" : "Сервисы, домены и программы";
             Sheet.Add(host.Action(label, "List", async () =>
             {
                 if (await EditMembers(host))
+                {
                     Sheet.Items[index] = ((ActionItem)Sheet.Items[index]) with { Detail = Summary() };
+                    Preview();
+                }
             }, Summary()));
         }
+
+        /// <summary>
+        /// Пересчитать рекомендацию по текущему подтверждённому составу и названию.
+        /// </summary>
+        void Preview() => appearance.Suggest(GroupStyle.Automatic(groupName.Value,
+            original.Items.Select(item => item.Name), false));
 
         /// <summary>
         /// Описать выбранные условия, включая ещё не закреплённые сервисы.
@@ -207,6 +226,25 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Форма меняет порядок условий и наборов. При смене только оформления оставляем исходный
+        /// порядок, режим подключения и закреплённый выпуск каталога.
+        /// </summary>
+        /// <param name="draft">Настройки после правок общего набора.</param>
+        /// <param name="group">Черновик без новых параметров оформления.</param>
+        /// <param name="saved">Исходная запись до редактирования состава.</param>
+        /// <returns>Назначения, условия и группы серверов сохранились.</returns>
+        bool SameRoute(ClientSettings draft, RouteGroup group, RouteGroup saved)
+        {
+            if (!group.Items.Select(item => item.Key).ToHashSet().SetEquals(saved.Items.Select(item => item.Key)))
+                return false;
+            var ordered = SettingsCodec.Clone(group);
+            ordered.Items = saved.Items;
+            return RouteReview.Same(saved, ordered) &&
+                RouteReview.Same(settings.Pools.OrderBy(pool => pool.Id).ToArray(),
+                    draft.Pools.OrderBy(pool => pool.Id).ToArray());
+        }
+
+        /// <summary>
         /// Подготовить полное изменение без перезаписи исходной конфигурации.
         /// </summary>
         /// <returns>Истина после подтверждения пользователем и успешной записи.</returns>
@@ -224,6 +262,18 @@ namespace RelativeProxy
                     throw new DisplayError("Добавьте сервис, домен или программу.");
             }
             destination?.ApplyTo(next, group);
+            var saved = settings.AllGroups.FirstOrDefault(item => item.Id == group.Id);
+            bool styling = saved != null && (saved.GroupIcon != appearance.Icon || saved.GroupColor != appearance.Color);
+            if (styling && SameRoute(next, group, saved))
+            {
+                var styled = settings.Copy();
+                var stored = styled.AllGroups.Single(item => item.Id == group.Id);
+                stored.GroupIcon = appearance.Icon;
+                stored.GroupColor = appearance.Color;
+                return save(styled, group.Id);
+            }
+            group.GroupIcon = appearance.Icon;
+            group.GroupColor = appearance.Color;
             if (group.Id == ExitRoute.Default)
             {
                 group.Paused = false;

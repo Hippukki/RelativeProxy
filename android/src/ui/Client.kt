@@ -44,6 +44,12 @@ internal enum class Section(val title: String, val icon: Int) {
  */
 internal class Client(private val app: Application, private val saved: SavedStateHandle) :
     AndroidViewModel(app) {
+    /** Упакованный словарь читается один раз, независимо от трафика и обновлений V2Fly. */
+    val groupStyles by lazy {
+        val source = app.assets.open("group-styles.json").bufferedReader().use { it.readText() }
+        GroupStyles(org.json.JSONObject(source))
+    }
+
     val sheets = Sheets(viewModelScope)
     val requests = Channel<DeviceAction>(Channel.BUFFERED)
     val notices = Channel<String>(Channel.BUFFERED)

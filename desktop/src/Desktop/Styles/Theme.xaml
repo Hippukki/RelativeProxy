@@ -83,6 +83,15 @@
         <Setter Property="Stretch" Value="Uniform" />
         <Setter Property="SnapsToDevicePixels" Value="False" />
     </Style>
+    <DataTemplate x:Key="GroupBadge">
+        <Border Style="{StaticResource Tile}" ToolTip="{Binding Icon.Name}">
+            <Grid>
+                <Border Background="{Binding Color.Hex}" Opacity=".12" CornerRadius="13" />
+                <Path Style="{StaticResource Glyph}" Width="20" Height="20"
+                      Data="{Binding Icon.Path}" Stroke="{Binding Color.Hex}" />
+            </Grid>
+        </Border>
+    </DataTemplate>
     <Style TargetType="Image" x:Key="FlagImage">
         <Setter Property="Width" Value="26" />
         <Setter Property="Height" Value="18" />

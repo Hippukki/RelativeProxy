@@ -188,9 +188,12 @@ internal data class ClientSettings(
         }
         val fallback =
             when {
-                single -> RouteGroup.rest(true)
+                single ->
+                    RouteGroup.rest(true).copy(groupIcon = rest.groupIcon, groupColor = rest.groupColor)
                 connections.isEmpty() && subscriptions.isEmpty() && activeId == null &&
-                    groups.isEmpty() && rest == RouteGroup.rest(true) -> RouteGroup.rest(false)
+                    groups.isEmpty() &&
+                    rest.copy(groupIcon = null, groupColor = null) == RouteGroup.rest(true) ->
+                        RouteGroup.rest(false).copy(groupIcon = rest.groupIcon, groupColor = rest.groupColor)
                 else -> rest
             }
         return copy(

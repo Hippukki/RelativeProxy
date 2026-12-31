@@ -64,6 +64,11 @@ internal partial class Runner
         Check(Rejected(() => new TransferSelection(data, manual, false, false, none, true)),
             "RP1 cannot include limits");
 
+        var styled = new ClientSettings();
+        styled.Rest.GroupColor = "mint";
+        Check(Rejected(() => new TransferSelection(styled, none, false, true, none, false)),
+            "RP1 cannot discard manual group colors");
+
         var legacy = new TransferSelection(data, manual, false, false, none, false);
         using (var packet = JsonDocument.Parse(legacy.Encode(data)))
         {
@@ -164,6 +169,10 @@ internal partial class Runner
     static ClientSettings TransferSample()
     {
         var data = ReleasePlan(BusinessPlan());
+        var video = data.Groups.Single(group => group.Id == "video");
+        video.GroupIcon = "rocket";
+        video.GroupColor = "mint";
+        data.Rest.GroupColor = "blue";
         data.PreviousCatalog = Fixture("catalog-v1.json");
         data.Subscriptions.Add(new SubscriptionRecord
         {

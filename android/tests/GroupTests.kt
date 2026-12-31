@@ -11,6 +11,7 @@ import org.json.JSONArray
 internal fun checkGroups() {
     val data = groupSample()
     val plan = SessionPlan(data)
+    checkGroupAppearance(data)
     checkExplicitRoutes(data)
     checkCatalog(data)
     checkGlobe(plan)
@@ -28,6 +29,31 @@ internal fun checkGroups() {
     checkCatalogConflicts(plan)
     checkTrackedConnections()
     println("Group priorities, conflict resolution, catalog changes, failure and recovery passed")
+}
+
+/** Название, состав и ручные настройки дают тот же результат, что и на ПК. */
+private fun checkGroupAppearance(data: ClientSettings) {
+    val json = File("../../desktop/extension/appearance/group-styles.json").readText()
+    val styles = GroupStyles(org.json.JSONObject(json))
+    fun icon(name: String, vararg items: String) =
+        styles.automatic(name, items.asSequence(), false).icon.id
+    check(icon("Запрещённые соцсети", "telegram", "instagram") == "users")
+    check(icon("Нейросети", "youtube") == "sparkles")
+    check(icon("Дома", "chatgpt", "codex.exe", "youtube") == "sparkles")
+    check(icon("mailbox", "telegram", "instagram") == "layers")
+    check(icon("", "www.youtube.com") == "circle-play")
+    check(icon("", "notyoutube.com") == "layers")
+    check(styles.resolve(data.rest).icon.id == "globe")
+    val group = data.groups.first().copy(name = "Видео", groupIcon = "rocket", groupColor = "mint")
+    val restored = RouteGroup.read(group.json())
+    check(restored == group && styles.resolve(restored).icon.id == "rocket")
+    check(styles.resolve(group.copy(groupIcon = "future-icon")).icon.id == "circle-play")
+    check(styles.resolve(group.copy(groupColor = null)).color.id == "red")
+    check(styles.resolve(group.copy(target = "direct", ref = null)) == styles.resolve(group))
+    check(!data.rest.json().has("groupIcon") && !data.rest.json().has("groupColor"))
+    val legacy = data.copy(single = true, rest = data.rest.copy(groupColor = "mint"))
+    val migrated = legacy.bindSavedRoutes()
+    check(!migrated.single && migrated.rest.groupColor == "mint")
 }
 
 /** У выбранного подключения и резерва независимые ключи. Прямой выход не наследует резерв. */

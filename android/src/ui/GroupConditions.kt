@@ -143,7 +143,6 @@ internal class GroupConditions(
 @Composable
 internal fun Client.Conditions(fields: GroupConditions) =
     with(fields) {
-        Input("Название группы", name, "Например, Видео", limit = 80) { name = it }
         val labels = remember(directory, catalog) { directory.choices(catalog).toMap() }
         val summary =
             (services.map { labels[it] ?: it } + domains.lineSequence().filter { it.isNotBlank() }.toList() +

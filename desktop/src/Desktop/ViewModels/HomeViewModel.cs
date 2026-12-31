@@ -22,6 +22,11 @@ namespace RelativeProxy
         public RouteGroup Group { get; } = group;
 
         /// <summary>
+        /// Значок вычисляется один раз при создании строки, независимо от обновлений трафика.
+        /// </summary>
+        public GroupStyle Badge { get; } = GroupStyle.For(group);
+
+        /// <summary>
         /// Имя закреплённой группы.
         /// </summary>
         public string Name => Group.Name;
@@ -365,7 +370,7 @@ namespace RelativeProxy
             string country = Running ? reading?.Exit?.Country : profile?.Country;
             string title = OutputTitle(group, output, country, direct);
             string detail = OutputDetail(group, profile, direct);
-            return new RouteLabel(title, detail, RouteText.Symbol(group, direct, proxy),
+            return new RouteLabel(title, detail,
                 RouteText.Accent(direct, proxy), Running && !direct ? country : null, reading?.Milliseconds, proxy);
         }
 

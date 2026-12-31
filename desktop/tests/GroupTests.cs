@@ -31,6 +31,52 @@ internal partial class Runner
     }
 
     /// <summary>
+    /// Сопоставить типичные подписи и состав, проверить перенос и независимый сброс.
+    /// </summary>
+    static void CheckGroupAppearance()
+    {
+        var data = BusinessPlan();
+        var group = data.Groups.Single(item => item.Id == "work");
+        Check(GroupStyle.For(group).Icon.Id == "briefcase-business", "Title before services");
+        group.Name = "Нейросети";
+        Check(GroupStyle.For(group).Icon.Id == "sparkles", "AI group");
+        group.Name = "Для меня";
+        Check(GroupStyle.For(group).Icon.Id == "sparkles", "Majority of services");
+        Check(GroupStyle.Automatic("Запрещённые соцсети", new[] { "instagram", "telegram" }, false)
+            .Icon.Id == "users", "Whole words in a title");
+        Check(GroupStyle.Automatic("mailbox", new[] { "instagram", "telegram" }, false)
+            .Icon.Id == "layers", "Tie without substring matches");
+        Check(GroupStyle.Automatic("", new[] { "Codex.EXE" }, false).Icon.Id == "sparkles" &&
+            GroupStyle.Automatic("", new[] { "www.youtube.com" }, false).Icon.Id == "circle-play" &&
+            GroupStyle.Automatic("", new[] { "notyoutube.com" }, false).Icon.Id == "layers", "Apps and domain labels");
+        var plan = new SessionPlan(data.Copy());
+        group.GroupIcon = "rocket";
+        Check(GroupStyle.For(group).Color.Id == "violet", "Manual icon with automatic color");
+        group.GroupColor = "mint";
+        var transfer = new TransferBundle(data, data.Connections.Select(item => item.Id), true,
+            Array.Empty<string>(), false);
+        var received = transfer.Settings.Groups.Single(item => item.Id == "work");
+        Check(received.GroupIcon == "rocket" && received.GroupColor == "mint" &&
+            plan.SameConditions(new SessionPlan(data), group.Id), "RP2 keeps style without changing conditions");
+        var chosen = GroupStyle.For(received);
+        received.Target = "direct";
+        received.Reference = null;
+        Check(GroupStyle.For(received) == chosen, "Changing direction preserves style");
+        received.GroupIcon = "future-icon";
+        Check(GroupStyle.For(received).Icon.Id == "sparkles" && GroupStyle.For(received).Color.Id == "mint",
+            "Newer icon falls back independently");
+        Check(GroupStyle.For(data.Rest).Icon.Id == "globe", "Rest keeps its own icon");
+        var legacy = data.Copy();
+        legacy.Single = true;
+        legacy.Rest.GroupColor = "mint";
+        legacy.BindSavedRoutes();
+        Check(!legacy.Single && legacy.Rest.GroupColor == "mint", "Legacy route conversion keeps fallback appearance");
+        var options = CatalogDirectory.Seed.Value.Choices(ServiceCatalog.Read(null)).ToDictionary();
+        Check(options["youtube"].StartsWith("YouTube") && options["chatgpt"].StartsWith("ChatGPT"),
+            "No symbol prefix in the catalog");
+    }
+
+    /// <summary>
     /// Создать данные групп с вымышленными ключами, одинаковыми на Windows и Android.
     /// </summary>
     /// <returns>Два VPN, рабочий профиль, банк и независимое прямое правило.</returns>
@@ -111,6 +157,7 @@ internal partial class Runner
     {
         var data = BusinessPlan();
         var plan = new SessionPlan(data);
+        CheckGroupAppearance();
         CheckRulePriority(plan);
         CheckSavedConditions(plan);
         CheckExitRecovery(plan);

@@ -395,6 +395,13 @@ class ClientScreenTest {
         snapshot("germany")
         click("Видео")
         awaitText("Изменить группу")
+        compose.onNodeWithText("Оформление группы").performScrollTo().performClick()
+        awaitText("Сбросить")
+        compose.onNodeWithContentDescription("Мятный").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Ракета").performScrollTo().performClick()
+        click("Готово")
+        awaitText("Ракета · Мятный")
+        check(client.data.groups.single { it.id == "demo-video" }.groupIcon == null)
         compose.onNodeWithText("Изменить группу серверов").performScrollTo().performClick()
         val country = hasText("Только Германия") and hasAnyAncestor(isDialog())
         compose.onNode(country).performScrollTo().performClick()
@@ -407,6 +414,8 @@ class ClientScreenTest {
         awaitText("Только Финляндия")
         snapshot("finland")
         val plan = SessionPlan(Vault.load(client.context))
+        val video = plan.settings.groups.single { it.id == "demo-video" }
+        check(video.groupIcon == "rocket" && video.groupColor == "mint")
         check(plan.routes.first { it.id == "demo-video" }.servers == listOf("demo-fi"))
         check(plan.routes.first { it.id == "demo-office" }.servers == listOf("demo-work"))
         check(
@@ -666,10 +675,11 @@ class ClientScreenTest {
     private fun seedHistory() {
         val today = LocalDate.now()
         val archive = Vault.traffic(client.context)
-        val existing = archive.range(today.minusDays(24), today)
+        // Тест может начаться до полуночи, а экран прочитать статистику после смены дня.
+        val existing = archive.range(today.minusDays(24), today.plusDays(1))
         existing.forEachIndexed { index, day ->
             if (day.rows.isNotEmpty()) return@forEachIndexed
-            val units = (if (day.day == today) 240 else 25 + index * 133 % 192) * 1_000_000L
+            val units = (if (!day.day.isBefore(today)) 240 else 25 + index * 133 % 192) * 1_000_000L
             fun add(key: TrafficKey, total: Long) {
                 val up = total / 8
                 day.rows[key] = TrafficRow(key, up = up, down = total - up)

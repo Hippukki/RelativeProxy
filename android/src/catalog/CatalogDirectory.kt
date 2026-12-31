@@ -37,7 +37,6 @@ internal class CatalogDirectory(val release: V2FlyRelease, metadata: JSONObject)
         return (entries.keys + pinned.keys).map { id ->
             val selected = pinned[id]
             val label = labels[id]
-            val icon = label?.str("icon") ?: "◇"
             val title =
                 if (selected != null)
                     buildString {
@@ -57,7 +56,7 @@ internal class CatalogDirectory(val release: V2FlyRelease, metadata: JSONObject)
                         append(item.warning())
                     }
                 }
-            id to "$icon  $title"
+            id to title
         }
     }
 
@@ -84,7 +83,7 @@ internal class CatalogDirectory(val release: V2FlyRelease, metadata: JSONObject)
                     "github" -> " · включает npm"
                     else -> ""
                 }
-            id to (label.str("icon") + "  " + name + warning)
+            id to (name + warning)
         }
     }
 

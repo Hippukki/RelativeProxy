@@ -47,7 +47,7 @@ internal fun RoutesScreen(client: Client) {
                 }
             val live = if (matches) status.decisionFor(client.applied, group.id)?.selected else null
             val detail = if (fallback) "Без отдельных правил" else client.members(group, catalog)
-            RouteLine(
+            client.RouteLine(
                 group,
                 detail,
                 data.ruleLabel(group),

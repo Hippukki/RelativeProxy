@@ -249,11 +249,11 @@ namespace RelativeProxy
             {
                 foreach (var group in Groups)
                     group.Disabled = !group.AlwaysDirect;
-                Rest = RouteGroup.Default(true);
+                Rest = RouteGroup.Default(true, Rest);
             }
             else if (Connections.Count == 0 && ActiveId == null && Groups.Count == 0 &&
                 Rest.Target == "active" && !Rest.Paused && Rest.Failure == "stop" && Subscriptions.Count == 0)
-                Rest = RouteGroup.Default(false);
+                Rest = RouteGroup.Default(false, Rest);
 
             bool legacy = LegacyRoutes;
             bool missing = Active == null;

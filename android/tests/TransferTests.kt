@@ -125,6 +125,9 @@ private fun checkTransferMappings(payload: TransferBundle): ClientSettings {
 /** Проверить итоговые назначения сервисов и сопоставленных программ. */
 private fun checkImportedPlan(result: ClientSettings) {
     val plan = SessionPlan(result)
+    val video = result.groups.single { it.id == "video" }
+    check(video.groupIcon == "rocket" && video.groupColor == "mint")
+    check(result.rest.groupIcon == null && result.rest.groupColor == "blue")
     check(plan.routes.single { it.id == "video" }.servers.toSet() == setOf("a", "local"))
     check(plan.index.match("app.bank", "chatgpt.com").group.alwaysDirect)
     check(

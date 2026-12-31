@@ -103,6 +103,10 @@ internal partial class Runner
         {
             var browser = document.RootElement.GetProperty("browser");
             var routes = browser.GetProperty("routes").EnumerateArray().ToArray();
+            var badge = routes.Single(route => route.GetProperty("kind").GetString() == "vpn").GetProperty("badge");
+            Check(badge.GetProperty("icon").GetString() == "circle-play" &&
+                badge.GetProperty("color").GetString() == "red" &&
+                badge.GetProperty("key").GetString().Length == 32, "Chrome receives only public badge fields");
             Check(routes.Single(route => route.GetProperty("kind").GetString() == "proxy")
                 .GetProperty("latencyMs").GetInt32() == 62, "Proxy latency is measured on its own output");
             Check(routes.Where(route => route.GetProperty("kind").GetString() == "direct")

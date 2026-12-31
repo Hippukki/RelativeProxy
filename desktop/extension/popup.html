@@ -10,6 +10,7 @@
     <script src="routes.js" defer></script>
     <script src="popup.js" defer></script>
     <script src="panel.js" defer></script>
+    <script src="appearance.js" type="module"></script>
   </head>
   <body>
     <div id="home">
@@ -184,6 +185,32 @@
         </button>
       </footer>
     </div>
+    <dialog id="badgeEditor" aria-labelledby="badgeTitle">
+      <header>
+        <h2 id="badgeTitle">Оформление группы</h2>
+        <button id="badgeReset" class="quiet link">Сбросить</button>
+      </header>
+      <div class="page">
+        <p class="alert" role="alert" hidden></p>
+        <div class="row">
+          <span class="icon" id="badgePreview" aria-hidden="true"></span>
+          <div class="copy"><strong id="badgeName"></strong><small id="badgeDescription" aria-live="polite"></small></div>
+        </div>
+        <div class="row">
+          <strong>Цвет</strong><button class="quiet link" id="autoColor" aria-label="Подбирать цвет автоматически">Авто</button>
+        </div>
+        <div id="badgeColors" class="badgeGrid" role="group" aria-label="Цвет группы"></div>
+        <div class="row">
+          <strong>Значок</strong><button class="quiet link" id="autoIcon" aria-label="Подбирать значок автоматически">Авто</button>
+        </div>
+        <input id="badgeSearch" type="search" placeholder="Поиск значка" maxlength="64" aria-label="Поиск значка" />
+        <div id="badgeIcons" class="badgeGrid" role="group" aria-label="Значок группы"></div>
+        <p id="noIcons" class="hint" hidden>Значки не найдены</p>
+      </div>
+      <div class="buttons">
+        <button data-close class="sub">Отмена</button><button id="badgeSave">Сохранить в Chrome</button>
+      </div>
+    </dialog>
     <dialog id="about" aria-labelledby="aboutTitle">
       <header>
         <h2 id="aboutTitle">О расширении</h2>
@@ -244,6 +271,11 @@
             <dd id="probeLabel"></dd>
           </div>
         </dl>
+        <button id="editBadge" class="sub" aria-haspopup="dialog" hidden>
+          <span class="icon" id="currentBadge" aria-hidden="true"></span>
+          <span class="copy"><strong>Оформление группы</strong><small id="badgeScope"></small></span>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
+        </button>
         <p id="ruleReason"></p>
         <p class="hint" id="siteNotice"></p>
         <p class="hint" id="shareNotice" hidden>

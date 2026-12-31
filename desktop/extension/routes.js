@@ -163,7 +163,13 @@ const desktopRoutes = (() => {
 
     const geo = region?.state === "ready" ? validateRegion(region, null) : null;
     if (geo && country && country !== geo.country) throw Error("Region mismatch");
-    return { kind, name, country, geo, latencyMs, status: region?.state || "pending" };
+    const route = { kind, name, country, geo, latencyMs, status: region?.state || "pending" };
+    // Неизвестное оформление не влияет на решение о маршруте и регионе.
+    const { key, icon, color } = entry.badge || {};
+    const valid = (value) => typeof value === "string" && /^[a-z0-9-]{1,64}$/.test(value);
+    if (typeof key === "string" && /^[A-F0-9]{32}$/.test(key) && valid(icon) && valid(color))
+      route.badge = { key, icon, color };
+    return route;
   }
 
   /**
@@ -348,6 +354,7 @@ const desktopRoutes = (() => {
     }[route.kind];
     const expected = route.name + " · " + type;
     const card = { site, reason, expected, group: route.name, kind: route.kind };
+    if (route.badge) card.badge = route.badge;
     if (route.latencyMs !== undefined) card.latencyMs = route.latencyMs;
     if (state === "error" || state === "ruleLimit") return { ...card, status: state };
     if (route.kind === "direct") return { ...card, status: "bypass" };
@@ -374,14 +381,14 @@ const desktopRoutes = (() => {
    * Объяснить выбор PAC до подключения и во время работы.
    * @param {Object} policy Правила самостоятельного режима.
    * @param {string} site Имя хоста из URL вкладки.
-   * @returns {{proxy: boolean, reason: string}} Назначение и причина выбора.
+   * @returns {{proxy: boolean, reason: string, explicit?: boolean}} Назначение и причина выбора.
    */
   function soloRoute({ defaultProxy, domains, lookupHost }, site) {
     const host = site.toLowerCase().replace(/\.$/, "");
     if (host === lookupHost) return { proxy: true, reason: "Проверка региона через прокси по IP (GeoJS)." };
     const rule = domains.find(({ name }) => host === name || host.endsWith("." + name));
     return rule
-      ? { proxy: rule.proxy, reason: "Правило для " + rule.name + " и поддоменов." }
+      ? { proxy: rule.proxy, explicit: true, reason: "Правило для " + rule.name + " и поддоменов." }
       : { proxy: defaultProxy, reason: "Маршрут по умолчанию." };
   }
 
