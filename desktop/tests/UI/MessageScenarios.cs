@@ -78,9 +78,19 @@ internal static partial class ClientScenarios
         await guard;
 
         var details = new SheetViewModel("Подписка", "Понятно") { ShowCancel = false, IsDialog = true };
-        SubscriptionEditor.AddSummary(details, new SubscriptionRecord { Download = 0, Upload = null });
+        SubscriptionEditor.AddSummary(details, new SubscriptionRecord());
+        Require(details.Items.Count == 1 && details.Items.Single() is NoteItem, "One message for missing provider data");
+        details.Items.Clear();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        SubscriptionEditor.AddSummary(details, new SubscriptionRecord
+        {
+            LastSuccess = now, LastAttempt = now, Expires = now + 864000,
+            Download = 0, Upload = null, Total = 10000000000L, Result = "Получено серверов · 12"
+        });
         var facts = details.Items.OfType<FactItem>().ToDictionary(item => item.Label, item => item.Value);
         Require(facts["Получено"] == "0 Б" && facts["Отправлено"] == "Нет данных", "Unknown and zero remain distinct");
+        Require(facts.ContainsKey("Данные обновлены") && !facts.ContainsKey("Последняя попытка"),
+            "A successful refresh shows its date only once");
         var showing = host.Open(details);
         await Capture(view, "provider-details");
         host.Back();

@@ -91,15 +91,23 @@ namespace RelativeProxy
         /// <param name="source">Сведения о подписке.</param>
         public static void AddSummary(SheetViewModel sheet, SubscriptionRecord source)
         {
-            static string Date(long? value) => value.HasValue && value > 0
-                ? DateTimeOffset.FromUnixTimeSeconds(value.Value).LocalDateTime.ToString("g") : "Нет данных";
-            sheet.Add(new FactItem("Данные провайдера", Date(source.LastSuccess)));
-            sheet.Add(new FactItem("Срок действия", Date(source.Expires)));
-            sheet.Add(new FactItem("Получено", TrafficDates.Format(source.Download)));
-            sheet.Add(new FactItem("Отправлено", TrafficDates.Format(source.Upload)));
-            sheet.Add(new FactItem("Лимит", TrafficDates.Format(source.Total)));
-            sheet.Add(new FactItem("Последняя попытка", Date(source.LastAttempt)));
-            sheet.Note(source.Result ?? "Нет данных");
+            static string Date(long value) => DateTimeOffset.FromUnixTimeSeconds(value).LocalDateTime.ToString("g");
+            if (source.LastSuccess > 0)
+                sheet.Add(new FactItem("Данные обновлены", Date(source.LastSuccess)));
+            if (source.Expires is > 0)
+                sheet.Add(new FactItem("Срок действия", Date(source.Expires.Value)));
+            if (source.Download.HasValue || source.Upload.HasValue || source.Total.HasValue)
+            {
+                sheet.Add(new FactItem("Получено", TrafficDates.Format(source.Download)));
+                sheet.Add(new FactItem("Отправлено", TrafficDates.Format(source.Upload)));
+                sheet.Add(new FactItem("Лимит", TrafficDates.Format(source.Total)));
+            }
+            else
+                sheet.Note("Пока нет данных о расходе и лимите от провайдера.");
+            if (source.LastAttempt > 0 && source.LastAttempt != source.LastSuccess)
+                sheet.Add(new FactItem("Последняя попытка", Date(source.LastAttempt)));
+            if (!string.IsNullOrWhiteSpace(source.Result))
+                sheet.Note(source.Result, source.LastAttempt > source.LastSuccess ? "Gold" : "Muted");
         }
 
         /// <summary>
