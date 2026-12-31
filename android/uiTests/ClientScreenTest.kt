@@ -5,7 +5,9 @@ package app.relativeproxy
 
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -366,7 +368,16 @@ class ClientScreenTest {
         awaitText("Изменить группу")
         click("Один сервер")
         awaitText("Подключение")
-        click("Напрямую")
+        // Выбираем режим редактора, а не одноимённые строки маршрутов за панелью.
+        val directMode =
+            compose.onNode(
+                hasText("Напрямую") and hasClickAction() and
+                    SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and
+                    hasAnyAncestor(isDialog())
+            )
+        if (!directMode.isDisplayed()) directMode.performScrollTo()
+        directMode.performClick()
+        directMode.assertIsSelected()
         compose.onNodeWithText("Если сервер недоступен").assertDoesNotExist()
         click("Отмена")
         waitForCommit()
