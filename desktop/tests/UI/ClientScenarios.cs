@@ -261,6 +261,7 @@ internal static partial class ClientScenarios
         await FavoriteAndGroups(log, folder);
         await MovedService(log, folder);
         await SlowHistory(log, folder);
+        await TrafficBreakdown(log, folder);
         await PinWaves();
         await ApplyRoutes(log, folder);
     }

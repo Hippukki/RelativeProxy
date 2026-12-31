@@ -91,24 +91,7 @@
                 </TextBlock.Style>
             </TextBlock>
             <ItemsControl ItemsSource="{Binding Breakdowns}" Style="{StaticResource Segments}" Margin="0,15,0,0" />
-            <TextBlock Text="{Binding Message}" Style="{StaticResource Detail}" />
-            <ItemsControl ItemsSource="{Binding Totals}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="12,14">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2.7*" /><ColumnDefinition /><ColumnDefinition /><ColumnDefinition />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" />
-                                <TextBlock Grid.Column="1" Text="{Binding Total}" FontWeight="Bold" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="2" Text="{Binding Down}" Style="{StaticResource Hint}" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="3" Text="{Binding Up}" Style="{StaticResource Hint}" HorizontalAlignment="Right" />
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <rp:TrafficTableView x:Name="BreakdownTable" />
             <ItemsControl ItemsSource="{Binding Sources}" Style="{StaticResource Actions}" />
             <TextBlock Style="{StaticResource Detail}" Margin="0,12,0,16"
                        Text="Оценка на этом устройстве. Строки разных разбивок описывают один и тот же объём. Служебные запросы учитываются при наличии данных. Трафик вне туннеля не учтён. Счётчик провайдера может отличаться." />
