@@ -28,10 +28,10 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Surface" CornerRadius="12" Background="{TemplateBinding Background}"
                                 Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
-                            <DockPanel x:Name="NavContent" VerticalAlignment="Center">
+                            <DockPanel x:Name="NavContent" VerticalAlignment="Center" ClipToBounds="True">
                                 <Path x:Name="Symbol" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Icon}}"
                                       Style="{StaticResource Glyph}" Width="17" Height="17" />
-                                <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Margin="12,0,0,0" />
+                                <TextBlock x:Name="Label" Text="{TemplateBinding Content}" Margin="12,0,0,0" TextTrimming="None" />
                             </DockPanel>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -102,38 +102,48 @@
                         BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
                     <DockPanel>
                         <Grid DockPanel.Dock="Top" Height="79" Background="Transparent" MouseLeftButtonDown="DragTitle">
-                            <Button x:Name="MenuToggle" Click="ToggleMenu" Height="50" Margin="6,0" Padding="0"
+                            <Button x:Name="MenuToggle" Click="ToggleMenu" Height="45" Margin="10,0" Padding="0"
                                     HorizontalContentAlignment="Stretch" Foreground="{StaticResource Text}"
                                     AutomationProperties.Name="Свернуть меню" ToolTip="Свернуть меню">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource Bare}">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border CornerRadius="12" Background="{TemplateBinding Background}">
+                                                        <ContentPresenter VerticalAlignment="Center" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
                                         <Style.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Background" Value="{StaticResource On}" />
+                                                <Setter Property="Background" Value="#22384A" />
                                             </Trigger>
                                             <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter Property="Background" Value="#22384A" />
+                                            </Trigger>
+                                            <Trigger Property="IsPressed" Value="True">
                                                 <Setter Property="Background" Value="{StaticResource On}" />
                                             </Trigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" MinWidth="2" MaxWidth="15" />
-                                        <ColumnDefinition Width="32" />
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="20" />
-                                    </Grid.ColumnDefinitions>
-                                    <Image x:Name="BrandMark" Grid.Column="1" Source="/RelativeProxy;component/Assets/mark.png"
-                                           Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock x:Name="Brand" Grid.Column="2" Text="Relative Proxy" Margin="9,0,0,0"
-                                               FontWeight="Bold" FontSize="16" />
-                                    <Path x:Name="MenuArrow" Grid.Column="3" Data="{StaticResource Icon.ChevronLeft}"
+                                <DockPanel>
+                                    <Path x:Name="MenuArrow" DockPanel.Dock="Right" Data="{StaticResource Icon.ChevronLeft}"
                                           Style="{StaticResource Glyph}" Stroke="{StaticResource Mint}" Width="8" Height="13"
-                                          StrokeThickness="1.8" RenderTransformOrigin=".5,.5">
+                                          Margin="0,0,6,0" StrokeThickness="1.8" RenderTransformOrigin=".5,.5">
                                         <Path.RenderTransform><ScaleTransform x:Name="ArrowDirection" /></Path.RenderTransform>
                                     </Path>
-                                </Grid>
+                                    <Border x:Name="BrandViewport" Margin="11,0,9,0" ClipToBounds="True">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                            <Image x:Name="BrandMark" Source="/RelativeProxy;component/Assets/mark.png"
+                                                   Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
+                                            <TextBlock x:Name="Brand" Text="Relative Proxy" Margin="9,0,0,0"
+                                                       FontWeight="Bold" FontSize="16" TextTrimming="None" />
+                                        </StackPanel>
+                                    </Border>
+                                </DockPanel>
                             </Button>
                         </Grid>
                         <DockPanel x:Name="Navigation" Margin="14,0,14,12">

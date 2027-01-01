@@ -116,7 +116,18 @@ public partial class MainWindow
         Rail.Width = target;
         double facing = icons ? -1 : 1;
         ArrowDirection.ScaleX = facing;
-        if (!animate || from == target)
+
+        bool moving = animate && from != target;
+        var duration = TimeSpan.FromMilliseconds(220);
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseInOut };
+        // Отступ отсчитывается от правого края кнопки. В режиме значков он
+        // оставляет стрелку строго по центру даже при промежуточной ширине окна.
+        double inset = icons
+            ? (target - Rail.BorderThickness.Right - MenuToggle.Margin.Left - MenuToggle.Margin.Right - MenuArrow.Width) / 2
+            : 6;
+        SlideMargin(MenuArrow, new Thickness(0, 0, inset, 0));
+        SlideMargin(Navigation, target == FullWidth ? new Thickness(14, 0, 14, 12) : new Thickness(10, 0, 10, 12));
+        if (!moving)
         {
             if (Rail.HasAnimatedProperties) Rail.BeginAnimation(WidthProperty, null);
             if (ArrowDirection.HasAnimatedProperties) ArrowDirection.BeginAnimation(ScaleTransform.ScaleXProperty, null);
@@ -124,20 +135,35 @@ public partial class MainWindow
             return;
         }
 
-        // Во время движения оставляем значки у левого края. Подписи появятся один раз,
-        // когда места хватит для всего текста, без промежуточного переноса под значок.
-        SetLabels(IconWidth);
-        Navigation.Width = IconWidth - Navigation.Margin.Left - Navigation.Margin.Right - Rail.BorderThickness.Right;
-        Navigation.HorizontalAlignment = HorizontalAlignment.Left;
-        static DoubleAnimation Move(double start, double end) => new(start, end, TimeSpan.FromMilliseconds(180))
-        {
-            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseInOut },
-            FillBehavior = FillBehavior.Stop
-        };
+        // Логотип и название неподвижны. Стрелка ограничивает видимую часть строки
+        // при каждом измерении, в том числе при смене направления посреди перехода.
+        bool full = target == FullWidth || MenuLayout == NavigationLayout.Expanded;
+        SetLabels(full ? FullWidth : IconWidth);
+        BrandViewport.Visibility = Visibility.Visible;
         var slide = Move(from, target);
         slide.Completed += (_, _) => SetLabels(target);
         Rail.BeginAnimation(WidthProperty, slide);
         ArrowDirection.BeginAnimation(ScaleTransform.ScaleXProperty, Move(direction, facing));
+
+        DoubleAnimation Move(double start, double end) => new(start, end, duration)
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.Stop
+        };
+
+        void SlideMargin(FrameworkElement element, Thickness value)
+        {
+            var current = element.Margin;
+            element.Margin = value;
+            if (moving && current != value)
+                element.BeginAnimation(MarginProperty, new ThicknessAnimation(current, value, duration)
+                {
+                    EasingFunction = ease,
+                    FillBehavior = FillBehavior.Stop
+                });
+            else if (element.HasAnimatedProperties)
+                element.BeginAnimation(MarginProperty, null);
+        }
     }
 
     /// <summary>
@@ -153,9 +179,9 @@ public partial class MainWindow
             _ => NavigationLayout.Expanded
         };
         bool expanded = MenuLayout == NavigationLayout.Expanded;
-        Navigation.Width = double.NaN;
-        Navigation.HorizontalAlignment = HorizontalAlignment.Stretch;
-        Navigation.Margin = expanded ? new Thickness(14, 0, 14, 12) : new Thickness(10, 0, 10, 12);
+        // Полностью убираем изображение из компоновки. Одной обрезки недостаточно
+        // из-за округления границ до пикселей при дробном масштабе экрана.
+        BrandViewport.Visibility = MenuLayout == NavigationLayout.Icons ? Visibility.Collapsed : Visibility.Visible;
         GuardRow.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         Brand.Visibility = GuardDetail.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
     }
