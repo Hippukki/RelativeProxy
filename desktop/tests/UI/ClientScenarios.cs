@@ -195,7 +195,9 @@ internal static partial class ClientScenarios
     {
         CheckProtectedFile();
         Compatibility();
+        DirectExitCheck.CheckLocalChallenge();
         string folder = Path.Combine(Path.GetTempPath(), "RelativeProxy-UI-" + Guid.NewGuid().ToString("N"));
+        await JournalDetails(folder);
         using var log = new Journal(folder);
         log.Add(EventId.AppStart);
         using (var empty = Create(new ClientSettings(), log, folder))

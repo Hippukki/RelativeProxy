@@ -46,81 +46,125 @@
                     <TextBlock Style="{StaticResource Hint}" Text="Файл может содержать домены и IP." TextWrapping="Wrap" />
                 </StackPanel>
             </DockPanel>
-            <DockPanel DockPanel.Dock="Bottom" Margin="0,10,0,0">
-                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                    <Button DockPanel.Dock="Right" Tag="Copy" Command="{Binding CopyCommand}" Content="Скопировать запись">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource Bare}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Selected}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
-                    <TextBlock Text="Запись журнала" Style="{StaticResource Title}" Margin="0,0,12,0" />
-                    <TextBlock Text="{Binding Feedback}" Foreground="{StaticResource Mint}" TextWrapping="Wrap"
-                               FontSize="13" AutomationProperties.LiveSetting="Polite" />
-                </DockPanel>
-                <TextBox Text="{Binding Selected.Raw, Mode=OneWay, FallbackValue=''}" IsReadOnly="True" TextWrapping="Wrap"
-                         FontFamily="Consolas" Height="74" VerticalContentAlignment="Top" AutomationProperties.Name="Запись журнала" />
-            </DockPanel>
-            <Border Style="{StaticResource Card}" CornerRadius="10" Background="{StaticResource Field}" Padding="0,6">
-                <DockPanel>
-                    <Grid DockPanel.Dock="Top" Margin="12,3,22,9">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="112" /><ColumnDefinition Width="146" /><ColumnDefinition />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Время UTC" Style="{StaticResource Hint}" />
-                        <TextBlock Grid.Column="1" Text="Уровень" Style="{StaticResource Hint}" />
-                        <TextBlock Grid.Column="2" Text="Событие" Style="{StaticResource Hint}" />
-                    </Grid>
-                    <Grid>
-                        <ListBox x:Name="Rows" ItemsSource="{Binding Events}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                                 IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Последние события">
-                            <ListBox.InputBindings>
-                                <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyCommand}" />
-                            </ListBox.InputBindings>
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="ListBoxItem">
-                                    <Setter Property="Foreground" Value="{StaticResource Text}" />
-                                    <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}" />
-                                    <Setter Property="Background" Value="Transparent" />
-                                    <Setter Property="Template">
-                                        <Setter.Value>
-                                            <ControlTemplate TargetType="ListBoxItem">
-                                                <Border Background="{TemplateBinding Background}" Padding="12,0" Height="31">
-                                                    <ContentPresenter VerticalAlignment="Center" />
-                                                </Border>
-                                            </ControlTemplate>
-                                        </Setter.Value>
-                                    </Setter>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="0.62*" MinHeight="132" MaxHeight="164" />
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="1" Margin="0,8,0,0">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Tag="Copy" Command="{Binding CopyCommand}" Content="Скопировать запись"
+                                ToolTip="Скопировать техническую запись без локальных подписей · Ctrl+C">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource Bare}">
                                     <Style.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource Hover}" /></Trigger>
-                                        <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource On}" /></Trigger>
+                                        <DataTrigger Binding="{Binding Selected}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
                                     </Style.Triggers>
                                 </Style>
-                            </ListBox.ItemContainerStyle>
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid ToolTip="{Binding Detail}" TextElement.FontSize="13">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="112" /><ColumnDefinition Width="146" /><ColumnDefinition />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{Binding Time}" FontFamily="Consolas" Foreground="{StaticResource Muted}" />
-                                        <TextBlock Grid.Column="1" Text="{Binding LevelName}" Foreground="{Binding Tone, Converter={StaticResource Brush}}" />
-                                        <DockPanel Grid.Column="2">
-                                            <TextBlock Text="{Binding Title}" Margin="0,0,12,0" />
-                                            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Sub}" />
-                                        </DockPanel>
-                                    </Grid>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <TextBlock Text="Нет событий этого уровня" HorizontalAlignment="Center" IsHitTestVisible="False"
-                                   Visibility="{Binding Events.IsEmpty, Converter={StaticResource Show}}" Style="{StaticResource Hint}" />
+                            </Button.Style>
+                        </Button>
+                        <CheckBox DockPanel.Dock="Left" x:Name="Technical" Content="Техническая запись" FontSize="13"
+                                  Margin="0,0,16,0" ToolTip="Показать исходные поля, номера сеанса и соединения" />
+                        <TextBlock Text="{Binding Feedback}" Foreground="{StaticResource Mint}" TextWrapping="Wrap"
+                                   FontSize="13" AutomationProperties.LiveSetting="Polite" />
+                    </DockPanel>
+                    <Grid>
+                        <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                                CornerRadius="10" Padding="12,9,4,9">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=Technical}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <ScrollViewer x:Name="Details" Style="{StaticResource ScrollArea}">
+                                <StackPanel DataContext="{Binding Selected}" Margin="0,0,8,0">
+                                    <StackPanel.Resources>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                            <Setter Property="TextWrapping" Value="Wrap" />
+                                            <Setter Property="FontSize" Value="13" />
+                                            <Setter Property="LineHeight" Value="19" />
+                                            <Style.Triggers>
+                                                <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed" /></Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Resources>
+                                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="Bold" />
+                                    <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Sky}" />
+                                    <TextBlock Text="{Binding Explanation}" />
+                                    <TextBlock Text="{Binding Context}" Foreground="{StaticResource Muted}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                        <TextBox x:Name="Record" Text="{Binding Selected.Raw, Mode=OneWay, FallbackValue=''}"
+                                 Visibility="{Binding IsChecked, ElementName=Technical, Converter={StaticResource Show}}"
+                                 IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
+                                 VerticalContentAlignment="Top" AutomationProperties.Name="Техническая запись" />
                     </Grid>
                 </DockPanel>
-            </Border>
+                <Border Style="{StaticResource Card}" CornerRadius="10" Background="{StaticResource Field}" Padding="0,6">
+                    <DockPanel>
+                        <Grid DockPanel.Dock="Top" Margin="12,3,22,9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="96" /><ColumnDefinition Width="126" /><ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Время UTC" Style="{StaticResource Hint}" />
+                            <TextBlock Grid.Column="1" Text="Уровень" HorizontalAlignment="Center" Style="{StaticResource Hint}" />
+                            <TextBlock Grid.Column="2" Text="Событие" Margin="12,0,0,0" Style="{StaticResource Hint}" />
+                        </Grid>
+                        <Grid>
+                            <ListBox x:Name="Rows" ItemsSource="{Binding Events}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                     SelectionChanged="ShowDetails"
+                                     IsSynchronizedWithCurrentItem="False" AutomationProperties.Name="Последние события">
+                                <ListBox.InputBindings>
+                                    <KeyBinding Key="C" Modifiers="Control" Command="{Binding CopyCommand}" />
+                                </ListBox.InputBindings>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Foreground" Value="{StaticResource Text}" />
+                                        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border Background="{TemplateBinding Background}" Padding="12,0" Height="31">
+                                                        <ContentPresenter VerticalAlignment="Center" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{StaticResource Hover}" /></Trigger>
+                                            <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{StaticResource On}" /></Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ToolTip="{Binding Hint}" TextElement.FontSize="13">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="96" /><ColumnDefinition Width="126" /><ColumnDefinition />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Time}" FontFamily="Consolas" Foreground="{StaticResource Muted}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding LevelName}" HorizontalAlignment="Center"
+                                                       Foreground="{Binding Tone, Converter={StaticResource Brush}}" />
+                                            <DockPanel Grid.Column="2" Margin="12,0,0,0">
+                                                <TextBlock Text="{Binding Title}" Margin="0,0,12,0" />
+                                                <TextBlock Text="{Binding Preview}" Foreground="{StaticResource Sub}" />
+                                            </DockPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                            <TextBlock Text="Нет событий этого уровня" HorizontalAlignment="Center" IsHitTestVisible="False"
+                                       Visibility="{Binding Events.IsEmpty, Converter={StaticResource Show}}" Style="{StaticResource Hint}" />
+                        </Grid>
+                    </DockPanel>
+                </Border>
+            </Grid>
         </DockPanel>
     </Border>
 </Window>

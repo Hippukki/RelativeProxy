@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -43,6 +44,16 @@ namespace RelativeProxy
         public bool Available => Milliseconds > 0;
 
         /// <summary>
+        /// Категория сбоя проверки без текста исключения, имён и адресов.
+        /// </summary>
+        internal readonly string Failure;
+
+        /// <summary>
+        /// Код HTTP при ответе с ошибкой или ноль, если ответа нет.
+        /// </summary>
+        internal readonly int StatusCode;
+
+        /// <summary>
         /// Запомнить время успешного или неудачного измерения.
         /// </summary>
         /// <param name="milliseconds">Время проверки в миллисекундах или ноль при ошибке.</param>
@@ -52,7 +63,76 @@ namespace RelativeProxy
             Milliseconds = milliseconds;
             Exit = exit;
             Time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            Failure = Available ? null : "other";
         }
+
+        /// <summary>
+        /// Принимать из канала только известные причины и трёхзначные коды ответов.
+        /// </summary>
+        /// <param name="failure">Категория неудачного измерения.</param>
+        /// <param name="status">Код ответа HTTP.</param>
+        ExitReading(string failure, int status = 0) : this()
+        {
+            if (failure is "timeout" or "dns" or "tls" or "proxy" or "http" or "response" or "transport")
+                Failure = failure;
+            if (Failure is "http" or "proxy" && status is >= 100 and <= 599)
+                StatusCode = status;
+        }
+
+        /// <summary>
+        /// Передать причину в поле результата только для нулевой задержки. Успешный ответ сохраняет прежний формат.
+        /// </summary>
+        /// <returns>Данные выхода или безопасная категория сбоя с необязательным статусом.</returns>
+        internal string EncodeResult() => Available ? Exit?.Encode() ?? "-" :
+            StatusCode == 0 ? Failure : Failure + "," + StatusCode.ToString(CultureInfo.InvariantCulture);
+
+        /// <summary>
+        /// Разобрать результат проверки, включая прежние сообщения без причины сбоя.
+        /// </summary>
+        /// <param name="milliseconds">Задержка измерения или ноль при сбое.</param>
+        /// <param name="result">Сведения о выходе либо причина сбоя.</param>
+        /// <returns>Проверенное измерение для активного сеанса.</returns>
+        internal static ExitReading Decode(int milliseconds, string result)
+        {
+            if (milliseconds > 0)
+                return new ExitReading(milliseconds, ExitInfo.Decode(result));
+            int comma = result.IndexOf(',');
+            if (comma < 0)
+                return new ExitReading(result);
+            return result.Length == comma + 4 &&
+                int.TryParse(result.AsSpan(comma + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int status)
+                ? new ExitReading(result[..comma], status) : new ExitReading();
+        }
+
+        /// <summary>
+        /// Ответ HTTPS уже получен. Как и прежде, такой отказ не запускает повтор прямого транспортного запроса.
+        /// </summary>
+        internal sealed class ResponseError(HttpStatusCode status) : IOException("Exit check")
+        {
+            /// <summary>
+            /// Статус сервиса проверки без тела ответа.
+            /// </summary>
+            internal readonly int Status = (int)status;
+        }
+
+        /// <summary>
+        /// Разделить отказ локального CONNECT и ответ сервиса, не сохраняя исходные сообщения.
+        /// </summary>
+        /// <param name="error">Ошибка запроса после проверки отмены сеанса.</param>
+        /// <returns>Неудачное измерение с категорией сбоя.</returns>
+        internal static ExitReading Failed(Exception error) => error switch
+        {
+            OperationCanceledException or TimeoutException => new ExitReading("timeout"),
+            ResponseError response => new ExitReading("http", response.Status),
+            HttpRequestException { HttpRequestError: HttpRequestError.ProxyTunnelError } proxy =>
+                new ExitReading("proxy", (int)proxy.StatusCode.GetValueOrDefault()),
+            HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } => new ExitReading("dns"),
+            HttpRequestException { HttpRequestError: HttpRequestError.SecureConnectionError } => new ExitReading("tls"),
+            HttpRequestException { HttpRequestError: HttpRequestError.InvalidResponse or
+                HttpRequestError.ResponseEnded or HttpRequestError.ConfigurationLimitExceeded } => new ExitReading("response"),
+            HttpRequestException or IOException => new ExitReading("transport"),
+            _ => new ExitReading()
+        };
 
         /// <summary>
         /// Проверить авторизацию, транспорт и ответ HTTPS через заданный локальный вход ядра.
@@ -71,10 +151,10 @@ namespace RelativeProxy
                 var exit = ExitInfo.Parse(Encoding.ASCII.GetString(response));
                 return new ExitReading((int)Math.Max(1L, watch.ElapsedMilliseconds), exit);
             }
-            catch (Exception)
+            catch (Exception error)
             {
                 cancel.ThrowIfCancellationRequested();
-                return new ExitReading();
+                return Failed(error);
             }
         }
 
@@ -135,7 +215,7 @@ namespace RelativeProxy
                 using (var response = await client.SendAsync(request, cancel).ConfigureAwait(false))
                 {
                     if (response.StatusCode != HttpStatusCode.OK)
-                        throw new IOException("Exit check");
+                        throw new ResponseError(response.StatusCode);
                     return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
                 }
             }

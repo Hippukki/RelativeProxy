@@ -210,6 +210,24 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Записать смену результата проверки без имени профиля, его ключа и внешнего IP.
+        /// </summary>
+        /// <param name="reading">Завершённое измерение.</param>
+        /// <param name="isProxy">Признак HTTP-прокси, VPN или отсутствие профиля для прямого выхода.</param>
+        /// <param name="localName">Имя подключения только для окна журнала.</param>
+        public void ExitCheck(ExitReading reading, bool? isProxy, string localName)
+        {
+            string route = isProxy switch { true => "proxy", false => "vpn", null => "direct" };
+            string record = reading.Available
+                ? "INFO event=ExitCheckRestored route=" + route + " ms=" + reading.Milliseconds.ToString(CultureInfo.InvariantCulture)
+                : "WARNING event=ExitCheckFailed route=" + route + " reason=" + reading.Failure;
+            if (reading.StatusCode != 0)
+                record += " code=" + reading.StatusCode.ToString(CultureInfo.InvariantCulture);
+            lock (recent)
+                Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fff'Z' ", CultureInfo.InvariantCulture) + record, localName);
+        }
+
+        /// <summary>
         /// Собрать снимок последних событий для окна журнала.
         /// </summary>
         /// <returns>Записи в хронологическом порядке.</returns>

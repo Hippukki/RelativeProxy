@@ -5,6 +5,7 @@ using RelativeProxy;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
@@ -87,11 +88,40 @@ internal partial class Runner
         }
         CheckDirectProbeScope(ports, rules);
         CheckDirectProbeRetry();
+        CheckExitFailureCodes();
         var policy = Guard.ConnectPolicy(Guard.BasePolicy(), 1234);
         Check(policy.Count(rule => !rule.Allow) == 2 && policy.All(rule => rule.Number >= 1 && rule.Number <= 12) &&
             policy.All(rule => rule.Layer == Guard.Connect4 || rule.Layer == Guard.Connect6), "WFP protection and recovery range");
         Check(!policy.Any(rule => rule.Conditions.Any(condition => condition.Field == Guard.Peer)),
             "No endpoint exceptions for other processes");
+    }
+
+    /// <summary>
+    /// Сохранить только категорию и код отказа контрольного запроса без текста исключения.
+    /// </summary>
+    static void CheckExitFailureCodes()
+    {
+        (Exception Error, string Result)[] cases =
+        [
+            (new TaskCanceledException("private URL"), "timeout"),
+            (new HttpRequestException(HttpRequestError.NameResolutionError), "dns"),
+            (new HttpRequestException(HttpRequestError.SecureConnectionError), "tls"),
+            (new HttpRequestException(HttpRequestError.ProxyTunnelError, "private", null, HttpStatusCode.BadGateway), "proxy,502"),
+            (new ExitReading.ResponseError(HttpStatusCode.ServiceUnavailable), "http,503"),
+            (new HttpRequestException(HttpRequestError.InvalidResponse), "response"),
+            (new HttpRequestException(HttpRequestError.ConnectionError), "transport"),
+            (new InvalidOperationException("private"), "other")
+        ];
+        foreach (var (error, result) in cases)
+        {
+            var failure = ExitReading.Failed(error);
+            Check(!failure.Available && failure.EncodeResult() == result &&
+                ExitReading.Decode(0, failure.EncodeResult()).EncodeResult() == result, "Safe exit check result " + result);
+        }
+        Check(ExitReading.Decode(24, "203.0.113.1,NL").EncodeResult() == "203.0.113.1,NL" &&
+            ExitReading.Decode(0, "-").Failure == "other", "Preserve legacy readings and successful exit checks");
+        Check(ExitReading.Decode(0, "tls,407").StatusCode == 0 && ExitReading.Decode(0, "http,999").StatusCode == 0 &&
+            ExitReading.Decode(0, "private,403").EncodeResult() == "other", "Reject arbitrary exit check fields");
     }
 
     /// <summary>
@@ -177,5 +207,13 @@ internal partial class Runner
             return Task.FromCanceled<byte[]>(cancel);
         });
         Check(stopped.IsCanceled && targets.Count == 1, "Cancellation prevents the fallback request");
+        targets.Clear();
+        var refused = ExitReading.ReadTrace(ExitRoute.Direct, CancellationToken.None, (tag, _) =>
+        {
+            targets.Add(tag);
+            return Task.FromException<byte[]>(new ExitReading.ResponseError(HttpStatusCode.Forbidden));
+        });
+        Check(refused.Exception?.GetBaseException() is ExitReading.ResponseError && targets.Count == 1,
+            "An HTTP response still does not trigger a transport retry");
     }
 }
