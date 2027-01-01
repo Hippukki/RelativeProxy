@@ -146,16 +146,17 @@ namespace RelativeProxy
         /// <summary>
         /// Описать выбранные условия, включая ещё не закреплённые сервисы.
         /// </summary>
-        /// <returns>Первые три названия и число остальных условий.</returns>
+        /// <returns>Отдельная строка для каждого типа условий в черновике.</returns>
         string Summary()
         {
-            if (original.Items.Count == 0) return "Добавить условия";
-            var names = original.Items.Take(3).ToArray();
-            var labels = directory.Choices(catalog).Where(pair => names.Any(item =>
-                item.Kind == "service" && item.Name == pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
-            return string.Join(", ", names.Select(item => item.Kind == "service" ?
-                labels.GetValueOrDefault(item.Name, item.Name) : item.Name)) +
-                (original.Items.Count > 3 ? "  +" + (original.Items.Count - 3) : "");
+            var services = Names("service").ToHashSet();
+            var labels = services.Count == 0 ? new Dictionary<string, string>() :
+                directory.Choices(catalog).Where(pair => services.Contains(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value);
+            var members = GroupMembersItem.Create(original, id => labels.GetValueOrDefault(id, id), "Добавить условия");
+            if (members.Sections.Count == 0) return members.Summary;
+            return string.Join(Environment.NewLine, members.Sections.Select(row =>
+                row.Label + " · " + row.Preview + (row.More.Length > 0 ? " " + row.More : "")));
         }
 
         /// <summary>

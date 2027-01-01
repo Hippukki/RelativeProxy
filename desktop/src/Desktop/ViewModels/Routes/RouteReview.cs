@@ -116,7 +116,7 @@ namespace RelativeProxy
         /// <param name="catalog">Состав сервисов нового снимка.</param>
         static void DescribeGroup(SheetViewModel body, RouteGroup group, SessionPlan plan, ServiceCatalog catalog)
         {
-            string items = group.Items.Count > 0 ? RouteText.Items(catalog, group) + "\n" : "";
+            string items = group.Items.Count > 0 ? GroupMembersItem.Create(catalog, group).Description + Environment.NewLine : "";
             body.Heading(group.Name + " → " + RouteText.Target(plan.Settings, group));
             if (group.Disabled)
             {
