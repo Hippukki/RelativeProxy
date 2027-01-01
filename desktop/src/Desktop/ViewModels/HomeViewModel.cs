@@ -14,7 +14,7 @@ namespace RelativeProxy
     /// <summary>
     /// Строка обзора или маршрутов. Сохраняет фокус при поступлении новых показаний.
     /// </summary>
-    internal sealed partial class RouteRow(RouteGroup group, string detail, ICommand open, ICommand more = null) : ObservableObject
+    internal sealed partial class RouteRow(RouteGroup group, GroupMembersItem members, ICommand open, ICommand more = null) : ObservableObject
     {
         /// <summary>
         /// Исходное правило для обновления назначения.
@@ -34,7 +34,12 @@ namespace RelativeProxy
         /// <summary>
         /// Сервисы, программы или домены.
         /// </summary>
-        public string Detail { get; } = detail;
+        public GroupMembersItem Members { get; } = members;
+
+        /// <summary>
+        /// Полный состав группы для экранного диктора.
+        /// </summary>
+        public string Detail => Members.Description;
 
         /// <summary>
         /// Команда открытия редактора или просмотра.
@@ -211,12 +216,11 @@ namespace RelativeProxy
             {
                 data = snapshot;
                 plan = Client.Connection.Active ?? new SessionPlan(data);
-                var catalog = ServiceCatalog.Read(data.Catalog);
                 Welcome = !Running && data.Connections.Count == 0 && data.Groups.Count == 0;
                 HasRoutes = !Welcome;
                 Heading = "Маршруты";
                 Rows = plan.Groups.Values.OrderBy(g => g.Id == ExitRoute.Default)
-                    .Select(g => new RouteRow(g, g.Id == ExitRoute.Default ? "Без отдельных правил" : RouteText.Items(catalog, g),
+                    .Select(g => new RouteRow(g, GroupMembersItem.Create(plan.Catalog, g),
                         Client.Sheets.Command(() => Details(g)))).ToArray();
             }
             var notices = new List<ActionItem>();
@@ -498,7 +502,13 @@ namespace RelativeProxy
             if (Client.Pending)
                 sheet.Add(new HintItem("Здесь показан текущий сеанс. В редакторе откроются сохранённые настройки.", true));
             if (!rest)
-                sheet.Add(GroupMembersItem.Create(plan.Catalog, group));
+            {
+                var members = GroupMembersItem.Create(plan.Catalog, group);
+                if (members.HasSections)
+                    sheet.Add(members);
+                else
+                    sheet.Add(new FactItem("Состав группы", members.Summary));
+            }
             if (await Client.Sheets.Open(sheet))
                 await Client.OpenGroup(group.Id);
         }

@@ -40,19 +40,38 @@ internal static partial class ClientScenarios
     private static void CheckBrand(MainWindow view)
     {
         var button = view.MenuToggle;
-        double logo = view.BrandMark.TranslatePoint(default, button).X;
-        double arrow = view.MenuArrow.TranslatePoint(default, button).X;
+        var arrow = view.MenuArrow;
+        double Center(FrameworkElement element) =>
+            element.TranslatePoint(new Point(element.ActualWidth / 2, 0), view.Rail).X;
         Require(button.IsEnabled && button.IsAncestorOf(view.BrandMark) && button.IsAncestorOf(view.Brand) &&
-            button.IsAncestorOf(view.MenuArrow), "The entire brand is one button");
-        Require(view.BrandMark.IsVisible && view.BrandMark.ActualWidth == 32 && view.BrandMark.ActualHeight == 32 &&
-            logo >= 0 && logo + view.BrandMark.ActualWidth <= arrow, "Full logo beside the menu toggle");
-        Require(view.MenuArrow.IsVisible && view.MenuArrow.ActualHeight is >= 11 and <= 16 &&
-            view.MenuArrow.Stroke == view.FindResource("Mint") && arrow <= button.ActualWidth + 1,
-            "Compact mint arrow inside the button");
-        Require(view.Brand.IsVisible == (view.MenuLayout == NavigationLayout.Expanded), "Brand only in full menu");
-        if (view.Brand.IsVisible)
-            Require(view.Brand.TranslatePoint(default, button).X + view.Brand.ActualWidth <= arrow + 1,
-                "The arrow does not cover the brand");
+            button.IsAncestorOf(arrow), "The entire brand is one button");
+        Require(arrow.IsVisible && arrow.ActualHeight is >= 11 and <= 16 &&
+            arrow.Stroke == view.FindResource("Mint"), "Compact mint arrow inside the button");
+        if (view.MenuLayout == NavigationLayout.Icons)
+        {
+            Require(view.BrandViewport.Visibility == Visibility.Collapsed &&
+                !view.BrandMark.IsVisible && !view.Brand.IsVisible, "No strip of the logo can remain under the arrow");
+            Require(Math.Abs(Center(arrow) - Center(button)) <= 1, "Arrow centered in the collapsed button");
+            foreach (var item in Find<Button>(view.Navigation))
+            {
+                var icon = Find<System.Windows.Shapes.Path>(item).Single(path => path.IsVisible);
+                Require(Math.Abs(Center(icon) - Center(arrow)) <= 1 && Math.Abs(Center(item) - Center(icon)) <= 1 &&
+                    Math.Abs(item.ActualWidth - button.ActualWidth) <= 1,
+                    $"Alignment at {view.Rail.ActualWidth}: arrow {Center(arrow)}, {item.Content} icon {Center(icon)}, " +
+                    $"button {Center(item)} width {item.ActualWidth}, toggle width {button.ActualWidth}");
+            }
+        }
+        else
+        {
+            double left = Center(arrow) - arrow.ActualWidth / 2;
+            Require(view.BrandMark.IsVisible && view.BrandMark.ActualWidth == 32 && view.BrandMark.ActualHeight == 32 &&
+                Center(view.BrandMark) + 16 <= left, "Full logo beside the menu toggle");
+            Require(view.Brand.IsVisible == (view.MenuLayout == NavigationLayout.Expanded), "Brand only in full menu");
+            if (view.Brand.IsVisible)
+                Require(Center(view.Brand) + view.Brand.ActualWidth / 2 <= left &&
+                    view.Brand.TranslatePoint(default, view.BrandViewport).X + view.Brand.ActualWidth <= view.BrandViewport.ActualWidth + 1,
+                    "Full name visible before the arrow");
+        }
         Require(view.PageFrame.TranslatePoint(default, view.Shell).X >= view.Rail.ActualWidth - 1,
             "The menu has its own column");
     }
@@ -75,6 +94,7 @@ internal static partial class ClientScenarios
         Require(model.Local.MenuCollapsed && view.MenuLayout == NavigationLayout.Icons &&
             view.Rail.ActualWidth == 68 && view.ContentArea.ActualWidth >= contentWidth + 139 &&
             model.Page == page, "Manual collapse expands the current page without replacing it");
+        CheckBrand(view);
         await Capture(view, "menu-collapsed");
         view.Width = 920;
         await Layout(view);
@@ -88,6 +108,7 @@ internal static partial class ClientScenarios
         Require(!model.Local.MenuCollapsed && view.MenuLayout == NavigationLayout.Stacked &&
             view.Rail.ActualWidth == 116, "Manual expansion in a narrow window uses stacked labels");
         model.Navigate(DesktopPage.Traffic);
+        CheckBrand(view);
         await Capture(view, "menu-narrow-labels");
         var columns = Find<TrafficColumns>(view.ContentArea).First();
         Require(columns.ActualWidth + 1 >= columns.ColumnDefinitions.Sum(column => column.MinWidth),

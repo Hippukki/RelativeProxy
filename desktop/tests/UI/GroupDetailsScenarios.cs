@@ -18,6 +18,70 @@ namespace RelativeProxy;
 internal static partial class ClientScenarios
 {
     /// <summary>
+    /// Проверить одинаковые значки типов на двух страницах и компактный режим узкого обзора.
+    /// </summary>
+    /// <param name="view">Окно с тестовым снимком.</param>
+    /// <param name="model">Модель без запущенного туннеля.</param>
+    /// <returns>Возврат к исходному размеру и обзору.</returns>
+    private static async Task MemberPreviews(MainWindow view, MainViewModel model)
+    {
+        RouteLine Line(string id) => Find<RouteLine>(view.ContentArea)
+            .Single(line => line.DataContext is RouteRow row && row.Group.Id == id);
+        void Check(string id, params string[] icons)
+        {
+            var line = Line(id);
+            var drawn = Find<System.Windows.Shapes.Path>(line)
+                .Where(path => path.IsVisible && path.Data != null && path.DataContext is MemberSection)
+                .Select(path => ((MemberSection)path.DataContext).Icon);
+            Require(drawn.SequenceEqual(icons), $"Rule icons for {id} on {model.Page.GetType().Name}");
+            var dividers = Find<Border>(line).Where(b => b.Name == "Divider" && b.IsVisible).ToArray();
+            Require(dividers.Length == Math.Max(0, icons.Length - 1) &&
+                dividers.All(b => b.Margin.Left >= 4 && b.Margin.Right >= 4 && b.ActualHeight > 8),
+                $"Separate adjacent rule types for {id} on {model.Page.GetType().Name}");
+        }
+
+        double width = view.Width;
+        await Capture(view, "members-home");
+        Check("work", "LayoutGrid", "Globe", "Monitor");
+        Check("video", "LayoutGrid");
+        Check("bank", "Monitor");
+        Check(ExitRoute.Default);
+        var work = (RouteRow)Line("work").DataContext;
+        Require(work.Members.Sections[0].More == "+1" &&
+            work.Members.Sections.Select(section => section.Count).SequenceEqual(new[] { 2, 1, 2 }) &&
+            work.Group.Items.Any(item => item.Kind == "android") && !work.Description.Contains("org.example.mobile"),
+            "Independent service, host and Windows counts, Android retained only in data");
+        Require(Find<TextBlock>(Line("video")).Any(t => t.IsVisible && t.Text.Contains("YouTube") && t.Text.Contains("Twitch")) &&
+            Find<TextBlock>(Line("bank")).Any(t => t.IsVisible && t.Text == "bank.exe"),
+            "Names remain visible beside icons for a single type");
+        view.Width = 664;
+        await Capture(view, "members-narrow");
+        Check("work", "LayoutGrid", "Globe", "Monitor");
+        Require(Find<MemberStrip>(Line("work")).Single().Compact &&
+            Find<TextBlock>(Line("work")).Count(t => t.IsVisible && t.Name == "Count") == 3,
+            "The narrow overview keeps one count per type");
+        view.Width = width;
+        model.Navigate(DesktopPage.Routes);
+        await Capture(view, "members-routes");
+        Check("work", "LayoutGrid", "Globe", "Monitor");
+        Check("video", "LayoutGrid");
+        Check("bank", "Monitor");
+        Require(Find<TextBlock>(Line("work")).Any(t => t.IsVisible && t.Text == "+1"),
+            "Wide routes display the first service and remaining service count");
+        var catalog = ServiceCatalog.Read(model.Settings.Catalog);
+        var mobile = new RouteGroup { Items = { new RouteMember("android", "org.example.mobile") } };
+        var summary = GroupMembersItem.Create(catalog, mobile);
+        Require(!summary.HasSections && summary.Description == "Только для Android", "Android-only rule is not an empty rule");
+        mobile.Items.Add(new RouteMember("full", "test.example"));
+        mobile.Items.Add(new RouteMember("tld", "org"));
+        var domains = GroupMembersItem.Create(catalog, mobile).Sections.Single();
+        Require(domains.Icon == "Globe" && domains.Count == 2 && domains.Preview == "full:test.example, tld:org",
+            "The domain icon covers precise hosts and top-level domains without losing rule type");
+        model.Navigate(DesktopPage.Home);
+        await Layout(view);
+    }
+
+    /// <summary>
     /// Проверить разделение фактического выхода, текущего расхода, условий и отложенных изменений.
     /// </summary>
     /// <param name="folder">Папка изолированного клиента.</param>
@@ -31,6 +95,7 @@ internal static partial class ClientScenarios
         work.Items.Add(new RouteMember("windows", "workbench.exe"));
         work.Items.Add(new RouteMember("windows", "code-helper.exe"));
         work.Items.Add(new RouteMember("domain", "models.example"));
+        work.Items.Add(new RouteMember("android", "org.example.mobile"));
         var video = data.Groups.Single(group => group.Id == "video");
         video.Failure = "backup";
         video.Backup = "paid";
@@ -44,6 +109,7 @@ internal static partial class ClientScenarios
         Task Show(string id) => ((IAsyncRelayCommand)((HomeViewModel)model.Page).Rows.Single(r => r.Group.Id == id).Open)
             .ExecuteAsync(null);
         await Layout(view);
+        await MemberPreviews(view, model);
         var idle = Show("work");
         await Layout(view);
         Require(Has("Подключение ещё не проверяли") && !Has("Внешний IP"), "No invented live exit before connecting");
@@ -58,7 +124,7 @@ internal static partial class ClientScenarios
             host.Current.Header.Badge == GroupStyle.For(work) && host.Current.Header.Subtitle == "Прокси Рабочий · Свой профиль",
             "Group uses its overview badge and one profile caption");
         Require(Has("203.0.113.8") && Has("71") && Has("мс") && Has("Трафик сегодня") && Has("Сразу остановить трафик") &&
-            Has("2 сервиса, 2 программы и 1 домен") && !Has("Программы"), "Only group counts shown by default");
+            Has("2 сервиса, 1 домен и 2 программы") && !Has("Программы"), "Only group counts shown by default");
         var toggle = Find<ToggleButton>(overlay.Body).Single(b => b.Name == "Members");
         var peer = new ToggleButtonAutomationPeer(toggle);
         var provider = (IToggleProvider)peer.GetPattern(PatternInterface.Toggle);
