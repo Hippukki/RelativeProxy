@@ -27,14 +27,26 @@
                         <ColumnDefinition Width="1.16*" /><ColumnDefinition Width="1*" />
                         <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="25" />
                     </Grid.ColumnDefinitions>
-                    <DockPanel>
+                    <DockPanel Background="Transparent" ToolTipService.IsEnabled="{Binding Members.HasSections}">
+                        <DockPanel.ToolTip>
+                            <ToolTip DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
+                                     MaxWidth="470" Padding="14,11">
+                                <StackPanel>
+                                    <TextBlock Text="Состав группы" FontWeight="Bold" TextWrapping="Wrap" />
+                                    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,9,0,0">
+                                        <ItemsControl DataContext="{Binding Members}" Style="{StaticResource MemberLists}" Tag="Preview" />
+                                    </Border>
+                                </StackPanel>
+                            </ToolTip>
+                        </DockPanel.ToolTip>
                         <ContentControl Content="{Binding Badge}" ContentTemplate="{StaticResource GroupBadge}"
                                         Margin="0,0,13,0" Focusable="False" />
                         <Path DockPanel.Dock="Right" Style="{StaticResource Glyph}" Width="12" Height="12" Margin="6,0,14,0"
                               Stroke="{StaticResource Sub}" Data="{StaticResource Icon.ArrowRight}" />
                         <StackPanel VerticalAlignment="Center">
                             <TextBlock Text="{Binding Name}" Style="{StaticResource Title}" />
-                            <TextBlock Text="{Binding Detail}" Style="{StaticResource Hint}" Margin="0,6,0,0" />
+                            <ContentControl Focusable="False" HorizontalContentAlignment="Stretch" Content="{Binding Members}"
+                                            ContentTemplate="{StaticResource MemberPreview}" Margin="0,5,0,0" />
                         </StackPanel>
                     </DockPanel>
                     <DockPanel Grid.Column="1" Margin="0,0,8,0" ToolTip="{Binding Output.Detail}">

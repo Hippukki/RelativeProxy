@@ -116,16 +116,5 @@ namespace RelativeProxy
                     return "Использовать только разрешённые серверы. Если они недоступны, остановить передачу.";
             }
         }
-
-        /// <summary>
-        /// Перечислить сервисы и ручные записи, сохраняя различие программ и доменов.
-        /// </summary>
-        /// <param name="catalog">Принятая версия каталога.</param>
-        /// <param name="group">Пользовательская группа или общий маршрут.</param>
-        /// <returns>Перечень сервисов и ручных условий.</returns>
-        public static string Items(ServiceCatalog catalog, RouteGroup group) => string.Join(", ",
-            group.Items.Select(item => item.Kind == "service" ? catalog.Get(item.Name).Name :
-                item.Kind == "full" ? "full:" + item.Name :
-                item.Kind == "android" ? item.Name + " (Android)" : item.Name));
     }
 }
