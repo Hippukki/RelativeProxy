@@ -33,7 +33,13 @@ internal sealed partial class ConnectionSelectionField : SelectionField
             }).ToArray();
         })
     {
+        SearchById = false;
     }
+
+    /// <summary>
+    /// Позиция списка в DIP для возврата к этому же черновику из вложенной формы.
+    /// </summary>
+    internal double ListOffset { get; set; }
 
     /// <summary>
     /// Показать все подключения, удовлетворяющие поиску.

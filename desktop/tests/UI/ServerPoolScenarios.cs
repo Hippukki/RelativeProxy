@@ -28,6 +28,8 @@ internal static partial class ClientScenarios
         var list = Find<ItemsControl>(view).Single(c => c.Name == "Servers" && c.DataContext == servers);
         var height = list.ActualHeight;
         Require(height > 0 && Find<CheckBox>(list).Any(c => c.IsChecked == true && c.ActualWidth > 200), "Full-row marks");
+        servers.Query = "paid";
+        Require(servers.Matches.Length == 0, "Connection search ignores hidden IDs");
         servers.Query = "   ФИНЛЯНДИЯ ";
         await Click(view, "Выбрано · 2");
         Require(servers.SelectedOnly && servers.Matches.Single() is { Id: "fi", Country: "FI", Name: "Хельсинки" } &&

@@ -21,6 +21,11 @@ internal partial class SelectionField : EditorField
     public bool ExpandOnFocus { get; init; }
 
     /// <summary>
+    /// В каталоге можно искать по коду сервиса, у подключений ключ служебный.
+    /// </summary>
+    protected bool SearchById { get; init; } = true;
+
+    /// <summary>
     /// Полный список вариантов.
     /// </summary>
     private readonly SelectionOption[] all;
@@ -132,7 +137,7 @@ internal partial class SelectionField : EditorField
         Matches = !SelectedOnly && needle.Length == 0 ? all : all.Where(item =>
             (!SelectedOnly || item.Selected) &&
             (item.Label.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-             item.Id.Contains(needle, StringComparison.OrdinalIgnoreCase))).ToArray();
+             SearchById && item.Id.Contains(needle, StringComparison.OrdinalIgnoreCase))).ToArray();
     }
 }
 

@@ -119,9 +119,9 @@
                                       VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling">
                             <ItemsControl.Template>
                                 <ControlTemplate TargetType="ItemsControl">
-                                    <ScrollViewer Style="{StaticResource ScrollArea}" CanContentScroll="True">
+                                    <rp:ConnectionScrollViewer Style="{StaticResource ScrollArea}" CanContentScroll="True">
                                         <ItemsPresenter />
-                                    </ScrollViewer>
+                                    </rp:ConnectionScrollViewer>
                                 </ControlTemplate>
                             </ItemsControl.Template>
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
