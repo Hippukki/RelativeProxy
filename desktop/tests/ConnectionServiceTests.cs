@@ -78,11 +78,50 @@ internal partial class Runner
         try
         {
             using var log = new Journal(folder.FullName);
+            await CheckExitJournal(log, folder.FullName);
             await CheckServiceTraffic(log);
             await CheckEarlyDisconnect(log);
             await CheckServiceRecovery(log);
         }
         finally { folder.Delete(true); }
+    }
+
+    /// <summary>
+    /// Пропускать повторы отдельного выхода и хранить его имя только в окне приложения.
+    /// </summary>
+    /// <param name="log">Журнал тестового сеанса.</param>
+    /// <param name="folder">Папка экспорта.</param>
+    /// <returns>Проверка смены причин, восстановления и содержимого файла.</returns>
+    static async Task CheckExitJournal(Journal log, string folder)
+    {
+        var data = BusinessPlan();
+        data.Connections.Single(item => item.Id == "paid").Name = "Local name";
+        var worker = new TestWorker(report =>
+        {
+            report("READING", "paid|0|timeout");
+            report("READING", "a|0|timeout");
+            report("READING", "paid|0|timeout");
+            report("READING", "paid|0|http,503");
+            report("READING", "paid|0|http,503");
+            report("READING", "paid|0|http,429");
+            report("READING", "paid|25|192.0.2.1,NL");
+            report("READING", "paid|26|192.0.2.1,NL");
+            report("READING", "direct|0|private");
+            report("READING", "direct|0|-");
+            report("STOPPED", "Остановлено");
+        });
+        var service = new ConnectionService(new TrafficArchive(_ => null, (_, _) => { }), log, () => worker, () => Task.FromResult(0));
+        await service.RunAsync(new SessionPlan(data));
+        var events = log.Entries().Where(row => row.Contains("event=ExitCheck")).ToArray();
+        Check(events.Length == 6 && events[0].Contains("WARNING event=ExitCheckFailed route=proxy reason=timeout") &&
+            events[0].EndsWith(" | Local name", StringComparison.Ordinal) && events[1].Contains("route=vpn reason=timeout") &&
+            events[2].Contains("reason=http code=503") && events[3].Contains("reason=http code=429") &&
+            events[4].Contains("INFO event=ExitCheckRestored route=proxy ms=25") && events[5].Contains("route=direct reason=other"),
+            "Exit diagnostics track each profile, changed causes and the first recovery");
+        string text = File.ReadAllText(await log.ExportAsync(Path.Combine(folder, "exit.log")));
+        Check(text.Contains("event=ExitCheckFailed") && text.Contains("event=ExitCheckRestored") &&
+            !text.Contains("Local name") && !text.Contains("paid") && !text.Contains("private") && !text.Contains("192.0.2.1"),
+            "No profile name, id, response data or exit IP in the exported check events");
     }
 
     /// <summary>

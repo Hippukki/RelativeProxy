@@ -138,14 +138,25 @@ namespace RelativeProxy
         /// <summary>
         /// Обновить сведения о проверенном выходе по его постоянному ключу.
         /// </summary>
-        /// <param name="message">Ключ выхода, задержка в миллисекундах и сведения об IP.</param>
+        /// <param name="message">Ключ выхода, задержка и сведения об IP либо причина сбоя.</param>
         void UpdateReading(string message)
         {
             var fields = message.Split('|');
             if (fields.Length != 3 || !int.TryParse(fields[1], out var milliseconds))
                 return;
             var id = fields[0];
-            checks[id] = new ExitReading(milliseconds, ExitInfo.Decode(fields[2]));
+            var reading = ExitReading.Decode(milliseconds, fields[2]);
+            checks.TryGetValue(id, out var previous);
+            checks[id] = reading;
+            // Повторные проверки одного выхода не должны вытеснять другие события из журнала.
+            bool changed = reading.Available ? previous is { Available: false } :
+                previous?.Failure != reading.Failure || previous?.StatusCode != reading.StatusCode;
+            if (changed)
+            {
+                var profile = Active.FindProfile(id);
+                if (profile != null || id == ExitRoute.Direct)
+                    journal.ExitCheck(reading, profile?.Server.IsProxy, profile?.Name);
+            }
             ReadingChanged?.Invoke(id);
         }
 

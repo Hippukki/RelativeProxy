@@ -47,6 +47,8 @@ internal partial class Runner
         CheckTracePrivacy(trace, rows, Collect, failure);
         CheckTraceBurst(trace, rows, Collect, failure);
         CheckManagedTrace(rows, Collect);
+        CheckProbeChallenges(rows, Collect);
+        CheckConnectionDetails(rows, Collect);
         CheckJournalExport(rows);
     }
 
@@ -154,6 +156,94 @@ internal partial class Runner
             "Recognize real managed transports without copying their private tags");
         Check(rows.Last().Contains("proxyAttempts=1 directAttempts=0 vpnAttempts=2"), "Count VPN attempts independently");
         Check(!rows.Any(row => row.Contains("private-key") || row.Contains("do-not-export")), "No profile ID in diagnostics");
+    }
+
+    /// <summary>
+    /// Отличить согласование авторизации на локальном входе проверки от настоящего отказа.
+    /// </summary>
+    /// <param name="rows">Проверяемые строки журнала.</param>
+    /// <param name="collect">Приёмник записей с проверкой допустимого формата.</param>
+    static void CheckProbeChallenges(List<string> rows, Action<string, string> collect)
+    {
+        const string challenge = "inbound/http[probe]: process connection from 127.0.0.1:49152: " +
+            "http: authentication failed, no Proxy-Authorization header";
+        var trace = new NetworkTrace();
+        int start = rows.Count;
+        for (int i = 0; i < 20; i++)
+        {
+            trace.Observe($"ERROR[0001] [{i + 1} 1ms] {challenge}");
+            trace.Flush(collect);
+        }
+        Check(rows.Count == start, "Probe challenges stay buffered across ordinary flushes");
+        trace.Flush(collect, includeTotals: true);
+        trace.Flush(collect, includeTotals: true);
+        Check(rows.Count == start + 1 && rows.Last().EndsWith(" INFO event=ProbeChallenge count=20"),
+            "Flush one anonymous count without a traffic failure or a duplicate");
+        trace.Observe("ERROR[0002] [21 0ms] " + challenge);
+        trace.Observe("INFO[0002] [22 1ms] outbound/direct[direct]: outbound connection to api.example:443");
+        trace.Flush(collect, includeTotals: true);
+        Check(rows.Count == start + 3 && rows[start + 1].EndsWith(" INFO event=ProbeChallenge count=1") &&
+            rows.Last().EndsWith("openErrors=0 streamErrors=0 timeouts=0 httpErrors=0 affectedFlows=0"),
+            "Reset the interval without counting a challenge as an affected flow");
+
+        start = rows.Count;
+        trace.Observe("ERROR[0003] [31 0ms] " + challenge.Replace("http[probe]", "tun[tun-in]"));
+        trace.Observe("ERROR[0003] [32 0ms] " + challenge.Replace("127.0.0.1", "192.0.2.1"));
+        trace.Observe("ERROR[0003] [33 0ms] " + challenge.Replace("49152", "65536"));
+        trace.Observe("ERROR[0003] [34 0ms] " + challenge.Replace("49152", "0"));
+        trace.Observe("ERROR[0003] [35 0ms] " + challenge.Replace("http[probe]", "http[foreign]"));
+        trace.Observe("ERROR[0003] [36 0ms] inbound/http[probe]: process connection from 127.0.0.1:49152: " +
+            "http: authentication failed, username=private-user password=secret inbound connection to secret.example:443");
+        trace.Observe("ERROR[0003] [37 0ms] " + challenge + " unexpected suffix");
+        trace.Observe("ERROR[0003] [38 1ms] connection: open connection to api.example:443 " +
+            "using outbound/http[upstream]: unexpected status: 407");
+        trace.Flush(collect, includeTotals: true);
+        var errors = rows.Skip(start).Take(8).ToArray();
+        Check(rows.Count == start + 9 && errors.All(row => row.Contains(" ERROR ")) &&
+            rows.Last().EndsWith("httpErrors=1 affectedFlows=8"), "Only the exact local challenge is aggregated");
+        Check(errors[0].Contains("input=tun") && !errors[4].Contains("input=") &&
+            errors[5].Contains("event=ProbeAuthFailed") && errors[5].EndsWith("input=probe") &&
+            errors[7].Contains("event=HttpStatus code=407") && errors[7].Contains("route=proxy"),
+            "Keep TUN, unknown inputs, bad local credentials and upstream HTTP 407 distinct");
+        foreach (var secret in new[] { "private-user", "secret", "Proxy-Authorization", "49152", "foreign" })
+            Check(rows.Skip(start).All(row => !row.Contains(secret)), "Never copy credentials, raw probe addresses or arbitrary tags");
+    }
+
+    /// <summary>
+    /// Проверить подробности сбоя при согласовании, совместимость записей и допустимые поля.
+    /// </summary>
+    /// <param name="rows">Проверяемые строки журнала.</param>
+    /// <param name="collect">Приёмник записей с проверкой допустимого формата.</param>
+    static void CheckConnectionDetails(List<string> rows, Action<string, string> collect)
+    {
+        var trace = new NetworkTrace();
+        trace.Observe("INFO[0001] [41 0ms] inbound/tun[tun-in]: inbound connection to 192.0.2.9:443");
+        trace.Observe(@"INFO[0001] [41 0ms] router: found process path: C:\Users\private-user\chrome.exe");
+        trace.Observe("INFO[0001] [41 1ms] outbound/direct[direct]: outbound connection to api.example:443");
+        trace.Observe("ERROR[0128] [41 2m7s] connection: report handshake success: i/o timeout");
+        trace.Flush(collect);
+        string row = rows.Last();
+        Check(row.Contains("ERROR event=Timeout id=41 age=2m7s phase=handshake component=connection") &&
+            row.Contains("app=chrome network=tcp route=direct") && row.Contains("target=api.example:443") &&
+            row.Contains("input=tun") && !row.Contains("private-user"), "Handshake timeout retains the sanitized flow context");
+
+        foreach (var (message, reason) in new[] { ("WSAEACCES", "AccessDenied"), ("WSAEADDRINUSE", "AddressInUse"),
+            ("WSAEADDRNOTAVAIL", "AddressUnavailable"), ("WSAENOBUFS", "NoBuffers"), ("no such host", "DnsFailure") })
+        {
+            trace.Observe("ERROR[0001] [42 1ms] inbound/tun[tun-in]: connection failed: " + message);
+            trace.Flush(collect);
+            Check(rows.Last().Contains("ERROR event=" + reason + " ") && rows.Last().EndsWith("input=tun"),
+                "Prefer the specific network failure over the general failure label");
+        }
+
+        const string stamp = "2026-01-01 10:11:12.123Z ";
+        const string legacy = stamp + "ERROR event=Failed id=42 age=1ms phase=setup component=inbound";
+        Check(NetworkTrace.IsRecord(legacy), "Accept records written before input tags");
+        foreach (var invalid in new[] { legacy + " input=custom", legacy + " input=tun input=probe",
+            legacy + " input=probe password=secret", stamp + "INFO event=ProbeChallenge count=0",
+            stamp + "ERROR event=ProbeChallenge count=1", stamp + "INFO event=ProbeChallenge count=1 id=42",
+            stamp + "INFO event=ProbeChallenge count=1 target=api.example:443" })
+            Check(!NetworkTrace.IsRecord(invalid), "Reject unsupported fields and non-anonymous challenge summaries");
     }
 
     /// <summary>

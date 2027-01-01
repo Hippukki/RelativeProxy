@@ -9,6 +9,11 @@ namespace RelativeProxy
     internal sealed class NetworkFlow
     {
         /// <summary>
+        /// Виртуальный интерфейс или локальная проверка выхода, без метки профиля.
+        /// </summary>
+        public string Input;
+
+        /// <summary>
         /// Распознанный прикладной протокол.
         /// </summary>
         public string Protocol;

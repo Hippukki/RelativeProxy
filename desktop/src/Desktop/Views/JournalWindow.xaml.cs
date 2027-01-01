@@ -3,6 +3,7 @@
 
 using System;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -65,6 +66,17 @@ public partial class JournalWindow : Window
         if (!IsVisible) Show();
         if (ShowActivated) Activate();
         if (issue != null && model.Selected != null) Rows.ScrollIntoView(model.Selected);
+    }
+
+    /// <summary>
+    /// Начать чтение новой записи с первой строки даже после прокрутки длинного события.
+    /// </summary>
+    /// <param name="sender">Список последних событий.</param>
+    /// <param name="e">Изменение выделения.</param>
+    private void ShowDetails(object sender, SelectionChangedEventArgs e)
+    {
+        Details.ScrollToTop();
+        Record.ScrollToHome();
     }
 
     /// <summary>

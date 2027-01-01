@@ -9,7 +9,7 @@ namespace RelativeProxy
     /// <summary>
     /// Представление проверенной записи журнала в окне Windows.
     /// </summary>
-    internal sealed class JournalEntry
+    internal sealed partial class JournalEntry
     {
         /// <summary>
         /// Полная строка для просмотра и копирования.
@@ -52,6 +52,26 @@ namespace RelativeProxy
         public string Detail { get; }
 
         /// <summary>
+        /// Понятное описание события и возможное действие пользователя.
+        /// </summary>
+        public string Explanation { get; }
+
+        /// <summary>
+        /// Известные этап, источник и возраст соединения без служебных идентификаторов.
+        /// </summary>
+        public string Context { get; }
+
+        /// <summary>
+        /// Короткие сведения в строке списка, включая этап даже при неизвестном адресе.
+        /// </summary>
+        public string Preview => Detail.Length == 0 ? Context : Detail;
+
+        /// <summary>
+        /// Сведения о событии при наведении на узкую строку.
+        /// </summary>
+        public string Hint => (Title + "\n" + Preview + "\n" + Explanation).TrimEnd();
+
+        /// <summary>
         /// Русские названия событий по коду.
         /// </summary>
         static readonly Dictionary<string, string> Titles = new Dictionary<string, string>
@@ -59,6 +79,48 @@ namespace RelativeProxy
             ["AdapterBusy"] = "Имя туннеля занято",
             ["AlreadyRunning"] = "Туннель уже используется",
             ["SettingsUnavailable"] = "Настройки недоступны",
+            ["ElevationCancelled"] = "Запуск с правами администратора отменён",
+            ["ExistingBlock"] = "Сохранилась блокировка сети",
+            ["CredentialReadFailed"] = "Не удалось получить пароль",
+            ["CredentialSaveFailed"] = "Не удалось сохранить пароль",
+            ["CredentialDeleteFailed"] = "Не удалось удалить пароль",
+            ["InvalidProfile"] = "Проверьте параметры подключения",
+            ["ProxyResolutionFailed"] = "Не найден адрес прокси",
+            ["BadProxyResponse"] = "Некорректный ответ прокси",
+            ["ProxyTlsFailed"] = "Ошибка TLS при подключении к прокси",
+            ["ProxyNoReply"] = "Прокси не ответил",
+            ["WorkerStartFailed"] = "Не удалось запустить сетевой процесс",
+            ["WorkerNotReady"] = "Сетевой процесс не готов",
+            ["WorkerUnverified"] = "Сетевой процесс не прошёл проверку",
+            ["EngineMissing"] = "Сетевое ядро не найдено",
+            ["EngineHashMismatch"] = "Файл сетевого ядра не прошёл проверку",
+            ["EngineStartFailed"] = "Сетевое ядро не запустилось",
+            ["EngineConfigFailed"] = "Ядро не приняло настройки",
+            ["EngineExited"] = "Сетевое ядро остановлено",
+            ["EngineStopFailed"] = "Не удалось остановить сетевое ядро",
+            ["AdapterTimedOut"] = "Адаптер не появился вовремя",
+            ["AdapterLost"] = "Потеряна связь с адаптером",
+            ["WfpError"] = "Ошибка сетевого фильтра Windows",
+            ["WfpUnavailable"] = "Сетевой фильтр Windows недоступен",
+            ["WfpConflict"] = "Конфликт сетевых фильтров",
+            ["WindowsError"] = "Ошибка Windows",
+            ["IoError"] = "Ошибка чтения или записи",
+            ["AccessDenied"] = "Отказано в доступе",
+            ["AddressInUse"] = "Адрес или порт уже занят",
+            ["AddressUnavailable"] = "Не удалось назначить адрес",
+            ["NoBuffers"] = "Не хватает сетевых буферов",
+            ["OperationFailed"] = "Операция не выполнена",
+            ["CheckTimedOut"] = "Проверка не завершилась вовремя",
+            ["ConnectionFailed"] = "Не удалось установить соединение",
+            ["RouteCheckFailed"] = "Не удалось проверить маршрут",
+            ["RestoreCancelled"] = "Восстановление отменено",
+            ["ProbeChallenge"] = "Запросы служебной авторизации",
+            ["ProbeAuthFailed"] = "Отказ служебной авторизации",
+            ["ExitCheckFailed"] = "Не удалось проверить выход",
+            ["ExitCheckRestored"] = "Выход снова доступен",
+            ["TraceError"] = "Не удалось разобрать событие",
+            ["Overflow"] = "Пропущены события ядра",
+            ["LogOverflow"] = "Пропущены записи журнала",
             ["AppStart"] = "Клиент запущен",
             ["AppExit"] = "Клиент закрыт",
             ["TestHttp"] = "Проверка HTTP",
@@ -120,7 +182,7 @@ namespace RelativeProxy
             ["RestoreOk"] = "Сеть восстановлена",
             ["RestoreFailed"] = "Сбой восстановления",
             ["Cancelled"] = "Операция отменена",
-            ["Failed"] = "Ошибка сети",
+            ["Failed"] = "Сбой сетевой операции",
             ["TlsHandshake"] = "Ошибка согласования TLS"
         };
 
@@ -141,10 +203,19 @@ namespace RelativeProxy
             Session = Field("session");
             var name = Field("event") ?? "Event";
             Title = Titles.TryGetValue(name, out var label) ? label : name;
+            if (name == "Failed" && Field("component") == "inbound")
+                Title = "Сбой на входе";
+            if (name == "Timeout" && Field("phase") == "open")
+                Title = "Нет ответа при подключении";
+            if (name == "Timeout" && Field("phase") == "handshake")
+                Title = "Нет подтверждения соединения";
             if (Field("code") != null)
                 Title += "  ·  " + Field("code");
 
-            Detail = split < 0 ? Describe(name, Field) : line.Substring(split + 3);
+            string local = split < 0 ? null : line.Substring(split + 3);
+            Detail = Describe(name, Field, local);
+            Context = DescribeStage(Field);
+            Explanation = Explain(name, Field);
         }
 
         /// <summary>
@@ -172,10 +243,12 @@ namespace RelativeProxy
         /// </summary>
         /// <param name="name">Код события.</param>
         /// <param name="field">Получение значения по имени поля.</param>
-        /// <returns>Сведения о соединении или идентификатор сеанса.</returns>
-        static string Describe(string name, Func<string, string> field)
+        /// <param name="local">Дополнительная подпись только для окна журнала.</param>
+        /// <returns>Краткая сводка об операции.</returns>
+        static string Describe(string name, Func<string, string> field, string local)
         {
             var detail = new List<string>();
+            if (!string.IsNullOrEmpty(local)) detail.Add(local);
             if (name == "Traffic")
             {
                 if (field("vpnAttempts") != null)
@@ -186,16 +259,26 @@ namespace RelativeProxy
             }
             else
             {
-                var target = field("domain") ?? field("target");
+                string app = field("app") switch
+                {
+                    "chrome" => "Chrome", "edge" => "Edge", "firefox" => "Firefox", "other" => "Другая программа", _ => null
+                };
+                if (app != null) detail.Add(app);
+                var target = field("target") ?? field("domain");
                 if (target != null)
                     detail.Add(target);
+                if (field("domain") is string domain && target != domain &&
+                    !target.StartsWith(domain + ":", StringComparison.OrdinalIgnoreCase))
+                    detail.Add(domain);
                 string route = field("route");
                 if (route != null)
                     detail.Add(route == "direct" ? "Напрямую" : route == "proxy" ? "Прокси" : route == "vpn" ? "VPN" : "Блокировка");
                 if (field("network") != null)
                     detail.Add(field("network").ToUpperInvariant());
-                if (field("age") != null)
-                    detail.Add(field("age"));
+                if (field("protocol") != null)
+                    detail.Add(field("protocol").ToUpperInvariant());
+                if (field("query") != null) detail.Add(field("query"));
+                if (field("count") != null) detail.Add("Количество " + field("count"));
                 if (field("ms") != null)
                     detail.Add(field("ms") + " мс");
                 if (field("rules") != null)
@@ -205,7 +288,7 @@ namespace RelativeProxy
                 if (field("probesOk") != null)
                     detail.Add("Успешно " + field("probesOk") + "  ·  Сбоев " + field("probesFailed"));
             }
-            return detail.Count == 0 ? "Сеанс  ·  " + field("session") : string.Join("  ·  ", detail);
+            return string.Join("  ·  ", detail);
         }
     }
 }

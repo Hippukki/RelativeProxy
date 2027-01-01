@@ -348,7 +348,7 @@ namespace RelativeProxy
                 schedule.Complete(id, reading.Available, now);
                 changed = true;
                 report("READING", id + "|" + reading.Milliseconds.ToString(CultureInfo.InvariantCulture) + "|" +
-                    (reading.Exit?.Encode() ?? "-"));
+                    reading.EncodeResult());
             }
             return changed;
         }

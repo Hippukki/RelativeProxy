@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text;
@@ -51,22 +52,32 @@ namespace RelativeProxy
         static readonly Regex RuleIndex = new Regex(@"^router: (?:pre-)?match\[([0-9]{1,6})\]");
 
         /// <summary>
+        /// Только первый запрос CONNECT к служебному HTTP-входу. При неверных реквизитах
+        /// ядро возвращает другое сообщение, которое может содержать секрет целиком.
+        /// </summary>
+        static readonly Regex ProbeChallenge = new Regex(
+            @"\Ainbound/http\[probe\]: process connection from 127\.0\.0\.1:([0-9]{1,5}): " +
+            @"http: authentication failed, no Proxy-Authorization header\z", RegexOptions.CultureInvariant);
+
+        /// <summary>
         /// Разрешённые поля и значения сетевой записи в канале связи.
         /// </summary>
         static readonly Regex Record = new Regex(
-            @"\A[0-9-]{10} [0-9:.]{12}Z (?:ERROR|WARNING|INFO) " +
+            @"\A[0-9-]{10} [0-9:.]{12}Z (?:INFO event=ProbeChallenge count=[1-9][0-9]{0,9}|(?:ERROR|WARNING|INFO) " +
             @"event=(?:RouteRejected|DnsNameError|DnsServerFailure|DnsRefused|DnsFailure|HttpStatus|Timeout|Reset|" +
             @"Refused|Unreachable|Certificate|Closed|MissingDnsMapping|Failed|EngineMessage|Overflow|" +
-                @"TraceError|Aborted|BrokenPipe|Cancelled|TlsHandshake|Traffic)" +
+                @"TraceError|Aborted|BrokenPipe|Cancelled|TlsHandshake|Traffic|ProbeAuthFailed|" +
+                @"AccessDenied|AddressInUse|AddressUnavailable|NoBuffers)" +
             @"(?: proxyAttempts=[0-9]+ directAttempts=[0-9]+(?: vpnAttempts=[0-9]+)?" +
                 @" openErrors=[0-9]+ streamErrors=[0-9]+ timeouts=[0-9]+ httpErrors=[0-9]+ affectedFlows=[0-9]+)?" +
             @"(?: count=[0-9]{1,10})?(?: code=[0-9]{3})?(?: id=[0-9]{1,10})?(?: age=[0-9a-z.]{1,20})?" +
-            @"(?: phase=(?:open|upload|download|read|write|resolve|transfer|setup))?" +
+            @"(?: phase=(?:open|handshake|upload|download|read|write|resolve|transfer|setup))?" +
             @"(?: component=(?:dns|router|connection|inbound|outbound|engine))?(?: app=(?:chrome|edge|firefox|other))?" +
             @"(?: network=(?:tcp|udp))?(?: protocol=(?:http|tls|quic|dns))?(?: query=(?:A|AAAA|HTTPS|SVCB|PTR))?" +
             @"(?: route=(?:proxy|vpn|direct|reject))?" +
             @"(?: rule=[0-9]{1,6})?(?: domain=[a-z0-9.-]{1,253})?(?: source=(?:dns|sniff))?" +
-            @"(?: inbound=[a-z0-9.\[\]:-]{1,263})?(?: target=[a-z0-9.\[\]:-]{1,263})?\z",
+            @"(?: inbound=[a-z0-9.\[\]:-]{1,263})?(?: target=[a-z0-9.\[\]:-]{1,263})?" +
+            @"(?: input=(?:probe|tun))?)\z",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -93,6 +104,16 @@ namespace RelativeProxy
         /// Число пропущенных при переполнении записей.
         /// </summary>
         int dropped;
+
+        /// <summary>
+        /// Запросы авторизации локальной проверки за текущий интервал.
+        /// </summary>
+        int challenges;
+
+        /// <summary>
+        /// Служебные запросы попадают в журнал одной сводкой за минуту и при остановке.
+        /// </summary>
+        readonly Stopwatch challengeWindow = new Stopwatch();
 
         /// <summary>
         /// Попытки подключения через прокси.
@@ -238,7 +259,11 @@ namespace RelativeProxy
         {
             if (body.StartsWith("inbound/", StringComparison.Ordinal))
             {
-                if (body.Contains("connection to "))
+                if (body.StartsWith("inbound/http[probe]: ", StringComparison.Ordinal))
+                    flow.Input = "probe";
+                else if (body.StartsWith("inbound/tun[tun-in]: ", StringComparison.Ordinal))
+                    flow.Input = "tun";
+                if (body.Contains("inbound connection to ") || body.Contains("inbound packet connection to "))
                 {
                     flow.Network = body.Contains("packet connection") ? "udp" : "tcp";
                     flow.Inbound = Endpoint(WordAfter(body, "connection to "));
@@ -418,6 +443,18 @@ namespace RelativeProxy
                 return "Refused";
             if (text.Contains("unreachable") || text.Contains("no route"))
                 return "Unreachable";
+            if (text.Contains("permission denied") || text.Contains("forbidden by its access permissions") ||
+                text.Contains("wsaeacces") || text.Contains("отказано в доступе"))
+                return "AccessDenied";
+            if (text.Contains("address already in use") || text.Contains("wsaeaddrinuse") ||
+                text.Contains("only one usage of each socket address"))
+                return "AddressInUse";
+            if (text.Contains("cannot assign requested address") || text.Contains("wsaeaddrnotavail"))
+                return "AddressUnavailable";
+            if (text.Contains("no buffer space available") || text.Contains("wsaenobufs"))
+                return "NoBuffers";
+            if (text.Contains("no such host") || text.Contains("unknown host"))
+                return "DnsFailure";
             if (text.Contains("x509:") || text.Contains("certificate"))
                 return "Certificate";
             if (text.Contains("eof") || text.Contains("closed by") || text.Contains("closed network connection"))
@@ -442,6 +479,8 @@ namespace RelativeProxy
         {
             if (body.StartsWith("dns: ", StringComparison.Ordinal))
                 return "resolve";
+            if (body.StartsWith("connection: report handshake success:", StringComparison.Ordinal))
+                return "handshake";
             if (body.Contains("open connection") || body.Contains("open packet connection"))
                 return "open";
             if (body.Contains("upload"))
@@ -531,9 +570,29 @@ namespace RelativeProxy
             string level = match.Groups["level"].Value;
             lock (sync)
             {
+                // HttpClient согласует авторизацию с локальным входом перед повторным CONNECT.
+                // Не связываем отсутствие заголовка с успехом или отказом внешнего сервера.
+                if (level == "ERROR" && body.StartsWith("inbound/http[probe]: ", StringComparison.Ordinal))
+                {
+                    var challenge = ProbeChallenge.Match(body);
+                    if (challenge.Success && ushort.TryParse(challenge.Groups[1].Value, NumberStyles.None, Inv, out var port)
+                        && port != 0)
+                    {
+                        if (challenges++ == 0) challengeWindow.Restart();
+                        return;
+                    }
+                }
+
+                // Не разбираем поля и не ищем другие причины в тексте с реквизитами.
+                bool refused = body.StartsWith("inbound/http", StringComparison.Ordinal) &&
+                    body.Contains("http: authentication failed");
+                if (refused)
+                    body = body.StartsWith("inbound/http[probe]: ", StringComparison.Ordinal)
+                        ? "inbound/http[probe]: authentication failed" : "inbound/http: authentication failed";
                 var flow = Context(id);
                 Remember(flow, body);
                 var reason = Failure(body, level != "INFO", out string status);
+                if (refused && level != "INFO" && flow.Input == "probe") reason = "ProbeAuthFailed";
                 if (reason == null)
                     return;
 
@@ -628,6 +687,7 @@ namespace RelativeProxy
             Field("source", flow.Source);
             Field("inbound", flow.Inbound);
             Field("target", flow.Target);
+            Field("input", flow.Input);
             return record.ToString();
         }
 
@@ -658,6 +718,12 @@ namespace RelativeProxy
             int lost;
             lock (sync)
             {
+                if (challenges > 0 && (includeTotals || challengeWindow.Elapsed >= TimeSpan.FromMinutes(1)))
+                {
+                    pending.Enqueue(Timestamp() + " INFO event=ProbeChallenge count=" + challenges.ToString(Inv));
+                    challenges = 0;
+                    challengeWindow.Reset();
+                }
                 if (includeTotals && activity)
                 {
                     pending.Enqueue(string.Format(Inv, "{0} INFO event=Traffic proxyAttempts={1} directAttempts={2} vpnAttempts={3} " +
