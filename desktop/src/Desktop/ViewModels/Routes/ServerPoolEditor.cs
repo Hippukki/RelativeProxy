@@ -40,7 +40,7 @@ namespace RelativeProxy
         /// <summary>
         /// Разрешённые выходы.
         /// </summary>
-        readonly SelectionField servers;
+        readonly ConnectionSelectionField servers;
 
         /// <summary>
         /// Закрепление сервера или страны.
@@ -48,14 +48,19 @@ namespace RelativeProxy
         readonly ChoiceField pin;
 
         /// <summary>
-        /// Оценка использования платного пакета.
+        /// Панель самостоятельного или вложенного редактора.
         /// </summary>
-        readonly NoteItem composition;
+        readonly SheetViewModel sheet;
 
         /// <summary>
-        /// Поля в порядке отображения.
+        /// Место для подсказки под выбором выхода.
         /// </summary>
-        public List<object> Fields { get; } = new();
+        readonly int hintIndex;
+
+        /// <summary>
+        /// Позиция утраченного закрепления, либо минус один, если все варианты допустимы.
+        /// </summary>
+        int unavailable = -1;
 
         /// <summary>
         /// Исключить подписки с истёкшим сроком.
@@ -75,22 +80,22 @@ namespace RelativeProxy
         /// <param name="data">Настройки до начала редактирования.</param>
         /// <param name="available">Доступные подключения.</param>
         /// <param name="pool">Исходный набор.</param>
-        /// <param name="suggestion">Название для нового набора.</param>
-        public ServerPoolEditor(ClientSettings data, ConnectionRecord[] available, ServerPool pool, string suggestion)
+        /// <param name="panel">Панель, открытая из маршрута или списка групп серверов.</param>
+        public ServerPoolEditor(ClientSettings data, ConnectionRecord[] available, ServerPool pool, SheetViewModel panel)
         {
+            sheet = panel;
             settings = data;
             eligible = available;
             original = pool;
-            poolName = new TextField("Название группы серверов", pool.Name ?? suggestion) { MaxLength = 80 };
-            Fields.Add(poolName);
+            poolName = sheet.Add(new TextField("Название группы серверов", pool.Name) { MaxLength = 80 });
             var routes = settings.AllGroups.Where(group => group.Target == "pool" && group.Reference == pool.Id)
                 .Select(group => group.Name).ToArray();
-            if (routes.Length > 1) Fields.Add(new NoteItem("Общий набор · " + string.Join(", ", routes), "Gold"));
-            var options = eligible.Select(server => KeyValuePair.Create(server.Id, RouteText.Profile(settings, server)));
-            servers = new SelectionField("Разрешённые серверы · поиск", options, pool.Members);
-            composition = new NoteItem("", "Gold");
-            pin = new ChoiceField("Выбор выхода", Array.Empty<string>(), -1);
-            Fields.AddRange([servers, composition, pin]);
+            if (routes.Length > 1) sheet.Note("Общий набор · " + string.Join(", ", routes), "Gold");
+            servers = sheet.Add(new ConnectionSelectionField("Разрешённые серверы", data, available, pool.Members));
+            pin = sheet.Add(new ChoiceField("Выбор выхода", [], -1));
+            hintIndex = sheet.Items.Count;
+            sheet.Add(new HintItem(""));
+            poolName.Changed = UpdateAvailability;
             ShowPins(pool.Pin != null ? "server/" + pool.Pin : pool.Country != null ? "country/" + pool.Country : "");
             pin.Changed = DescribeSelection;
             servers.Changed = () => ShowPins(pin.Index < 0 ? "" : pinKeys[pin.Index]);
@@ -117,39 +122,59 @@ namespace RelativeProxy
                 pinKeys.Add("server/" + server.Id);
                 labels.Add("Закрепить · " + RouteText.Profile(settings, server));
             }
+            unavailable = -1;
             if (!pinKeys.Contains(previous))
             {
+                unavailable = pinKeys.Count;
                 pinKeys.Add(previous);
                 labels.Add("Закрепление недоступно · выберите замену");
             }
+            pin.Enabled = candidates.Count != 0 || unavailable >= 0;
             pin.Options = labels;
             pin.Index = pinKeys.IndexOf(previous);
             DescribeSelection();
         }
 
         /// <summary>
-        /// Обновить предупреждение при изменении серверов или закрепления до сохранения группы.
+        /// Не давать подтвердить пустую группу или потерянное закрепление.
+        /// </summary>
+        void UpdateAvailability() => sheet.CanApply = servers.SelectedCount > 0 && !string.IsNullOrWhiteSpace(poolName.Value) &&
+            pin.Index >= 0 && pin.Index < pinKeys.Count && pin.Index != unavailable;
+
+        /// <summary>
+        /// Обновить только подсказку и доступность кнопки, не пересоздавая список серверов.
         /// </summary>
         void DescribeSelection()
         {
-            var selected = new HashSet<string>(servers.Values);
-            var members = eligible.Where(server => selected.Contains(server.Id)).ToList();
-            if (pin.Index < 0 || pin.Index >= pinKeys.Count) return;
+            UpdateAvailability();
+            var hint = SelectionHint();
+            if (sheet.Items[hintIndex] is not HintItem previous || previous != hint)
+                sheet.Items[hintIndex] = hint;
+        }
+
+        /// <summary>
+        /// Объяснить последствия текущего выбора для платного пакета до сохранения группы.
+        /// </summary>
+        /// <returns>Предупреждение либо описание доступных выходов.</returns>
+        HintItem SelectionHint()
+        {
+            if (servers.TotalCount == 0)
+                return new HintItem("Добавьте сервер в «Подключениях».");
+            if (servers.SelectedCount == 0)
+                return new HintItem("Отметьте хотя бы один сервер.");
+            if (pin.Index < 0 || pin.Index >= pinKeys.Count || pin.Index == unavailable)
+                return new HintItem("Выберите другое закрепление перед сохранением.", true);
             var key = pinKeys[pin.Index];
-            bool proxy = members.Any(server => server.Server.IsProxy);
-            bool vpn = members.Any(server => !server.Server.IsProxy);
-            string label = members.Count == 0 ? "Серверы не выбраны" : "VPN";
-            if (proxy)
-                label = vpn ? "VPN и прокси" : "Прокси";
-
-            bool paid = members.Any(server => server.Server.IsProxy &&
-                (key.Length == 0 || key == "server/" + server.Id || server.Country != null && key == "country/" + server.Country));
-
-            if (paid)
-                label += key.StartsWith("server/", StringComparison.Ordinal)
-                    ? " · закреплённый прокси расходует пакет"
-                    : " · автовыбор может расходовать пакет";
-            composition.Text = label;
+            var selected = servers.Values.ToHashSet();
+            var paid = eligible.Where(server => server.Server.IsProxy && selected.Contains(server.Id) &&
+                (key.Length == 0 || key == "server/" + server.Id || server.Country != null && key == "country/" + server.Country)).ToArray();
+            if (paid.Length == 0)
+                return new HintItem("Для этой группы доступны только отмеченные серверы.");
+            if (key.StartsWith("server/", StringComparison.Ordinal))
+                return new HintItem($"Закреплённый прокси «{paid[0].Name}» расходует пакет.", true);
+            return new HintItem(paid.Length == 1
+                ? $"При автовыборе прокси «{paid[0].Name}» может расходовать пакет."
+                : "При автовыборе прокси могут расходовать пакет.", true);
         }
 
         /// <summary>

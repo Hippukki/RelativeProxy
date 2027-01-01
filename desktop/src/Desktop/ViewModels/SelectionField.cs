@@ -13,12 +13,17 @@ namespace RelativeProxy;
 /// <summary>
 /// Фильтрация списка не сбрасывает скрытые отметки, порядок определяется исходным набором.
 /// </summary>
-internal sealed partial class SelectionField : EditorField
+internal partial class SelectionField : EditorField
 {
     /// <summary>
     /// Раскрывать список результатов только во время работы с полем поиска.
     /// </summary>
     public bool ExpandOnFocus { get; init; }
+
+    /// <summary>
+    /// В каталоге можно искать по коду сервиса, у подключений ключ служебный.
+    /// </summary>
+    protected bool SearchById { get; init; } = true;
 
     /// <summary>
     /// Полный список вариантов.
@@ -34,6 +39,26 @@ internal sealed partial class SelectionField : EditorField
     /// Только совпавшие варианты для виртуализированного списка.
     /// </summary>
     [ObservableProperty] private SelectionOption[] matches;
+
+    /// <summary>
+    /// Ограничить выдачу отмеченными вариантами, не меняя поисковую строку.
+    /// </summary>
+    [ObservableProperty] private bool selectedOnly;
+
+    /// <summary>
+    /// Размер полного списка вне зависимости от фильтра.
+    /// </summary>
+    public int TotalCount => all.Length;
+
+    /// <summary>
+    /// Количество отмеченных вариантов во всём списке.
+    /// </summary>
+    [ObservableProperty] private int selectedCount;
+
+    /// <summary>
+    /// Отмеченные варианты в исходном порядке для проверки перед подтверждением.
+    /// </summary>
+    internal SelectionOption[] Chosen => all.Where(item => item.Selected).ToArray();
 
     /// <summary>
     /// Пояснение к отмеченным значениям.
@@ -58,10 +83,22 @@ internal sealed partial class SelectionField : EditorField
     /// <param name="initial">Идентификаторы исходных отметок.</param>
     /// <param name="inspect">Просмотр подробностей конкретного элемента.</param>
     public SelectionField(string label, IEnumerable<KeyValuePair<string, string>> options,
-        IEnumerable<string> initial, Func<string, ICommand> inspect = null) : base(label)
+        IEnumerable<string> initial, Func<string, ICommand> inspect = null) : this(label, changed =>
+        {
+            var selected = initial.ToHashSet();
+            return options.Select(p => new SelectionOption(p.Key, p.Value, selected.Contains(p.Key), changed, inspect?.Invoke(p.Key))).ToArray();
+        })
     {
-        var selected = initial.ToHashSet();
-        all = options.Select(p => new SelectionOption(p.Key, p.Value, selected.Contains(p.Key), Describe, inspect?.Invoke(p.Key))).ToArray();
+    }
+
+    /// <summary>
+    /// Подготовить строки специализированного списка с единым обработчиком отметок.
+    /// </summary>
+    /// <param name="label">Название списка.</param>
+    /// <param name="create">Фабрика строк, получающая обработчик изменения отметки.</param>
+    protected SelectionField(string label, Func<Action, SelectionOption[]> create) : base(label)
+    {
+        all = create(Describe);
         Matches = all;
         Describe();
     }
@@ -71,7 +108,9 @@ internal sealed partial class SelectionField : EditorField
     /// </summary>
     private void Describe()
     {
-        var selected = all.Where(item => item.Selected).ToArray();
+        var selected = Chosen;
+        SelectedCount = selected.Length;
+        if (SelectedOnly) Filter();
         Summary = selected.Length == 0 ? "Ничего не выбрано" : "Выбрано " + selected.Length + " · " +
             string.Join(", ", selected.Take(3).Select(item => item.Label)) + (selected.Length > 3 ? "…" : "");
         Changed?.Invoke();
@@ -81,11 +120,24 @@ internal sealed partial class SelectionField : EditorField
     /// Перестроить выдачу с сохранением выбора.
     /// </summary>
     /// <param name="value">Текст поиска.</param>
-    partial void OnQueryChanged(string value)
+    partial void OnQueryChanged(string value) => Filter();
+
+    /// <summary>
+    /// Применить новый режим показа к текущему запросу.
+    /// </summary>
+    /// <param name="value">Показать только отмеченные элементы.</param>
+    partial void OnSelectedOnlyChanged(bool value) => Filter();
+
+    /// <summary>
+    /// Применить оба ограничения к исходному списку, сохраняя объекты строк.
+    /// </summary>
+    private void Filter()
     {
-        var needle = value.Trim();
-        Matches = all.Where(item => item.Label.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
-            item.Id.Contains(needle, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var needle = Query.Trim();
+        Matches = !SelectedOnly && needle.Length == 0 ? all : all.Where(item =>
+            (!SelectedOnly || item.Selected) &&
+            (item.Label.Contains(needle, StringComparison.OrdinalIgnoreCase) ||
+             SearchById && item.Id.Contains(needle, StringComparison.OrdinalIgnoreCase))).ToArray();
     }
 }
 
@@ -103,6 +155,21 @@ internal sealed partial class SelectionOption(string key, string caption, bool i
     /// Видимая подпись.
     /// </summary>
     public string Label { get; } = caption;
+
+    /// <summary>
+    /// Короткое имя для строк с отдельным описанием.
+    /// </summary>
+    public string Name { get; init; }
+
+    /// <summary>
+    /// Источник и тип подключения без пользовательских реквизитов.
+    /// </summary>
+    public string Detail { get; init; }
+
+    /// <summary>
+    /// Код страны для флага, если страна известна.
+    /// </summary>
+    public string Country { get; init; }
 
     /// <summary>
     /// Дополнительная команда.

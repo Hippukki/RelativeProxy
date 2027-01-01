@@ -189,8 +189,7 @@ internal sealed class RouteDestinationEditor
     private async Task EditPool(ServerPool source)
     {
         var panel = new SheetViewModel("Группа серверов", "Готово", true);
-        var editor = new ServerPoolEditor(settings, eligible, source, "");
-        foreach (var item in editor.Fields) panel.Items.Add(item);
+        var editor = new ServerPoolEditor(settings, eligible, source, panel);
         ServerPool result = null;
         panel.Submit = () =>
         {

@@ -11,6 +11,7 @@
                 <ResourceDictionary Source="Styles/Icons.xaml" />
                 <ResourceDictionary Source="Styles/Theme.xaml" />
                 <ResourceDictionary Source="Styles/Inputs.xaml" />
+                <ResourceDictionary Source="Styles/ConnectionSelection.xaml" />
                 <ResourceDictionary Source="Styles/Sheets.xaml" />
                 <ResourceDictionary Source="Styles/Details.xaml" />
                 <ResourceDictionary Source="Styles/ProviderSummary.xaml" />

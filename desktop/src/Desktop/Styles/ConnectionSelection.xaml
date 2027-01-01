@@ -1,0 +1,184 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:rp="clr-namespace:RelativeProxy">
+
+    <rp:ConnectionListHeight x:Key="ConnectionListHeight" />
+
+    <!-- Локальный стиль множественного выбора. Обычные переключатели настроек не меняются. -->
+    <Style x:Key="SelectionCheckBox" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{StaticResource Text}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocus}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="MinHeight" Value="45" />
+        <Setter Property="Padding" Value="14,8" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Border Name="Surface" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <DockPanel VerticalAlignment="Center">
+                            <Border Name="Box" Width="18" Height="18" VerticalAlignment="Center" CornerRadius="5"
+                                    Background="#142134" BorderBrush="#7389A5" BorderThickness="1.4" Margin="0,0,12,0">
+                                <Path Name="Tick" Data="{StaticResource Icon.Check}" Style="{StaticResource Glyph}"
+                                      Stroke="{StaticResource Deep}" Width="12" Height="12" StrokeThickness="2.2" Visibility="Hidden" />
+                            </Border>
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="#213248" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{StaticResource Mint}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Mint}" />
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="IsChecked" Value="True" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Surface" Property="Background" Value="#1C4141" />
+                        </MultiTrigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value=".6" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="ConnectionFilter" TargetType="Button" BasedOn="{StaticResource Bare}">
+        <Setter Property="MinHeight" Value="27" />
+        <Setter Property="FontWeight" Value="Normal" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="10,4" />
+    </Style>
+    <DataTemplate x:Key="ConnectionOption">
+        <Grid ToolTip="{Binding Label}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="55*" />
+                <ColumnDefinition Width="45*" />
+            </Grid.ColumnDefinitions>
+            <Image Style="{StaticResource FlagImage}" Source="{Binding Country, Converter={StaticResource Flag}}"
+                   Width="22" Height="15" Margin="0,0,12,0">
+                <Image.Clip><RectangleGeometry Rect="0,0,22,15" RadiusX="3" RadiusY="3" /></Image.Clip>
+            </Image>
+            <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="13" Grid.Column="1" Margin="0,0,8,0" />
+            <TextBlock Text="{Binding Detail}" Foreground="{StaticResource Muted}" FontSize="12" Grid.Column="2" TextAlignment="Right" />
+        </Grid>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:ConnectionSelectionField}">
+        <StackPanel IsEnabled="{Binding Enabled}" Visibility="{Binding Visible, Converter={StaticResource Show}}">
+            <DockPanel Margin="0,0,0,9">
+                <Border DockPanel.Dock="Right" Background="#0E1929" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                        CornerRadius="11" Padding="2" Margin="8,0,0,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Name="All" Style="{StaticResource ConnectionFilter}" Command="{Binding ShowAllCommand}"
+                                AutomationProperties.Name="{Binding TotalCount, StringFormat='Все · {0}'}">
+                            <TextBlock Text="{Binding TotalCount, StringFormat='Все · {0}'}" />
+                        </Button>
+                        <Button Name="Chosen" Style="{StaticResource ConnectionFilter}" Command="{Binding ShowSelectedCommand}"
+                                AutomationProperties.Name="{Binding SelectedCount, StringFormat='Выбрано · {0}'}">
+                            <TextBlock Text="{Binding SelectedCount, StringFormat='Выбрано · {0}'}" AutomationProperties.LiveSetting="Polite" />
+                        </Button>
+                    </StackPanel>
+                </Border>
+                <TextBlock Style="{StaticResource Title}" Text="{Binding Label}" TextWrapping="Wrap" />
+            </DockPanel>
+            <Border Style="{StaticResource Card}" CornerRadius="13" Background="{StaticResource Field}">
+                <StackPanel>
+                    <Border Name="SearchBar" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,0,9,0">
+                        <DockPanel Height="42">
+                            <Path Data="{StaticResource Icon.Search}" Style="{StaticResource Glyph}" Stroke="{StaticResource Muted}" Margin="0,0,10,0" />
+                            <Button DockPanel.Dock="Right" Name="Clear" Command="{Binding ClearSearchCommand}" Style="{StaticResource Bare}"
+                                    Padding="0" MinHeight="26" Height="26" Width="26" Tag="X" Focusable="False"
+                                    AutomationProperties.Name="Очистить поиск подключений" ToolTip="Очистить поиск" />
+                            <Grid>
+                                <TextBox Name="Search" Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" Background="Transparent"
+                                         BorderBrush="Transparent" Padding="0" FontSize="13" MinHeight="0" AutomationProperties.Name="Поиск подключений" />
+                                <TextBlock Name="Placeholder" Text="Название, страна или источник" Style="{StaticResource Hint}"
+                                           Visibility="Collapsed" IsHitTestVisible="False" />
+                            </Grid>
+                        </DockPanel>
+                    </Border>
+                    <!-- Высота зависит от полного списка. При поиске и снятии отметок соседние поля остаются на месте. -->
+                    <Grid>
+                        <Grid.Height>
+                            <MultiBinding Converter="{StaticResource ConnectionListHeight}">
+                                <Binding Path="TotalCount" />
+                                <Binding Path="ViewportHeight" RelativeSource="{RelativeSource AncestorType=ScrollViewer}" />
+                            </MultiBinding>
+                        </Grid.Height>
+                        <ItemsControl Name="Servers" ItemsSource="{Binding Matches}" VirtualizingPanel.IsVirtualizing="True"
+                                      VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling">
+                            <ItemsControl.Template>
+                                <ControlTemplate TargetType="ItemsControl">
+                                    <rp:ConnectionScrollViewer Style="{StaticResource ScrollArea}" CanContentScroll="True">
+                                        <ItemsPresenter />
+                                    </rp:ConnectionScrollViewer>
+                                </ControlTemplate>
+                            </ItemsControl.Template>
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1">
+                                        <CheckBox Name="Mark" Style="{StaticResource SelectionCheckBox}" IsChecked="{Binding Selected, Mode=TwoWay}"
+                                                  Content="{Binding}" ContentTemplate="{StaticResource ConnectionOption}" MinHeight="44"
+                                                  AutomationProperties.Name="{Binding Label}" ToolTip="{Binding Label}" />
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <Trigger SourceName="Mark" Property="IsChecked" Value="True">
+                                            <Setter TargetName="Mark" Property="Background" Value="#163235" />
+                                        </Trigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock Name="Message" Text="Совпадений нет" Style="{StaticResource Hint}" TextAlignment="Center" TextWrapping="Wrap" />
+                            <Button Name="Reset" Command="{Binding ResetFiltersCommand}" Style="{StaticResource Link}" Content="Показать все" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding SelectedOnly}" Value="False">
+                <Setter TargetName="All" Property="Background" Value="#1B3D40" />
+                <Setter TargetName="All" Property="Foreground" Value="{StaticResource Mint}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding SelectedOnly}" Value="True">
+                <Setter TargetName="Chosen" Property="Background" Value="#1B3D40" />
+                <Setter TargetName="Chosen" Property="Foreground" Value="{StaticResource Mint}" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding SelectedOnly}" Value="True" />
+                    <Condition Binding="{Binding SelectedCount}" Value="0" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Message" Property="Text" Value="Нет выбранных подключений" />
+            </MultiDataTrigger>
+            <Trigger SourceName="Search" Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="SearchBar" Property="BorderBrush" Value="{StaticResource Mint}" />
+            </Trigger>
+            <Trigger SourceName="Search" Property="Text" Value="">
+                <Setter TargetName="Placeholder" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Clear" Property="Visibility" Value="Hidden" />
+            </Trigger>
+            <Trigger SourceName="Servers" Property="HasItems" Value="False">
+                <Setter TargetName="Empty" Property="Visibility" Value="Visible" />
+            </Trigger>
+            <DataTrigger Binding="{Binding TotalCount}" Value="0">
+                <Setter TargetName="Message" Property="Text" Value="Нет доступных подключений" />
+                <Setter TargetName="Reset" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="SearchBar" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>
