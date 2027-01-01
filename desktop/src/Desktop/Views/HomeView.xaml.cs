@@ -18,29 +18,14 @@ public partial class HomeView : UserControl
     public HomeView() => InitializeComponent();
 
     /// <summary>
-    /// Максимальная ширина текста до начала карты.
+    /// Измерить подпись сразу с той шириной, которую оставляет карта.
     /// </summary>
-    public static readonly DependencyProperty CaptionWidthProperty =
-        DependencyProperty.Register(nameof(CaptionWidth), typeof(double), typeof(HomeView), new PropertyMetadata(350d));
-
-    /// <summary>
-    /// Допустимая ширина статуса.
-    /// </summary>
-    public double CaptionWidth
+    /// <param name="constraint">Доступное место на странице.</param>
+    /// <returns>Размер обзора вместе с карточкой туннеля.</returns>
+    protected override Size MeasureOverride(Size constraint)
     {
-        get => (double)GetValue(CaptionWidthProperty);
-        private set => SetValue(CaptionWidthProperty, value);
-    }
-
-    /// <summary>
-    /// Оставить место для карты на узком окне.
-    /// </summary>
-    /// <param name="sender">Страница.</param>
-    /// <param name="e">Размер рабочей области.</param>
-    private void FitCaption(object sender, SizeChangedEventArgs e)
-    {
-        if (e.WidthChanged)
-            CaptionWidth = System.Math.Max(210, (e.NewSize.Width - 14) * .42 - 12);
+        StatusPanel.MaxWidth = System.Math.Max(210, (constraint.Width - 14) * .42 - 12);
+        return base.MeasureOverride(constraint);
     }
 
     /// <summary>

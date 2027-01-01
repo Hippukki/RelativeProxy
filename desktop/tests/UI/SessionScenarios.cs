@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -213,7 +214,24 @@ internal static partial class ClientScenarios
     {
         var globe = new Globe();
         var map = new GlobeView();
-        var area = new Size(420, 192);
+        static IEnumerable<GeometryDrawing> Geometry(Drawing drawing)
+        {
+            if (drawing is GeometryDrawing item)
+                yield return item;
+            else if (drawing is DrawingGroup group)
+                foreach (var child in group.Children)
+                    foreach (var part in Geometry(child))
+                        yield return part;
+        }
+
+        GeometryDrawing[] Draw(Size size)
+        {
+            map.Measure(size);
+            map.Arrange(new Rect(size));
+            map.UpdateLayout();
+            return Geometry(VisualTreeHelper.GetDrawing(map)).ToArray();
+        }
+
         foreach (var routes in new[]
         {
             new Globe.Routes(null, [("DE", false), ("NL", true)]),
@@ -223,13 +241,12 @@ internal static partial class ClientScenarios
         })
         {
             map.Frame = globe.Project(routes);
-            map.Measure(area);
-            map.Arrange(new Rect(area));
-            map.UpdateLayout();
-            var drawing = VisualTreeHelper.GetDrawing(map);
-            var waves = drawing.Children.OfType<GeometryDrawing>()
-                .Where(item => item.Brush == null && item.Geometry is EllipseGeometry).ToArray();
+            var drawing = Draw(new Size(420, 192));
+            var waves = drawing.Where(item => item.Brush == null && item.Geometry is EllipseGeometry).ToArray();
             Require(waves.Length == map.Frame.Pins.Length, "One wave per country, independent of arcs");
+            var resized = Draw(new Size(510, 210));
+            Require(drawing.Length > 0 && drawing.Select(item => item.Geometry).SequenceEqual(resized.Select(item => item.Geometry)),
+                "Resizing reuses the map, arcs and wave geometries");
         }
         var shape = new EllipseGeometry();
         var brush = new SolidColorBrush(Colors.Aquamarine) { Opacity = 0 };

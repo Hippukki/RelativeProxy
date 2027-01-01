@@ -48,9 +48,24 @@ internal sealed class GlobeView : FrameworkElement
     private readonly List<(EllipseGeometry Circle, SolidColorBrush Ink, bool Origin)> rings = new();
 
     /// <summary>
-    /// Радиус проекции в логических единицах WPF.
+    /// Базовый размер векторного рисунка в координатах типичной карточки.
     /// </summary>
-    private double radius;
+    private const double RadiusX = 250, RadiusY = 200;
+
+    /// <summary>
+    /// Проекция, по которой построен текущий рисунок.
+    /// </summary>
+    private Globe.Frame projection;
+
+    /// <summary>
+    /// Материки, пути и маркеры с общим преобразованием для изменения размера.
+    /// </summary>
+    private DrawingGroup scene;
+
+    /// <summary>
+    /// Обратный масштаб сохраняет круглыми метки и блики на дугах при любом соотношении сторон.
+    /// </summary>
+    private readonly ScaleTransform markerScale = new();
 
     /// <summary>
     /// Область реального просмотра страницы с учётом прокрутки.
@@ -170,7 +185,7 @@ internal sealed class GlobeView : FrameworkElement
     {
         bool play = CanAnimate;
         foreach (var (circle, ink, origin) in rings)
-            Pulse(circle, ink, radius, origin, play);
+            Pulse(circle, ink, RadiusX, origin, play);
         int index = 0;
         foreach (var (_, position, curve, highlight) in pulses)
         {
@@ -204,22 +219,44 @@ internal sealed class GlobeView : FrameworkElement
     }
 
     /// <summary>
-    /// Сформировать сохранённый WPF-рисунок при изменении размеров или набора маршрутов.
+    /// При изменении размера сохранить геометрию, фазу пульсаций и положение огней на дугах.
     /// </summary>
     /// <param name="dc">Контекст векторного рисования.</param>
     protected override void OnRender(DrawingContext dc)
     {
-        pulses.Clear();
-        rings.Clear();
-        if (Frame is not { } frame || ActualWidth < 2 || ActualHeight < 2)
-            return;
-        var disc = frame.Fit(new RectangleF(0, 0, (float)ActualWidth, (float)ActualHeight));
-        var center = new Point(disc.Left + disc.Width / 2, disc.Top + disc.Height / 2);
-        Point Pixel(PointF p) => new(center.X + disc.Width * p.X / 2, center.Y + disc.Height * p.Y / 2);
+        if (projection != Frame)
+        {
+            pulses.Clear();
+            rings.Clear();
+            projection = Frame;
+            scene = projection == null ? null : DrawScene(projection);
+            Animate();
+        }
+        if (scene == null || ActualWidth < 2 || ActualHeight < 2) return;
+
+        var disc = projection.Fit(new RectangleF(0, 0, (float)ActualWidth, (float)ActualHeight));
+        double x = disc.Width / (2 * RadiusX), y = disc.Height / (2 * RadiusY);
+        markerScale.ScaleX = 1 / x;
+        markerScale.ScaleY = 1 / y;
+        dc.PushTransform(new MatrixTransform(x, 0, 0, y, disc.Left + disc.Width / 2, disc.Top + disc.Height / 2));
+        dc.DrawDrawing(scene);
+        dc.Pop();
+    }
+
+    /// <summary>
+    /// Построить рисунок один раз для набора видимых выходов.
+    /// </summary>
+    /// <param name="frame">Проекция на единичный диск.</param>
+    /// <returns>Диск с центром в начале координат и отдельными анимированными маркерами.</returns>
+    private DrawingGroup DrawScene(Globe.Frame frame)
+    {
+        static Point Pixel(PointF p) => new(RadiusX * p.X, RadiusY * p.Y);
+        var drawing = new DrawingGroup();
+        using var dc = drawing.Open();
         bool active = frame.Pins.Length > 0;
         var mint = (SolidColorBrush)FindResource("Mint");
         var sea = new LinearGradientBrush(Color.FromRgb(19, 96, 103), Color.FromRgb(12, 39, 59), 90);
-        dc.DrawEllipse(sea, new Pen(new SolidColorBrush(Color.FromArgb(95, 84, 230, 198)), 1), center, disc.Width / 2, disc.Height / 2);
+        dc.DrawEllipse(sea, new Pen(new SolidColorBrush(Color.FromArgb(95, 84, 230, 198)), 1), default, RadiusX, RadiusY);
 
         var mesh = new StreamGeometry();
         using (var stream = mesh.Open())
@@ -251,7 +288,7 @@ internal sealed class GlobeView : FrameworkElement
         foreach (var p in frame.Land)
         {
             double z = Math.Sqrt(Math.Max(0, 1 - p.X * p.X - p.Y * p.Y));
-            double r = Math.Max(.55, disc.Width * .00235) * (.64 + .43 * z);
+            double r = RadiusX * .0047 * (.64 + .43 * z);
             dc.DrawEllipse(dots[(int)(7 * z)], null, Pixel(p), r, r * Math.Max(.42, z));
         }
         foreach (var link in frame.Links)
@@ -270,24 +307,29 @@ internal sealed class GlobeView : FrameworkElement
             pulses.Add((link, transform, curve, highlight));
             dc.DrawGeometry(null, new Pen(highlight, 4), curve);
             dc.PushTransform(transform);
+            dc.PushTransform(markerScale);
             dc.DrawEllipse(Glow(color), null, default, 15, 15);
             dc.DrawEllipse(Brushes.White, new Pen(brush, 1), default, 2.4, 2.4);
+            dc.Pop();
             dc.Pop();
         }
         var halo = Glow(mint.Color);
         var origin = frame.Links.FirstOrDefault()?.Start;
-        radius = disc.Width / 2;
         foreach (var pin in frame.Pins)
         {
             Point p = Pixel(pin);
-            dc.DrawEllipse(halo, null, p, 20, 20);
-            var circle = new EllipseGeometry(p, 0, 0);
+            dc.PushTransform(new TranslateTransform(p.X, p.Y));
+            dc.PushTransform(markerScale);
+            dc.DrawEllipse(halo, null, default, 20, 20);
+            var circle = new EllipseGeometry(default, 0, 0);
             var ink = new SolidColorBrush(mint.Color) { Opacity = 0 };
             rings.Add((circle, ink, pin == origin));
-            dc.DrawGeometry(null, new Pen(ink, Math.Max(1, radius * .007)), circle);
-            dc.DrawEllipse(sea, new Pen(mint, 1.2), p, 6, 6);
-            dc.DrawEllipse(Brushes.White, null, p, 3, 3);
+            dc.DrawGeometry(null, new Pen(ink, RadiusX * .007), circle);
+            dc.DrawEllipse(sea, new Pen(mint, 1.2), default, 6, 6);
+            dc.DrawEllipse(Brushes.White, null, default, 3, 3);
+            dc.Pop();
+            dc.Pop();
         }
-        Animate();
+        return drawing;
     }
 }

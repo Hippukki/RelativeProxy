@@ -95,30 +95,47 @@
             </Style.Triggers>
         </Style>
     </Window.Resources>
-    <Border ClipToBounds="True" Background="{StaticResource Ink}">
+    <rp:WindowSurface x:Name="Surface" ClipToBounds="True" Background="{StaticResource Ink}">
         <Grid x:Name="Viewport">
-            <!-- Подложка до полной ширины меню видна при сдвиге страницы. -->
-            <Border Width="208" Background="{StaticResource Rail}" HorizontalAlignment="Left" />
             <DockPanel x:Name="Shell" IsEnabled="{Binding Sheets.IsIdle}">
-                <Border x:Name="Rail" Width="208" Padding="0,0,1,0">
+                <Border x:Name="Rail" Width="208" Background="{StaticResource Rail}"
+                        BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
                     <DockPanel>
-                        <DockPanel x:Name="BrandRow" DockPanel.Dock="Top" Height="79" Margin="21,0,2,0">
-                            <Button x:Name="MenuToggle" DockPanel.Dock="Right" Style="{StaticResource Bare}" Click="ToggleMenu"
-                                    Width="28" Height="44" Padding="0" Foreground="{StaticResource Mint}"
+                        <Grid DockPanel.Dock="Top" Height="79" Background="Transparent" MouseLeftButtonDown="DragTitle">
+                            <Button x:Name="MenuToggle" Click="ToggleMenu" Height="50" Margin="6,0" Padding="0"
+                                    HorizontalContentAlignment="Stretch" Foreground="{StaticResource Text}"
                                     AutomationProperties.Name="Свернуть меню" ToolTip="Свернуть меню">
-                                <Path x:Name="MenuArrow" Data="{StaticResource Icon.ChevronLeft}" Style="{StaticResource Glyph}"
-                                      Width="10" Height="32" Stretch="Fill" RenderTransformOrigin=".5,.5">
-                                    <Path.RenderTransform><ScaleTransform x:Name="ArrowDirection" /></Path.RenderTransform>
-                                </Path>
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource Bare}">
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource On}" />
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter Property="Background" Value="{StaticResource On}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" MinWidth="2" MaxWidth="15" />
+                                        <ColumnDefinition Width="32" />
+                                        <ColumnDefinition Width="2*" />
+                                        <ColumnDefinition Width="20" />
+                                    </Grid.ColumnDefinitions>
+                                    <Image x:Name="BrandMark" Grid.Column="1" Source="/RelativeProxy;component/Assets/mark.png"
+                                           Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock x:Name="Brand" Grid.Column="2" Text="Relative Proxy" Margin="9,0,0,0"
+                                               FontWeight="Bold" FontSize="16" />
+                                    <Path x:Name="MenuArrow" Grid.Column="3" Data="{StaticResource Icon.ChevronLeft}"
+                                          Style="{StaticResource Glyph}" Stroke="{StaticResource Mint}" Width="8" Height="13"
+                                          StrokeThickness="1.8" RenderTransformOrigin=".5,.5">
+                                        <Path.RenderTransform><ScaleTransform x:Name="ArrowDirection" /></Path.RenderTransform>
+                                    </Path>
+                                </Grid>
                             </Button>
-                            <DockPanel Background="Transparent" MouseLeftButtonDown="DragTitle">
-                                <Image x:Name="BrandMark" Source="/RelativeProxy;component/Assets/mark.png" Width="32" Height="32"
-                                       RenderOptions.BitmapScalingMode="HighQuality" />
-                                <Border x:Name="BrandClip" ClipToBounds="True" Margin="9,0,0,0">
-                                    <TextBlock x:Name="Brand" Text="Relative Proxy" FontWeight="Bold" FontSize="16" />
-                                </Border>
-                            </DockPanel>
-                        </DockPanel>
+                        </Grid>
                         <DockPanel x:Name="Navigation" Margin="14,0,14,12">
                             <StackPanel DockPanel.Dock="Top">
                                 <Button Style="{StaticResource Nav}" Command="{Binding GoCommand}" CommandParameter="{x:Static rp:DesktopPage.Home}"
@@ -160,9 +177,8 @@
                         <RowDefinition Height="*" MinHeight="62" MaxHeight="78" />
                         <RowDefinition Height="9*" />
                     </Grid.RowDefinitions>
-                    <Border Grid.RowSpan="2" Width="1" HorizontalAlignment="Left" Background="{StaticResource Line}" />
                     <DockPanel x:Name="TitleBar" Background="Transparent" Margin="28,0,17,0" MouseLeftButtonDown="DragTitle">
-                        <StackPanel x:Name="WindowActions" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                             <Button Visibility="{Binding CanVerify, Converter={StaticResource Show}}" Command="{Binding VerifyCommand}"
                                     Tag="Search" Margin="0,0,10,0" ToolTip="Проверить маршрут · Ctrl+K" AutomationProperties.Name="Проверить маршрут">
                                 <StackPanel Orientation="Horizontal">
@@ -223,5 +239,5 @@
                              VerticalAlignment="Top" AutomationProperties.Name="Сохраняем настройки" />
             </Grid>
         </Grid>
-    </Border>
+    </rp:WindowSurface>
 </Window>

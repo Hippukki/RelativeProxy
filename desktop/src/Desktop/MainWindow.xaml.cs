@@ -123,9 +123,7 @@ public partial class MainWindow : Window
         DataContext = model = viewModel;
         lastPage = model.Section;
         ContentArea.RenderTransform = pagePosition;
-        PageFrame.RenderTransform = MenuToggle.RenderTransform = BrandClip.RenderTransform = menuEdge;
-        WindowActions.RenderTransform = Brand.RenderTransform = menuCounterShift;
-        BrandMark.RenderTransform = logoShift;
+        Surface.Fit = Fit;
         WheelScroll.Attach(this);
         SourceInitialized += (_, _) =>
         {
@@ -134,7 +132,6 @@ public partial class MainWindow : Window
         };
         model.PropertyChanged += ModelChanged;
         model.JournalRequested += PresentJournal;
-        SizeChanged += Fit;
         StateChanged += (_, _) =>
         {
             if (WindowState == WindowState.Minimized) Hide();
@@ -174,29 +171,6 @@ public partial class MainWindow : Window
         timer.Start();
         if (!minimized) Show();
         Application.Current.SessionEnding += (_, _) => exiting = true;
-    }
-
-    /// <summary>
-    /// Подстроить ширину меню и отступов, сохранив место под страницу при раскрытии меню.
-    /// </summary>
-    /// <param name="sender">Главное окно.</param>
-    /// <param name="e">Предыдущий и новый размеры в логических единицах WPF.</param>
-    private void Fit(object sender, SizeChangedEventArgs e)
-    {
-        if (e.NewSize.Width <= 0 || e.NewSize.Height <= 0) return;
-        // При высоком DPI рабочая область может оказаться меньше минимального макета в 664 × 560.
-        double scale = Math.Min(1, Math.Min(e.NewSize.Width / 664, e.NewSize.Height / 560));
-        if (scale != Viewport.LayoutTransform.Value.M11)
-            Viewport.LayoutTransform = scale < 1 ? new ScaleTransform(scale, scale) : Transform.Identity;
-        else if (!e.WidthChanged) return;
-
-        double width = e.NewSize.Width / scale;
-        FitMenu(width);
-        Shortcut.Visibility = width < 986 ? Visibility.Collapsed : Visibility.Visible;
-        CheckText.Visibility = width < 790 ? Visibility.Collapsed : Visibility.Visible;
-        double inset = 14 + Math.Clamp((width - 720) / 5, 0, 14);
-        TitleBar.Margin = new Thickness(inset, 0, 17, 0);
-        ContentArea.Margin = new Thickness(inset, 0, inset - 14, 0);
     }
 
     /// <summary>
