@@ -99,9 +99,9 @@ public partial class MainWindow : Window
     private HwndSource source;
 
     /// <summary>
-    /// Сторона, которую пользователь сейчас тянет за рамку окна (WMSZ).
+    /// Границы окна с обычной рамкой вне полноэкранного режима.
     /// </summary>
-    private int sizingEdge;
+    private readonly WindowSizing sizing;
 
     /// <summary>
     /// Сохранённое состояние перед F11.
@@ -130,6 +130,7 @@ public partial class MainWindow : Window
         ContentArea.RenderTransform = pagePosition;
         Surface.Fit = Fit;
         WheelScroll.Attach(this);
+        sizing = new WindowSizing(this);
         SourceInitialized += (_, _) =>
         {
             source = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
@@ -145,11 +146,6 @@ public partial class MainWindow : Window
         Closing += OnClosing;
         Closed += OnClosed;
         PreviewKeyDown += OnKey;
-        var area = SystemParameters.WorkArea;
-        MinWidth = Math.Min(MinWidth, area.Width);
-        MinHeight = Math.Min(MinHeight, area.Height);
-        Width = Math.Min(Width, area.Width);
-        Height = Math.Min(Height, area.Height);
     }
 
     /// <summary>
@@ -164,7 +160,6 @@ public partial class MainWindow : Window
         model.Notification += Notify;
         model.UsageWarning += NotifyUsage;
         var handle = new WindowInteropHelper(this).EnsureHandle();
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded);
         tray = new NativeTray(handle, Program.Title);
         model.Start();
         tray.SetTitle("Relative Proxy · " + model.Status);
@@ -292,12 +287,14 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             ResizeMode = ResizeMode.CanResize;
             WindowChrome.SetWindowChrome(this, chrome);
+            sizing.Attach();
             beforeFull = null;
             WindowState = previous;
         }
         else
         {
             beforeFull = WindowState;
+            sizing.Detach();
             WindowState = WindowState.Normal;
             ResizeMode = ResizeMode.NoResize;
             chrome = WindowChrome.GetWindowChrome(this);
@@ -321,22 +318,8 @@ public partial class MainWindow : Window
         notice?.Close();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
-        KeepVisible();
+        sizing.KeepVisible();
         Activate();
-    }
-
-    /// <summary>
-    /// Учитывать смену масштаба и отключение внешнего монитора, пока клиент скрыт в трее.
-    /// </summary>
-    private void KeepVisible()
-    {
-        if (source == null || source.IsDisposed || WindowState != WindowState.Normal) return;
-        var dpi = VisualTreeHelper.GetDpi(this);
-        MonitorArea.Fit(source.Handle, (width, height) =>
-        {
-            MinWidth = Math.Min(664, width / dpi.DpiScaleX);
-            MinHeight = Math.Min(560, height / dpi.DpiScaleY);
-        });
     }
 
     /// <summary>
@@ -370,24 +353,7 @@ public partial class MainWindow : Window
     /// <returns>Ответ оконной процедуре.</returns>
     private IntPtr TrayMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == 0x0214) sizingEdge = (int)wParam; // WM_SIZING
-        if (msg == 0x0232) sizingEdge = 0; // WM_EXITSIZEMOVE
-        if (msg == 0x0083 && wParam != IntPtr.Zero && sizingEdge is 1 or 2 &&
-            beforeFull == null && WindowState == WindowState.Normal) // WM_NCCALCSIZE
-        {
-            // У окна без системных полей клиентская область уже совпадает с предложенным прямоугольником.
-            // До следующего кадра WPF сохраняем старый кадр у неподвижной кромки окна.
-            const int alignTop = 0x10, alignLeft = 0x20, alignRight = 0x80;
-            handled = true;
-            return new IntPtr(alignTop | (sizingEdge == 1 ? alignRight : alignLeft));
-        }
-        if (msg == 0x0024 && beforeFull == null) // WM_GETMINMAXINFO
-        {
-            handled = MonitorArea.Maximize(hwnd, lParam);
-            return IntPtr.Zero;
-        }
         if (msg == NativeTray.TaskbarCreated) tray?.Register();
-        if (msg == 0x007E) Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded); // WM_DISPLAYCHANGE
         if (msg != NativeTray.Callback) return IntPtr.Zero;
         handled = true;
         switch ((int)lParam)

@@ -14,7 +14,7 @@ using System.Windows.Media;
 
 namespace RelativeProxy;
 
-/// <remarks>Геометрия меню и страниц во время изменения ширины окна.</remarks>
+/// <remarks>Геометрия рамки, меню и страниц во время изменения размеров окна.</remarks>
 internal static partial class ClientScenarios
 {
     /// <summary>
@@ -116,7 +116,7 @@ internal static partial class ClientScenarios
         await MenuFrames(view);
         view.Width = original;
         await Layout(view);
-        Console.WriteLine($"WPF horizontal resize and menu transitions completed in {clock.Elapsed.TotalSeconds:F2} s.");
+        Console.WriteLine($"WPF resize and menu transitions completed in {clock.Elapsed.TotalSeconds:F2} s.");
     }
 
     /// <summary>
@@ -125,13 +125,13 @@ internal static partial class ClientScenarios
     /// <param name="hwnd">Скрытое окно клиента.</param>
     /// <param name="message">Код сообщения.</param>
     /// <param name="edge">Сторона изменения размера.</param>
-    /// <param name="bounds">Координаты RECT или отсутствие параметра.</param>
+    /// <param name="bounds">Буфер соответствующей структуры Win32 или отсутствие параметра.</param>
     /// <returns>Ответ оконной процедуры.</returns>
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr edge, [In, Out] int[] bounds);
 
     /// <summary>
-    /// Переместить границу тестового окна за один вызов вместе с изменением ширины.
+    /// Переместить границу тестового окна за один вызов вместе с изменением размера.
     /// </summary>
     /// <param name="hwnd">Скрытое окно клиента.</param>
     /// <param name="after">Предшествующее окно.</param>
@@ -145,11 +145,47 @@ internal static partial class ClientScenarios
     private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, int flags);
 
     /// <summary>
-    /// Проверить каждую боковую границу на ширинах, при которых меню уже полностью раскрыто.
+    /// Проверить ответ оконной процедуры во время перетаскивания и возврат управления WindowChrome.
+    /// </summary>
+    /// <param name="window">Главное окно или журнал с загруженной рамкой.</param>
+    private static void CheckResizeMessages(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        // NCCALCSIZE_PARAMS содержит три RECT и указатель на WINDOWPOS. Тесты WPF запускаются на x64.
+        int[] position = [0, 0, 0, 0, 10, 20, 800, 600, 0x14, 0];
+        MemoryMarshal.Write(MemoryMarshal.AsBytes(position.AsSpan()), in hwnd);
+        var pinned = GCHandle.Alloc(position, GCHandleType.Pinned);
+        try
+        {
+            IntPtr Calculate()
+            {
+                int[] bounds = [10, 20, 810, 620, 10, 20, 820, 630, 10, 20, 820, 630, 0, 0];
+                var pointer = pinned.AddrOfPinnedObject();
+                MemoryMarshal.Write(MemoryMarshal.AsBytes(bounds.AsSpan(12)), in pointer);
+                return SendMessage(hwnd, 0x0083, new IntPtr(1), bounds);
+            }
+            var idle = Calculate();
+            for (int side = 1; side <= 8; side++)
+            {
+                SendMessage(hwnd, 0x0214, new IntPtr(side), [10, 20, 810, 620]);
+                var flags = Calculate();
+                SendMessage(hwnd, 0x0232, IntPtr.Zero, null);
+                Require(flags == new IntPtr(0x0030) && flags != idle && Calculate() == idle,
+                    $"{window.Title}, side {side}: expected top-left alignment during drag only, got {flags}");
+            }
+        }
+        finally
+        {
+            pinned.Free();
+        }
+    }
+
+    /// <summary>
+    /// Проверить рамку на всех сторонах и углах, пока меню полностью раскрыто.
     /// </summary>
     /// <param name="view">Окно с тестовым сеансом.</param>
     /// <param name="target">Текущий раздел.</param>
-    /// <returns>Завершение двух проходов с возвратом к исходной ширине.</returns>
+    /// <returns>Возврат к исходным границам после каждого прохода.</returns>
     private static async Task DragSides(MainWindow view, DesktopPage target)
     {
         view.Width = 1140;
@@ -157,32 +193,35 @@ internal static partial class ClientScenarios
         var hwnd = new WindowInteropHelper(view).Handle;
         var start = view.Shell.PointToScreen(default);
         var end = view.Shell.PointToScreen(new Point(view.Shell.ActualWidth, view.Shell.ActualHeight));
-        double dpi = VisualTreeHelper.GetDpi(view).DpiScaleX;
-        // Windows может ограничить начальную ширину размером виртуального дисплея.
-        // Отсчитываем движение от фактических границ, в том числе шаги в один физический пиксель.
-        int initialWidth = (int)Math.Round(end.X - start.X);
-        int step = (int)Math.Round(91 * dpi);
-        int top = (int)start.Y, bottom = (int)end.Y;
+        var dpi = VisualTreeHelper.GetDpi(view);
+        // Виртуальный дисплей может ограничить начальный размер. Изменяем фактические границы
+        // в физических пикселях и оставляем место под минимальную высоту окна.
+        int step = (int)Math.Round(91 * dpi.DpiScaleX);
+        int vertical = Math.Max(0, (int)Math.Floor(end.Y - start.Y - view.MinHeight * dpi.DpiScaleY));
         double ButtonX() => view.Maximize.PointToScreen(default).X;
         double button = ButtonX();
-        foreach (int side in new[] { 1, 2 })
+        for (int side = 1; side <= 8; side++)
         {
             try
             {
                 foreach (int delta in new[] { 13, 14, step / 2, step - 1, step, step + 1, step, step - 1, 14, 0 })
                 {
-                    int pixels = initialWidth - delta;
-                    int left = side == 1 ? (int)end.X - pixels : (int)start.X;
-                    int right = left + pixels;
+                    int dy = Math.Min(vertical, delta);
+                    int left = (int)start.X + (side is 1 or 4 or 7 ? delta : 0);
+                    int right = (int)end.X - (side is 2 or 5 or 8 ? delta : 0);
+                    int top = (int)start.Y + (side is 3 or 4 or 5 ? dy : 0);
+                    int bottom = (int)end.Y - (side is 6 or 7 or 8 ? dy : 0);
                     SendMessage(hwnd, 0x0214, new IntPtr(side), [left, top, right, bottom]);
-                    Require(SetWindowPos(hwnd, IntPtr.Zero, left, top, pixels, bottom - top, 0x0004 | 0x0010),
-                        "SetWindowPos for horizontal resize");
+                    Require(SetWindowPos(hwnd, IntPtr.Zero, left, top, right - left, bottom - top, 0x0004 | 0x0010),
+                        $"SetWindowPos for side {side}");
                     await Layout(view);
-                    double pageRight = view.PageFrame.PointToScreen(new Point(view.PageFrame.ActualWidth, 0)).X;
-                    double menuLeft = view.Rail.PointToScreen(default).X;
-                    Require(Math.Abs(pageRight - right) <= 1 && Math.Abs(menuLeft - left) <= 1 &&
+                    var menu = view.Rail.PointToScreen(default);
+                    var page = view.PageFrame;
+                    var corner = page.PointToScreen(new Point(page.ActualWidth, page.ActualHeight));
+                    Require(Math.Abs(menu.X - left) <= 1 && Math.Abs(menu.Y - top) <= 1 &&
+                        Math.Abs(corner.X - right) <= 1 && Math.Abs(corner.Y - bottom) <= 1 &&
                         Math.Abs(ButtonX() - button - (right - end.X)) <= 1,
-                        $"Window edges on {target}, side {side}: expected {left}…{right}, got {menuLeft}…{pageRight}, " +
+                        $"Window edges on {target}, side {side}: expected {left},{top}…{right},{bottom}, got {menu}…{corner}, " +
                         $"button at {ButtonX()} instead of {button + right - end.X}");
                 }
             }

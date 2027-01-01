@@ -14,6 +14,26 @@ namespace RelativeProxy;
 internal static partial class ClientScenarios
 {
     /// <summary>
+    /// Стрелка остаётся справа от текста даже при переносе предупреждения на несколько строк.
+    /// </summary>
+    /// <param name="view">Окно с карточкой активного сеанса.</param>
+    /// <param name="wrapped">Ожидается многострочная подпись.</param>
+    private static void CheckStatusArrow(MainWindow view, bool wrapped)
+    {
+        var home = Find<HomeView>(view.ContentArea).Single();
+        var command = ((HomeViewModel)home.DataContext).StatusDetailsCommand;
+        var button = Find<Button>(home.StatusPanel).Single(b => b.Command == command);
+        var label = Find<TextBlock>(button).Single();
+        var arrow = Find<System.Windows.Shapes.Path>(button).Single(p => p.IsVisible);
+        var position = arrow.TranslatePoint(default, label);
+        Require((label.ActualHeight > label.LineHeight + 1) == wrapped && label.ActualWidth > 0 &&
+            arrow.Data != null && arrow.ActualWidth > 0 && position.X >= label.ActualWidth &&
+            Math.Abs(position.Y + arrow.ActualHeight / 2 - label.ActualHeight / 2) <= 1 &&
+            arrow.TranslatePoint(default, button).X + arrow.ActualWidth <= button.ActualWidth + 1,
+            "The status arrow must stay beside the text and inside the button");
+    }
+
+    /// <summary>
     /// Выполнить переходы подтверждения, замены, блокировки и возврата основного сервера.
     /// </summary>
     /// <param name="model">Текущий клиент.</param>
@@ -35,11 +55,17 @@ internal static partial class ClientScenarios
         Require(Output("video").Detail.Contains("Хельсинки") && Output("work").Detail.Contains("Рабочий") &&
             !ReferenceEquals(projection, home.Frame), "Backup changes only the affected route");
         await Capture(view, "backup");
+        CheckStatusArrow(view, false);
         Status("ROUTE", "video|stopped|Все разрешённые серверы недоступны");
         Status("PARTIAL", "video");
         Require(Output("video").Title == "Остановлено" && home.Frame.Links.Length == 1 && Output("bank").Title == "Напрямую",
             "Partial failure leaves direct and paid routes");
         await Capture(view, "partial");
+        double width = view.Width;
+        view.Width = view.MinWidth;
+        await Capture(view, "partial-narrow");
+        CheckStatusArrow(view, true);
+        view.Width = width;
         home.Rows.Single(row => row.Group.Id == "video").Open.Execute(null);
         await Capture(view, "recovery");
         model.Sheets.Back();

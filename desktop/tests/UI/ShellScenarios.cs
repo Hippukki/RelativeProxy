@@ -8,6 +8,8 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace RelativeProxy;
 
@@ -128,6 +130,36 @@ internal static partial class ClientScenarios
     }
 
     /// <summary>
+    /// Запросить у настоящего окна ограничения ручной смены размера и границы разворачивания.
+    /// </summary>
+    /// <param name="window">Главное окно или журнал в обычном режиме.</param>
+    private static void CheckWindowBounds(Window window)
+    {
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var limits = new int[10];
+        // MINMAXINFO содержит пять пар координат. WPF запоминает системные пределы в пикселях.
+        limits[6] = (int)Math.Round(SystemParameters.MinimumWindowTrackWidth * dpi.DpiScaleX);
+        limits[7] = (int)Math.Round(SystemParameters.MinimumWindowTrackHeight * dpi.DpiScaleY);
+        limits[8] = (int)Math.Round(SystemParameters.MaximumWindowTrackWidth * dpi.DpiScaleX);
+        limits[9] = (int)Math.Round(SystemParameters.MaximumWindowTrackHeight * dpi.DpiScaleY);
+        SendMessage(new WindowInteropHelper(window).Handle, 0x0024, IntPtr.Zero, limits); // WM_GETMINMAXINFO
+        Require(Math.Abs(limits[6] - window.MinWidth * dpi.DpiScaleX) <= 1 &&
+            Math.Abs(limits[7] - window.MinHeight * dpi.DpiScaleY) <= 1,
+            $"{window.Title} minimum tracking size: {limits[6]} × {limits[7]}");
+        Require(limits[2] > 0 && limits[3] > 0, $"{window.Title} maximized size");
+        if (SystemParameters.VirtualScreenWidth == SystemParameters.PrimaryScreenWidth &&
+            SystemParameters.VirtualScreenHeight == SystemParameters.PrimaryScreenHeight)
+        {
+            var work = SystemParameters.WorkArea;
+            Require(Math.Abs(limits[2] - work.Width * dpi.DpiScaleX) <= 1 &&
+                Math.Abs(limits[3] - work.Height * dpi.DpiScaleY) <= 1 &&
+                Math.Abs(limits[4] - work.Left * dpi.DpiScaleX) <= 1 &&
+                Math.Abs(limits[5] - work.Top * dpi.DpiScaleY) <= 1, $"{window.Title} maximized work area");
+        }
+        CheckResizeMessages(window);
+    }
+
+    /// <summary>
     /// Пройти горячие клавиши и отменить подтверждение отключения.
     /// </summary>
     /// <param name="model">Клиент в памяти.</param>
@@ -161,6 +193,7 @@ internal static partial class ClientScenarios
         Require(view.HandleKey(Key.L, ModifierKeys.Control), "Journal shortcut");
         var journal = view.OwnedWindows.OfType<JournalWindow>().Single();
         Require(journal.IsVisible && model.Sheets.IsIdle, "Journal opens in a separate window");
+        CheckWindowBounds(journal);
         ApplicationCommands.Close.Execute(null, journal);
         view.HandleKey(Key.D1, ModifierKeys.Control);
         await Layout(view);
@@ -183,8 +216,10 @@ internal static partial class ClientScenarios
         Require(model.Detail == "Проверка общего маршрута…", "Probing retires previously confirmed route");
         model.Connection.Report("ROUTE", "default|direct|Проверено");
         Require(model.Detail.Contains("Напрямую"), "Default route restored on confirmation");
+        CheckWindowBounds(view);
         Require(view.HandleKey(Key.F11, ModifierKeys.None) && view.WindowState == WindowState.Maximized, "Fullscreen");
         Require(view.HandleKey(Key.Escape, ModifierKeys.None) && view.WindowState == WindowState.Normal, "Restore after F11");
+        CheckWindowBounds(view);
         view.WindowState = WindowState.Maximized;
         await Layout(view);
         var work = SystemParameters.WorkArea;
