@@ -1,0 +1,133 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hippukki. Условия по разделу 7 GPL см. в NOTICE.txt. -->
+
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:rp="clr-namespace:RelativeProxy">
+    <Style x:Key="TransferCard" TargetType="Border" BasedOn="{StaticResource Card}">
+        <Setter Property="Background" Value="{StaticResource Field}" />
+        <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style x:Key="TransferRow" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource TemplatedParent}}" Value="0">
+                <Setter Property="BorderThickness" Value="0" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <DataTemplate DataType="{x:Type rp:TransferNetwork}">
+        <StackPanel>
+            <TextBlock Text="{Binding Label}" FontSize="13" Foreground="#C2D0E3" Margin="0,0,0,6" />
+            <ComboBox ItemsSource="{Binding Options}" SelectedIndex="{Binding Index, Mode=TwoWay}" AutomationProperties.Name="{Binding Label}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel>
+                            <Path Style="{StaticResource Glyph}" Stroke="{StaticResource Mint}" Margin="0,0,10,0"
+                                  Data="M9 2h6v6H9Z M12 8v4 M5 16v-4h14v4 M2 16h6v6H2Z M16 16h6v6h-6Z" />
+                            <TextBlock Text="{Binding}" ToolTip="{Binding}" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:TransferChecks}">
+        <Border Style="{StaticResource TransferCard}">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding Choices}" AlternationCount="128">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource TransferRow}">
+                                <CheckBox Style="{StaticResource SelectionCheckBox}" IsChecked="{Binding Value, Mode=TwoWay}"
+                                          IsEnabled="{Binding Enabled}" AutomationProperties.Name="{Binding Label}"
+                                          AutomationProperties.HelpText="{Binding Detail}" Padding="14,9">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" FontWeight="Bold" />
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource Detail}" FontSize="12" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                </CheckBox>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="empty" Text="Совпадений нет" Style="{StaticResource Hint}" Visibility="Collapsed"
+                           HorizontalAlignment="Center" Margin="14" />
+                <Border x:Name="links" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
+                    <Button Style="{StaticResource Row}" Command="{Binding ChooseLinks}" Padding="14,9" MinHeight="48"
+                            AutomationProperties.Name="Ссылки на подписки" AutomationProperties.HelpText="{Binding LinkStatus}">
+                        <DockPanel>
+                            <Path Style="{StaticResource Glyph}" Data="{StaticResource Icon.Layers}" Stroke="{StaticResource Mint}"
+                                  Width="18" Height="18" Margin="0,0,12,0" />
+                            <Path DockPanel.Dock="Right" Style="{StaticResource Glyph}" Data="{StaticResource Icon.ChevronRight}"
+                                  Stroke="{StaticResource Muted}" Width="10" Height="13" Margin="9,0,0,0" />
+                            <TextBlock Text="Ссылки на подписки" FontWeight="Bold" Margin="0,0,12,0" />
+                            <TextBlock Text="{Binding LinkStatus}" Style="{StaticResource Hint}" TextAlignment="Right" ToolTip="{Binding LinkStatus}" />
+                        </DockPanel>
+                    </Button>
+                </Border>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding ChooseLinks}" Value="{x:Null}">
+                <Setter TargetName="links" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Choices.Length}" Value="0">
+                <Setter TargetName="empty" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type rp:TransferReview}">
+        <StackPanel>
+            <DockPanel Margin="0,6,0,10">
+                <TextBlock Text="{Binding Profiles.Length, StringFormat='Подключения · {0}'}" Style="{StaticResource Title}" />
+                <TextBlock x:Name="credentials" Text="С паролями" Style="{StaticResource Hint}" TextAlignment="Right" />
+            </DockPanel>
+            <TextBlock x:Name="empty" Text="Без профилей и паролей" Visibility="Collapsed" Style="{StaticResource Hint}" />
+            <Border x:Name="selected" Style="{StaticResource TransferCard}" Padding="0,2">
+                <ItemsControl ItemsSource="{Binding Profiles}" MaxHeight="240" AlternationCount="4096"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                              VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Выбранные подключения">
+                    <ItemsControl.Template>
+                        <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer Style="{StaticResource ScrollArea}" CanContentScroll="True" Focusable="True">
+                                <ItemsPresenter />
+                            </ScrollViewer>
+                        </ControlTemplate>
+                    </ItemsControl.Template>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource TransferRow}" Padding="14,10" MinHeight="44" ToolTip="{Binding Label}">
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource ConnectionOption}" Focusable="False"
+                                                HorizontalContentAlignment="Stretch" VerticalAlignment="Center" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+            <TextBlock Text="Дополнительные данные" Style="{StaticResource Title}" Margin="0,20,0,10" />
+            <Border Style="{StaticResource TransferCard}">
+                <ItemsControl ItemsSource="{Binding Details}" AlternationCount="3">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource TransferRow}" Padding="14,12">
+                                <ContentControl Content="{Binding}" Focusable="False" HorizontalContentAlignment="Stretch" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+        </StackPanel>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Profiles.Length}" Value="0">
+                <Setter TargetName="credentials" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="selected" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="empty" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+</ResourceDictionary>

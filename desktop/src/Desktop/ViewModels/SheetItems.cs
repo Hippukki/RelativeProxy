@@ -143,7 +143,7 @@ internal sealed partial class ToggleField(string label, bool initial = false, st
 /// <summary>
 /// Выбор одной из подписанных альтернатив по индексу.
 /// </summary>
-internal sealed partial class ChoiceField(string label, IReadOnlyList<string> labels, int initial = 0) : EditorField(label)
+internal partial class ChoiceField(string label, IReadOnlyList<string> labels, int initial = 0) : EditorField(label)
 {
     /// <summary>
     /// Подписи без добавления секретных данных к тексту.

@@ -356,14 +356,7 @@ internal static partial class ClientScenarios
         await ResizeLists(view, Find<SheetOverlay>(view).Single().Scroll);
         var transferSheet = host.Current;
         Require(transferSheet.Items.OfType<ChoiceField>().Count() == 1, "Only the network needs a choice");
-        var profiles = transferSheet.Items.OfType<SelectionField>().First();
-        Require(profiles.Values.Length == 0, "Transfer requires an explicit selection");
-        profiles.Matches.First().Selected = true;
-        var review = transferSheet.Accept(host);
-        await WaitForSheet(host, "Состав переноса");
-        await Capture(view, "transfer-review");
-        host.Back();
-        await review;
+        await TransferOptions(view, host, transferSheet, saved);
         host.Back();
         await transferTask;
         var qr = TransferEditor.MakeQr("RP2:test-only");

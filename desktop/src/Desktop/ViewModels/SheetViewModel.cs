@@ -58,7 +58,12 @@ internal sealed partial class SheetViewModel : ObservableObject
     /// <summary>
     /// Закрытие просмотра не отменяет изменений в редакторе.
     /// </summary>
-    public string CancelLabel => IsDetails ? "Закрыть" : "Отмена";
+    public string CancelLabel { get; init; } = "Отмена";
+
+    /// <summary>
+    /// Необязательная подсказка к основному действию, видимая и при прокрутке формы.
+    /// </summary>
+    [ObservableProperty] private string footerHint;
 
     /// <summary>
     /// Альтернативное действие у форм, для которых достаточно одной кнопки.
@@ -142,6 +147,7 @@ internal sealed partial class SheetViewModel : ObservableObject
         Header = new DetailsHeader(title, subtitle, icon, tone, badge),
         Width = 476,
         IsDialog = true,
+        CancelLabel = "Закрыть",
         ShowCancel = action != null
     };
 

@@ -49,12 +49,22 @@ namespace RelativeProxy
         /// <summary>
         /// Выбранные серверы.
         /// </summary>
-        readonly SelectionField profiles;
+        readonly ConnectionSelectionField profiles;
 
         /// <summary>
-        /// Отдельное согласие на передачу ссылок.
+        /// Подписки, у которых есть адрес обновления. В привязки попадают только их названия.
         /// </summary>
-        readonly SelectionField links;
+        readonly SubscriptionRecord[] sources;
+
+        /// <summary>
+        /// Явные разрешения на передачу ссылок в пределах этого черновика.
+        /// </summary>
+        readonly HashSet<string> allowed = new();
+
+        /// <summary>
+        /// Дополнительные параметры и сводка разрешений на передачу ссылок.
+        /// </summary>
+        readonly TransferChecks options;
 
         /// <summary>
         /// Разрешение на перенос правил и лимитов.
@@ -77,35 +87,117 @@ namespace RelativeProxy
             host = owner;
             settings = data;
             networks = available;
-            network = sheet.Add(new ChoiceField("Частная сеть компьютера", networks.Select(adapter => adapter.ToString()).ToArray()));
-            var choices = data.Connections.Select(server => KeyValuePair.Create(server.Id, RouteText.Profile(data, server)));
-            profiles = sheet.Add(new SelectionField("Выберите подключения · поиск по названию", choices, []));
-            rules = sheet.Add(new ToggleField("Включить правила, исключения и общий маршрут"));
-            limits = sheet.Add(new ToggleField("Передать настройки лимитов без истории расхода"));
-            var sources = data.Subscriptions.Where(source => source.Url != null)
-                .Select(source => KeyValuePair.Create(source.Id, source.Name)).ToArray();
-            if (sources.Length > 0) links = sheet.Add(new SelectionField("Отдельно разрешить передачу ссылок подписок", sources, []));
-            sheet.Heading("Что получит телефон");
-            sheet.Note("Выбранные серверы и пароли для входа.");
-            if (links != null)
-                sheet.Note("Если передать ссылку на подписку, телефон сможет запросить у поставщика весь список серверов.", "Gold");
+            network = sheet.Add(new TransferNetwork(networks.Select(adapter => adapter.ToString()).ToArray()));
+            profiles = sheet.Add(new ConnectionSelectionField("Подключения", data, data.Connections, []));
+            rules = new ToggleField("Правила и маршруты", detail: "Включая исключения и общий маршрут");
+            limits = new ToggleField("Настройки лимитов", detail: "Только для выбранных профилей, без истории расхода");
+            sources = data.Subscriptions.Where(source => source.Url != null).ToArray();
+            sheet.Heading("Включить в перенос");
+            options = sheet.Add(new TransferChecks([rules, limits], sources.Length == 0 ? null : host.Command(ChooseLinks)));
+            profiles.Changed = UpdateSelection;
+            rules.Changed = UpdateSelection;
             sheet.Submit = Review;
+            UpdateSelection();
         }
 
         /// <summary>
-        /// В явном виде перечислить передаваемые данные.
+        /// Посчитать выбранные подключения по источникам, независимо от фильтра списка.
+        /// </summary>
+        /// <returns>Число выбранных серверов каждой подписки.</returns>
+        Dictionary<string, int> SourceCounts()
+        {
+            var ids = profiles.Values.ToHashSet();
+            return settings.Connections.Where(server => server.Source != null && ids.Contains(server.Id))
+                .GroupBy(server => server.Source).ToDictionary(group => group.Key, group => group.Count());
+        }
+
+        /// <summary>
+        /// Отозвать разрешение после снятия последней отметки источника. Повторный выбор его не восстанавливает.
+        /// </summary>
+        void UpdateSelection()
+        {
+            if (allowed.Count > 0)
+                allowed.IntersectWith(SourceCounts().Keys);
+            options.LinkStatus = allowed.Count switch
+            {
+                0 => "Не передавать",
+                1 => sources.First(source => allowed.Contains(source.Id)).Name,
+                _ => "Выбрано · " + allowed.Count
+            };
+            bool withProfiles = profiles.SelectedCount > 0;
+            sheet.CanApply = withProfiles || rules.Value;
+            sheet.FooterHint = withProfiles ? "Профили передаются с паролями. Сам QR-код паролей не содержит."
+                : rules.Value ? "Будут переданы только правила и маршруты."
+                : "Выберите подключения или отметьте «Правила и маршруты».";
+        }
+
+        /// <summary>
+        /// Открыть независимый черновик согласий. Для каждой ссылки нужен хотя бы один выбранный сервер.
+        /// </summary>
+        /// <returns>Применение отмеченных разрешений или возврат без изменений.</returns>
+        async Task ChooseLinks()
+        {
+            var counts = SourceCounts();
+            var links = new SheetViewModel("Ссылки на подписки", "Готово", true);
+            links.Note("Выберите, какие подписки телефон сможет обновлять самостоятельно.");
+            var fields = sources.ToDictionary(source => source.Id, source =>
+            {
+                int count = counts.GetValueOrDefault(source.Id);
+                string detail = count > 0 ? "Серверов выбрано · " + count : "Сначала выберите сервер из этой подписки";
+                return new ToggleField(source.Name, allowed.Contains(source.Id), detail) { Enabled = count > 0 };
+            });
+            var choices = new TransferChecks(fields.Values.ToArray());
+            var warning = new HintItem("По ссылке телефон сможет получить все серверы подписки, включая те, которые вы не отметили.", true);
+            bool searchable = fields.Count > 5;
+            if (searchable)
+            {
+                links.Add(warning);
+                var query = links.Add(new TextField("Поиск по названию подписки"));
+                query.Changed = () => choices.Choices = fields.Values.Where(field =>
+                    field.Label.Contains(query.Value.Trim(), StringComparison.OrdinalIgnoreCase)).ToArray();
+            }
+            links.Add(choices);
+            if (!searchable) links.Add(warning);
+            if (!await host.Open(links)) return;
+            allowed.Clear();
+            foreach (var (id, field) in fields)
+                if (field.Enabled && field.Value)
+                    allowed.Add(id);
+            UpdateSelection();
+        }
+
+        /// <summary>
+        /// В явном виде перечислить данные из того же пакета, который проверяет модель обмена.
         /// </summary>
         /// <returns>Разрешение показать одноразовый QR.</returns>
         private async Task<bool> Review()
         {
-            var choice = new TransferSelection(settings, profiles.Values, extended: true,
-                rules.Value, links?.Values ?? [], limits.Value);
-            var preview = new SheetViewModel("Состав переноса", "Показать QR", true);
-            preview.Heading(choice.Summary);
-            preview.Note(string.Join("\n", choice.Selected(settings).Select(server => RouteText.Profile(settings, server))));
-            if (choice.Rules) preview.Note("Правила · " + string.Join(", ", settings.AllGroups.Where(group => !group.Disabled).Select(group => group.Name)));
-            DescribeExtended(preview, choice.ExtendedBundle(settings));
-            preview.Note("Подтверждайте передачу только после сверки кода на обоих устройствах.");
+            var choice = new TransferSelection(settings, profiles.Values, extended: true, rules.Value, allowed, limits.Value);
+            var bundle = choice.ExtendedBundle(settings);
+            var preview = new SheetViewModel("Состав переноса", "Показать QR", true) { CancelLabel = "Назад" };
+            preview.Note(networks[network.Index].ToString());
+            var data = bundle.Settings;
+            var approvedSources = data.Subscriptions.Where(source => source.Url != null).Select(source => source.Name).ToArray();
+            var limited = data.Limits.Select(limit => limit.Profile).ToHashSet();
+            var names = data.Connections.Where(server => limited.Contains(server.Id)).Select(server => server.Name);
+            string limitText = limited.Count switch
+            {
+                0 => limits.Value ? "Нет для выбранных профилей" : "Не передавать",
+                <= 3 => string.Join(", ", names) + " · без истории",
+                _ => "Профилей · " + limited.Count + ", без истории"
+            };
+            preview.Add(new TransferReview(profiles.Chosen,
+            [
+                new FactItem("Правила и маршруты", bundle.Rules ? string.Join(", ", data.AllGroups.Select(group => group.Name)) : "Не передавать"),
+                new FactItem("Лимиты", limitText),
+                new FactItem("Ссылки на подписки", approvedSources.Length == 0 ? "Не передавать" : string.Join(", ", approvedSources))
+            ]));
+            if (approvedSources.Length > 0)
+                preview.Add(new HintItem("Ссылки дают доступ ко всем серверам выбранных подписок.", true));
+            if (bundle.Missing.Length > 0)
+                preview.Add(new HintItem("В перенос не входят " + string.Join(", ", bundle.Missing.Select(item => "«" + item.Name + "»")) +
+                    ". На телефоне выберите замену или остановите связанные маршруты.", true));
+            preview.Add(new HintItem("Перед отправкой сверьте шестизначный код на обоих устройствах."));
             if (!await host.Open(preview)) return false;
             approved = choice;
             return true;
@@ -209,22 +301,6 @@ namespace RelativeProxy
                 pixels.Pixels, pixels.Width * 4);
             image.Freeze();
             return image;
-        }
-
-        /// <summary>
-        /// Указать пропущенные выходы и источники, для которых телефон получит доступ к обновлению.
-        /// </summary>
-        /// <param name="preview">Область предпросмотра.</param>
-        /// <param name="bundle">Данные расширенной версии после проверки разрешений.</param>
-        static void DescribeExtended(SheetViewModel preview, TransferBundle bundle)
-        {
-            if (bundle.Settings.Limits.Count > 0)
-                preview.Note("Лимитов без истории · " + bundle.Settings.Limits.Count);
-            if (bundle.Missing.Length > 0)
-                preview.Note("Потребуют сопоставления · " + string.Join(", ", bundle.Missing.Select(item => item.Name)), "Gold");
-            var sources = bundle.Settings.Subscriptions.Where(source => source.Url != null).Select(source => source.Name).ToArray();
-            if (sources.Length > 0)
-                preview.Note("Будут переданы ссылки обновления · " + string.Join(", ", sources), "Gold");
         }
     }
 }
