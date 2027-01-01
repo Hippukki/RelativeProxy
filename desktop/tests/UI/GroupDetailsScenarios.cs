@@ -34,6 +34,10 @@ internal static partial class ClientScenarios
                 .Where(path => path.IsVisible && path.Data != null && path.DataContext is MemberSection)
                 .Select(path => ((MemberSection)path.DataContext).Icon);
             Require(drawn.SequenceEqual(icons), $"Rule icons for {id} on {model.Page.GetType().Name}");
+            var dividers = Find<Border>(line).Where(b => b.Name == "Divider" && b.IsVisible).ToArray();
+            Require(dividers.Length == Math.Max(0, icons.Length - 1) &&
+                dividers.All(b => b.Margin.Left >= 4 && b.Margin.Right >= 4 && b.ActualHeight > 8),
+                $"Separate adjacent rule types for {id} on {model.Page.GetType().Name}");
         }
 
         double width = view.Width;

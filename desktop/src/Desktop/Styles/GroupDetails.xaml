@@ -28,7 +28,21 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Orientation="Horizontal">
-                            <Border Name="Divider" Margin="7,1" Background="{StaticResource Edge}" Width="1" />
+                            <Border Name="Divider" Background="#43536B" Width="1">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Margin" Value="8,1" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource TemplatedParent}}" Value="0">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Compact, RelativeSource={RelativeSource AncestorType=rp:MemberStrip}}" Value="True">
+                                                <Setter Property="Margin" Value="4,1" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                            </Border>
                             <Path Style="{StaticResource MemberIcon}" />
                             <TextBlock Name="Count" Style="{StaticResource Hint}" Text="{Binding Count}" />
                             <StackPanel Name="Service" Orientation="Horizontal" Visibility="Collapsed">
@@ -37,9 +51,6 @@
                             </StackPanel>
                         </StackPanel>
                         <DataTemplate.Triggers>
-                            <DataTrigger Binding="{Binding Path=(ItemsControl.AlternationIndex), RelativeSource={RelativeSource AncestorType=ContentPresenter}}" Value="0">
-                                <Setter TargetName="Divider" Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
                             <MultiDataTrigger>
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding Icon}" Value="LayoutGrid" />
