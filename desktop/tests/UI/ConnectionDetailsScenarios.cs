@@ -59,7 +59,7 @@ internal static partial class ClientScenarios
                 overlay.Panel.VerticalAlignment == VerticalAlignment.Center &&
                 overlay.Panel.ActualWidth < overlay.ActualWidth && overlay.Panel.ActualHeight < overlay.ActualHeight,
                 "Connection details use a compact centered dialog");
-            Require(Has("Задержка") && Has(delay + " мс") && Has("Внешний IP") && Has(address) &&
+            Require(Has("Задержка") && Has(delay.ToString()) && Has("мс") && Has("Внешний IP") && Has(address) &&
                 Has("Страна выхода") && Has("Нидерланды"), "Separate exit measurements for " + record.Name);
             var check = sheet.Items.OfType<CheckItem>().Single();
             Require(CopyButton() is { IsEnabled: true, ToolTip: "Скопировать IP", Command: not null } copy &&
@@ -100,7 +100,7 @@ internal static partial class ClientScenarios
             Require(Has("Последняя проверка") == (reading is { Available: false }) &&
                 Has("Проверено") == (!expired && reading is { Available: true }), "Correct timestamp for " + message);
             if (!expired && reading is { Available: true })
-                Require(Has("110 мс") && Has("Страна профиля") && check.Code == null,
+                Require(Has("110") && Has("мс") && Has("Страна профиля") && check.Code == null,
                     "A known profile country does not substitute for an unknown exit");
             Require(view.HandleKey(Key.Escape, ModifierKeys.None), "Escape closes details");
             await pending;
@@ -132,7 +132,7 @@ internal static partial class ClientScenarios
         const string ipv6 = "2001:db8:31a2:1400:6a5d:f4ca:abcd:2001";
         page.Current.Update(new ExitReading(115, ExitInfo.Decode(ipv6 + ",FI")), false);
         var narrow = page.DetailsCommand.ExecuteAsync(null);
-        await Layout(view);
+        await Capture(view, "details-narrow");
         Require(host.Current.Title == longTitle && Has(ipv6) && CopyButton()?.IsEnabled == true && overlay.Scroll.ScrollableWidth == 0 &&
             overlay.Panel.ActualHeight <= overlay.ActualHeight && overlay.Confirm.IsVisible && overlay.Cancel.IsVisible,
             "Long title and IPv6 fit the smallest window with accessible actions");

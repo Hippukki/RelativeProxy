@@ -57,7 +57,7 @@ internal static partial class ClientScenarios
         Require(host.Current.IsDetails && overlay.Panel.HorizontalAlignment == HorizontalAlignment.Center &&
             host.Current.Header.Badge == GroupStyle.For(work) && host.Current.Header.Subtitle == "Прокси Рабочий · Свой профиль",
             "Group uses its overview badge and one profile caption");
-        Require(Has("203.0.113.8") && Has("71 мс") && Has("Трафик сегодня") && Has("Сразу остановить трафик") &&
+        Require(Has("203.0.113.8") && Has("71") && Has("мс") && Has("Трафик сегодня") && Has("Сразу остановить трафик") &&
             Has("2 сервиса, 2 программы и 1 домен") && !Has("Программы"), "Only group counts shown by default");
         var toggle = Find<ToggleButton>(overlay.Body).Single(b => b.Name == "Members");
         var peer = new ToggleButtonAutomationPeer(toggle);
@@ -74,7 +74,7 @@ internal static partial class ClientScenarios
 
         var direct = Show(ExitRoute.Default);
         await Capture(view, "details-direct");
-        Require(host.Current.Header.Subtitle == "Напрямую" && Has("198.51.100.12") && Has("12 мс") &&
+        Require(host.Current.Header.Subtitle == "Напрямую" && Has("198.51.100.12") && Has("12") && Has("мс") &&
             Has("При прямом подключении сайт видит ваш IP.") && !Has("Состав группы"), "Direct route has its own reading and IP notice");
         await Click(view, "Настроить маршрут");
         await WaitForSheet(host, "Остальной трафик");

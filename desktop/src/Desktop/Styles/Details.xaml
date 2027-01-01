@@ -57,7 +57,10 @@
                         <DockPanel Margin="0,5,0,0" MinHeight="29">
                             <Path Style="{StaticResource Glyph}" Data="{StaticResource Icon.Activity}"
                                   Stroke="{StaticResource Mint}" Width="19" Height="19" Margin="0,0,9,0" />
-                            <TextBlock FontSize="20" FontWeight="Bold"><Run Text="{Binding Milliseconds, Mode=OneWay}" /><Run Text=" мс" FontSize="14" FontWeight="Normal" Foreground="{StaticResource Muted}" /></TextBlock>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Milliseconds}" FontSize="20" FontWeight="Bold" />
+                                <TextBlock Text="мс" Foreground="{StaticResource Muted}" Margin="5,4,0,0" />
+                            </StackPanel>
                         </DockPanel>
                     </StackPanel>
                     <Border Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Padding="19,0,0,0">
@@ -79,7 +82,9 @@
                             <TextBlock Text="Страна выхода" Style="{StaticResource Hint}" />
                             <DockPanel HorizontalAlignment="Right">
                                 <Image Source="{Binding Code, Converter={StaticResource Flag}}" Style="{StaticResource FlagImage}"
-                                       Width="22" Height="15" Margin="12,0,8,0" />
+                                       Width="22" Height="15" Margin="12,0,8,0">
+                                    <Image.Clip><RectangleGeometry Rect="0,0,22,15" RadiusX="3" RadiusY="3" /></Image.Clip>
+                                </Image>
                                 <TextBlock Text="{Binding Country}" FontWeight="Bold" TextAlignment="Right" TextWrapping="Wrap" />
                             </DockPanel>
                         </DockPanel>

@@ -460,7 +460,7 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
 
         bool proxy = item.Record.Server.IsProxy;
         string type = proxy ? "Прокси" : "VPN";
-        string subtitle = type + (item.Record.Manual ? " · Свой профиль" : " по подписке " + item.Source);
+        string subtitle = type + (item.Record.Manual ? " · Свой профиль" : $" по подписке «{item.Source}»");
         var sheet = SheetViewModel.Details(item.Name, subtitle, proxy ? "Server" : "ShieldCheck",
             proxy ? "Gold" : "Sky", item.EditLabel);
         var check = new CheckItem(item.LastReading, Host, item.Expired);
