@@ -24,8 +24,9 @@ internal partial class Runner
         {
             if (kind != "NET" || !NetworkTrace.IsRecord(record))
                 throw new InvalidDataException("Malformed network event");
-            Console.WriteLine(record);
-        });
+            if (!record.Contains(" INFO event=Traffic "))
+                Console.WriteLine(record);
+        }, includeTotals: true);
         return 0;
     }
 

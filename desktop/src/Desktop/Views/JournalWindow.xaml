@@ -49,7 +49,7 @@
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*" />
-                    <RowDefinition Height="0.62*" MinHeight="118" MaxHeight="164" />
+                    <RowDefinition Height="0.62*" MinHeight="132" MaxHeight="164" />
                 </Grid.RowDefinitions>
                 <DockPanel Grid.Row="1" Margin="0,8,0,0">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
@@ -109,11 +109,11 @@
                     <DockPanel>
                         <Grid DockPanel.Dock="Top" Margin="12,3,22,9">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="108" /><ColumnDefinition Width="126" /><ColumnDefinition />
+                                <ColumnDefinition Width="96" /><ColumnDefinition Width="126" /><ColumnDefinition />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Время UTC" Style="{StaticResource Hint}" />
-                            <TextBlock Grid.Column="1" Text="Уровень" Style="{StaticResource Hint}" />
-                            <TextBlock Grid.Column="2" Text="Событие" Style="{StaticResource Hint}" />
+                            <TextBlock Grid.Column="1" Text="Уровень" HorizontalAlignment="Center" Style="{StaticResource Hint}" />
+                            <TextBlock Grid.Column="2" Text="Событие" Margin="12,0,0,0" Style="{StaticResource Hint}" />
                         </Grid>
                         <Grid>
                             <ListBox x:Name="Rows" ItemsSource="{Binding Events}" SelectedItem="{Binding Selected, Mode=TwoWay}"
@@ -146,11 +146,12 @@
                                     <DataTemplate>
                                         <Grid ToolTip="{Binding Hint}" TextElement.FontSize="13">
                                             <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="108" /><ColumnDefinition Width="126" /><ColumnDefinition />
+                                                <ColumnDefinition Width="96" /><ColumnDefinition Width="126" /><ColumnDefinition />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="{Binding Time}" FontFamily="Consolas" Foreground="{StaticResource Muted}" />
-                                            <TextBlock Grid.Column="1" Text="{Binding LevelName}" Foreground="{Binding Tone, Converter={StaticResource Brush}}" />
-                                            <DockPanel Grid.Column="2">
+                                            <TextBlock Grid.Column="1" Text="{Binding LevelName}" HorizontalAlignment="Center"
+                                                       Foreground="{Binding Tone, Converter={StaticResource Brush}}" />
+                                            <DockPanel Grid.Column="2" Margin="12,0,0,0">
                                                 <TextBlock Text="{Binding Title}" Margin="0,0,12,0" />
                                                 <TextBlock Text="{Binding Preview}" Foreground="{StaticResource Sub}" />
                                             </DockPanel>

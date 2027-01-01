@@ -17,19 +17,19 @@ internal sealed partial class JournalEntry
     static string DescribeStage(Func<string, string> field)
     {
         var parts = new List<string>();
+        var input = field("input") switch
+        {
+            "probe" => "Локальная проверка выхода", "tun" => "Вход TUN", _ => null
+        };
         var source = field("component") switch
         {
-            "inbound" => field("input") switch
-            {
-                "probe" => "Локальная проверка выхода", "tun" => "Вход TUN", _ => "Вход сетевого ядра"
-            },
+            "inbound" => input ?? "Вход сетевого ядра",
             "outbound" => "Выход сетевого ядра", "router" => "Выбор маршрута",
-            "connection" => "Соединение", "dns" => "Служба DNS", "engine" => "Сетевое ядро",
+            "connection" => input ?? "Соединение", "dns" => "Служба DNS", "engine" => "Сетевое ядро",
             _ => null
         };
         if (source != null) parts.Add(source);
-        if (source != null && field("component") != "inbound" && field("input") is string input)
-            parts.Add(input == "probe" ? "Проверка выхода" : "TUN");
+        if (input != null && input != source) parts.Add(input);
         var phase = field("phase") switch
         {
             "open" => "Установка соединения", "handshake" => "Подтверждение соединения",
@@ -39,7 +39,7 @@ internal sealed partial class JournalEntry
         };
         if (phase != null) parts.Add(phase);
         if (field("age") is string age) parts.Add("Возраст соединения " + Duration(age));
-        if (field("rule") is string rule) parts.Add("Правило №" + rule);
+        if (field("rule") is string rule) parts.Add("Индекс правила ядра " + rule);
         if (field("inbound") is string address && field("target") != address)
             parts.Add("Адрес на входе " + address);
         if (field("next_ms") is string next) parts.Add("Следующая проверка через " + next + " мс");
@@ -77,7 +77,7 @@ internal sealed partial class JournalEntry
         },
         "ExitCheckRestored" => "После предыдущего сбоя контрольный запрос через этот выход прошёл успешно.",
         "Failed" or "EngineMessage" when field("component") == "inbound" =>
-            "Ядро сообщило о сбое при обработке входящего соединения. Точную причину распознать не удалось.",
+            "Сбой при обработке входящего соединения. Точную причину распознать не удалось.",
         "Failed" or "EngineMessage" => "Ядро не передало распознаваемую причину. Для сопоставления событий откройте техническую запись.",
         "Timeout" when field("phase") == "open" => "Не удалось установить соединение с адресом назначения за отведённое время.",
         "Timeout" when field("phase") == "handshake" => "Ядро открыло исходящее соединение, но не успело подтвердить подключение на входе.",
