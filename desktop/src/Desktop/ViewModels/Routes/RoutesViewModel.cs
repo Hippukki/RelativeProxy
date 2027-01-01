@@ -314,9 +314,13 @@ namespace RelativeProxy
         [RelayCommand]
         private Task Priority()
         {
-            var sheet = new SheetViewModel("Порядок правил") { ShowCancel = false };
-            sheet.Note("«Всегда напрямую» имеет приоритет. Затем учитывается самый точный домен, правило программы " +
-                "и общий маршрут. Если программа не распознана, защищённый трафик может быть остановлен.");
+            var sheet = SheetViewModel.Details("Порядок правил", null, "Info", "Sky");
+            sheet.Note("Правила проверяются сверху вниз до первого совпадения.");
+            sheet.Add(new PriorityItem(1, "«Всегда напрямую» для программы"));
+            sheet.Add(new PriorityItem(2, "Самый точный домен"));
+            sheet.Add(new PriorityItem(3, "Правило программы"));
+            sheet.Add(new PriorityItem(4, "Общий маршрут для остального трафика"));
+            sheet.Add(new HintItem("Если программа не распознана и для сайта нет правила, защита может остановить соединение.", true));
             return Host.Open(sheet);
         }
 

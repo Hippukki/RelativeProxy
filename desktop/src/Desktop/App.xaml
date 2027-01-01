@@ -12,6 +12,9 @@
                 <ResourceDictionary Source="Styles/Theme.xaml" />
                 <ResourceDictionary Source="Styles/Inputs.xaml" />
                 <ResourceDictionary Source="Styles/Sheets.xaml" />
+                <ResourceDictionary Source="Styles/Details.xaml" />
+                <ResourceDictionary Source="Styles/ProviderSummary.xaml" />
+                <ResourceDictionary Source="Styles/GroupDetails.xaml" />
                 <ResourceDictionary Source="Styles/RouteEditor.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

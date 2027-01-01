@@ -77,24 +77,7 @@ internal static partial class ClientScenarios
         host.Back();
         await guard;
 
-        var details = new SheetViewModel("Подписка", "Понятно") { ShowCancel = false, IsDialog = true };
-        SubscriptionEditor.AddSummary(details, new SubscriptionRecord());
-        Require(details.Items.Count == 1 && details.Items.Single() is NoteItem, "One message for missing provider data");
-        details.Items.Clear();
-        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        SubscriptionEditor.AddSummary(details, new SubscriptionRecord
-        {
-            LastSuccess = now, LastAttempt = now, Expires = now + 864000,
-            Download = 0, Upload = null, Total = 10000000000L, Result = "Получено серверов · 12"
-        });
-        var facts = details.Items.OfType<FactItem>().ToDictionary(item => item.Label, item => item.Value);
-        Require(facts["Получено"] == "0 Б" && facts["Отправлено"] == "Нет данных", "Unknown and zero remain distinct");
-        Require(facts.ContainsKey("Данные обновлены") && !facts.ContainsKey("Последняя попытка"),
-            "A successful refresh shows its date only once");
-        var showing = host.Open(details);
-        await Capture(view, "provider-details");
-        host.Back();
-        await showing;
+        await ProviderDetails(model, view, overlay);
         var longMessage = host.Tell("Сведения", string.Join(Environment.NewLine, Enumerable.Repeat("Строка", 100)));
         await Layout(view);
         Require(overlay.Scroll.ScrollableHeight > 0 && overlay.Confirm.IsVisible &&
@@ -102,5 +85,57 @@ internal static partial class ClientScenarios
         host.Back();
         await longMessage;
         Require(host.IsIdle, "All message levels closed");
+    }
+
+    /// <summary>
+    /// Разделить показания поставщика, даты и состав подписки, сохранив предупреждения после обновления.
+    /// </summary>
+    /// <param name="model">Клиент с тестовыми данными.</param>
+    /// <param name="view">Окно приложения.</param>
+    /// <param name="overlay">Отображение текущего окна сведений.</param>
+    /// <returns>Закрытие сведений без изменений настроек.</returns>
+    private static async Task ProviderDetails(MainViewModel model, MainWindow view, SheetOverlay overlay)
+    {
+        var host = model.Sheets;
+        var empty = SubscriptionEditor.Details(new SubscriptionRecord { Name = "Подписка" });
+        Require(empty.Items.Count == 1 && empty.Items.Single() is NoteItem, "One message for missing provider data");
+        var now = new DateTimeOffset(2026, 12, 31, 20, 57, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+        var editor = new SubscriptionEditor(model, new SubscriptionRecord
+        {
+            Name = "Подписка", LastSuccess = now, LastAttempt = now, Expires = now + 864000,
+            Download = 0, Upload = null, Total = 10000000000L, Result = "Получено серверов · 12"
+        }).Sheet;
+        var usage = editor.Items.OfType<ProviderUsage>().Single();
+        Require(usage.Download == new ProviderVolume("0", "Б") && usage.Upload == new ProviderVolume("Нет данных", null) &&
+            usage.Limit == "10 ГБ", "Unknown and zero remain distinct");
+        Require(!editor.IsDialog && editor.Items.OfType<LocalDateItem>().Select(d => d.Label).SequenceEqual(["Обновлено", "Действует до"]),
+            "A successful refresh shows its date only once");
+        Require(editor.Items.OfType<NoteItem>().Any(item => item.Text == "Получено серверов · 12"), "Other status formats remain intact");
+        var failed = SubscriptionEditor.Details(new SubscriptionRecord
+        {
+            Name = "Подписка", LastSuccess = now, LastAttempt = now + 60, Result = "Сервер не ответил"
+        });
+        Require(failed.Items.OfType<LocalDateItem>().Last().Label == "Последняя попытка" &&
+            failed.Items.OfType<NoteItem>().Last() is { Tone: "Gold", Text: "Сервер не ответил" },
+            "The failed attempt and its warning are separate from the last successful refresh");
+        const string warning = "Ответ неполный, прежние серверы сохранены.";
+        var partial = SubscriptionEditor.Details(new SubscriptionRecord { Name = "Подписка", Result = "Получено 9 из 11. " + warning });
+        Require(partial.Items.OfType<ProviderServers>().Single().OfTotal == "из 11 записей" &&
+            partial.Items.OfType<HintItem>().Single() == new HintItem(warning, true), "Server counts do not hide update warnings");
+        var details = SubscriptionEditor.Details(new SubscriptionRecord
+        {
+            Name = "Облако", LastSuccess = now, LastAttempt = now,
+            Expires = new DateTimeOffset(2027, 6, 28, 17, 8, 0, TimeSpan.Zero).ToUnixTimeSeconds(),
+            Download = 28129000000L, Upload = 0, Result = "Получено 18 из 21"
+        });
+        var showing = host.Open(details);
+        await Capture(view, "provider-details");
+        var labels = Find<TextBlock>(overlay.Body).Where(t => t.IsVisible).Select(t => t.Text).ToHashSet();
+        Require(details.IsDialog && !overlay.Cancel.IsVisible && overlay.Confirm.IsVisible &&
+            labels.Contains("28,129") && labels.Contains("ГБ") && labels.Contains("0") && labels.Contains("Нет данных") &&
+            labels.Contains("Совместимые серверы") && labels.Contains("18") && labels.Contains("из 21 записи"),
+            "Provider volumes, unknown limit and compatible server count are visible");
+        host.Back();
+        await showing;
     }
 }

@@ -458,38 +458,101 @@ namespace RelativeProxy
         /// <returns>Завершение просмотра.</returns>
         private async Task Details(RouteGroup group)
         {
-            var sheet = new SheetViewModel(group.Name, "Открыть настройку");
-            sheet.Heading(RouteText.Target(data, group));
-            sheet.Note(Rows.First(row => row.Group == group).Detail);
-            sheet.Note("Сегодня · " + TrafficDates.Format(Client.ArchiveFailed ? null : usage?.Total(group.Id)));
-            if (Running && !Client.Decisions.ContainsKey(group.Id))
-                sheet.Note("Ждём подтверждения выхода.");
-            else if (Running && Client.Decisions.TryGetValue(group.Id, out var decision))
+            var decision = Running ? Client.Decisions.GetValueOrDefault(group.Id) : null;
+            string exit = decision?.Selected;
+            bool reserve = exit != null && (exit == group.Backup || exit == ExitRoute.Direct && group.Target != "direct");
+            bool rest = group.Id == ExitRoute.Default;
+            string target = RouteText.Target(data, group);
+            string subtitle = reserve ? "Активен резервный выход" : target;
+            var profile = !group.Paused && group.Target == "profile" && !reserve
+                ? plan.FindProfile(group.Reference) : null;
+            if (profile != null)
             {
-                string exit = decision.Selected;
-                sheet.Heading(plan.Describe(exit));
-                if (exit == ExitRoute.Block)
-                {
-                    sheet.Note(decision.StopReason(data), "Gold");
-                    var limit = data.Limits.Find(l => l.Profile == decision.LimitedProfile);
-                    sheet.Add(Client.Sheets.Action(limit == null ? "Проверить подключения" : "Расход и лимиты", "Activity", () =>
-                    {
-                        Client.Sheets.Close(sheet);
-                        if (limit == null)
-                            Client.Navigate(DesktopPage.Connections);
-                        else
-                            Traffic(limit, DateTime.Today);
-                        return Task.CompletedTask;
-                    }));
-                }
-                else if (Client.Checks.TryGetValue(exit, out var reading))
-                    sheet.Note(RouteText.Reading(reading), "Mint");
+                string source = data.Subscriptions.Find(item => item.Id == profile.Source)?.Name ?? "Свой профиль";
+                subtitle = (profile.Server.IsProxy ? "Прокси " : "VPN ") + profile.Name + " · " + source;
             }
-            sheet.Note(RouteText.Failure(data, group));
+            var sheet = SheetViewModel.Details(group.Name, subtitle, rest ? "Globe" : "Layers", "Mint",
+                rest ? "Настроить маршрут" : "Настроить группу", GroupStyle.For(group));
+
+            ExitReading reading = null;
+            if (Running && (decision == null || decision.Pending))
+                sheet.Add(new HintItem(decision?.Reason ?? "Ждём подтверждения выхода."));
+            else if (exit == ExitRoute.Block)
+                ShowStop(sheet, decision);
+            else if (!group.Paused)
+            {
+                if (exit != null)
+                    Client.Checks.TryGetValue(exit, out reading);
+                sheet.Add(new CheckItem(reading, Client.Sheets));
+                if (reserve)
+                    sheet.Add(new FactItem("Основной выход", target));
+                if (reserve || exit != null && group.Target == "pool")
+                    sheet.Add(new FactItem("Сейчас", plan.Describe(exit)));
+            }
+
+            if (profile?.Country != null && profile.Country != reading?.Exit?.Country)
+                sheet.Add(new FactItem("Страна профиля", Countries.Name(profile.Country) ?? profile.Country));
+            sheet.Add(new FactItem("Трафик сегодня", TrafficDates.Format(Client.ArchiveFailed ? null : usage?.Total(group.Id))));
+            if (!group.Paused)
+                ShowFailurePolicy(sheet, group, reserve);
             if (Client.Pending)
-                sheet.Note("Карточка относится к текущему сеансу. Редактор откроет сохранённые настройки.", "Gold");
+                sheet.Add(new HintItem("Здесь показан текущий сеанс. В редакторе откроются сохранённые настройки.", true));
+            if (!rest)
+                sheet.Add(GroupMembersItem.Create(plan.Catalog, group));
             if (await Client.Sheets.Open(sheet))
                 await Client.OpenGroup(group.Id);
+        }
+
+        /// <summary>
+        /// Показать действие при сбое, не смешивая его с текущим состоянием резерва.
+        /// </summary>
+        /// <param name="sheet">Сведения о маршруте.</param>
+        /// <param name="group">Правило из действующего снимка.</param>
+        /// <param name="reserve">Подтверждена работа через резервный выход.</param>
+        private void ShowFailurePolicy(SheetViewModel sheet, RouteGroup group, bool reserve)
+        {
+            if (group.Target == "direct")
+                sheet.Add(new HintItem("При прямом подключении сайт видит ваш IP."));
+            else if (group.Failure == "direct")
+            {
+                if (!reserve)
+                    sheet.Add(new FactItem("При обрыве", "Перейти на прямое подключение"));
+                sheet.Add(new HintItem(reserve ? "Сейчас сайт видит ваш обычный IP." :
+                    "При переходе на прямое подключение сайт увидит ваш обычный IP.", true));
+            }
+            else if (group.Failure == "backup")
+            {
+                var backup = plan.FindProfile(group.Backup);
+                if (!reserve)
+                    sheet.Add(new FactItem("Резерв", RouteText.Profile(data, backup)));
+                if (backup?.Server.IsProxy == true)
+                    sheet.Add(new HintItem(reserve ? "Расходуется пакет резервного прокси." :
+                        "При переходе на резервный прокси будет расходоваться его пакет.", true));
+            }
+            else
+                sheet.Add(new FactItem("При обрыве", group.Failure == "immediate" ? "Сразу остановить трафик" :
+                    "Остановить трафик, если нет доступных разрешённых серверов"));
+        }
+
+        /// <summary>
+        /// Объяснить остановку и предложить переход к нужному подключению или расчётному периоду.
+        /// </summary>
+        /// <param name="sheet">Открываемые сведения.</param>
+        /// <param name="decision">Подтверждённая причина остановки.</param>
+        private void ShowStop(SheetViewModel sheet, RouteDecision decision)
+        {
+            sheet.Add(new FactItem("Сейчас", "Остановлено"));
+            sheet.Add(new HintItem(decision.StopReason(data), true));
+            var limit = data.Limits.Find(l => l.Profile == decision.LimitedProfile);
+            sheet.Add(Client.Sheets.Action(limit == null ? "Проверить подключения" : "Расход и лимиты", "Activity", () =>
+            {
+                Client.Sheets.Close(sheet);
+                if (limit == null)
+                    Client.Navigate(DesktopPage.Connections);
+                else
+                    Traffic(limit, DateTime.Today);
+                return Task.CompletedTask;
+            }));
         }
     }
 }

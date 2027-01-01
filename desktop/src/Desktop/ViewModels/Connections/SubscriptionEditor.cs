@@ -85,29 +85,36 @@ namespace RelativeProxy
         }
 
         /// <summary>
+        /// Собрать окно показаний провайдера без настроек и ссылки подписки.
+        /// </summary>
+        /// <param name="source">Сведения о подписке.</param>
+        /// <returns>Карточка для просмотра со страницы трафика.</returns>
+        public static SheetViewModel Details(SubscriptionRecord source)
+        {
+            var sheet = SheetViewModel.Details(source.Name, "Данные провайдера", "Layers", "Sky");
+            AddSummary(sheet, source);
+            return sheet;
+        }
+
+        /// <summary>
         /// Показать данные поставщика отдельно от измерений на устройстве.
         /// </summary>
         /// <param name="sheet">Редактор подписки, список или окно сведений.</param>
         /// <param name="source">Сведения о подписке.</param>
         public static void AddSummary(SheetViewModel sheet, SubscriptionRecord source)
         {
-            static string Date(long value) => DateTimeOffset.FromUnixTimeSeconds(value).LocalDateTime.ToString("g");
-            if (source.LastSuccess > 0)
-                sheet.Add(new FactItem("Данные обновлены", Date(source.LastSuccess)));
-            if (source.Expires is > 0)
-                sheet.Add(new FactItem("Срок действия", Date(source.Expires.Value)));
             if (source.Download.HasValue || source.Upload.HasValue || source.Total.HasValue)
-            {
-                sheet.Add(new FactItem("Получено", TrafficDates.Format(source.Download)));
-                sheet.Add(new FactItem("Отправлено", TrafficDates.Format(source.Upload)));
-                sheet.Add(new FactItem("Лимит", TrafficDates.Format(source.Total)));
-            }
+                sheet.Add(new ProviderUsage(ProviderVolume.Format(source.Download), ProviderVolume.Format(source.Upload),
+                    TrafficDates.Format(source.Total)));
             else
                 sheet.Note("Пока нет данных о расходе и лимите от провайдера.");
+            if (source.LastSuccess > 0)
+                sheet.Add(new LocalDateItem("Обновлено", source.LastSuccess));
+            if (source.Expires is > 0)
+                sheet.Add(new LocalDateItem("Действует до", source.Expires.Value));
             if (source.LastAttempt > 0 && source.LastAttempt != source.LastSuccess)
-                sheet.Add(new FactItem("Последняя попытка", Date(source.LastAttempt)));
-            if (!string.IsNullOrWhiteSpace(source.Result))
-                sheet.Note(source.Result, source.LastAttempt > source.LastSuccess ? "Gold" : "Muted");
+                sheet.Add(new LocalDateItem("Последняя попытка", source.LastAttempt));
+            ProviderServers.AddResult(sheet, source);
         }
 
         /// <summary>
