@@ -116,9 +116,10 @@ internal static partial class ClientScenarios
                 "Highlight matches without breaking names");
             Require(offset > 0 && Math.Abs(scroll.VerticalOffset - offset) <= 1 &&
                 Math.Abs(search.TranslatePoint(default, scroll).Y - beforeSearch) <= 1, "Filtering to three rows keeps the search in place");
-            view.Width = width == 1140 ? width - 20 : width + 20;
+            double full = view.ActualWidth;
+            view.Width = width == 1140 ? full - 20 : full + 20;
             await Layout(view);
-            Require(Math.Abs(scroll.VerticalOffset - offset) <= 1 &&
+            Require(Math.Abs(view.ActualWidth - full) >= 19 && Math.Abs(scroll.VerticalOffset - offset) <= 1 &&
                 Math.Abs(search.TranslatePoint(default, scroll).Y - beforeSearch) <= 1,
                 "Horizontal resize keeps a short filtered table at the same scroll position");
             view.Width = width;

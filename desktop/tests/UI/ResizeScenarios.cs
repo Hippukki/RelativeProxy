@@ -158,6 +158,10 @@ internal static partial class ClientScenarios
         var start = view.Shell.PointToScreen(default);
         var end = view.Shell.PointToScreen(new Point(view.Shell.ActualWidth, view.Shell.ActualHeight));
         double dpi = VisualTreeHelper.GetDpi(view).DpiScaleX;
+        // Windows может ограничить начальную ширину размером виртуального дисплея.
+        // Отсчитываем движение от фактических границ, в том числе шаги в один физический пиксель.
+        int initialWidth = (int)Math.Round(end.X - start.X);
+        int step = (int)Math.Round(91 * dpi);
         int top = (int)start.Y, bottom = (int)end.Y;
         double ButtonX() => view.Maximize.PointToScreen(default).X;
         double button = ButtonX();
@@ -165,9 +169,9 @@ internal static partial class ClientScenarios
         {
             try
             {
-                foreach (int width in new[] { 1127, 1126, 1092, 1050, 1049, 1048, 1049, 1050, 1126, 1140 })
+                foreach (int delta in new[] { 13, 14, step / 2, step - 1, step, step + 1, step, step - 1, 14, 0 })
                 {
-                    int pixels = (int)Math.Round(width * dpi);
+                    int pixels = initialWidth - delta;
                     int left = side == 1 ? (int)end.X - pixels : (int)start.X;
                     int right = left + pixels;
                     SendMessage(hwnd, 0x0214, new IntPtr(side), [left, top, right, bottom]);
@@ -178,7 +182,8 @@ internal static partial class ClientScenarios
                     double menuLeft = view.Rail.PointToScreen(default).X;
                     Require(Math.Abs(pageRight - right) <= 1 && Math.Abs(menuLeft - left) <= 1 &&
                         Math.Abs(ButtonX() - button - (right - end.X)) <= 1,
-                        $"Window edges moved out of sync on {target}, side {side}, width {width}");
+                        $"Window edges on {target}, side {side}: expected {left}…{right}, got {menuLeft}…{pageRight}, " +
+                        $"button at {ButtonX()} instead of {button + right - end.X}");
                 }
             }
             finally
