@@ -51,10 +51,17 @@ public partial class TrafficTableView : UserControl
     /// <summary>
     /// Выбирать подписи по ширине самой таблицы независимо от размера бокового меню.
     /// </summary>
-    public TrafficTableView()
+    public TrafficTableView() => InitializeComponent();
+
+    /// <summary>
+    /// Выбрать длину заголовков перед измерением строк.
+    /// </summary>
+    /// <param name="constraint">Доступная область таблицы.</param>
+    /// <returns>Размер таблицы с подходящими заголовками.</returns>
+    protected override Size MeasureOverride(Size constraint)
     {
-        InitializeComponent();
-        SizeChanged += (_, e) => Compact = e.NewSize.Width < 680;
+        Compact = constraint.Width < 680;
+        return base.MeasureOverride(constraint);
     }
 
     /// <summary>

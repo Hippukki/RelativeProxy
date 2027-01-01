@@ -237,6 +237,7 @@ internal static partial class ClientScenarios
         await settings;
         await Interaction(model, view);
         await ShellCommands(model, view);
+        await ResizeHorizontally(model, view);
         await Layouts(model, view);
         await Offline(model);
         await Editors(model, view);

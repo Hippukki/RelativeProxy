@@ -26,7 +26,10 @@ public partial class TrafficView : UserControl
             double bottom = scroll.VerticalOffset + scroll.ViewportHeight;
             panel.MinHeight = scroll.VerticalOffset <= 0 ? 0 : Math.Max(0, bottom - panel.Margin.Top - panel.Margin.Bottom);
         };
-        scroll.SizeChanged += (_, _) => panel.MinHeight = 0;
+        scroll.SizeChanged += (_, e) =>
+        {
+            if (e.HeightChanged) panel.MinHeight = 0;
+        };
         scroll.ScrollChanged += (_, e) =>
         {
             if (e.OriginalSource == scroll && e.VerticalOffset == 0)

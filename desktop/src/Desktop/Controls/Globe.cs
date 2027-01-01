@@ -280,6 +280,11 @@ namespace RelativeProxy
             public readonly PointF?[][] Grid;
 
             /// <summary>
+            /// Границы дуг с запасом на свечение в координатах проекции, общие для всех размеров окна.
+            /// </summary>
+            private readonly float left, right, top, bottom;
+
+            /// <summary>
             /// Запомнить точки до следующего изменения карточки.
             /// </summary>
             /// <param name="pins">Видимые страны.</param>
@@ -292,6 +297,11 @@ namespace RelativeProxy
                 Links = links;
                 Land = land;
                 Grid = grid;
+                var points = pins.Concat(links.SelectMany(link => link.Points)).DefaultIfEmpty().ToArray();
+                left = points.Min(p => p.X) - .10f;
+                right = points.Max(p => p.X) + .10f;
+                top = points.Min(p => p.Y) - .10f;
+                bottom = points.Max(p => p.Y) + .10f;
             }
 
             /// <summary>
@@ -301,9 +311,6 @@ namespace RelativeProxy
             /// <returns>Положение диска, нижняя часть которого может уходить за край карточки.</returns>
             public RectangleF Fit(RectangleF area)
             {
-                var points = Pins.Concat(Links.SelectMany(link => link.Points)).DefaultIfEmpty().ToArray();
-                float left = points.Min(p => p.X) - .10f, right = points.Max(p => p.X) + .10f;
-                float top = points.Min(p => p.Y) - .10f, bottom = points.Max(p => p.Y) + .10f;
                 // В широкой карточке виден горизонт, в узкой сохраняем округлость Земли.
                 float radius = Math.Min(area.Width * .607f, area.Height * 1.35f);
                 float aspect = Math.Min(.94f, area.Height * 1.023f / radius);

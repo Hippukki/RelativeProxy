@@ -387,6 +387,15 @@ async function verifyTabDomains(worker, tab, popup, url) {
     await popup.waitForFunction(() => document.getElementById("domainSummary").textContent.includes("другой выход"));
     await click("#tabDomains");
     await popup.locator("#domainRows .different").waitFor();
+    const closeIcon = popup.locator("#domainPanel [data-close] svg");
+    assert.ok(await closeIcon.isVisible());
+    const cross = await closeIcon.evaluate((svg) => {
+      const paths = [...svg.querySelectorAll("path")];
+      return [[8, 8], [16, 8], [8, 16], [16, 16]].every(([x, y]) =>
+        paths.some((path) => path.isPointInStroke(new DOMPoint(x, y))));
+    });
+    assert.ok(cross, "Tab domains close icon has both diagonals");
+    await capture(popup, "chrome-domains");
     const rows = await popup.locator("#domainRows").innerText();
     assert.match(rows, /Widget/);
     assert.match(rows, /files\.video\.test/);

@@ -3,7 +3,7 @@
 
 <UserControl x:Class="RelativeProxy.HomeView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:rp="clr-namespace:RelativeProxy" Focusable="False" x:Name="View" SizeChanged="FitCaption">
+    xmlns:rp="clr-namespace:RelativeProxy" Focusable="False">
     <ScrollViewer Style="{StaticResource ScrollArea}" ScrollChanged="ScrollMap">
         <StackPanel Margin="0,1,5,12">
             <Border BorderThickness="1" CornerRadius="19" MinHeight="200" BorderBrush="#24515C">
@@ -46,8 +46,9 @@
                             </rp:GlobeView.Style>
                         </rp:GlobeView>
                     </Grid>
-                    <StackPanel Grid.ColumnSpan="2" Margin="26,20,16,20" HorizontalAlignment="Left"
-                                MaxWidth="{Binding CaptionWidth, ElementName=View}" VerticalAlignment="Center">
+                    <!-- В минимальной высоте карточки помещается и вторая строка статуса. -->
+                    <StackPanel x:Name="StatusPanel" Grid.ColumnSpan="2" Margin="26,12,16,12"
+                                HorizontalAlignment="Left" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" TextElement.Foreground="{Binding Client.StatusTone, Converter={StaticResource Brush}}">
                             <Grid Width="15" Height="15">
                                 <Ellipse Fill="{Binding Client.StatusTone, Converter={StaticResource Brush}}" Opacity=".18" />

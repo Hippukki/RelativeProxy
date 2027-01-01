@@ -20,15 +20,22 @@ public partial class ConnectionsView : UserControl
     /// <summary>
     /// На узком экране перенести действия под список, оставляя строки доступными.
     /// </summary>
-    /// <param name="sender">Страница.</param>
-    /// <param name="e">Размер рабочей области.</param>
-    private void Fit(object sender, SizeChangedEventArgs e)
+    /// <param name="constraint">Ширина и высота страницы до измерения списка.</param>
+    /// <returns>Размер списка и карточки при выбранном расположении.</returns>
+    protected override Size MeasureOverride(Size constraint)
     {
-        if (!e.WidthChanged) return;
-        bool narrow = e.NewSize.Width < 727;
-        bool belowList = Grid.GetRow(DetailPanel) == 1;
-        if (narrow == belowList) return;
+        bool narrow = constraint.Width < 727;
+        if (narrow != (Grid.GetRow(DetailPanel) == 1))
+            PlaceDetails(narrow);
+        return base.MeasureOverride(constraint);
+    }
 
+    /// <summary>
+    /// Переместить карточку при пересечении порога ширины.
+    /// </summary>
+    /// <param name="narrow">Разместить действия под списком.</param>
+    private void PlaceDetails(bool narrow)
+    {
         DetailColumn.Width = narrow ? new GridLength(0) : new GridLength(.66, GridUnitType.Star);
         Grid.SetColumn(DetailPanel, narrow ? 0 : 1);
         Grid.SetRow(DetailPanel, narrow ? 1 : 0);
