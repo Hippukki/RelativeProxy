@@ -180,20 +180,26 @@ internal static partial class ClientScenarios
             double width = viewport.ActualWidth;
             double height = viewport.ActualHeight;
             double windowHeight = view.ActualHeight;
-            foreach (int next in new[] { 780, 710, 671, 670, 669, 640, 638, 637, 636, 620, 560 })
+            foreach (int next in new[] { 780, 710, 671, 670, 669, 640, 638, 637, 636, 620, 560, 620, 670, 710, 780 })
             {
                 view.Height = next;
                 await Layout(view);
-                double loss = height - viewport.ActualHeight;
+                // Windows может ограничить запрошенные 960 DIP рабочей областью.
+                // Поэтому даже переход к 780 DIP на маленьком экране иногда увеличивает окно.
+                double change = view.ActualHeight - windowHeight;
+                double delta = viewport.ActualHeight - height;
+                if (next == 780)
+                    Console.WriteLine($"{target}: window {windowHeight} → {view.ActualHeight}, viewport {height} → {viewport.ActualHeight} DIP.");
                 Require(Math.Abs(viewport.ActualWidth - width) < 1, $"Changing height moved {target} sideways at {next}");
-                Require(loss >= -1 && loss <= windowHeight - view.ActualHeight + 1,
-                    $"Vertical jump on {target} at {next}, lost {loss} DIP");
+                Require(delta >= Math.Min(change, 0) - 1 && delta <= Math.Max(change, 0) + 1,
+                    $"Vertical jump on {target} at {next}: window {windowHeight} → {view.ActualHeight}, viewport {height} → {viewport.ActualHeight} DIP");
                 height = viewport.ActualHeight;
                 windowHeight = view.ActualHeight;
             }
         }
 
         model.Navigate(DesktopPage.Connections);
+        view.Height = 560;
         view.Width = 664;
         await Layout(view);
         var card = Find<ConnectionsView>(view.ContentArea).Single().DetailPanel;
