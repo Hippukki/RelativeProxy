@@ -17,6 +17,7 @@
                 <ResourceDictionary Source="Styles/ProviderSummary.xaml" />
                 <ResourceDictionary Source="Styles/GroupDetails.xaml" />
                 <ResourceDictionary Source="Styles/RouteEditor.xaml" />
+                <ResourceDictionary Source="Styles/Transfer.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

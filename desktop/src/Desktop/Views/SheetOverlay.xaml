@@ -92,17 +92,39 @@
                         </Style>
                     </Border.Style>
                     <StackPanel>
+                        <DockPanel Margin="0,0,0,7">
+                            <DockPanel.Style>
+                                <Style TargetType="DockPanel">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding FooterHint}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DockPanel.Style>
+                            <Path Style="{StaticResource Glyph}" Data="{StaticResource Icon.Info}" Stroke="{StaticResource Sky}"
+                                  Width="15" Height="15" Margin="0,2,9,0" VerticalAlignment="Top" />
+                            <TextBlock Text="{Binding FooterHint}" Style="{StaticResource Hint}" TextWrapping="Wrap" LineHeight="19"
+                                       AutomationProperties.LiveSetting="Polite" />
+                        </DockPanel>
                         <TextBlock Text="{Binding Error}" Foreground="{StaticResource Rose}" TextWrapping="Wrap" FontSize="13"
                                    AutomationProperties.LiveSetting="Assertive" MaxHeight="110" ToolTip="{Binding Error}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
                                     <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
                                         <MultiDataTrigger>
                                             <MultiDataTrigger.Conditions>
-                                                <Condition Binding="{Binding IsDetails}" Value="True" />
-                                                <Condition Binding="{Binding Error}" Value="{x:Null}" />
+                                                <Condition Binding="{Binding IsDetails}" Value="False" />
+                                                <Condition Binding="{Binding FooterHint}" Value="{x:Null}" />
                                             </MultiDataTrigger.Conditions>
-                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Setter Property="Visibility" Value="Visible" />
                                         </MultiDataTrigger>
                                     </Style.Triggers>
                                 </Style>
