@@ -182,7 +182,7 @@ public partial class MainWindow
         // Полностью убираем изображение из компоновки. Одной обрезки недостаточно
         // из-за округления границ до пикселей при дробном масштабе экрана.
         BrandViewport.Visibility = MenuLayout == NavigationLayout.Icons ? Visibility.Collapsed : Visibility.Visible;
-        GuardRow.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        GuardIcon.HorizontalAlignment = expanded ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         Brand.Visibility = GuardDetail.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
     }
 }

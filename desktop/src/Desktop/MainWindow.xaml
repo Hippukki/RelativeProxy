@@ -18,7 +18,7 @@
         <Style x:Key="Nav" TargetType="Button" BasedOn="{StaticResource Bare}">
             <Setter Property="Margin" Value="0,0,0,5" />
             <Setter Property="Height" Value="45" />
-            <Setter Property="Padding" Value="13,4" />
+            <Setter Property="Padding" Value="14,5" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="FontSize" Value="14" />
@@ -27,7 +27,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Surface" CornerRadius="12" Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+                                Padding="{TemplateBinding Padding}">
                             <DockPanel x:Name="NavContent" VerticalAlignment="Center" ClipToBounds="True">
                                 <Path x:Name="Symbol" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, Converter={StaticResource Icon}}"
                                       Style="{StaticResource Glyph}" Width="17" Height="17" />
@@ -45,7 +45,7 @@
                             </DataTrigger>
                             <DataTrigger Binding="{Binding MenuLayout, RelativeSource={RelativeSource AncestorType=rp:MainWindow}}"
                                          Value="{x:Static rp:NavigationLayout.Stacked}">
-                                <Setter TargetName="Surface" Property="Padding" Value="1,2" />
+                                <Setter TargetName="Surface" Property="Padding" Value="2,3" />
                                 <Setter TargetName="Symbol" Property="DockPanel.Dock" Value="Top" />
                                 <Setter TargetName="Label" Property="HorizontalAlignment" Value="Center" />
                                 <Setter TargetName="Label" Property="Margin" Value="0,3,0,0" />
@@ -170,13 +170,14 @@
                                 <Button Style="{StaticResource Row}" Padding="6,5" MinHeight="53"
                                         Command="{Binding GuardInfoCommand}" Foreground="{Binding GuardTone, Converter={StaticResource Brush}}"
                                         ToolTip="{Binding GuardCaption}" AutomationProperties.Name="Защита при обрыве">
-                                    <DockPanel x:Name="GuardRow">
-                                        <Path Style="{StaticResource Glyph}" Data="{StaticResource Icon.ShieldCheck}" Width="17" Height="17" />
-                                        <StackPanel x:Name="GuardDetail" Margin="9,0,0,0" VerticalAlignment="Center">
+                                    <Grid>
+                                        <Path x:Name="GuardIcon" Style="{StaticResource Glyph}" Data="{StaticResource Icon.ShieldCheck}"
+                                              HorizontalAlignment="Left" Width="17" Height="17" />
+                                        <StackPanel x:Name="GuardDetail" Margin="26,0,0,0" VerticalAlignment="Center">
                                             <TextBlock FontWeight="Bold" Text="Защита при обрыве" FontSize="12" />
                                             <TextBlock Text="{Binding GuardCaption}" FontSize="12" Margin="0,5,0,0" />
                                         </StackPanel>
-                                    </DockPanel>
+                                    </Grid>
                                 </Button>
                             </StackPanel>
                         </DockPanel>

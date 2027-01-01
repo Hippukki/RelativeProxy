@@ -56,7 +56,9 @@ internal static partial class ClientScenarios
             {
                 var icon = Find<System.Windows.Shapes.Path>(item).Single(path => path.IsVisible);
                 Require(Math.Abs(Center(icon) - Center(arrow)) <= 1 && Math.Abs(Center(item) - Center(icon)) <= 1 &&
-                    Math.Abs(item.ActualWidth - button.ActualWidth) <= 1, "Aligned icon and hover area for " + item.Content);
+                    Math.Abs(item.ActualWidth - button.ActualWidth) <= 1,
+                    $"Alignment at {view.Rail.ActualWidth}: arrow {Center(arrow)}, {item.Content} icon {Center(icon)}, " +
+                    $"button {Center(item)} width {item.ActualWidth}, toggle width {button.ActualWidth}");
             }
         }
         else
