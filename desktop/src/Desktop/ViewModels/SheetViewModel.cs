@@ -38,12 +38,27 @@ internal sealed partial class SheetViewModel : ObservableObject
     /// <summary>
     /// Ширина по макету для обычных и сложных форм.
     /// </summary>
-    public double Width { get; }
+    public double Width { get; private init; }
 
     /// <summary>
     /// Показать короткое сообщение или вопрос по центру окна в том же стеке, что и редактор.
     /// </summary>
     public bool IsDialog { get; init; }
+
+    /// <summary>
+    /// Дополнительная строка и значок только у окон сведений.
+    /// </summary>
+    public DetailsHeader Header { get; private init; }
+
+    /// <summary>
+    /// Отличает просмотр сведений от вопроса с подтверждением.
+    /// </summary>
+    public bool IsDetails => Header != null;
+
+    /// <summary>
+    /// Закрытие просмотра не отменяет изменений в редакторе.
+    /// </summary>
+    public string CancelLabel => IsDetails ? "Закрыть" : "Отмена";
 
     /// <summary>
     /// Альтернативное действие у форм, для которых достаточно одной кнопки.
@@ -110,6 +125,25 @@ internal sealed partial class SheetViewModel : ObservableObject
         Width = large ? 542 : 438;
         Token = lifetime.Token;
     }
+
+    /// <summary>
+    /// Открывать короткие сведения по центру. При наличии действия оно ведёт к отдельному редактору.
+    /// </summary>
+    /// <param name="title">Заголовок.</param>
+    /// <param name="subtitle">Источник или направление под заголовком.</param>
+    /// <param name="icon">Значок из темы.</param>
+    /// <param name="tone">Цвет значка.</param>
+    /// <param name="action">Переход к редактированию либо единственная кнопка закрытия при отсутствии перехода.</param>
+    /// <param name="badge">Оформление группы вместо стандартного значка.</param>
+    /// <returns>Диалог с высотой по содержимому.</returns>
+    public static SheetViewModel Details(string title, string subtitle, string icon, string tone,
+        string action = null, GroupStyle badge = null) => new(title, action ?? "Понятно")
+    {
+        Header = new DetailsHeader(title, subtitle, icon, tone, badge),
+        Width = 476,
+        IsDialog = true,
+        ShowCancel = action != null
+    };
 
     /// <summary>
     /// Добавить компонент в форму и вернуть для дальнейшей привязки.

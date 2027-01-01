@@ -31,6 +31,9 @@
                             <Setter Property="BorderThickness" Value="1" />
                             <Setter Property="CornerRadius" Value="18" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding IsDetails}" Value="True">
+                            <Setter Property="MaxHeight" Value="600" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Border.Style>
@@ -41,21 +44,38 @@
                             Style="{StaticResource Bare}" Width="40" Height="40" Padding="0" Background="#202F43"
                             VerticalAlignment="Center" HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
                             AutomationProperties.Name="Закрыть" ToolTip="Закрыть · Esc" Margin="8,0,0,0" />
-                    <Path Width="21" Height="21" Margin="0,0,10,0" Visibility="{Binding IsDialog, Converter={StaticResource Show}}">
+                    <Path Width="21" Height="21" Margin="0,0,10,0">
                         <Path.Style>
                             <Style TargetType="Path" BasedOn="{StaticResource Glyph}">
                                 <Setter Property="Data" Value="{StaticResource Icon.Info}" />
                                 <Setter Property="Stroke" Value="{StaticResource Sky}" />
+                                <Setter Property="Visibility" Value="{Binding IsDialog, Converter={StaticResource Show}}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding ShowCancel}" Value="True">
                                         <Setter Property="Data" Value="{StaticResource Icon.TriangleAlert}" />
                                         <Setter Property="Stroke" Value="{StaticResource Gold}" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsDetails}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </Path.Style>
                     </Path>
-                    <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" MaxHeight="88" ToolTip="{Binding Title}" />
+                    <Grid>
+                        <ContentControl Content="{Binding Header}" Focusable="False" HorizontalContentAlignment="Stretch" />
+                        <TextBlock Text="{Binding Title}" VerticalAlignment="Center" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" MaxHeight="88" ToolTip="{Binding Title}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsDetails}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Grid>
                 </DockPanel>
                 <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource Line}">
                     <Border.Style>
@@ -77,7 +97,7 @@
                         <ProgressBar Height="3" IsIndeterminate="True" Foreground="{StaticResource Mint}"
                                      Visibility="{Binding Busy, Converter={StaticResource Show}}" />
                         <DockPanel Margin="0,4,0,0">
-                            <Button x:Name="Cancel" Content="Отмена" Height="44" Margin="0,0,10,0"
+                            <Button x:Name="Cancel" Content="{Binding CancelLabel}" Height="44" Margin="0,0,10,0"
                                     Visibility="{Binding ShowCancel, Converter={StaticResource Show}}"
                                     Command="{Binding DataContext.BackCommand, ElementName=Host}">
                                 <Button.Style>
@@ -111,10 +131,14 @@
                             </Style.Triggers>
                         </Style>
                     </ScrollViewer.Style>
-                    <ItemsControl x:Name="Body" Margin="21,7,5,13" ItemsSource="{Binding Items}" KeyboardNavigation.TabIndex="0">
+                    <ItemsControl x:Name="Body" ItemsSource="{Binding Items}" KeyboardNavigation.TabIndex="0">
                         <ItemsControl.Style>
                             <Style TargetType="ItemsControl">
+                                <Setter Property="Margin" Value="21,7,5,13" />
                                 <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsDetails}" Value="True">
+                                        <Setter Property="Margin" Value="21,7,5,2" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
                                 </Style.Triggers>
                             </Style>

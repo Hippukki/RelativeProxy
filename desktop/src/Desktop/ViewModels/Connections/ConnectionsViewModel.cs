@@ -112,7 +112,17 @@ internal sealed partial class ConnectionLine : ObservableObject
     /// <summary>
     /// Подробный результат с отметкой времени.
     /// </summary>
-    [ObservableProperty] private string measurement;
+    public string Measurement => Expired ? Status : RouteText.Reading(LastReading);
+
+    /// <summary>
+    /// Тот же замер, что и у подписи в списке. Данные карточки формируются при открытии.
+    /// </summary>
+    internal ExitReading LastReading { get; private set; }
+
+    /// <summary>
+    /// Запрет показывать прошлые результаты после истечения подписки.
+    /// </summary>
+    internal bool Expired { get; private set; }
 
     /// <summary>
     /// Собрать подписи строки без чтения хранилища.
@@ -140,11 +150,15 @@ internal sealed partial class ConnectionLine : ObservableObject
     /// <param name="expired">Срок источника истёк.</param>
     public void Update(ExitReading reading, bool expired)
     {
-        Available = !expired && reading?.Available == true;
+        if (expired) reading = null;
+        bool changed = LastReading != reading || Expired != expired;
+        LastReading = reading;
+        Expired = expired;
+        Available = reading?.Available == true;
         Status = expired ? "Истёк доступ" : reading == null ? "Не проверено" :
             Available ? reading.Milliseconds + " мс" : "Нет ответа";
         Address = Available ? reading.Exit?.Address ?? "—" : "—";
-        Measurement = expired ? Status : RouteText.Reading(reading);
+        if (changed) OnPropertyChanged(nameof(Measurement));
     }
 }
 
@@ -439,17 +453,24 @@ internal sealed partial class ConnectionsViewModel : ObservableObject, IDisposab
     /// </summary>
     /// <returns>Закрытие просмотра.</returns>
     [RelayCommand]
-    private Task Details()
+    private async Task Details()
     {
-        if (Current == null)
-            return Task.CompletedTask;
-        var sheet = new SheetViewModel(Current.Name, "Закрыть") { ShowCancel = false };
-        sheet.Note(RouteText.Profile(Data, Current.Record), "Mint");
-        sheet.Add(new FactItem("Протокол", Current.Protocol));
-        sheet.Add(new FactItem("Проверка", Current.Measurement));
-        sheet.Add(new FactItem("Группы", Current.Groups));
-        sheet.Add(Host.Action(Current.EditLabel, "Pencil", () => { Host.Close(sheet); return Edit(); }));
-        return Host.Open(sheet);
+        var item = Current;
+        if (item == null) return;
+
+        bool proxy = item.Record.Server.IsProxy;
+        string type = proxy ? "Прокси" : "VPN";
+        string subtitle = type + (item.Record.Manual ? " · Свой профиль" : " по подписке " + item.Source);
+        var sheet = SheetViewModel.Details(item.Name, subtitle, proxy ? "Server" : "ShieldCheck",
+            proxy ? "Gold" : "Sky", item.EditLabel);
+        var check = new CheckItem(item.LastReading, Host, item.Expired);
+        sheet.Add(check);
+        sheet.Add(new FactItem("Протокол", item.Protocol));
+        if (item.Code != check.Code && Countries.Name(item.Code) is { } country)
+            sheet.Add(new FactItem("Страна профиля", country));
+        sheet.Add(new FactItem("Группы", item.Groups));
+        if (await Host.Open(sheet) && Current?.Id == item.Id)
+            await Edit();
     }
 
     /// <summary>

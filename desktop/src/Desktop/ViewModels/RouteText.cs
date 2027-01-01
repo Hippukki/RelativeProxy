@@ -16,16 +16,19 @@ namespace RelativeProxy
         /// Показать время измерения и только фактически подтверждённый адрес.
         /// </summary>
         /// <param name="reading">Последний результат проверки.</param>
-        /// <returns>Подробности измерения для карточек сервера и маршрута.</returns>
+        /// <returns>Подсказка для строки подключения.</returns>
         public static string Reading(ExitReading reading)
         {
             if (reading == null)
                 return "Нет измерений";
-            string result = reading.Available ? reading.Milliseconds + " мс" : "Выход не ответил";
-            result += " · " + DateTimeOffset.FromUnixTimeSeconds(reading.Time).LocalDateTime.ToString("g");
-            if (reading.Exit != null)
-                result += " · " + reading.Exit.Address + " · " + (Countries.Name(reading.Exit.Country) ?? "Страна неизвестна");
-            return result;
+            var date = new LocalDateItem(reading.Available ? "Проверено" : "Последняя проверка", reading.Time);
+            string result = reading.Available ? $"Задержка   {reading.Milliseconds} мс" : "Выход не ответил";
+            if (reading.Available && reading.Exit != null)
+            {
+                result += Environment.NewLine + "Внешний IP   " + reading.Exit.Address;
+                result += Environment.NewLine + "Страна выхода   " + (Countries.Name(reading.Exit.Country) ?? "Нет данных");
+            }
+            return result + Environment.NewLine + $"{date.Label}   {date.Date}   {date.Time}";
         }
 
         /// <summary>
