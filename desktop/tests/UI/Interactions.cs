@@ -271,6 +271,7 @@ internal static partial class ClientScenarios
         var command = edit.Sheet.Items.OfType<ActionItem>().Single(item => item.Label == "Изменить группу серверов");
         var changePool = ((IAsyncRelayCommand)command.Command).ExecuteAsync(null);
         var pool = await WaitForSheet(host, "Группа серверов");
+        await ServerPoolSelection(view, pool);
         var field = pool.Items.OfType<ChoiceField>().Single(f => f.Label == "Выбор выхода");
         field.Index = field.Options.ToList().IndexOf("Только Финляндия");
         Require(field.Index >= 0, "Country option");

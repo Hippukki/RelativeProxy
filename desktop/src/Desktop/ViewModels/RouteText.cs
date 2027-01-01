@@ -57,10 +57,20 @@ namespace RelativeProxy
         {
             if (connection == null)
                 return "Профиль недоступен";
-            var source = data.Subscriptions.Find(subscription => subscription.Id == connection.Source)?.Name ?? "Свой профиль";
             var country = Countries.Name(connection.Country);
-            return connection.Name + " · " + (connection.Server.IsProxy ? "Прокси" : "VPN") + " · " + source +
-                (country == null ? "" : " · " + country);
+            return connection.Name + " · " + ProfileSource(data, connection) + (country == null ? "" : " · " + country);
+        }
+
+        /// <summary>
+        /// Показать тип и источник отдельной подписью рядом с именем сервера.
+        /// </summary>
+        /// <param name="data">Снимок источников.</param>
+        /// <param name="connection">Профиль из этого снимка.</param>
+        /// <returns>Тип подключения и название подписки либо признак ручного ввода.</returns>
+        public static string ProfileSource(ClientSettings data, ConnectionRecord connection)
+        {
+            var source = data.Subscriptions.Find(subscription => subscription.Id == connection.Source)?.Name ?? "Свой профиль";
+            return (connection.Server.IsProxy ? "Прокси" : "VPN") + " · " + source;
         }
 
         /// <summary>

@@ -341,10 +341,8 @@ namespace RelativeProxy
             }
             async Task Change(ServerPool pool)
             {
-                var editor = new ServerPoolEditor(data, ServerPoolEditor.Eligible(data), pool, "");
                 var form = new SheetViewModel("Группа серверов", "Проверить изменения", true);
-                foreach (var item in editor.Fields)
-                    form.Add(item);
+                var editor = new ServerPoolEditor(data, ServerPoolEditor.Eligible(data), pool, form);
                 form.Submit = () =>
                 {
                     var next = data.Copy();
