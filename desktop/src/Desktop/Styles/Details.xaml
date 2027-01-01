@@ -20,9 +20,10 @@
                 <ContentControl x:Name="badge" Focusable="False" Content="{Binding Badge}" ContentTemplate="{StaticResource GroupBadge}" />
             </Grid>
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" MaxHeight="82" ToolTip="{Binding Title}" />
+                <TextBlock Text="{Binding Title}" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" ToolTip="{Binding Title}"
+                           LineStackingStrategy="BlockLineHeight" LineHeight="26" MaxHeight="130" />
                 <TextBlock x:Name="source" Text="{Binding Subtitle}" Style="{StaticResource Hint}" TextWrapping="Wrap"
-                           Margin="0,4,0,0" MaxHeight="55" ToolTip="{Binding Subtitle}" />
+                           Margin="0,4,0,0" LineStackingStrategy="BlockLineHeight" LineHeight="18" MaxHeight="54" ToolTip="{Binding Subtitle}" />
             </StackPanel>
         </DockPanel>
         <DataTemplate.Triggers>

@@ -487,7 +487,7 @@ namespace RelativeProxy
                 if (reserve)
                     sheet.Add(new FactItem("Основной выход", target));
                 if (reserve || exit != null && group.Target == "pool")
-                    sheet.Add(new FactItem("Сейчас", plan.Describe(exit) + (reserve ? " (резерв)" : "")));
+                    sheet.Add(new FactItem("Сейчас", plan.Describe(exit)));
             }
 
             if (profile?.Country != null && profile.Country != reading?.Exit?.Country)

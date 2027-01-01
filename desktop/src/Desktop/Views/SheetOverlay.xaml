@@ -93,7 +93,21 @@
                     </Border.Style>
                     <StackPanel>
                         <TextBlock Text="{Binding Error}" Foreground="{StaticResource Rose}" TextWrapping="Wrap" FontSize="13"
-                                   AutomationProperties.LiveSetting="Assertive" MaxHeight="110" ToolTip="{Binding Error}" />
+                                   AutomationProperties.LiveSetting="Assertive" MaxHeight="110" ToolTip="{Binding Error}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsDetails}" Value="True" />
+                                                <Condition Binding="{Binding Error}" Value="{x:Null}" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                         <ProgressBar Height="3" IsIndeterminate="True" Foreground="{StaticResource Mint}"
                                      Visibility="{Binding Busy, Converter={StaticResource Show}}" />
                         <DockPanel Margin="0,4,0,0">
@@ -137,7 +151,7 @@
                                 <Setter Property="Margin" Value="21,7,5,13" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsDetails}" Value="True">
-                                        <Setter Property="Margin" Value="21,7,5,2" />
+                                        <Setter Property="Margin" Value="21,7,5,8" />
                                     </DataTrigger>
                                     <DataTrigger Binding="{Binding Busy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger>
                                 </Style.Triggers>
