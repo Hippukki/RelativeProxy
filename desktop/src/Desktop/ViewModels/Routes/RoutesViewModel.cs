@@ -93,10 +93,13 @@ namespace RelativeProxy
                 var saved = client.Pending ? new SessionPlan(data) : active;
                 var catalog = saved?.Catalog ?? ServiceCatalog.Read(data.Catalog);
                 liveGroups = active?.Groups.Keys.Where(id => active.SameConditions(saved, id)).ToHashSet();
-                RouteRow Row(RouteGroup group, int index) => new(group, group.Id == ExitRoute.Default ?
-                    "При отсутствии правила" : RouteText.Items(catalog, group), Host.Command(() => Edit(group)),
-                    group.Id == ExitRoute.Default ? null : Host.Command(() => Menu(group)))
-                { First = index == 0 };
+                RouteRow Row(RouteGroup group, int index)
+                {
+                    var members = GroupMembersItem.Create(catalog, group, "При отсутствии правила");
+                    return new RouteRow(group, members, Host.Command(() => Edit(group)),
+                        group.Id == ExitRoute.Default ? null : Host.Command(() => Menu(group, members)))
+                    { First = index == 0 };
+                }
                 Rest = Row(data.Rest, 0);
                 Groups = data.Groups.Where(group => !group.AlwaysDirect).Select(Row).ToArray();
                 Exceptions = data.Groups.Where(group => group.AlwaysDirect).Select(Row).ToArray();
@@ -140,8 +143,7 @@ namespace RelativeProxy
                 ? RouteLabel.Problem(title, detail)
                 : new RouteLabel(title, detail,
                     RouteText.Accent(direct, proxy), connection?.Country);
-            string summary = group.Id == ExitRoute.Default ? "" : "Правил · " + group.Items.Count;
-            row.Update(target, summary);
+            row.Update(target);
         }
 
         /// <summary>
@@ -185,11 +187,12 @@ namespace RelativeProxy
         /// Выбрать действие для конкретной группы.
         /// </summary>
         /// <param name="group">Объект выбранной ревизии.</param>
+        /// <param name="members">Состав группы на этом компьютере.</param>
         /// <returns>Завершение работы с группой.</returns>
-        async Task Menu(RouteGroup group)
+        async Task Menu(RouteGroup group, GroupMembersItem members)
         {
             var sheet = new SheetViewModel(group.Name, "Закрыть") { ShowCancel = false };
-            sheet.Note("Правил · " + group.Items.Count);
+            sheet.Note(members.Summary);
             sheet.Add(Host.Action("Изменить", "Pencil", () => { Host.Close(sheet); return Edit(group); }));
             sheet.Add(Host.Action("Проверить маршрут", "Search", () => { Host.Close(sheet); return client.VerifyRoute(group); }));
             if (!group.AlwaysDirect)
