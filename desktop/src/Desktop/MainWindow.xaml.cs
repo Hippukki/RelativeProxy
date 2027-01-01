@@ -99,6 +99,11 @@ public partial class MainWindow : Window
     private HwndSource source;
 
     /// <summary>
+    /// Сторона, которую пользователь сейчас тянет за рамку окна (WMSZ).
+    /// </summary>
+    private int sizingEdge;
+
+    /// <summary>
     /// Сохранённое состояние перед F11.
     /// </summary>
     private WindowState? beforeFull;
@@ -365,6 +370,17 @@ public partial class MainWindow : Window
     /// <returns>Ответ оконной процедуре.</returns>
     private IntPtr TrayMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == 0x0214) sizingEdge = (int)wParam; // WM_SIZING
+        if (msg == 0x0232) sizingEdge = 0; // WM_EXITSIZEMOVE
+        if (msg == 0x0083 && wParam != IntPtr.Zero && sizingEdge is 1 or 2 &&
+            beforeFull == null && WindowState == WindowState.Normal) // WM_NCCALCSIZE
+        {
+            // У окна без системных полей клиентская область уже совпадает с предложенным прямоугольником.
+            // До следующего кадра WPF сохраняем старый кадр у неподвижной кромки окна.
+            const int alignTop = 0x10, alignLeft = 0x20, alignRight = 0x80;
+            handled = true;
+            return new IntPtr(alignTop | (sizingEdge == 1 ? alignRight : alignLeft));
+        }
         if (msg == 0x0024 && beforeFull == null) // WM_GETMINMAXINFO
         {
             handled = MonitorArea.Maximize(hwnd, lParam);

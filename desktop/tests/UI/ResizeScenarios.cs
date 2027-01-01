@@ -5,9 +5,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 
 namespace RelativeProxy;
@@ -106,6 +108,7 @@ internal static partial class ClientScenarios
                 view.ContentArea.SizeChanged -= Measure;
                 if (map != null) map.SizeChanged -= Measure;
             }
+            await DragSides(view, target);
         }
         model.Navigate(DesktopPage.Home);
         view.Width = 1000;
@@ -114,6 +117,75 @@ internal static partial class ClientScenarios
         view.Width = original;
         await Layout(view);
         Console.WriteLine($"WPF horizontal resize and menu transitions completed in {clock.Elapsed.TotalSeconds:F2} s.");
+    }
+
+    /// <summary>
+    /// Отправить тестовому окну сообщение о перетаскивании рамки.
+    /// </summary>
+    /// <param name="hwnd">Скрытое окно клиента.</param>
+    /// <param name="message">Код сообщения.</param>
+    /// <param name="edge">Сторона изменения размера.</param>
+    /// <param name="bounds">Координаты RECT или отсутствие параметра.</param>
+    /// <returns>Ответ оконной процедуры.</returns>
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr edge, [In, Out] int[] bounds);
+
+    /// <summary>
+    /// Переместить границу тестового окна за один вызов вместе с изменением ширины.
+    /// </summary>
+    /// <param name="hwnd">Скрытое окно клиента.</param>
+    /// <param name="after">Предшествующее окно.</param>
+    /// <param name="x">Левая граница.</param>
+    /// <param name="y">Верхняя граница.</param>
+    /// <param name="width">Ширина в пикселях.</param>
+    /// <param name="height">Высота в пикселях.</param>
+    /// <param name="flags">Ограничения перемещения.</param>
+    /// <returns>Успех операции.</returns>
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int width, int height, int flags);
+
+    /// <summary>
+    /// Проверить каждую боковую границу на ширинах, при которых меню уже полностью раскрыто.
+    /// </summary>
+    /// <param name="view">Окно с тестовым сеансом.</param>
+    /// <param name="target">Текущий раздел.</param>
+    /// <returns>Завершение двух проходов с возвратом к исходной ширине.</returns>
+    private static async Task DragSides(MainWindow view, DesktopPage target)
+    {
+        view.Width = 1140;
+        await Layout(view);
+        var hwnd = new WindowInteropHelper(view).Handle;
+        var start = view.Shell.PointToScreen(default);
+        var end = view.Shell.PointToScreen(new Point(view.Shell.ActualWidth, view.Shell.ActualHeight));
+        double dpi = VisualTreeHelper.GetDpi(view).DpiScaleX;
+        int top = (int)start.Y, bottom = (int)end.Y;
+        double ButtonX() => view.Maximize.PointToScreen(default).X;
+        double button = ButtonX();
+        foreach (int side in new[] { 1, 2 })
+        {
+            try
+            {
+                foreach (int width in new[] { 1127, 1126, 1092, 1050, 1049, 1048, 1049, 1050, 1126, 1140 })
+                {
+                    int pixels = (int)Math.Round(width * dpi);
+                    int left = side == 1 ? (int)end.X - pixels : (int)start.X;
+                    int right = left + pixels;
+                    SendMessage(hwnd, 0x0214, new IntPtr(side), [left, top, right, bottom]);
+                    Require(SetWindowPos(hwnd, IntPtr.Zero, left, top, pixels, bottom - top, 0x0004 | 0x0010),
+                        "SetWindowPos for horizontal resize");
+                    await Layout(view);
+                    double pageRight = view.PageFrame.PointToScreen(new Point(view.PageFrame.ActualWidth, 0)).X;
+                    double menuLeft = view.Rail.PointToScreen(default).X;
+                    Require(Math.Abs(pageRight - right) <= 1 && Math.Abs(menuLeft - left) <= 1 &&
+                        Math.Abs(ButtonX() - button - (right - end.X)) <= 1,
+                        $"Window edges moved out of sync on {target}, side {side}, width {width}");
+                }
+            }
+            finally
+            {
+                SendMessage(hwnd, 0x0232, IntPtr.Zero, null);
+            }
+        }
     }
 
     /// <summary>

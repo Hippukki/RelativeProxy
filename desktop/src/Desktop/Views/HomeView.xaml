@@ -46,7 +46,8 @@
                             </rp:GlobeView.Style>
                         </rp:GlobeView>
                     </Grid>
-                    <StackPanel x:Name="StatusPanel" Grid.ColumnSpan="2" Margin="26,20,16,20"
+                    <!-- В минимальной высоте карточки помещается и вторая строка статуса. -->
+                    <StackPanel x:Name="StatusPanel" Grid.ColumnSpan="2" Margin="26,12,16,12"
                                 HorizontalAlignment="Left" VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" TextElement.Foreground="{Binding Client.StatusTone, Converter={StaticResource Brush}}">
                             <Grid Width="15" Height="15">
@@ -60,7 +61,7 @@
                             <TextBlock Text="{Binding Client.Status}" FontSize="35" FontWeight="Bold" />
                         </Viewbox>
                         <TextBlock Text="{Binding Client.Detail}" ToolTip="{Binding Client.Detail}" TextWrapping="Wrap" Foreground="#D4E5F8"
-                                   Margin="0,2" MinHeight="38" MaxHeight="57" LineHeight="19" FontSize="14">
+                                   Margin="0,2" MaxHeight="57" LineHeight="19" FontSize="14">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Style.Triggers>
@@ -73,7 +74,7 @@
                         </TextBlock>
                         <Button Command="{Binding StatusDetailsCommand}" Style="{StaticResource Bare}" HorizontalAlignment="Left"
                                 Visibility="{Binding Client.HasStatusDetails, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding Client.Detail}"
-                                Padding="0,2" MinHeight="42" ToolTip="{Binding Client.Detail}" Foreground="#D4E5F8" FontSize="14" FontWeight="Normal">
+                                Padding="0,2" MinHeight="23" ToolTip="{Binding Client.Detail}" Foreground="#D4E5F8" FontSize="14" FontWeight="Normal">
                             <TextBlock TextWrapping="Wrap" MaxHeight="57" LineHeight="19">
                                 <Run Text="{Binding Client.Detail, Mode=OneWay}" /><InlineUIContainer BaselineAlignment="Center">
                                     <Path Width="11" Height="11" Margin="4,0,0,0">
