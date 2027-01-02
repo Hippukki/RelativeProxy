@@ -296,7 +296,7 @@ private fun Hero(client: Client, plan: SessionPlan, status: Status, globe: Globe
             Title(status.title, size = if (status.title.length <= 17) 25 else 20)
             val summary = homeSummary(plan, status)
             val selected =
-                status.decisions.filterValues { it.selected == ExitRoute.BLOCK }.keys.singleOrNull()
+                status.decisions.filterValues { !it.pending && it.selected == ExitRoute.BLOCK }.keys.singleOrNull()
             Row(
                 Modifier.fillMaxWidth(if (spacious) .56f else 1f).clickable {
                     val key = if (warning) selected else ExitRoute.DEFAULT
@@ -307,9 +307,17 @@ private fun Hero(client: Client, plan: SessionPlan, status: Status, globe: Globe
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Column(Modifier.weight(1f, fill = false)) {
-                    Caption(summary.substringBefore('\n'), tone = if (warning) Amber else Soft)
+                    Caption(summary.substringBefore('\n'), tone = if (warning) Amber else Soft, lines = 2)
                     if ('\n' in summary)
-                        Title(summary.substringAfter('\n'), size = 14, color = Color(0xFFC5F8EE))
+                        Text(
+                            summary.substringAfter('\n'),
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Bold,
+                            color = if (warning) Amber else Color(0xFFC5F8EE),
+                        )
                 }
                 Symbol(R.drawable.ic_chev, Soft, 14)
             }
@@ -358,9 +366,18 @@ private fun SessionTime(status: Status) {
 /** Подписать общий маршрут только после подтверждения ядром. */
 private fun homeSummary(plan: SessionPlan, status: Status): String {
     if (!status.running) return "Обычная сеть устройства"
-    val stopped = status.decisions.values.singleOrNull { it.selected == ExitRoute.BLOCK }
-    if (stopped?.accountingUnavailable == true) return "Учёт недоступен · проверьте хранилище"
-    if (stopped?.limitedProfile != null) return plan.settings.stopReason(stopped)
+    val stopped =
+        status.decisions.entries.singleOrNull { !it.value.pending && it.value.selected == ExitRoute.BLOCK }
+    if (stopped != null) {
+        val group = plan.groupsById[stopped.key]?.name ?: "Маршрут"
+        val reason =
+            when {
+                stopped.value.accountingUnavailable -> "Учёт недоступен"
+                stopped.value.limitedProfile != null -> "Лимит исчерпан"
+                else -> stopped.value.reason.ifBlank { "Нет доступного выхода" }
+            }
+        return "$group\n$reason"
+    }
     if (status.detail.isNotEmpty())
         return if (status.detail.length <= 82) status.detail else "Проверьте состояние маршрутов"
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"

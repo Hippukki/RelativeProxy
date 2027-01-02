@@ -3,6 +3,7 @@
 
 package app.relativeproxy
 
+import java.time.LocalDate
 import java.util.Locale
 
 /**
@@ -90,8 +91,9 @@ internal fun ClientSettings.trafficSlice(
     val all = days.daily(direction, null)
     val rows = days.flatMap { day -> day.rows.values.filter { it.key.direction == direction } }
     val profiles = rows.mapTo(linkedSetOf()) { it.key.profile }
-    if (requested != null && connections.any { it.id == requested }) profiles.add(requested)
-    val profile = requested?.takeIf { it in profiles }
+    // Профиль из истории может быть удалён. Пустой интервал не снимает выбранный фильтр.
+    if (requested != null) profiles.add(requested)
+    val profile = requested
     val records = if (profile == null) rows else rows.filter { it.key.profile == profile }
     val points = if (profile == null) all else days.daily(direction, profile)
     val total = points.totals()
@@ -119,4 +121,33 @@ internal fun ClientSettings.trafficSlice(
                 TrafficBreakdown(entries.sortedWith(order))
             }
     return TrafficSlice(all.totals(), profiles.toList(), profile, points, total, lists)
+}
+
+/**
+ * Независимый снимок архива. Три интервала ссылаются на одни дневные записи.
+ *
+ * @property periods Срезы по начальной дате включительно. Отсутствие ключа означает ошибку чтения.
+ * @property budgets Остатки пакетов на тот же момент, независимо от интервала графика.
+ */
+internal class TrafficHistory(
+    val periods: Map<LocalDate, List<TrafficDay>>,
+    val budgets: Map<String, TrafficSeed>,
+)
+
+/**
+ * Один раз прочитать общую часть интервалов и пакеты под той же блокировкой, что и запись.
+ * При ошибке в старом дне отдельно проверить более короткие интервалы.
+ */
+internal fun TrafficArchive.history(
+    today: LocalDate,
+    since: LocalDate,
+    limits: List<TrafficLimit>,
+): TrafficHistory = synchronized(this) {
+    val periods = mutableMapOf<LocalDate, List<TrafficDay>>()
+    var records: List<TrafficDay>? = null
+    for (start in sortedSetOf(since, today.minusDays(6), today)) {
+        if (records == null) records = runCatching { range(start, today) }.getOrNull()
+        records?.let { periods[start] = it.dropWhile { day -> day.day.isBefore(start) } }
+    }
+    TrafficHistory(periods, seed(limits, today).associateBy { it.profile })
 }
