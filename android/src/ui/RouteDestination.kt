@@ -123,8 +123,9 @@ private fun Client.ServerFields(
             sheets.choose(connectionLabel, sources, source?.first)?.let { choice.selectSource(it) }
         }
     }
-    val servers = available.filter { it.source.orEmpty() == source?.first }
-    val selected = servers.find { it.id == choice.id }
+    val servers =
+        remember(available, source) { available.filter { it.source.orEmpty() == source?.first } }
+    val selected = remember(servers, choice.id) { servers.find { it.id == choice.id } }
     Picker(serverLabel, selected?.shortName() ?: "Выбрать сервер", enabled = servers.isNotEmpty()) {
         launch {
             val options = servers.map { it.id to it.shortName() }
@@ -194,7 +195,7 @@ private fun Client.PoolFields(fields: RouteDestination, suggestion: String) {
         CardGroup(background = Field) {
             Entry(
                 "Изменить группу серверов",
-                selected.name + " · серверов " + selected.members.size,
+                "Серверов · " + selected.members.size,
                 R.drawable.ic_layers,
                 Sky,
             ) {
@@ -204,7 +205,7 @@ private fun Client.PoolFields(fields: RouteDestination, suggestion: String) {
             }
         }
     Action(
-        "Создать группу серверов",
+        "Добавить группу серверов",
         icon = R.drawable.ic_plus,
         primary = fields.pools.isEmpty(),
         flat = fields.pools.isNotEmpty(),
@@ -218,7 +219,7 @@ private fun Client.PoolFields(fields: RouteDestination, suggestion: String) {
 /** Отделить выбор выхода от действия при отказе. Прямой выход не требует резерва. */
 @Composable
 internal fun Client.DestinationFields(fields: RouteDestination, suggestion: String) {
-    Heading("Через что подключаться")
+    Heading("Куда направлять трафик")
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         ModeOption("Напрямую", "Обычная сеть", R.drawable.ic_globe, fields.mode == "direct") {
             fields.mode = "direct"
@@ -226,7 +227,7 @@ internal fun Client.DestinationFields(fields: RouteDestination, suggestion: Stri
         ModeOption("Один сервер", "Прокси или VPN", R.drawable.ic_router, fields.mode == "profile") {
             fields.mode = "profile"
         }
-        ModeOption("Группа серверов", "Автовыбор", R.drawable.ic_layers, fields.mode == "pool") {
+        ModeOption("Группа серверов", "Автовыбор или закрепление", R.drawable.ic_layers, fields.mode == "pool") {
             fields.mode = "pool"
         }
     }
@@ -262,7 +263,8 @@ internal fun Client.DestinationFields(fields: RouteDestination, suggestion: Stri
         Caption("Сначала проверяются остальные разрешённые серверы группы.")
     when (fields.failure) {
         "backup" -> {
-            val options = fields.reserveOptions()
+            val options =
+                remember(fields, fields.mode, fields.pool, fields.primary.id) { fields.reserveOptions() }
             if (fields.mode == "pool" && fields.pool?.country != null && options.isEmpty())
                 Notice("Нужен отдельный резервный сервер в закреплённой стране.", Amber)
             else ServerFields(fields.before, options, fields.reserve, true)

@@ -154,6 +154,9 @@ class ClientScreenTest {
         seedHistory()
         simulateConnected()
         awaitText("Потрачено ", partial = true)
+        val globe = hasContentDescription("Карта маршрутов. Проверено выходов · 2")
+        compose.waitUntil(20_000) { compose.onAllNodes(globe).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(globe).assertIsDisplayed()
         snapshot("overview")
         compose.onNodeWithContentDescription("Настройки и действия").performClick()
         compose.onNodeWithText("Блокировка при обрыве").performScrollTo().performClick()
@@ -371,6 +374,12 @@ class ClientScreenTest {
             compose.onAllNodes(hasContentDescription("Состав · ", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onAllNodes(hasContentDescription("Состав · ", substring = true))
+            .onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        awaitText("Состав набора")
+        click("Понятно")
+        awaitText("Состав группы")
+        search.assertTextContains("youtube")
         click("Отмена")
         awaitText("Изменить группу")
         click("Один сервер")
@@ -472,7 +481,7 @@ class ClientScreenTest {
             click("Каталог")
             awaitText("Каталог сервисов")
             snapshot("catalog", panel = true)
-            compose.onNodeWithContentDescription("Закрыть").performClick()
+            click("Закрыть")
             compose.runOnIdle { client.launch { client.compareRelease(second) } }
             awaitText("Сравнить также частичные наборы")
             click("Сравнить также частичные наборы")

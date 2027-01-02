@@ -5,6 +5,7 @@ package app.relativeproxy
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -13,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -61,7 +63,7 @@ internal class Sheet(
     val result = CompletableDeferred<Boolean>()
     var error by mutableStateOf("")
     var submitting by mutableStateOf(false)
-    var position = 0
+    val stateKey = newId()
     var pending: Job? = null
 }
 
@@ -74,6 +76,9 @@ internal class Sheets(private val scope: CoroutineScope) {
     private val stack = mutableStateListOf<Sheet>()
     val current
         get() = stack.lastOrNull()
+
+    val openKeys
+        get() = stack.map { it.stateKey }
 
     val nested
         get() = stack.size > 1
@@ -138,6 +143,11 @@ internal class Sheets(private val scope: CoroutineScope) {
                 sheet.submitting = false
             }
         }
+    }
+
+    /** Показать длинное имя без уменьшения высоты списка при открытой клавиатуре. */
+    fun revealTitle(sheet: Sheet) {
+        if (sheet === current && !writing) scope.launch { info("Полное название", sheet.title) }
     }
 
     /** Запросить согласие на изменение настроек или состояния VPN. */
@@ -247,6 +257,15 @@ internal fun Exception.forUser() =
 @Composable
 internal fun SheetHost(host: Sheets) {
     val sheet = host.current ?: return
+    // После возврата восстанавливаются и вложенные списки, а не только прокрутка всей формы.
+    val states = rememberSaveableStateHolder()
+    val tracked = remember { mutableSetOf<String>() }
+    val keys = host.openKeys
+    SideEffect {
+        for (closed in tracked - keys.toSet()) states.removeState(closed)
+        tracked.retainAll(keys)
+        tracked.add(sheet.stateKey)
+    }
     val policy = if (host.sensitive) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
     if (sheet.fullScreen || sheet.compact) {
         Dialog(
@@ -273,7 +292,7 @@ internal fun SheetHost(host: Sheets) {
                     color = if (full) Ink else Panel,
                     contentColor = Fore,
                 ) {
-                    SheetBody(host, sheet)
+                    states.SaveableStateProvider(sheet.stateKey) { SheetBody(host, sheet) }
                 }
                 Feedback(host, Modifier.align(Alignment.BottomCenter))
             }
@@ -305,7 +324,7 @@ internal fun SheetHost(host: Sheets) {
             ),
     ) {
         Box {
-            SheetBody(host, sheet)
+            states.SaveableStateProvider(sheet.stateKey) { SheetBody(host, sheet) }
             Feedback(host, Modifier.align(Alignment.TopCenter))
         }
     }
@@ -315,9 +334,8 @@ internal fun SheetHost(host: Sheets) {
 @Composable
 private fun SheetBody(host: Sheets, sheet: Sheet) {
     key(sheet) {
-        val scroll = rememberScrollState(sheet.position)
+        val scroll = rememberScrollState()
         var showFullTitle by remember { mutableStateOf(false) }
-        DisposableEffect(sheet) { onDispose { sheet.position = scroll.value } }
         val full = sheet.fullScreen
         val back = host.nested || full
         val frame = if (full) Modifier.fillMaxHeight() else Modifier
@@ -335,7 +353,13 @@ private fun SheetBody(host: Sheets, sheet: Sheet) {
                     }
                 Text(
                     sheet.title,
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).then(
+                        if (showFullTitle && !sheet.scrollContent)
+                            Modifier.clickable(onClickLabel = "Показать полное название") {
+                                host.revealTitle(sheet)
+                            }
+                        else Modifier
+                    ),
                     fontSize = 20.sp,
                     lineHeight = 25.sp,
                     fontWeight = FontWeight.Bold,
@@ -356,7 +380,7 @@ private fun SheetBody(host: Sheets, sheet: Sheet) {
                     .padding(horizontal = 17.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (showFullTitle) Caption(sheet.title, tone = Fore)
+                if (showFullTitle && sheet.scrollContent) Caption(sheet.title, tone = Fore)
                 sheet.content(this)
             }
             HorizontalDivider(color = Line)

@@ -296,7 +296,7 @@ private fun Hero(client: Client, plan: SessionPlan, status: Status, globe: Globe
             Title(status.title, size = if (status.title.length <= 17) 25 else 20)
             val summary = homeSummary(plan, status)
             val selected =
-                status.decisions.filterValues { it.selected == ExitRoute.BLOCK }.keys.singleOrNull()
+                status.decisions.filterValues { !it.pending && it.selected == ExitRoute.BLOCK }.keys.singleOrNull()
             Row(
                 Modifier.fillMaxWidth(if (spacious) .56f else 1f).clickable {
                     val key = if (warning) selected else ExitRoute.DEFAULT
@@ -307,9 +307,17 @@ private fun Hero(client: Client, plan: SessionPlan, status: Status, globe: Globe
                 verticalAlignment = Alignment.Bottom,
             ) {
                 Column(Modifier.weight(1f, fill = false)) {
-                    Caption(summary.substringBefore('\n'), tone = if (warning) Amber else Soft)
+                    Caption(summary.substringBefore('\n'), tone = if (warning) Amber else Soft, lines = 2)
                     if ('\n' in summary)
-                        Title(summary.substringAfter('\n'), size = 14, color = Color(0xFFC5F8EE))
+                        Text(
+                            summary.substringAfter('\n'),
+                            fontSize = 14.sp,
+                            lineHeight = 19.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.Bold,
+                            color = if (warning) Amber else Color(0xFFC5F8EE),
+                        )
                 }
                 Symbol(R.drawable.ic_chev, Soft, 14)
             }
@@ -358,9 +366,18 @@ private fun SessionTime(status: Status) {
 /** Подписать общий маршрут только после подтверждения ядром. */
 private fun homeSummary(plan: SessionPlan, status: Status): String {
     if (!status.running) return "Обычная сеть устройства"
-    val stopped = status.decisions.values.singleOrNull { it.selected == ExitRoute.BLOCK }
-    if (stopped?.accountingUnavailable == true) return "Учёт недоступен · проверьте хранилище"
-    if (stopped?.limitedProfile != null) return plan.settings.stopReason(stopped)
+    val stopped =
+        status.decisions.entries.singleOrNull { !it.value.pending && it.value.selected == ExitRoute.BLOCK }
+    if (stopped != null) {
+        val group = plan.groupsById[stopped.key]?.name ?: "Маршрут"
+        val reason =
+            when {
+                stopped.value.accountingUnavailable -> "Учёт недоступен"
+                stopped.value.limitedProfile != null -> "Лимит исчерпан"
+                else -> stopped.value.reason.ifBlank { "Нет доступного выхода" }
+            }
+        return "$group\n$reason"
+    }
     if (status.detail.isNotEmpty())
         return if (status.detail.length <= 82) status.detail else "Проверьте состояние маршрутов"
     val output = status.selections[ExitRoute.DEFAULT] ?: return "Ожидаем проверку выходов"
@@ -511,72 +528,6 @@ internal fun TodayForGroup(client: Client, groupId: String) {
         volume == null -> "Нет измерений"
         else -> TrafficDates.format(volume)
     })
-}
-
-/** Общая строка обзора и редактора. При крупном шрифте колонки располагаются друг под другом. */
-@Composable
-internal fun Client.RouteLine(
-    group: RouteGroup,
-    detail: String,
-    output: RouteLabel,
-    usage: String? = null,
-    more: (() -> Unit)? = null,
-    click: () -> Unit,
-) {
-    val wideText = LocalDensity.current.fontScale > 1.22f
-    val left: @Composable () -> Unit = {
-        Text(
-            group.name,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = if (wideText) 4 else 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Caption(detail, size = 12, lines = if (wideText) 4 else 2)
-        if (!usage.isNullOrEmpty()) Caption(usage, size = 11, lines = 2)
-    }
-    val right: @Composable () -> Unit = {
-        Text(
-            output.title,
-            color = output.accent,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            lineHeight = 18.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Caption(output.detail, size = 12, lines = if (wideText) 4 else 2)
-        output.latency?.let { DelayLabel(it) }
-    }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.weight(1f)
-                .clickable(onClick = click)
-                .padding(
-                    start = 12.dp,
-                    top = 10.dp,
-                    end = if (more == null) 9.dp else 0.dp,
-                    bottom = 10.dp,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-        ) {
-            GroupBadge(remember(group) { groupStyles.resolve(group) })
-            if (wideText)
-                Column(Modifier.weight(1f)) {
-                    left()
-                    Spacer(Modifier.height(5.dp))
-                    right()
-                }
-            else {
-                Column(Modifier.weight(1f)) { left() }
-                Column(Modifier.weight(1.16f), horizontalAlignment = Alignment.End) { right() }
-            }
-            if (more == null) Symbol(R.drawable.ic_chev, Hint, 13)
-        }
-        if (more != null) IconAction(R.drawable.ic_dots, "Действия · " + group.name, action = more)
-    }
 }
 
 /** Подписать измеренную задержку выхода в миллисекундах. */

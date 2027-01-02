@@ -34,6 +34,8 @@ internal suspend fun Client.editGroup(
         "Проверить изменения",
         cancel = true,
         secure = true,
+        fullScreen = true,
+        scrollContent = true,
         commit = {
             val title = conditions?.name?.trim() ?: requireNotNull(original).name
             if (
@@ -95,6 +97,7 @@ internal suspend fun Client.editGroup(
             Input("Название группы", conditions.name, "Например, Видео", limit = 80) {
                 conditions.name = it
             }
+        else Caption("Это правило действует, если для сайта и приложения нет отдельного маршрута.")
         AppearanceButton(conditions, appearance) { appearance = it }
         if (conditions != null) Conditions(conditions)
         when {
@@ -105,7 +108,8 @@ internal suspend fun Client.editGroup(
             original?.paused == true ->
                 Notice("После подтверждения выбранное подключение заменит блокировку остального трафика.", Amber)
         }
-        if (fixed) Caption("Для этих приложений сохранён приоритет прямого подключения.")
+        if (fixed)
+            Notice("Приложения остаются внутри системного VPN и всегда выходят напрямую. Правила сайтов для них не действуют.")
         else DestinationFields(destination, conditions?.name.orEmpty())
     }
 }

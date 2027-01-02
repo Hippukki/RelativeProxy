@@ -3,13 +3,12 @@
 
 package app.relativeproxy
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +38,13 @@ internal suspend fun Client.inspect(
         )
     var app by mutableStateOf(first?.takeIf { it.kind == "android" }?.name)
     val examples = catalog.services.filter { it.sample != null }.take(4)
-    sheets.show("Проверить маршрут", "Готово", secure = true) {
+    sheets.show(
+        "Проверить маршрут",
+        "Готово",
+        secure = true,
+        fullScreen = true,
+        scrollContent = true,
+    ) {
         Input("Сайт или адрес доставки", host, "Например, r1.googlevideo.com", limit = 2048) {
             host = it
         }
@@ -50,7 +55,8 @@ internal suspend fun Client.inspect(
                         host = item.sample.orEmpty()
                         app = null
                     },
-                    label = { Text(item.name, fontSize = 12.sp) },
+                    label = { Caption(item.name, tone = Fore, size = 12, lines = 1) },
+                    shape = RoundedCornerShape(12.dp),
                 )
             }
         }
@@ -75,12 +81,14 @@ internal suspend fun Client.inspect(
             host.isNotBlank() && site == null -> Notice("Проверьте домен.", Amber)
             else -> {
                 val state = status
-                val match = plan.index.match(app, site)
+                val match = remember(plan, app, site) { plan.index.match(app, site) }
                 ResultCard(plan, match, app, state, future = false)
                 if (pending) {
                     val future = savedPlan
-                    if (future != null)
-                        ResultCard(future, future.index.match(app, site), app, state, future = true)
+                    if (future != null) {
+                        val next = remember(future, app, site) { future.index.match(app, site) }
+                        ResultCard(future, next, app, state, future = true)
+                    } else Caption("Проверяем сохранённые правила…")
                 }
                 if (state.running) {
                     var updated by remember { mutableIntStateOf(0) }
@@ -92,18 +100,18 @@ internal suspend fun Client.inspect(
                             IconAction(R.drawable.ic_refresh, "Обновить наблюдения") { updated++ }
                         },
                     )
-                    Caption(
-                        when {
-                            app in initial.excludedApps -> "Исключённые приложения не наблюдаются."
-                            last == null -> "Нет подходящих наблюдений."
-                            else ->
-                                DateFormat.getDateTimeInstance().format(Date(last.time * 1000)) +
-                                    " · " +
-                                    (plan.groupsById[last.group]?.name ?: "Прежняя группа") +
-                                    " → " +
-                                    plan.describe(last.exit)
-                        }
-                    )
+                    when {
+                        app in initial.excludedApps -> Caption("Исключённые приложения не наблюдаются.")
+                        last == null -> Caption("Пока нет данных об этом соединении.")
+                        else ->
+                            CardGroup(background = Field) {
+                                Property("Время", DateFormat.getDateTimeInstance().format(Date(last.time * 1000)))
+                                DividerLine()
+                                Property("Группа", plan.groupsById[last.group]?.name ?: "Прежняя группа")
+                                DividerLine()
+                                Property("Выход", plan.describe(last.exit))
+                            }
+                    }
                 }
                 if (!pending && app !in initial.excludedApps) {
                     Action("Изменить правило", Modifier.fillMaxWidth(), R.drawable.ic_edit) {
@@ -113,7 +121,7 @@ internal suspend fun Client.inspect(
             }
         }
         Caption(
-            "Сайт не открывается. Оценка исключает служебный расход. Собственный DNS, скрытое имя сервера и повторное использование соединения могут мешать распознаванию.",
+            "Проверка не открывает сайт. Собственный DNS, скрытое имя сервера и повторные запросы по открытому соединению могут помешать распознаванию. Расход указан без служебного трафика.",
             size = 12,
         )
     }
@@ -141,7 +149,7 @@ private fun Client.ResultCard(
         )
         return
     }
-    val route = plan.routes.first { it.id == match.group.id }
+    val route = remember(plan, match.group.id) { plan.routes.first { it.id == match.group.id } }
     val decision =
         if (real) state.decisionFor(settings, route.id)
         else
@@ -182,19 +190,28 @@ private fun Client.ResultCard(
             Title(output, size = 17, color = if (id == ExitRoute.BLOCK) Rose else Fore)
             if (country != null && server != null)
                 Caption(server.name + " · " + server.server.description)
-            Caption(match.reason() + " " + settings.stopReason(decision))
-            if (decision.alternatives.isNotEmpty())
-                Caption(
-                    "Другие выходы · " + decision.alternatives.joinToString { plan.describe(it) }
-                )
+            Caption(match.reason(), tone = Fore)
+            Caption(settings.stopReason(decision), tone = if (id == ExitRoute.BLOCK) Amber else Soft)
             val mixed =
-                multi && route.servers.map { plan.servers.getValue(it).isProxy }.distinct().size > 1
+                multi && remember(plan, route) {
+                    route.servers.map { plan.servers.getValue(it).isProxy }.distinct().size > 1
+                }
             Caption(
                 if (mixed)
-                    "Расход на файл 1 ГБ составит 0 или около 1 ГБ в зависимости от выбранного выхода."
+                    "Файл 1 ГБ израсходует около 1 ГБ пакета при выборе прокси. Через VPN пакет не расходуется."
                 else plan.estimate(id),
                 tone = if (mixed || server?.server?.isProxy == true) Amber else tone,
             )
+            if (decision.alternatives.isNotEmpty()) {
+                DividerLine()
+                RouteValues(
+                    "Другие выходы",
+                    remember(plan, decision.alternatives) {
+                        decision.alternatives.map { plan.describe(it) }
+                    },
+                    R.drawable.ic_router,
+                )
+            }
         }
     }
 }
