@@ -10,12 +10,13 @@ import android.graphics.ImageFormat
 import android.hardware.Camera
 import android.os.Bundle
 import android.view.*
-import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,9 @@ class Scanner : ComponentActivity(), SurfaceHolder.Callback {
     /** Признак видимого экрана. */
     private var active = false
 
+    /** После ошибки не открывать камеру снова при каждом возврате или повороте экрана. */
+    private var cameraFailed by mutableStateOf(false)
+
     /**
      * Создать защищённый экран сканирования.
      *
@@ -54,6 +58,7 @@ class Scanner : ComponentActivity(), SurfaceHolder.Callback {
      */
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cameraFailed = savedInstanceState?.getBoolean("cameraFailed") == true
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
         setContent {
@@ -63,26 +68,50 @@ class Scanner : ComponentActivity(), SurfaceHolder.Callback {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Title("Сканировать QR", size = 22)
-                    Caption(
-                        "В Desktop откройте «Перенос по QR». QR-код должен целиком попасть в кадр."
-                    )
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        // SurfaceView — поверхность камеры, всё управление сканером остаётся в
-                        // Compose.
-                        AndroidView(
-                            factory = { context ->
-                                SurfaceView(context).also {
-                                    preview = it
-                                    it.holder.addCallback(this@Scanner)
-                                }
-                            },
-                            modifier = Modifier.aspectRatio(aspect),
+                    if (cameraFailed) {
+                        Column(
+                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Notice("Не удалось открыть камеру.", Amber)
+                            Caption(
+                                "Проверьте разрешение на использование камеры и закройте другие приложения, которые её используют.",
+                                tone = Fore,
+                                size = 14,
+                            )
+                            Action("Повторить", Modifier.fillMaxWidth(), primary = true) {
+                                // Новый SurfaceView откроет камеру только после создания поверхности.
+                                cameraFailed = false
+                            }
+                        }
+                    } else {
+                        Caption(
+                            "На ПК откройте «Перенос по QR». QR-код должен целиком попасть в кадр."
                         )
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            AndroidView(
+                                factory = { context ->
+                                    SurfaceView(context).also {
+                                        preview = it
+                                        it.holder.addCallback(this@Scanner)
+                                    }
+                                },
+                                modifier = Modifier.aspectRatio(aspect),
+                            )
+                        }
                     }
-                    Action("Отмена", Modifier.fillMaxWidth()) { finish() }
+                    Action(if (cameraFailed) "Закрыть" else "Отмена", Modifier.fillMaxWidth()) {
+                        finish()
+                    }
                 }
             }
         }
+    }
+
+    /** Сохранить только признак ошибки камеры, без кадров или данных приглашения. */
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("cameraFailed", cameraFailed)
+        super.onSaveInstanceState(outState)
     }
 
     /** Возобновить захват изображения. */
@@ -110,7 +139,9 @@ class Scanner : ComponentActivity(), SurfaceHolder.Callback {
      *
      * @param holder Поверхность просмотра.
      */
-    override fun surfaceCreated(holder: SurfaceHolder) = open()
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        if (holder === preview.holder) open()
+    }
 
     /**
      * Сохранить настройки предпросмотра при изменении поверхности.
@@ -127,24 +158,26 @@ class Scanner : ComponentActivity(), SurfaceHolder.Callback {
      *
      * @param holder Удаляемая поверхность.
      */
-    override fun surfaceDestroyed(holder: SurfaceHolder) = release()
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        if (holder === preview.holder) release()
+    }
 
     /** Снять обработчик кадров и закрыть камеру. */
     private fun release() {
-        camera?.run {
-            runCatching {
-                setPreviewCallback(null)
-                stopPreview()
-            }
-            release()
-        }
+        val previous = camera ?: return
         camera = null
+        runCatching {
+            previous.setPreviewCallback(null)
+            previous.stopPreview()
+        }
+        runCatching { previous.release() }
     }
 
     /** Подготовить камеру и вписать изображение в область просмотра. */
     private fun open() {
         if (
-            !active || camera != null || !::preview.isInitialized || !preview.holder.surface.isValid
+            !active || cameraFailed || camera != null ||
+                !::preview.isInitialized || !preview.holder.surface.isValid
         )
             return
         try {
@@ -156,6 +189,12 @@ class Scanner : ComponentActivity(), SurfaceHolder.Callback {
                 }
             val openedCamera = Camera.open(id)
             camera = openedCamera
+            openedCamera.setErrorCallback { _, failed ->
+                if (camera === failed) {
+                    cameraFailed = true
+                    release()
+                }
+            }
             val degrees =
                 (info.orientation + 360 - windowManager.defaultDisplay.rotation * 90) % 360
             openedCamera.setDisplayOrientation(degrees)
@@ -173,15 +212,9 @@ class Scanner : ComponentActivity(), SurfaceHolder.Callback {
             openedCamera.setPreviewDisplay(preview.holder)
             openedCamera.setPreviewCallback { buffer, _ -> scanFrame(buffer, size) }
             openedCamera.startPreview()
-        } catch (error: Exception) {
+        } catch (_: Exception) {
+            cameraFailed = true
             release()
-            Toast.makeText(
-                    this,
-                    "Не удалось открыть камеру. Проверьте разрешение.",
-                    Toast.LENGTH_LONG,
-                )
-                .show()
-            finish()
         }
     }
 
