@@ -472,7 +472,7 @@ class ClientScreenTest {
             click("Каталог")
             awaitText("Каталог сервисов")
             snapshot("catalog", panel = true)
-            compose.onNodeWithContentDescription("Закрыть").performClick()
+            click("Закрыть")
             compose.runOnIdle { client.launch { client.compareRelease(second) } }
             awaitText("Сравнить также частичные наборы")
             click("Сравнить также частичные наборы")

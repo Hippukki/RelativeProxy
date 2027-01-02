@@ -3,9 +3,7 @@
 
 package app.relativeproxy
 
-import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 
 /**
  * Правка внутри маршрута изменяет только его черновик. При самостоятельном открытии проверка
@@ -160,30 +158,4 @@ internal suspend fun Client.managePool(current: ServerPool? = null) {
     if (current != null && current !in before.pools)
         throw DisplayIssue("Группа изменилась. Откройте её заново.")
     editPool(before, current, standalone = true)
-}
-
-/** Показать общие назначения до открытия редактора. */
-internal suspend fun Client.pools() {
-    sheets.show("Группы серверов", secure = true) {
-        Action("Добавить группу серверов", Modifier.fillMaxWidth(), R.drawable.ic_plus, primary = true) {
-            launch { managePool() }
-        }
-        CardGroup(background = Field) {
-            data.pools.forEachIndexed { index, pool ->
-                if (index != 0) DividerLine()
-                val uses = data.allGroups.filter { it.target == "pool" && it.ref == pool.id }
-                Entry(
-                    pool.name,
-                    "Серверов · " +
-                        pool.members.size +
-                        "   " +
-                        uses.joinToString { it.name }.ifEmpty { "Пока нет назначений" },
-                    R.drawable.ic_layers,
-                    Sky,
-                ) {
-                    launch { managePool(pool) }
-                }
-            }
-        }
-    }
 }

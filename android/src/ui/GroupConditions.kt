@@ -3,6 +3,7 @@
 
 package app.relativeproxy
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 /**
@@ -25,21 +27,40 @@ internal suspend fun Client.chooseMany(
 ): List<String>? {
     var query by mutableStateOf("")
     var selected by mutableStateOf(initial.toSet())
+    var selectedOnly by mutableStateOf(false)
     val accepted =
-        sheets.show(title, "Готово", cancel = true, secure = true) {
+        sheets.show(title, "Готово", cancel = true, secure = true, fullScreen = true) {
             SearchInput(query, "Поиск") { query = it }
-            val matches =
+            val filtered =
                 remember(query) {
-                    options.filter { (key, name) ->
-                        name.contains(query.trim(), true) || key.contains(query.trim(), true)
+                    val needle = query.trim()
+                    if (needle.isEmpty()) options
+                    else options.filter { (key, name) ->
+                        name.contains(needle, true) || key.contains(needle, true)
                     }
                 }
-            Caption("Выбрано · " + selected.size + "   Найдено · " + matches.size, tone = Mint)
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 410.dp)) {
+            val matches =
+                if (selectedOnly)
+                    remember(filtered, selected) { filtered.filter { it.first in selected } }
+                else filtered
+            Segments(
+                listOf("Все · ${filtered.size}", "Выбрано · ${selected.size}"),
+                if (selectedOnly) 1 else 0,
+            ) { selectedOnly = it == 1 }
+            if (matches.isEmpty())
+                Caption(
+                    if (selectedOnly && selected.isEmpty()) "Пока ничего не выбрано"
+                    else "Совпадений нет"
+                )
+            LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 items(matches, key = { it.first }) { (key, name) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
-                            SwitchRow(name, key in selected) {
+                            SwitchRow(
+                                name.substringBefore('\n'),
+                                key in selected,
+                                name.substringAfter('\n', ""),
+                            ) {
                                 selected = if (it) selected + key else selected - key
                             }
                         }
@@ -48,6 +69,7 @@ internal suspend fun Client.chooseMany(
                                 launch { details(key) }
                             }
                     }
+                    DividerLine()
                 }
             }
         }
@@ -144,37 +166,54 @@ internal class GroupConditions(
 internal fun Client.Conditions(fields: GroupConditions) =
     with(fields) {
         val labels = remember(directory, catalog) { directory.choices(catalog).toMap() }
-        val summary =
-            (services.map { labels[it] ?: it } + domains.lineSequence().filter { it.isNotBlank() }.toList() +
-                applications.map { installed[it] ?: it } + windows)
-                .joinToString(limit = 3)
-                .ifEmpty { "Добавить условия" }
+        val parts =
+            remember(labels, services, domains, applications, windows, installed) {
+                mapOf(
+                        ConditionKind.Services to services.map { labels[it] ?: it },
+                        ConditionKind.Domains to domains.lineSequence().filter { it.isNotBlank() }.toList(),
+                        ConditionKind.Apps to applications.map { installed[it] ?: it },
+                        ConditionKind.Windows to windows,
+                    )
+                    .filterValues { it.isNotEmpty() }
+            }
         CardGroup(background = Field) {
-            Entry(
-                if (applicationsOnly) "Приложения" else "Сервисы, домены и приложения",
-                summary,
-                R.drawable.ic_layers,
+            Row(
+                Modifier.fillMaxWidth()
+                    .clickable(role = Role.Button) { launch { editMembers(fields) } }
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                launch {
-                    val copy = editCopy()
-                    val accepted =
-                        sheets.show(
-                            "Состав группы",
-                            "Готово",
-                            cancel = true,
-                            secure = true,
-                            commit = {
-                                copy.members()
-                                true
-                            },
-                        ) {
-                            MemberFields(copy)
-                        }
-                    if (accepted) copyMembersFrom(copy)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Title(if (applicationsOnly) "Приложения" else "Сервисы, домены и приложения", size = 14)
+                    if (parts.isEmpty()) Caption("Добавить условия", tone = Mint)
+                    else ConditionStrip(parts)
                 }
+                Symbol(R.drawable.ic_chev, Hint, 15)
             }
         }
     }
+
+/** Применять изменения вложенной формы только после проверки всех типов условий. */
+private suspend fun Client.editMembers(fields: GroupConditions) {
+    val copy = fields.editCopy()
+    val accepted =
+        sheets.show(
+            "Состав группы",
+            "Готово",
+            cancel = true,
+            secure = true,
+            fullScreen = true,
+            scrollContent = true,
+            commit = {
+                copy.members()
+                true
+            },
+        ) {
+            MemberFields(copy)
+        }
+    if (accepted) fields.copyMembersFrom(copy)
+}
 
 /** Поиск по идентификатору и названию набора. Выбор сохраняется при смене запроса. */
 @Composable
@@ -223,8 +262,12 @@ private fun Client.ServiceSearch(fields: GroupConditions) =
                     }
                 }
         }
-        if (services.isNotEmpty())
-            Caption(services.joinToString { labels[it] ?: it }, tone = Mint)
+        if (services.isNotEmpty()) {
+            val names = remember(services, labels) { services.map { labels[it] ?: it } }
+            CardGroup(background = Field) {
+                RouteValues("Выбрано", names, R.drawable.ic_route_services)
+            }
+        }
     }
 
 /** Редактировать сайты и приложения с сохранением отсутствующих пакетов и имён программ Windows. */
@@ -233,9 +276,9 @@ private fun Client.MemberFields(fields: GroupConditions) =
     with(fields) {
         if (!applicationsOnly) {
             ServiceSearch(fields)
-            if (showDomains)
+            if (showDomains) {
                 Input(
-                    "Домены · full: для точного хоста",
+                    "Домены",
                     domains,
                     "По одному в строке",
                     lines = 3,
@@ -243,23 +286,48 @@ private fun Client.MemberFields(fields: GroupConditions) =
                 ) {
                     domains = it
                 }
-            else Action("Свои домены", icon = R.drawable.ic_plus) { showDomains = true }
+                Caption("example.org включает поддомены. Для точного совпадения укажите full:example.org.")
+            } else Action("Свои домены", icon = R.drawable.ic_globe) { showDomains = true }
         }
-        Action("Выбрать приложения", icon = R.drawable.ic_search) {
+        Action("Выбрать приложения", icon = R.drawable.ic_route_phone) {
             launch {
                 chooseMany("Приложения Android", applications(applications), applications)
                     ?.let { applications = it }
             }
         }
-        if (applications.isNotEmpty()) Caption(applications.joinToString { installed[it] ?: it })
-        windows.forEach { exe ->
-            Picker("Программа Windows", "Сопоставить $exe") {
-                launch {
-                    sheets.choose("Вместо $exe", applications())?.let {
-                        applications = (applications + it).distinct()
-                        windows = windows - exe
-                    }
+        if (applications.isNotEmpty()) {
+            val names =
+                remember(applications, installed) {
+                    applications.map { installed[it] ?: "$it (не установлено)" }
                 }
+            CardGroup(background = Field) {
+                RouteValues("Приложения Android", names, R.drawable.ic_route_phone)
             }
         }
+        if (windows.isNotEmpty()) {
+            Notice(
+                "Сопоставьте программы Windows с приложениями на телефоне. Без сопоставления условие не работает на Android.",
+                Amber,
+            )
+            if (windows.size > 4)
+                Picker("Программы Windows · ${windows.size}", "Выбрать программу") {
+                    launch {
+                        val options = windows.map { it to it }
+                        sheets.choose("Программа Windows", options)?.let { mapProgram(fields, it) }
+                    }
+                }
+            else
+                windows.forEach { exe ->
+                    Picker("Программа Windows", "Сопоставить $exe") {
+                        launch { mapProgram(fields, exe) }
+                    }
+                }
+        }
     }
+
+/** Заменить одну программу только при явном выборе приложения на телефоне. */
+private suspend fun Client.mapProgram(fields: GroupConditions, exe: String) {
+    val selected = sheets.choose("Вместо $exe", applications()) ?: return
+    fields.applications = (fields.applications + selected).distinct()
+    fields.windows = fields.windows - exe
+}

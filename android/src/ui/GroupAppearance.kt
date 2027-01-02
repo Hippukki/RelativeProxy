@@ -48,6 +48,7 @@ private fun GroupSymbol(icon: GroupIcon, color: Color) {
     }
 }
 
+/** Одинаковое оформление группы в списках, подробностях и предварительном просмотре. */
 @Composable
 internal fun GroupBadge(style: GroupStyle) {
     val tone = style.color.tone
@@ -112,7 +113,13 @@ private suspend fun Client.chooseStyle(auto: GroupStyle, initial: GroupChoice): 
     var draft by mutableStateOf(initial)
     var query by mutableStateOf("")
     val accepted =
-        sheets.show("Оформление группы", cancel = true, secure = true) {
+        sheets.show(
+            "Оформление группы",
+            cancel = true,
+            secure = true,
+            fullScreen = true,
+            scrollContent = true,
+        ) {
             val style = groupStyles.resolve(auto, draft)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -133,7 +140,11 @@ private suspend fun Client.chooseStyle(auto: GroupStyle, initial: GroupChoice): 
             }
             FlowRow {
                 groupStyles.colors.values.forEach { color ->
-                    StyleOption(color.name, style.color == color, { draft = draft.copy(color = color.id) }) {
+                    StyleOption(
+                        color.name,
+                        style.color == color,
+                        { draft = draft.copy(color = color.id) },
+                    ) {
                         Box(Modifier.size(24.dp).background(color.tone, CircleShape))
                         if (style.color == color) Symbol(R.drawable.ic_check, Ink, 15)
                     }
@@ -152,7 +163,11 @@ private suspend fun Client.chooseStyle(auto: GroupStyle, initial: GroupChoice): 
             if (matches.isEmpty()) Caption("Значки не найдены")
             FlowRow {
                 matches.forEach { icon ->
-                    StyleOption(icon.name, style.icon == icon, { draft = draft.copy(icon = icon.id) }) {
+                    StyleOption(
+                        icon.name,
+                        style.icon == icon,
+                        { draft = draft.copy(icon = icon.id) },
+                    ) {
                         GroupSymbol(icon, style.color.tone)
                     }
                 }

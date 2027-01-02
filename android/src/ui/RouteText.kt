@@ -44,7 +44,7 @@ internal fun ClientSettings.target(group: RouteGroup): String =
     }
 
 /** Не выдавать удалённые серверы за варианты автоматического выбора. */
-private fun ClientSettings.describePool(pool: ServerPool): String {
+internal fun ClientSettings.describePool(pool: ServerPool): String {
     val ids = pool.members.toSet()
     val known = connections.filter { it.id in ids }
     if (pool.pin != null) {
@@ -79,14 +79,18 @@ internal fun ClientSettings.failure(group: RouteGroup): String =
         else -> "Только выбранные серверы. Если они недоступны, передача остановится."
     }
 
+/** Показать точные адреса и доменные зоны в той же записи, что и в редакторе. */
+internal fun RouteMember.label(catalog: ServiceCatalog, installed: Map<String, String>): String =
+    when (kind) {
+        "service" -> catalog.get(name).name
+        "full", "tld" -> "$kind:$name"
+        "android" -> installed[name] ?: "$name (не установлено)"
+        else -> name
+    }
+
 /** Расшифровать состав с понятными названиями установленных приложений. */
 internal fun Client.members(group: RouteGroup, catalog: ServiceCatalog) =
     group.items.joinToString { item ->
-        when (item.kind) {
-            "service" -> catalog.get(item.name).name
-            "full" -> "full:" + item.name
-            "android" -> installed[item.name] ?: item.name + " (не установлено)"
-            "windows" -> item.name + " (нужно сопоставить)"
-            else -> item.name
-        }
+        if (item.kind == "windows") item.name + " (нужно сопоставить)"
+        else item.label(catalog, installed)
     }

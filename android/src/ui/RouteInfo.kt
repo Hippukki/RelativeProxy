@@ -3,7 +3,6 @@
 
 package app.relativeproxy
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -25,13 +24,13 @@ internal suspend fun Client.routeInfo(id: String) {
         plan?.takeIf { it.settings.revision == active.revision }
             ?: withContext(Dispatchers.Default) { SessionPlan(active) }
     val group = plan.groupsById[id] ?: return
-    sheets.show(group.name, secure = true) {
+    sheets.show(group.name, secure = true, fullScreen = true, scrollContent = true) {
         val state = status
         val current =
             original === snapshot &&
                 (original != null || applied.revision == plan.settings.revision)
         val decision = if (current) state.decisionFor(plan.settings, id) else null
-        val output = decision?.selected
+        val output = decision?.takeUnless { it.pending }?.selected
         val reading = state.checks[output]
         val destination = plan.settings.connections.find { it.id == output }
         val saved = savedPlan
@@ -39,15 +38,22 @@ internal suspend fun Client.routeInfo(id: String) {
         val editable = data.allGroups.find { it.id == id }
         val limit = plan.settings.limits.find { it.profile == (decision?.limitedProfile ?: output) }
         val blocked = output == ExitRoute.BLOCK || reading?.available == false || group.paused
-        Caption(if (group.items.isEmpty()) "Без отдельных правил" else members(group, plan.catalog))
+        if (group.items.isEmpty()) Caption("Для сайтов и приложений без отдельного правила.")
         if (!current) Notice("Сеанс изменился. Откройте карточку заново.", Amber)
         else
             CardGroup(background = Field) {
                 Property(
-                    if (state.running) "Сейчас" else "Прогноз",
-                    if (!state.running) plan.settings.target(group)
-                    else output?.let(plan::describe) ?: "Ждём проверку",
+                    if (state.running) "По правилу" else "Прогноз",
+                    plan.settings.target(group),
                 )
+                if (state.running) {
+                    DividerLine()
+                    Property(
+                        "Сейчас",
+                        output?.let(plan::describe) ?: "Проверяем выход",
+                        if (blocked) Rose else Fore,
+                    )
+                }
                 if (decision != null) {
                     DividerLine()
                     Property(
@@ -65,7 +71,7 @@ internal suspend fun Client.routeInfo(id: String) {
                 }
             }
         if (group.backup != null && output == group.backup) Notice("Выбран резервный выход.", Amber)
-        Caption(plan.settings.failure(group))
+        if (!group.paused) Caption(plan.settings.failure(group))
         if (pending)
             Notice(
                 if (saved != null && !same)
@@ -126,6 +132,7 @@ internal suspend fun Client.routeInfo(id: String) {
                 go(Section.Routes)
             }
         }
+        RouteSections(group, plan.catalog)
     }
 }
 
@@ -148,6 +155,8 @@ internal suspend fun Client.quickServer(id: String): Boolean {
         "Применить",
         cancel = true,
         secure = true,
+        fullScreen = true,
+        scrollContent = true,
         commit = {
             reviewRoutes(before.selectGroupServer(id, selected), id)
         },
@@ -171,6 +180,7 @@ internal suspend fun Client.quickServer(id: String): Boolean {
             CardGroup(background = Field) {
                 LazyColumn(Modifier.heightIn(max = 332.dp)) {
                     items(visible, key = { it.id }) { server ->
+                        if (server != visible.first()) DividerLine()
                         val reading = reading(server)
                         Row(
                             Modifier.fillMaxWidth()
@@ -182,7 +192,7 @@ internal suspend fun Client.quickServer(id: String): Boolean {
                             CountryFlag(server.country)
                             Column(Modifier.weight(1f)) {
                                 Title(server.name, size = 14)
-                                Caption(server.server.description, size = 12)
+                                Caption(server.server.description, size = 12, lines = 2)
                             }
                             if (reading?.available == true) DelayLabel(reading.milliseconds)
                             if (selected == server.id) Symbol(R.drawable.ic_check)
