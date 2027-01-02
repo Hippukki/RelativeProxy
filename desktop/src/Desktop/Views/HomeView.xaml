@@ -75,22 +75,21 @@
                         <Button Command="{Binding StatusDetailsCommand}" Style="{StaticResource Bare}" HorizontalAlignment="Left"
                                 Visibility="{Binding Client.HasStatusDetails, Converter={StaticResource Show}}" AutomationProperties.Name="{Binding Client.Detail}"
                                 Padding="0,2" MinHeight="23" ToolTip="{Binding Client.Detail}" Foreground="#D4E5F8" FontSize="14" FontWeight="Normal">
-                            <TextBlock TextWrapping="Wrap" MaxHeight="57" LineHeight="19">
-                                <Run Text="{Binding Client.Detail, Mode=OneWay}" /><InlineUIContainer BaselineAlignment="Center">
-                                    <Path Width="11" Height="11" Margin="4,0,0,0">
-                                        <Path.Style>
-                                            <Style TargetType="Path" BasedOn="{StaticResource Glyph}">
-                                                <Setter Property="Data" Value="{StaticResource Icon.ChevronRight}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Client.StatusWarning}" Value="True">
-                                                        <Setter Property="Data" Value="{StaticResource Icon.ArrowUpRight}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Path.Style>
-                                    </Path>
-                                </InlineUIContainer>
-                            </TextBlock>
+                            <DockPanel>
+                                <Path DockPanel.Dock="Right" Width="11" Height="11" Margin="4,0,0,0">
+                                    <Path.Style>
+                                        <Style TargetType="Path" BasedOn="{StaticResource Glyph}">
+                                            <Setter Property="Data" Value="{StaticResource Icon.ChevronRight}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Client.StatusWarning}" Value="True">
+                                                    <Setter Property="Data" Value="{StaticResource Icon.ArrowUpRight}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
+                                <TextBlock Text="{Binding Client.Detail}" TextWrapping="Wrap" MaxHeight="57" LineHeight="19" />
+                            </DockPanel>
                         </Button>
                         <Button x:Name="Connect" Margin="0,18,0,0" HorizontalAlignment="Left" Content="{Binding Client.ConnectionAction}"
                                 Command="{Binding Client.ConnectCommand}" IsEnabled="{Binding Client.CanConnect}" Height="42"

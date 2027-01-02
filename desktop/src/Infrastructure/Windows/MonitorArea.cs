@@ -66,18 +66,16 @@ internal static class MonitorArea
     /// </summary>
     /// <param name="window">Окно приложения.</param>
     /// <param name="limits">Указатель из сообщения WM_GETMINMAXINFO.</param>
-    /// <returns>Получилось ли задать границы.</returns>
-    public static bool Maximize(IntPtr window, IntPtr limits)
+    public static void Maximize(IntPtr window, IntPtr limits)
     {
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (limits == IntPtr.Zero || !GetMonitorInfo(MonitorFromWindow(window, 2), ref info)) return false;
+        if (limits == IntPtr.Zero || !GetMonitorInfo(MonitorFromWindow(window, 2), ref info)) return;
         var area = info.Work;
-        if (area.Right <= area.Left || area.Bottom <= area.Top) return false;
+        if (area.Right <= area.Left || area.Bottom <= area.Top) return;
         var bounds = Marshal.PtrToStructure<WindowLimits>(limits);
         bounds.MaxPosition = new(area.Left - info.Monitor.Left, area.Top - info.Monitor.Top);
         bounds.MaxSize = new(area.Right - area.Left, area.Bottom - area.Top);
         Marshal.StructureToPtr(bounds, limits, false);
-        return true;
     }
 
     /// <summary>
