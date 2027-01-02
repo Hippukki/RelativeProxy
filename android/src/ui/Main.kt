@@ -13,7 +13,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Toast
+import androidx.compose.material3.SnackbarDuration
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -71,12 +71,12 @@ class Main : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 launch { client.foreground() }
                 launch {
-                    for (message in client.notices) Toast.makeText(
-                            this@Main,
+                    for (message in client.notices)
+                        client.sheets.feedback.showSnackbar(
                             message,
-                            Toast.LENGTH_LONG,
+                            withDismissAction = true,
+                            duration = if (message.length > 65) SnackbarDuration.Long else SnackbarDuration.Short,
                         )
-                        .show()
                 }
                 launch {
                     for (request in client.requests) {
@@ -177,7 +177,7 @@ internal suspend fun Client.settings() {
             }
             DividerLine()
             Entry(
-                "Вне системного VPN",
+                "Приложения вне VPN",
                 "Исключено приложений · " + data.excludedApps.size,
                 R.drawable.ic_box,
                 Amber,
@@ -239,16 +239,16 @@ internal suspend fun Client.settings() {
 
 /** Объяснить сетевые запросы и границы учёта трафика до подключения. */
 private suspend fun Client.privacy() {
-    sheets.info(
-        "Подключение и данные",
-        "Прокси передаёт TCP через CONNECT. UDP на этом маршруте заблокирован. " +
-            "Прямые подключения используют IP вашей сети. Для DNS и проверок используется Cloudflare.\n\n" +
-            "Если прямого выхода нет, для глобуса один раз за сеанс выполняется прямой запрос к Cloudflare. " +
-            "Сервис видит внешний IP сети. Для карты используется только код страны.\n\n" +
-            "Каждый выход проверяется отдельно. Задержка включает проверочный HTTPS-запрос через выбранный сервер. " +
-            "Статистика не видит передачи исключённых из VPN приложений.\n\n" +
-            "Профили шифруются ключом из Android Keystore. Список приложений обрабатывается на телефоне.",
-    )
+    sheets.show("Подключение и данные", "Понятно") {
+        Heading("Как идёт трафик")
+        Caption("Прокси передаёт TCP через CONNECT и блокирует UDP. При прямом подключении сайт видит IP вашей сети.")
+        Heading("Проверка выходов")
+        Caption("Для DNS и проверок используется Cloudflare. Задержка каждого выхода включает проверочный HTTPS-запрос через выбранный сервер.")
+        Notice("Если прямого выхода нет, один раз за сеанс глобус запрашивает страну напрямую у Cloudflare. Сервис видит внешний IP сети. Для карты используется только код страны.")
+        Heading("Что хранится на телефоне")
+        Caption("Профили зашифрованы ключом из Android Keystore. Список приложений обрабатывается на устройстве.")
+        Caption("Трафик приложений вне системного VPN в статистику не попадает.")
+    }
 }
 
 /** Показать сведения о приложении и дать доступ к условиям лицензии без сети. */

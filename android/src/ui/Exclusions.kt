@@ -12,7 +12,7 @@ internal suspend fun Client.editExclusions() {
     val before = data
     var selected by mutableStateOf(before.excludedApps)
     sheets.show(
-        "Вне системного VPN",
+        "Приложения вне VPN",
         "Проверить изменения",
         cancel = true,
         secure = true,
@@ -21,13 +21,17 @@ internal suspend fun Client.editExclusions() {
                 reviewRoutes(before.copy(excludedApps = selected))
         },
     ) {
-        Caption(
-            "«Всегда напрямую» оставляет приложение в VPN. Системное исключение выводит его из туннеля вместе с DNS и статистикой."
-        )
+        Heading("Когда нужно исключение")
+        Caption("Выберите приложение, если оно должно полностью обходить VPN. Правила сайтов, DNS и учёт трафика Relative Proxy для него отключатся.")
+        Caption("Чтобы сохранить правила и статистику, выберите «Напрямую» в маршрутах.")
         Notice(status.exclusionNotice(), if (status.lockdown == true) Rose else Sky)
         Picker(
             "Исключённые приложения",
-            selected.joinToString { installed[it] ?: it }.ifBlank { "Выбрать приложения" },
+            when {
+                selected.isEmpty() -> "Выбрать приложения"
+                selected.size > 2 -> "Выбрано · " + selected.size
+                else -> selected.joinToString { installed[it] ?: it }
+            },
         ) {
             launch {
                 chooseMany("Исключить из VPN", applications(selected), selected)?.let {
