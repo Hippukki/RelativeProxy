@@ -57,6 +57,8 @@ internal suspend fun Client.routeInfo(id: String) {
                         if (blocked) Amber else Mint,
                     )
                 }
+                DividerLine()
+                TodayForGroup(this@routeInfo, group.id)
                 if (reading != null) {
                     DividerLine()
                     ReadingProperties(reading)

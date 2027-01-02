@@ -128,6 +128,7 @@ class ClientScreenTest {
         awaitText("Видео")
         click("Видео")
         compose.onNodeWithText("203.0.113.42").assertExists()
+        awaitText("Сегодня")
         click("Сменить сервер")
         compose.onNodeWithText("Хельсинки").performScrollTo().performClick()
         click("Применить")
@@ -152,7 +153,7 @@ class ClientScreenTest {
     fun overviewProfilesRoutesAndStatistics() {
         seedHistory()
         simulateConnected()
-        awaitText("Сегодня · ", partial = true)
+        awaitText("Потрачено ", partial = true)
         snapshot("overview")
         compose.onNodeWithContentDescription("Настройки и действия").performClick()
         compose.onNodeWithText("Блокировка при обрыве").performScrollTo().performClick()

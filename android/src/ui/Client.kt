@@ -80,6 +80,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
         private set
 
     var catalogVersion by mutableIntStateOf(0)
+    var homeUsage by mutableStateOf<HomeUsage?>(null)
     var openedPeriod by mutableStateOf<TrafficPeriod?>(null)
     var trafficRange by mutableIntStateOf(2)
     var trafficBreakdown by mutableIntStateOf(0)

@@ -40,9 +40,11 @@ internal fun BudgetPanel(
     val exceeded = known && seed.used >= limit.bytes
     val warning = known && seed.used * 100.0 >= limit.warn * limit.bytes.toDouble()
     val closed = seed.profile in status.capped || limit.stop && (unavailable || exceeded)
-    val color = if (exceeded || closed) Rose else Amber
+    val color = if (exceeded || closed) Rose else if (warning || unavailable) Amber else Mint
     val volume = TrafficDates.format(limit.bytes)
-    val amount = if (known) TrafficDates.format(seed.used) + " из " + volume else "Пакет " + volume
+    val amount =
+        if (known) "Потрачено " + TrafficDates.format(seed.used) + " из " + volume
+        else "Пакет " + volume
     val message =
         when {
             unavailable && closed -> "Приостановлено · архив недоступен"
@@ -78,7 +80,8 @@ internal fun BudgetPanel(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Title(amount, Modifier.widthIn(max = 170.dp), 13)
+                Caption("с $start", size = 12)
+                Symbol(R.drawable.ic_chev, Hint, 14)
             }
             if (known)
                 LinearProgressIndicator(
@@ -93,14 +96,11 @@ internal fun BudgetPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                Caption(
-                    "$message · с $start",
-                    Modifier.weight(1f),
-                    if (closed || warning || unavailable) color else Soft,
-                    12,
-                )
+                Column(Modifier.weight(1f)) {
+                    Title(message, size = 15, color = color)
+                    Caption(amount, size = 12)
+                }
                 if (known && days.count { it != null } > 1) Sparkline(days, color)
-                Symbol(R.drawable.ic_chev, Hint, 14)
             }
         }
     }

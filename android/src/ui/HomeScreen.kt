@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,11 +37,13 @@ import kotlinx.coroutines.withContext
 /**
  * Дневные суммы и пакеты берутся из единого среза архива.
  *
+ * @property revision Версия настроек, для которой прочитаны лимиты.
  * @property today Местная дата чтения.
  * @property overall Суммы за день и история профилей.
  * @property totals Остатки и признаки доступности для выбранных лимитов.
  */
 internal data class HomeUsage(
+    val revision: String,
     val today: LocalDate,
     val overall: TrafficOverview,
     val totals: List<TrafficSeed>,
@@ -74,21 +77,38 @@ internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
                 }
                 .sortedBy { it.id == ExitRoute.DEFAULT }
         }
-    val usage by
-        whileVisible<HomeUsage?>(null, data.revision, status.running, client.refreshTraffic) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val cached by
+        whileVisible(client.homeUsage, data.revision, status.running, client.refreshTraffic) {
             while (true) {
                 value =
                     withContext(Dispatchers.IO) {
                         val today = LocalDate.now()
                         val summary = TrafficOverview(today)
                         HomeUsage(
+                            data.revision,
                             today,
                             summary,
                             Vault.traffic(client.context).seed(limits, today, summary),
                         )
                     }
+                client.homeUsage = value
                 delay(if (status.running) 1500L else 30000L)
             }
+        }
+    val usage = cached?.takeIf { it.revision == data.revision && it.today == LocalDate.now() }
+    val packages =
+        remember(usage, limits, status.capped, status.unavailable) {
+            val seeds = usage?.totals?.associateBy { it.profile }.orEmpty()
+            limits.mapNotNull { limit -> seeds[limit.profile]?.let { limit to it } }
+                .sortedBy { (limit, seed) ->
+                    when {
+                        seed.profile in status.capped || seed.profile in status.unavailable ||
+                            seed.unavailable || seed.used >= limit.bytes -> 0
+                        seed.used * 100.0 >= limit.warn * limit.bytes.toDouble() -> 1
+                        else -> 2
+                    }
+                }
         }
     val list = rememberLazyListState()
     val docked by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
@@ -134,6 +154,25 @@ internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
                     }
                 }
             } else {
+                if (usage != null) {
+                    val visible = if (expanded) packages else packages.take(1)
+                    visible.forEach { (limit, seed) ->
+                        val record = servers.getValue(limit.profile)
+                        block(key = "limit-" + record.id) {
+                            BudgetPanel(record.name, limit, seed, usage.overall.days(record.id), status) {
+                                client.openPackage(TrafficPeriod(limit, usage.today, data.revision))
+                            }
+                        }
+                    }
+                    if (packages.size > 1)
+                        item(key = "other-limits") {
+                            Action(
+                                if (expanded) "Свернуть пакеты" else "Ещё пакеты · ${packages.size - 1}",
+                                Modifier.fillMaxWidth(),
+                                flat = true,
+                            ) { expanded = !expanded }
+                        }
+                }
                 block {
                     Heading("Маршруты") {
                         Action("Настроить", icon = R.drawable.ic_arrow, flat = true) {
@@ -143,51 +182,7 @@ internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
                     Spacer(Modifier.height(5.dp))
                 }
                 routeRows(groups) { group ->
-                    val members =
-                        if (group.id == ExitRoute.DEFAULT) "Без отдельных правил"
-                        else client.members(group, plan.catalog)
-                    client.RouteLine(
-                        group,
-                        members,
-                        liveLabel(plan, group, status),
-                        usage?.overall?.total(group.id)?.let {
-                            "Сегодня · " + TrafficDates.format(it)
-                        },
-                        click = { client.launch { client.routeInfo(group.id) } },
-                    )
-                }
-                usage?.let { summary ->
-                    limits.forEach { limit ->
-                        val seed =
-                            summary.totals.find { it.profile == limit.profile } ?: return@forEach
-                        val record = servers.getValue(limit.profile)
-                        block(key = "limit-" + record.id) {
-                            BudgetPanel(
-                                record.name,
-                                limit,
-                                seed,
-                                summary.overall.days(record.id),
-                                status,
-                            ) {
-                                client.openPackage(
-                                    TrafficPeriod(limit, summary.today, data.revision)
-                                )
-                            }
-                        }
-                    }
-                }
-                block {
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Action("Проверить маршрут", icon = R.drawable.ic_search, flat = true) {
-                            client.launch { client.inspect() }
-                        }
-                        Action("Сканировать QR", icon = R.drawable.ic_qr, flat = true) {
-                            client.system(DeviceAction.Scan)
-                        }
-                    }
+                    client.HomeRoute(group, liveLabel(plan, group, status), status.running)
                 }
             }
             block {
@@ -195,10 +190,8 @@ internal fun HomeScreen(client: Client, globe: GlobeLayer?) {
                     if (data.excludedApps.isNotEmpty()) {
                         Entry(
                             if (status.lockdown == true) "Проверьте системную блокировку"
-                            else "Вне системного VPN",
-                            data.excludedApps.joinToString { client.installed[it] ?: it } +
-                                "\n" +
-                                status.exclusionNotice(),
+                            else "Приложения вне VPN · " + data.excludedApps.size,
+                            status.exclusionNotice(),
                             R.drawable.ic_shield,
                             Amber,
                         ) {
@@ -437,6 +430,87 @@ private fun measuredLabel(
         if (proxy) Amber else Sky,
         latency = measurement?.milliseconds,
     )
+}
+
+/** Две строки на маршрут. Расход и состав доступны при открытии группы. */
+@Composable
+private fun Client.HomeRoute(group: RouteGroup, output: RouteLabel, running: Boolean) {
+    val stacked = LocalDensity.current.fontScale > 1.22f
+    Row(
+        Modifier.fillMaxWidth().clickable { launch { routeInfo(group.id) } }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GroupBadge(remember(group) { groupStyles.resolve(group) })
+        Column(Modifier.weight(1f)) {
+            Text(
+                group.name,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = if (stacked) 3 else 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Caption(
+                output.detail,
+                size = 12,
+                tone = if (output.failed) output.accent else Soft,
+                lines = if (output.failed || stacked) 3 else 1,
+            )
+            if (stacked) ExitSummary(output, running)
+        }
+        if (!stacked)
+            Column(Modifier.weight(.85f), horizontalAlignment = Alignment.End) {
+                ExitSummary(output, running)
+            }
+        Symbol(R.drawable.ic_chev, Hint, 13)
+    }
+}
+
+/** До запуска страна относится к сохранённому правилу, после запуска — к измерению. */
+@Composable
+private fun ExitSummary(output: RouteLabel, running: Boolean) {
+    Text(
+        output.title,
+        color = output.accent,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+    if (!running && !output.failed) Caption("Прогноз", size = 11)
+    else output.latency?.let { DelayLabel(it) }
+}
+
+/** В карточке вне обзора достаточно суточного среза, без чтения расчётных периодов. */
+@Composable
+internal fun TodayForGroup(client: Client, groupId: String) {
+    val revision = client.applied.revision
+    val summary =
+        if (client.page == Section.Home)
+            client.homeUsage?.takeIf { it.revision == revision && it.today == LocalDate.now() }?.overall
+        else {
+            val reading by whileVisible<TrafficOverview?>(null, revision, client.status.running) {
+                while (true) {
+                    value = withContext(Dispatchers.IO) {
+                        val today = LocalDate.now()
+                        TrafficOverview(today).also {
+                            Vault.traffic(client.context).seed(emptyList(), today, it)
+                        }
+                    }
+                    delay(if (client.status.running) 3000L else 30000L)
+                }
+            }
+            reading
+        }
+    val volume = summary?.total(groupId)
+    Property("Сегодня", when {
+        summary == null -> "Загружаем…"
+        volume == null -> "Нет измерений"
+        else -> TrafficDates.format(volume)
+    })
 }
 
 /** Общая строка обзора и редактора. При крупном шрифте колонки располагаются друг под другом. */

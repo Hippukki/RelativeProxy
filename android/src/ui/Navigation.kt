@@ -75,8 +75,8 @@ internal fun ClientScreen(client: Client) {
                         modifier = Modifier.weight(1f),
                         transitionSpec = {
                             val sign = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                            (fadeIn(tween(190)) +
-                                    slideInHorizontally(tween(190)) { it / 24 * sign })
+                            (fadeIn(tween(165)) +
+                                    slideInHorizontally(tween(165)) { it / 32 * sign })
                                 .togetherWith(fadeOut(tween(100)))
                         },
                         label = "Раздел",
@@ -94,6 +94,8 @@ internal fun ClientScreen(client: Client) {
                 }
             }
         }
+        if (sheets.current == null)
+            Feedback(sheets, Modifier.align(Alignment.BottomCenter).padding(bottom = 70.dp))
         if (sheets.writing && sheets.current == null)
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint, trackColor = Rail)
     }
@@ -170,9 +172,9 @@ private fun Navigation(current: Section, select: (Section) -> Unit) {
         Modifier.fillMaxWidth().background(Rail).padding(horizontal = 4.dp, vertical = 6.dp)
     ) {
         val compact = maxWidth.value < 347f * LocalDensity.current.fontScale
-        val widths = if (compact) listOf(.21f, .27f, .27f, .25f) else listOf(.21f, .32f, .26f, .21f)
+        val widths = listOf(.20f, .33f, .27f, .20f)
         val center = maxWidth * (widths.take(current.ordinal).sum() + widths[current.ordinal] / 2)
-        val left by animateDpAsState(center - 27.dp, tween(225), label = "Активный раздел")
+        val left by animateDpAsState(center - 27.dp, tween(180), label = "Активный раздел")
         Box(
             Modifier.offset { androidx.compose.ui.unit.IntOffset(left.roundToPx(), 0) }
                 .size(54.dp, 29.dp)
@@ -197,7 +199,7 @@ private fun Navigation(current: Section, select: (Section) -> Unit) {
                     Spacer(Modifier.height(3.dp))
                     val label =
                         when {
-                            !compact -> tab.title
+                            LocalDensity.current.fontScale <= 1.25f -> tab.title
                             tab == Section.Profiles -> "Профили"
                             tab == Section.Routes -> "Правила"
                             else -> tab.title
@@ -207,7 +209,7 @@ private fun Navigation(current: Section, select: (Section) -> Unit) {
                         modifier = Modifier.semantics { contentDescription = tab.title },
                         color = tone,
                         textAlign = TextAlign.Center,
-                        fontSize = 11.sp,
+                        fontSize = if (compact) 10.sp else 11.sp,
                         lineHeight = 15.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
