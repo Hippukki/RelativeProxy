@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,6 +27,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -158,9 +160,14 @@ internal fun Segments(labels: List<String>, index: Int, select: (Int) -> Unit) {
     }
 }
 
-/** Поиск по текущему списку с очисткой без закрытия панели. */
+/** Очистка оставляет поле активным. Клавиша поиска может завершить ввод без сброса фильтра. */
 @Composable
-internal fun SearchInput(value: String, hint: String, onChange: (String) -> Unit) {
+internal fun SearchInput(
+    value: String,
+    hint: String,
+    onSearch: (() -> Unit)? = null,
+    onChange: (String) -> Unit,
+) {
     BasicTextField(
         value,
         onValueChange = onChange,
@@ -173,6 +180,12 @@ internal fun SearchInput(value: String, hint: String, onChange: (String) -> Unit
                 .padding(horizontal = 12.dp),
         cursorBrush = SolidColor(Mint),
         singleLine = true,
+        keyboardOptions =
+            if (onSearch == null) KeyboardOptions.Default
+            else KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions =
+            if (onSearch == null) KeyboardActions.Default
+            else KeyboardActions(onSearch = { onSearch() }),
         textStyle = LocalTextStyle.current.copy(color = Fore, fontSize = 13.sp),
         decorationBox = { content ->
             Row(

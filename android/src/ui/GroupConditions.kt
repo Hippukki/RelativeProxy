@@ -30,7 +30,7 @@ internal suspend fun Client.chooseMany(
     var selected by mutableStateOf(initial.toSet())
     var selectedOnly by mutableStateOf(false)
     val accepted =
-        sheets.show(title, "Готово", cancel = true, secure = true, fullScreen = true) {
+        sheets.show(title, "Готово", cancel = true, secure = true, scrollContent = false) {
             SearchInput(query, "Поиск") { query = it }
             val filtered =
                 remember(query) {
@@ -204,8 +204,6 @@ private suspend fun Client.editMembers(fields: GroupConditions) {
             "Готово",
             cancel = true,
             secure = true,
-            fullScreen = true,
-            scrollContent = true,
             commit = {
                 copy.members()
                 true

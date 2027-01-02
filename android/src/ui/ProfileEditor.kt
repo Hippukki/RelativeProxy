@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 /** Добавление через подписку, ручной прокси или защищённую одноразовую передачу. */
 internal suspend fun Client.addConnection() {
     requireIdle()
-    sheets.show("Добавить подключение", "Закрыть") {
+    sheets.show("Добавить подключение", "Закрыть", compact = true) {
         CardGroup(background = Field) {
             Entry("По ссылке подписки", "Список серверов поставщика", R.drawable.ic_link, Sky) {
                 sheets.dismiss()
@@ -54,8 +54,6 @@ internal suspend fun Client.editProfile(record: ConnectionRecord? = null): Boole
             "Сохранить",
             cancel = true,
             secure = true,
-            fullScreen = true,
-            scrollContent = true,
             commit = {
                 val title = name.trim()
                 if (

@@ -30,8 +30,6 @@ internal suspend fun Client.editPool(
             if (standalone) "Проверить изменения" else "Готово",
             cancel = true,
             secure = true,
-            fullScreen = true,
-            scrollContent = true,
             commit = {
                 val title = name.trim()
                 if (

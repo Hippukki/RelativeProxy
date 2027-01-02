@@ -88,7 +88,7 @@ internal fun ConditionStrip(parts: Map<ConditionKind, List<String>>) {
 /** Полный список с поиском не требует вывода тысяч строк в карточке. */
 private suspend fun Client.showValues(title: String, values: List<String>) {
     var query by mutableStateOf("")
-    sheets.show(title, "Готово", secure = true, fullScreen = true) {
+    sheets.show(title, "Готово", secure = true, scrollContent = false) {
         SearchInput(query, "Поиск") { query = it }
         val matches =
             remember(query) {

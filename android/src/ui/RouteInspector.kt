@@ -42,8 +42,6 @@ internal suspend fun Client.inspect(
         "Проверить маршрут",
         "Готово",
         secure = true,
-        fullScreen = true,
-        scrollContent = true,
     ) {
         Input("Сайт или адрес доставки", host, "Например, r1.googlevideo.com", limit = 2048) {
             host = it

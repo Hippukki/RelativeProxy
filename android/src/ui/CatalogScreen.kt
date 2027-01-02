@@ -19,7 +19,7 @@ import kotlinx.coroutines.withContext
 /** Каталог поиска обновляется независимо от закреплённых в правилах наборов. */
 internal suspend fun Client.showCatalog() {
     withContext(Dispatchers.IO) { catalogs.directory }
-    sheets.show("Каталог сервисов", "Закрыть", fullScreen = true, scrollContent = true) {
+    sheets.show("Каталог сервисов", "Закрыть") {
         val index = remember(catalogVersion) { catalogs.directory }
         val catalog = remember(data.catalog) { ServiceCatalog.read(data.catalog) }
         val options = remember(index, catalog) { index.choices(catalog) }
@@ -156,7 +156,7 @@ internal suspend fun Client.compareRelease(index: CatalogDirectory) {
         "Назначения · " + index.release.tag,
         "Сравнить",
         cancel = true,
-        fullScreen = true,
+        scrollContent = false,
         commit = {
             val next =
                 before.copy(catalog = update.build(partial), previousCatalog = before.catalog)

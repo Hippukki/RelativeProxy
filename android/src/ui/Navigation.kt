@@ -14,6 +14,9 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -28,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,6 +48,8 @@ import kotlinx.coroutines.withContext
 internal fun ClientScreen(client: Client) {
     val page = client.page
     val sheets = client.sheets
+    val focus = LocalFocusManager.current
+    var searching by remember(page) { mutableStateOf(false) }
     val pages = rememberSaveableStateHolder()
     val globe by
         produceState<GlobeLayer?>(null) {
@@ -62,7 +68,7 @@ internal fun ClientScreen(client: Client) {
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxHeight()) {
-            Header(client)
+            if (page != Section.Profiles || !searching) Header(client)
             when {
                 !client.loaded ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -84,13 +90,17 @@ internal fun ClientScreen(client: Client) {
                         pages.SaveableStateProvider(section.name) {
                             when (section) {
                                 Section.Home -> HomeScreen(client, globe)
-                                Section.Profiles -> ProfilesScreen(client)
+                                Section.Profiles ->
+                                    ProfilesScreen(client, searching) { searching = it }
                                 Section.Routes -> RoutesScreen(client)
                                 Section.Traffic -> TrafficScreen(client)
                             }
                         }
                     }
-                    Navigation(page, client::go)
+                    Navigation(page) { section ->
+                        if (searching) focus.clearFocus()
+                        client.go(section)
+                    }
                 }
             }
         }
@@ -152,14 +162,17 @@ private fun Header(client: Client) {
         } else if (page == Section.Traffic) {
             IconAction(R.drawable.ic_refresh, "Обновить статистику") { client.refreshTraffic++ }
         } else {
-            val add = {
-                client.launch {
-                    if (page == Section.Profiles) client.addConnection() else client.editGroup()
+            val profiles = page == Section.Profiles
+            val label = if (profiles) "Добавить подключение" else "Добавить группу сервисов"
+            IconButton(
+                onClick = {
+                    client.launch {
+                        if (profiles) client.addConnection() else client.editGroup()
+                    }
                 }
+            ) {
+                Symbol(R.drawable.ic_plus, Mint, 24, label)
             }
-            if (LocalDensity.current.fontScale > 1.15f)
-                IconAction(R.drawable.ic_plus, "Добавить", Mint) { add() }
-            else Action("Добавить", icon = R.drawable.ic_plus, primary = true) { add() }
         }
     }
 }
@@ -186,10 +199,21 @@ private fun Navigation(current: Section, select: (Section) -> Unit) {
                 val selected = tab == current
                 val tone by
                     animateColorAsState(if (selected) Mint else Soft, tween(150), label = tab.title)
+                val interactions = remember { MutableInteractionSource() }
+                val focused by interactions.collectIsFocusedAsState()
                 Column(
                     Modifier.weight(widths[tab.ordinal])
-                        .clip(RoundedCornerShape(12.dp))
-                        .selectable(selected, role = Role.Tab) { select(tab) }
+                        .then(
+                            if (focused) Modifier.border(1.dp, Mint, RoundedCornerShape(12.dp))
+                            else Modifier
+                        )
+                        .selectable(
+                            selected = selected,
+                            interactionSource = interactions,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { select(tab) },
+                        )
                         .heightIn(min = 51.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

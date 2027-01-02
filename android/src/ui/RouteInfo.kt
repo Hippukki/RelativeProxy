@@ -24,7 +24,7 @@ internal suspend fun Client.routeInfo(id: String) {
         plan?.takeIf { it.settings.revision == active.revision }
             ?: withContext(Dispatchers.Default) { SessionPlan(active) }
     val group = plan.groupsById[id] ?: return
-    sheets.show(group.name, secure = true, fullScreen = true, scrollContent = true) {
+    sheets.show(group.name, secure = true) {
         val state = status
         val current =
             original === snapshot &&
@@ -155,8 +155,6 @@ internal suspend fun Client.quickServer(id: String): Boolean {
         "Применить",
         cancel = true,
         secure = true,
-        fullScreen = true,
-        scrollContent = true,
         commit = {
             reviewRoutes(before.selectGroupServer(id, selected), id)
         },

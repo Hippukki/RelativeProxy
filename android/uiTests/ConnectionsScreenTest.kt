@@ -16,6 +16,47 @@ import org.junit.runner.RunWith
 class ConnectionsScreenTest {
     @get:Rule val compose = createAndroidComposeRule<Main>()
 
+    /** При вводе видны фильтры. После выхода команды работают с той же выборкой. */
+    @Test
+    fun compactSearchPreservesFilters() {
+        lateinit var client: Client
+        compose.activityRule.scenario.onActivity { client = it.client }
+        compose.waitUntil(30_000) { client.loaded }
+        compose.runOnIdle { client.go(Section.Profiles) }
+        val add = compose.onNodeWithContentDescription("Добавить подключение")
+        val search = compose.onNode(hasSetTextAction())
+        val back = compose.onNodeWithContentDescription("Вернуться к подключениям")
+        val actions = listOf("Подписки", "Сравнить", "QR с ПК")
+        add.assertIsDisplayed()
+        search.performClick()
+        back.assertIsDisplayed()
+        add.assertDoesNotExist()
+        actions.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        search.performTextReplacement("Германия")
+        compose.onNodeWithContentDescription("Только избранные")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        search.performImeAction()
+        search.assertIsNotFocused().assertTextContains("Германия")
+        compose.onNodeWithContentDescription("Показать все подключения").assertIsDisplayed()
+        actions.forEach { compose.onNodeWithText(it).assertExists() }
+        add.assertIsDisplayed()
+
+        search.performClick()
+        compose.onNodeWithContentDescription("Очистить поиск")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        search.assertIsFocused()
+        back.performSemanticsAction(SemanticsActions.OnClick)
+        search.assertIsNotFocused()
+        add.assertIsDisplayed()
+
+        search.performClick()
+        back.assertExists()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        back.assertDoesNotExist()
+        add.assertIsDisplayed()
+        compose.runOnIdle { check(client.page == Section.Profiles) }
+    }
+
     /** Сортировка по команде учитывает числовую задержку и оставляет пропуски внизу. */
     @Test
     fun compareSnapshot() {

@@ -58,10 +58,10 @@ class ClientScreenTest {
     fun keepDraftAndCancel() {
         val before = client.data
         click("Подключения")
-        compose
-            .onNode(hasClickAction() and (hasText("Добавить") or hasContentDescription("Добавить")))
-            .performClick()
+        compose.onNodeWithContentDescription("Добавить подключение").performClick()
+        compose.runOnIdle { check(client.sheets.current?.compact == true) }
         click("Прокси вручную")
+        compose.runOnIdle { check(client.sheets.current?.fullScreen == true) }
         compose.onNodeWithContentDescription("Название").performTextInput("Черновик")
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { check(it.client === client) }
@@ -120,7 +120,7 @@ class ClientScreenTest {
         }
     }
 
-    /** При отмене подтверждения возвращается та же панель с выбранным сервером. */
+    /** При отмене подтверждения возвращается тот же экран с выбранным сервером. */
     @Test
     fun chooseOneGroupAndCheckPending() {
         val before = client.data
@@ -397,7 +397,7 @@ class ClientScreenTest {
         awaitText("Изменить группу")
         click("Один сервер")
         awaitText("Подключение")
-        // Выбираем режим редактора, а не одноимённые строки маршрутов за панелью.
+        // Выбираем режим редактора, а не одноимённые строки маршрутов под редактором.
         val directMode =
             compose.onNode(
                 hasText("Напрямую") and hasClickAction() and
@@ -620,12 +620,31 @@ class ClientScreenTest {
         check(client.pending && client.applied == original)
     }
 
-    /** Проверить нижние действия для длинного заголовка и прокрутку большого текста без сети. */
+    /** Справка открывается поверх маршрутов и возвращает к прежнему месту в списке. */
     @Test
-    fun longPanelAndLicenses() {
+    fun priorityScreenReturnsToRoutes() {
+        click("Маршруты")
+        compose.waitUntil(20_000) { client.savedPlan != null }
+        val link = hasText("Порядок правил") and hasClickAction()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(link)
+        compose.onNode(link).performClick()
+        compose.onNodeWithText("Если подходят несколько правил, действует первое из списка.")
+            .assertIsDisplayed()
+        compose.runOnIdle { check(client.sheets.current?.fullScreen == true) }
+        compose.onNodeWithContentDescription("Назад").performClick()
+        compose.onNode(link).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Маршруты").assertIsSelected()
+        compose.runOnIdle { check(client.page == Section.Routes && client.sheets.current == null) }
+    }
+
+    /** Проверить короткий диалог, прокрутку длинного текста и возврат по стеку экранов. */
+    @Test
+    fun longTitleAndLicenses() {
         val title = "Выбрать «" + "Длинное название ".repeat(7).trim() + "»?"
         compose.runOnIdle { client.launch { client.sheets.info(title, "Тест длинного заголовка") } }
-        compose.onNodeWithText("Понятно").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Понятно").assertIsDisplayed()
+        compose.runOnIdle { check(client.sheets.current?.compact == true) }
+        compose.onNodeWithText("Понятно").performClick()
         compose.onNodeWithContentDescription("Настройки и действия").performClick()
         compose.onNodeWithText("О приложении").performScrollTo().performClick()
         click("Лицензии")
@@ -637,6 +656,12 @@ class ClientScreenTest {
         compose.onNodeWithText("Настройки и действия").performTouchInput {
             swipe(center, center.copy(y = center.y + 950f), durationMillis = 180)
         }
+        // Смахивание не должно закрывать экран или отменять вложенный шаг.
+        compose.runOnIdle {
+            check(client.sheets.current?.title == "Настройки и действия")
+            check(client.sheets.current?.fullScreen == true)
+        }
+        compose.onNodeWithContentDescription("Назад").performClick()
         compose.waitUntil(10_000) { client.sheets.current == null }
     }
 
@@ -648,7 +673,7 @@ class ClientScreenTest {
         }
     }
 
-    /** Дождаться закрытия панели после записи или показать ошибку сценария. */
+    /** Дождаться закрытия формы после записи или показать ошибку сценария. */
     private fun waitForCommit() {
         compose.waitUntil(30_000) {
             client.sheets.current == null || client.sheets.current?.error?.isNotEmpty() == true
