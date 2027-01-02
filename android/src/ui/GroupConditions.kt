@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -221,13 +222,16 @@ private fun Client.ServiceSearch(fields: GroupConditions) =
     with(fields) {
         val options = remember(directory, catalog) { directory.choices(catalog) }
         val labels = remember(options) { options.toMap() }
-        var expanded by remember { mutableStateOf(query.isNotEmpty()) }
+        var expanded by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
         Heading("Сервисы") {
             Action(if (expanded) "Свернуть" else "Все сервисы", flat = true) {
                 expanded = !expanded
             }
         }
-        Box(Modifier.onFocusChanged { if (it.hasFocus) expanded = true }) {
+        // Менять состав списка после обработки фокуса, вне текущей раскладки поля.
+        var focused by remember { mutableStateOf(false) }
+        LaunchedEffect(focused) { if (focused) expanded = true }
+        Box(Modifier.onFocusChanged { focused = it.hasFocus }) {
             SearchInput(query, "Поиск сервиса") {
                 query = it
                 expanded = true
