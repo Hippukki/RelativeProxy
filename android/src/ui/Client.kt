@@ -82,6 +82,8 @@ internal class Client(private val app: Application, private val saved: SavedStat
     var catalogVersion by mutableIntStateOf(0)
     var homeUsage by mutableStateOf<HomeUsage?>(null)
     var openedPeriod by mutableStateOf<TrafficPeriod?>(null)
+    /** Только переход из карточки пакета должен сбросить сохранённую прокрутку трафика. */
+    var showPackageStart by mutableStateOf(false)
     var trafficRange by mutableIntStateOf(2)
     var trafficBreakdown by mutableIntStateOf(0)
     var trafficDirection by mutableStateOf("proxy")
@@ -183,6 +185,7 @@ internal class Client(private val app: Application, private val saved: SavedStat
 
     /** Открыть архив нужного профиля с началом периода из карточки обзора. */
     fun openPackage(period: TrafficPeriod) {
+        showPackageStart = true
         openedPeriod = period
         trafficRange = 2
         trafficProfile = period.profile

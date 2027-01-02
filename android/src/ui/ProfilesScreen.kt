@@ -22,6 +22,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.DateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
@@ -275,9 +278,9 @@ internal fun ProfilesScreen(client: Client) {
                                         size = 12,
                                         lines = if (large) 4 else 2,
                                     )
-                                    if (large) Measurement(issue, reading)
+                                    if (large) Measurement(issue, reading, running)
                                 }
-                                if (!large) Measurement(issue, reading)
+                                if (!large) Measurement(issue, reading, running)
                             }
                             IconAction(
                                 R.drawable.ic_star,
@@ -298,9 +301,20 @@ internal fun ProfilesScreen(client: Client) {
 
 /** Показать причину недоступности вместо устаревшей задержки. */
 @Composable
-private fun Measurement(issue: String?, reading: ExitReading?) {
-    if (issue != null) Caption(issue, Modifier.widthIn(max = 100.dp), Amber, 11)
-    else if (reading != null) DelayLabel(reading.milliseconds)
+private fun Measurement(issue: String?, reading: ExitReading?, running: Boolean) {
+    if (issue == null && reading == null) return
+    Column(horizontalAlignment = Alignment.End) {
+        if (issue != null) Caption(issue, Modifier.widthIn(max = 100.dp), Amber, 11)
+        else if (reading != null) DelayLabel(reading.milliseconds)
+        if (!running && reading != null && (issue == null || !reading.available)) {
+            val stamp =
+                remember(reading.time) {
+                    DateTimeFormatter.ofPattern("dd.MM · HH:mm").withZone(ZoneId.systemDefault())
+                        .format(Instant.ofEpochSecond(reading.time))
+                }
+            Caption(stamp, size = 11)
+        }
+    }
 }
 
 /** Показать флаг, если код известен, иначе нейтральную пиктограмму. */

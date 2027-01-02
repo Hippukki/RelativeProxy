@@ -45,20 +45,46 @@ internal fun TrafficSeed.summary(limit: TrafficLimit): String {
 }
 
 /**
- * Согласованные данные экрана трафика для выбранного интервала.
+ * Готовые данные для переключения периода без повторного чтения архива.
  *
- * @property directions Сводки для мгновенного переключения направлений.
- * @property budgets Счётчики пакетов по ключу профиля.
- * @property failed Признак неполного чтения архива.
+ * @property history Снимок дневных записей и пакетов.
+ * @property installed Подписи приложений при расчёте списков.
+ * @property periods Все направления по началу периода без фильтра подключений.
+ * @property filteredDirection Направление выбранного профиля или null для общего отчёта.
+ * @property filtered Срезы выбранного профиля по началу периода.
  */
 private class Report(
-    val directions: Map<String, TrafficSlice>,
-    val budgets: Map<String, TrafficSeed>,
-    val failed: Boolean,
+    val history: TrafficHistory,
+    val installed: Map<String, String>,
+    val periods: Map<LocalDate, Map<String, TrafficSlice>>,
+    val filteredDirection: String?,
+    val filtered: Map<LocalDate, TrafficSlice>,
 )
 
 private val directions = mapOf("proxy" to "Прокси", "vpn" to "VPN", "direct" to "Напрямую")
 private val breakdowns = listOf("Группы", "Сервисы", "Приложения")
+
+/** При смене профиля пересчитать только его разбивку. Ошибка одного периода не скрывает остальные. */
+private fun ClientSettings.report(
+    history: TrafficHistory,
+    installed: Map<String, String>,
+    direction: String?,
+    profile: String?,
+    previous: Report?,
+): Report {
+    val saved = previous?.takeIf { it.history === history && it.installed === installed }
+    val periods =
+        saved?.periods ?: history.periods.mapValues { (_, days) ->
+            runCatching {
+                directions.keys.associateWith { trafficSlice(days, it, null, installed) }
+            }.getOrDefault(emptyMap())
+        }
+    val filtered =
+        if (direction == null || profile == null) emptyMap()
+        else history.periods.filterKeys { periods[it]?.containsKey(direction) == true }
+            .mapValues { (_, days) -> trafficSlice(days, direction, profile, installed) }
+    return Report(history, installed, periods, direction, filtered)
+}
 
 /** При просмотре новой редакции не пересчитывать расход текущего сеанса по будущим датам. */
 @Composable
@@ -91,38 +117,38 @@ internal fun TrafficScreen(client: Client) {
     val periods = listOf("Сегодня", "7 дней", period)
     val requested = client.trafficProfile
     val installed = client.installed
+    val filteredDirection = direction.takeIf { requested != null }
     val report by
-        key(start, today, applied.revision, requested) {
-            whileVisible<Report?>(null, installed, client.refreshTraffic, client.status.running) {
-                do {
-                    val (records, seeds) =
-                        withContext(Dispatchers.IO) {
-                            val archive = Vault.traffic(client.context)
-                            runCatching { archive.range(start, today) } to
-                                archive.seed(budgets, today).associateBy { it.profile }
-                        }
+        key(today, since, applied.revision) {
+            val history by
+                whileVisible<TrafficHistory?>(null, client.refreshTraffic, client.status.running) {
+                    do {
+                        value =
+                            withContext(Dispatchers.IO) {
+                                Vault.traffic(client.context).history(today, since, budgets)
+                            }
+                        if (!client.status.running) break
+                        delay(4000)
+                    } while (true)
+                }
+            val snapshot = history
+            produceState<Report?>(null, snapshot, installed, requested, filteredDirection) {
+                if (snapshot != null) {
+                    val previous = value
                     value =
                         withContext(Dispatchers.Default) {
-                            val slices =
-                                records.mapCatching { days ->
-                                    directions.keys.associateWith { key ->
-                                        applied.trafficSlice(
-                                            days,
-                                            key,
-                                            requested?.takeIf { key == direction },
-                                            installed,
-                                        )
-                                    }
-                                }
-                            Report(slices.getOrDefault(emptyMap()), seeds, slices.isFailure)
+                            applied.report(snapshot, installed, filteredDirection, requested, previous)
                         }
-                    if (!client.status.running) break
-                    delay(4000)
-                } while (true)
+                }
             }
         }
-    val slice = report?.directions?.get(direction)
+    val summaries = report?.periods?.get(start)
+    val slice =
+        if (requested != null && report?.filteredDirection == direction) report?.filtered?.get(start)
+        else summaries?.get(direction)
+    // До готовности нового фильтра подпись и суммы остаются от одного и того же отчёта.
     val profile = if (slice == null) requested else slice.profile
+    val switching = profile != requested
     val profiles = slice?.profiles.orEmpty()
     val proxies = remember(client.data.revision, profile) {
         client.data.connections.filter { it.server.isProxy }.sortedByDescending { it.id == profile }
@@ -139,6 +165,23 @@ internal fun TrafficScreen(client: Client) {
     val detailState = rememberSaveableStateHolder()
     var details by rememberSaveable { mutableStateOf(false) }
     var focusSearch by rememberSaveable { mutableStateOf(false) }
+
+    if (client.showPackageStart) {
+        SideEffect {
+            layout.requestScrollToItem(0)
+            details = false
+            client.showPackageStart = false
+        }
+    }
+    // Короткий список загрузки ограничил бы восстановленный индекс последней видимой строкой.
+    val restoring = remember(layout) {
+        !client.showPackageStart &&
+            (layout.firstVisibleItemIndex > 0 || layout.firstVisibleItemScrollOffset > 0)
+    }
+    if (restoring && report == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
 
     /** Сохранить возможность узнать прежний профиль без показа полного ключа. */
     fun label(id: String) = names[id] ?: "Прежний профиль · " + id.take(6)
@@ -173,16 +216,20 @@ internal fun TrafficScreen(client: Client) {
                 }
             }
         item("directions") {
-            DirectionCards(report, direction) {
+            DirectionCards(summaries, direction) {
                 if (direction != it) {
                     client.trafficDirection = it
                     client.trafficProfile = null
                 }
             }
         }
-        if (profiles.size > 1 || profile != null)
+        if (profiles.size > 1 || profile != null || switching)
             item("profile") {
-                Picker("Подключение", profile?.let(::label) ?: "Все подключения") {
+                Picker(
+                    if (switching) "Подключение · обновляем…" else "Подключение",
+                    profile?.let(::label) ?: "Все подключения",
+                    enabled = slice != null && !switching,
+                ) {
                     client.launch {
                         val choices =
                             listOf("" to "Все подключения") + profiles.map { it to label(it) }
@@ -204,9 +251,9 @@ internal fun TrafficScreen(client: Client) {
                                 LinearProgressIndicator(Modifier.fillMaxWidth(.65f))
                             }
                         }
-                    report?.failed == true ->
+                    slice == null ->
                         Notice("Не удалось прочитать историю. Проверьте доступ к хранилищу.", Rose)
-                    slice?.total == null -> Caption("Нет данных за выбранный период.")
+                    slice.total == null -> Caption("Нет данных за выбранный период.")
                     else -> TrafficChart(title, slice.points, accent, "$direction/$profile/$range")
                 }
             }
@@ -223,7 +270,7 @@ internal fun TrafficScreen(client: Client) {
                         limit == null -> "Предупреждение и остановка"
                         proxy.id in client.status.unavailable -> "Приостановлено · архив недоступен"
                         report == null -> "Обновляем расход…"
-                        else -> report?.budgets?.get(proxy.id)?.summary(limit) ?: "Нет данных"
+                        else -> report?.history?.budgets?.get(proxy.id)?.summary(limit) ?: "Нет данных"
                     }
                 CardGroup {
                     Entry(
@@ -297,6 +344,8 @@ internal fun TrafficScreen(client: Client) {
             )
         }
     }
+    // После ошибки чтения или пустого нового дня список не должен открываться сам.
+    if (details && report != null && periodTotal == null) SideEffect { details = false }
     if (details && data != null && periodTotal != null) {
         detailState.SaveableStateProvider(breakdown) {
             val scope = listOfNotNull(directions[direction], periods[range], profile?.let(::label))
@@ -314,7 +363,11 @@ internal fun TrafficScreen(client: Client) {
 
 /** На узком экране или с крупным шрифтом итог переходит вправо от названия. */
 @Composable
-private fun DirectionCards(report: Report?, direction: String, select: (String) -> Unit) {
+private fun DirectionCards(
+    summaries: Map<String, TrafficSlice>?,
+    direction: String,
+    select: (String) -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stack = maxWidth < 286.dp * LocalDensity.current.fontScale
         FlowRow(
@@ -326,7 +379,7 @@ private fun DirectionCards(report: Report?, direction: String, select: (String) 
             directions.forEach { (key, name) ->
                 val color = trafficAccent(key)
                 val active = key == direction
-                val total = report?.directions?.get(key)?.overall?.total
+                val total = summaries?.get(key)?.overall?.total
                 Surface(
                     onClick = { select(key) },
                     modifier = Modifier.weight(1f).semantics { selected = active },

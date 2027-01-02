@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withTranslation
@@ -235,7 +237,14 @@ internal fun Orbit(
                     label = "Путь к серверу",
                 )
         } else null
-    ComposeCanvas(modifier.onSizeChanged { viewport = it }) {
+    ComposeCanvas(
+        modifier.onSizeChanged { viewport = it }.semantics {
+            background?.let { image ->
+                if (image.routes.exits.isNotEmpty())
+                    contentDescription = "Карта маршрутов. Проверено выходов · " + image.routes.exits.size
+            }
+        }
+    ) {
         val image = background ?: return@ComposeCanvas
         drawIntoCanvas { output ->
             val canvas = output.nativeCanvas
