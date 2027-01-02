@@ -172,8 +172,11 @@ internal static partial class ClientScenarios
         foreach (var target in Enum.GetValues<DesktopPage>())
         {
             view.Height = 960;
+            await Layout(view);
+            var before = view.RenderSize;
             model.Navigate(target);
             await Layout(view);
+            Require(view.RenderSize == before, $"Navigation to {target} resized the window from {before} to {view.RenderSize}");
             var connections = Find<ConnectionsView>(view.ContentArea).FirstOrDefault();
             FrameworkElement content = connections == null ? view.ContentArea : connections.Servers;
             var viewport = Find<ScrollContentPresenter>(content).First();
@@ -184,12 +187,9 @@ internal static partial class ClientScenarios
             {
                 view.Height = next;
                 await Layout(view);
-                // Windows может ограничить запрошенные 960 DIP рабочей областью.
-                // Поэтому даже переход к 780 DIP на маленьком экране иногда увеличивает окно.
+                // Направление движения определяем по фактическим размерам на текущем дисплее.
                 double change = view.ActualHeight - windowHeight;
                 double delta = viewport.ActualHeight - height;
-                if (next == 780)
-                    Console.WriteLine($"{target}: window {windowHeight} → {view.ActualHeight}, viewport {height} → {viewport.ActualHeight} DIP.");
                 Require(Math.Abs(viewport.ActualWidth - width) < 1, $"Changing height moved {target} sideways at {next}");
                 Require(delta >= Math.Min(change, 0) - 1 && delta <= Math.Max(change, 0) + 1,
                     $"Vertical jump on {target} at {next}: window {windowHeight} → {view.ActualHeight}, viewport {height} → {viewport.ActualHeight} DIP");

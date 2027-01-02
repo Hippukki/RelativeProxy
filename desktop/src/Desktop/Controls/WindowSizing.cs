@@ -47,7 +47,13 @@ internal sealed class WindowSizing
         window.Width = Math.Min(window.Width, area.Width);
         window.Height = Math.Min(window.Height, area.Height);
         window.SourceInitialized += (_, _) => Attach();
-        window.DpiChanged += (_, _) => window.Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded);
+        window.DpiChanged += (_, e) =>
+        {
+            // Image поднимает то же событие при первом измерении, в том числе для флагов в списке.
+            // Перемещение окна по такому событию мешает перетаскиванию рамки и смене страниц.
+            if (ReferenceEquals(e.OriginalSource, window))
+                window.Dispatcher.InvokeAsync(KeepVisible, DispatcherPriority.Loaded);
+        };
         window.Closed += (_, _) => Detach();
     }
 

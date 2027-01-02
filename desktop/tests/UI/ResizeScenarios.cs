@@ -202,6 +202,7 @@ internal static partial class ClientScenarios
         double button = ButtonX();
         for (int side = 1; side <= 8; side++)
         {
+            SendMessage(hwnd, 0x0231, IntPtr.Zero, null); // WM_ENTERSIZEMOVE
             try
             {
                 foreach (int delta in new[] { 13, 14, step / 2, step - 1, step, step + 1, step, step - 1, 14, 0 })
