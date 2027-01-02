@@ -15,21 +15,24 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import java.time.ZoneId
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,9 +57,17 @@ class JournalActivity : ComponentActivity() {
                             .isSuccess
                     }
                 exporting = false
-                if (ok) host.feedback.showSnackbar("Журнал сохранён.", withDismissAction = true, duration = SnackbarDuration.Short)
-                else host.info("Журнал не сохранён", "Проверьте свободное место и выберите другой файл.")
-
+                if (ok)
+                    host.feedback.showSnackbar(
+                        "Журнал сохранён.",
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Short,
+                    )
+                else
+                    host.info(
+                        "Журнал не сохранён",
+                        "Проверьте свободное место и выберите другой файл.",
+                    )
             }
         }
 
@@ -79,8 +90,7 @@ class JournalActivity : ComponentActivity() {
         val labels = listOf("Все", "Инфо", "Внимание", "Ошибки")
         var records by remember { mutableStateOf(journal.entries()) }
         var failed by remember { mutableStateOf(journal.failed) }
-        LaunchedEffect(selected) {
-            list.scrollToItem(0)
+        LaunchedEffect(Unit) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     if (!list.canScrollBackward && !list.isScrollInProgress && host.current == null)
@@ -93,35 +103,67 @@ class JournalActivity : ComponentActivity() {
         val counters = labels.mapIndexed { i, label ->
             label + " · " + if (i == 0) records.size else records.count { it.level == levels[i] }
         }
-        Box(
+
+        /** При повороте сохранять позицию, при выборе другого фильтра показать начало списка. */
+        fun chooseLevel() {
+            scope.launch {
+                val options = counters.mapIndexed { i, text -> i to text }
+                val level = host.choose("Уровень", options, selected) ?: return@launch
+                if (selected != level) {
+                    selected = level
+                    list.requestScrollToItem(0)
+                }
+            }
+        }
+
+        BoxWithConstraints(
             Modifier.fillMaxSize().background(Ink).safeDrawingPadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val compact = maxHeight < 500.dp * LocalDensity.current.fontScale
+            val noteHeight = maxHeight * .28f
             Column(
-                Modifier.widthIn(max = 650.dp).fillMaxHeight().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.widthIn(max = 650.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.rotate(180f)) {
                         IconAction(R.drawable.ic_chev, "Назад") { finish() }
                     }
-                    Title("Журнал подключений", Modifier.weight(1f), 20)
+                    if (compact) {
+                        Surface(
+                            onClick = ::chooseLevel,
+                            modifier = Modifier.weight(1f),
+                            shape = Corners,
+                            color = Field,
+                        ) {
+                            Row(
+                                Modifier.padding(12.dp, 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Caption("Журнал · Уровень событий", size = 12, lines = 1)
+                                    Title(counters[selected], size = 14)
+                                }
+                                Box(Modifier.rotate(90f)) { Symbol(R.drawable.ic_chev, Hint, 17) }
+                            }
+                        }
+                        IconAction(R.drawable.ic_doc, "Сохранить журнал", Mint, !exporting) {
+                            saveJournal()
+                        }
+                    } else Title("Журнал подключений", Modifier.weight(1f), 20)
                 }
-                Picker("Уровень событий", counters[selected]) {
-                    scope.launch {
-                        host
-                            .choose(
-                                "Уровень",
-                                counters.mapIndexed { i, text -> i to text },
-                                selected,
-                            )
-                            ?.let { selected = it }
-                    }
-                }
+                if (!compact) Picker("Уровень событий", counters[selected], action = ::chooseLevel)
                 val rows =
                     if (selected == 0) records else records.filter { it.level == levels[selected] }
-                if (rows.isEmpty()) Caption("Нет событий этого уровня")
-                LazyColumn(Modifier.weight(1f).clip(Corners).background(Panel), state = list) {
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f).clip(Corners).background(Panel),
+                    state = list,
+                ) {
+                    if (rows.isEmpty())
+                        item { Caption("Нет событий этого уровня", Modifier.padding(14.dp)) }
                     items(rows) { record ->
                         Column(
                             Modifier.fillMaxWidth()
@@ -149,33 +191,52 @@ class JournalActivity : ComponentActivity() {
                         DividerLine()
                     }
                 }
-                Caption(
-                    "Время на устройстве · ${zone.id}. В файл попадут все уровни, время UTC, домены и IP.",
-                    size = 12,
-                )
-                if (failed) Caption(
-                    "Не все события записаны. Проверьте свободное место.",
-                    tone = Rose,
-                )
-                Action(
-                    "Сохранить журнал",
-                    Modifier.fillMaxWidth(),
-                    R.drawable.ic_doc,
-                    primary = true,
-                    enabled = !exporting,
+                Column(
+                    Modifier.heightIn(max = noteHeight).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    runCatching { destination.launch("RelativeProxy-Android.txt") }
-                        .onFailure {
-                            scope.launch {
-                                host.info("Не удалось выбрать файл", "Проверьте доступ к файловому менеджеру Android и повторите.")
-                            }
-                        }
+                    if (failed)
+                        Caption(
+                            "Не все события записаны. Проверьте свободное место.",
+                            tone = Rose,
+                        )
+                    Caption(
+                        "Время на устройстве · ${zone.id}. " +
+                            "В файл попадут все уровни, время UTC, домены и IP.",
+                        size = 12,
+                    )
                 }
+                if (!compact)
+                    Action(
+                        "Сохранить журнал",
+                        Modifier.fillMaxWidth(),
+                        R.drawable.ic_doc,
+                        primary = true,
+                        enabled = !exporting,
+                        action = ::saveJournal,
+                    )
             }
             if (host.current == null)
-                Feedback(host, Modifier.align(Alignment.BottomCenter).padding(bottom = 78.dp))
+                Feedback(
+                    host,
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = if (compact) 6.dp else 78.dp),
+                )
         }
         SheetHost(host)
+    }
+
+    /** Открыть один и тот же системный выбор файла из обеих компоновок журнала. */
+    private fun saveJournal() {
+        runCatching { destination.launch("RelativeProxy-Android.txt") }
+            .onFailure {
+                lifecycleScope.launch {
+                    host.info(
+                        "Не удалось выбрать файл",
+                        "Проверьте доступ к файловому менеджеру Android и повторите.",
+                    )
+                }
+            }
     }
 }
 

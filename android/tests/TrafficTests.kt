@@ -51,6 +51,7 @@ internal fun checkTraffic() {
     checkTrafficDates(leap)
     val data = trafficSample()
     checkTrafficBreakdowns(data)
+    checkTrafficHistory(data)
     checkLegacyTrafficRules(data)
     checkForecast(data)
     checkTrafficStorage(data, leap)
@@ -105,10 +106,55 @@ private fun checkTrafficBreakdowns(data: ClientSettings) {
     check(empty.overall == null && empty.total == null && empty.lists.all { it.rows.isEmpty() })
     val missing = data.trafficSlice(days, "vpn", "b", names)
     check(missing.overall?.total == 25L && missing.profile == "b" && missing.total == null)
+    val old = data.trafficSlice(days.take(1), "proxy", "old", names)
+    check(old.profile == "old" && old.total == null && old.overall?.total == 2_500_003L)
+    check("old" in old.profiles && old.lists.all { it.rows.isEmpty() })
     add(1, null, 0, app = null, direction = "direct")
     val zero = data.trafficSlice(days, "direct", null, names)
     check(zero.total == Usage(0, 0) && zero.lists.first().rows.single().percentage() == "0%")
     check(zero.lists.drop(1).all { it.rows.isEmpty() })
+}
+
+/** Смена вкладок использует одни записи. Ошибка старого дня не портит короткий интервал. */
+private fun checkTrafficHistory(data: ClientSettings) {
+    val today = LocalDate.of(2028, 2, 20)
+    val week = today.minusDays(6)
+    val since = today.withDayOfMonth(1)
+    val limits = listOf(TrafficLimit("paid", 100, 1, 80, true))
+    val archive = TrafficArchive({ null }, { _, _ -> })
+    val key = TrafficKey("proxy", "paid", "work", "Работа", null, null)
+    /** Добавить измерение к архиву, сохранив ранее прочитанный снимок. */
+    fun add(date: LocalDate, bytes: Long) {
+        val packet = TrafficDay(date)
+        packet.rows[key] = TrafficRow(key, down = bytes)
+        archive.add(packet)
+    }
+    add(since, 20)
+    add(week, 10)
+    add(today, 5)
+    val saved = archive.history(today, since, limits)
+    add(today, 1)
+    val expected = mapOf(today to 5L, week to 15L, since to 35L)
+    for (start in listOf(since, week, today, week, since)) {
+        val days = saved.periods.getValue(start)
+        check(days.last() === saved.periods.getValue(today).single())
+        val slice = data.trafficSlice(days, "proxy", "paid", emptyMap())
+        check(slice.total?.total == expected.getValue(start))
+    }
+    check(saved.budgets.getValue("paid").used == 35L)
+    check(archive.history(today, since, limits).budgets.getValue("paid").used == 36L)
+    val broken =
+        TrafficArchive(
+            { date ->
+                check(date != since)
+                null
+            },
+            { _, _ -> },
+        )
+    val partial = broken.history(today, since, limits)
+    check(partial.periods.keys == setOf(week, today))
+    check(partial.budgets.getValue("paid").unavailable)
+    check(archive.history(today, today, limits).periods.keys == setOf(week, today))
 }
 
 /** Нулевой день, отсутствие замера и сумма за период различимы и после фильтрации. */

@@ -197,15 +197,8 @@ private fun Navigation(current: Section, select: (Section) -> Unit) {
                         Symbol(tab.icon, tone, 20)
                     }
                     Spacer(Modifier.height(3.dp))
-                    val label =
-                        when {
-                            LocalDensity.current.fontScale <= 1.25f -> tab.title
-                            tab == Section.Profiles -> "Профили"
-                            tab == Section.Routes -> "Правила"
-                            else -> tab.title
-                        }
                     Text(
-                        label,
+                        tab.title,
                         modifier = Modifier.semantics { contentDescription = tab.title },
                         color = tone,
                         textAlign = TextAlign.Center,

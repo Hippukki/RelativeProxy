@@ -29,7 +29,7 @@ internal suspend fun Client.reviewRoutes(change: ClientSettings, focus: String? 
         throw DisplayIssue("Настройки изменились. Откройте редактор заново.")
     if (change == before) return true
     var draft = change
-    val catalog = ServiceCatalog.read(draft.catalog)
+    val catalog = withContext(Dispatchers.Default) { ServiceCatalog.read(draft.catalog) }
     var plan: SessionPlan
     while (true) {
         try {
@@ -204,7 +204,17 @@ internal fun Client.GroupReview(group: RouteGroup, route: ExitRoute?, plan: Sess
         if (excluded.isNotEmpty())
             Notice("Приложения вне VPN · ${excluded.joinToString()}. Правило на них не действует.", Amber)
         CardGroup(background = Field) {
-            Property("Назначение", draft.target(group), if (group.paused) Rose else Fore)
+            val target = draft.target(group)
+            val tone = if (group.paused) Rose else Fore
+            if (target.length <= 20) Property("Назначение", target, tone)
+            else
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Caption("Назначение")
+                    Title(target, size = 14, color = tone)
+                }
             if (group.items.isNotEmpty()) {
                 DividerLine()
                 ConditionRows(group, plan.catalog)

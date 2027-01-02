@@ -154,6 +154,9 @@ class ClientScreenTest {
         seedHistory()
         simulateConnected()
         awaitText("Потрачено ", partial = true)
+        val globe = hasContentDescription("Карта маршрутов. Проверено выходов · 2")
+        compose.waitUntil(20_000) { compose.onAllNodes(globe).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(globe).assertIsDisplayed()
         snapshot("overview")
         compose.onNodeWithContentDescription("Настройки и действия").performClick()
         compose.onNodeWithText("Блокировка при обрыве").performScrollTo().performClick()
@@ -203,6 +206,19 @@ class ClientScreenTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         click("Сегодня")
         compose.onNode(chart).assertDoesNotExist()
+        // Обе вкладки уже рассчитаны. Возврат к неделе должен снять выбор старого дня.
+        click("7 дней")
+        compose.onNode(chart).assertExists()
+        compose.onNodeWithText("За период").assertExists()
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText("Данные поставщика", substring = true))
+        click("Обзор")
+        awaitText("Потрачено ", partial = true)
+        compose.onNode(hasText("Потрачено ", substring = true) and hasClickAction())
+            .performScrollTo().performClick()
+        awaitText("Рабочий · HTTPS")
+        compose.onNodeWithText("Сегодня").assertIsDisplayed()
+        check(client.trafficRange == 2 && client.trafficProfile == "demo-work")
     }
 
     /**
@@ -371,6 +387,12 @@ class ClientScreenTest {
             compose.onAllNodes(hasContentDescription("Состав · ", substring = true))
                 .fetchSemanticsNodes().isNotEmpty()
         }
+        compose.onAllNodes(hasContentDescription("Состав · ", substring = true))
+            .onFirst().performSemanticsAction(SemanticsActions.OnClick)
+        awaitText("Состав набора")
+        click("Понятно")
+        awaitText("Состав группы")
+        search.assertTextContains("youtube")
         click("Отмена")
         awaitText("Изменить группу")
         click("Один сервер")
