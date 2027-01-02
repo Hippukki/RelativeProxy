@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +22,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -37,13 +39,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * Панель живёт до явного принятия или отмены. Вложенное подтверждение не уничтожает черновик.
+ * Форма живёт до явного принятия или отмены. Вложенное подтверждение не уничтожает черновик.
  *
  * @property title Заголовок формы.
  * @property accept Подпись подтверждения или null для операции без подтверждения.
  * @property cancel Показывать ли явную кнопку отмены.
  * @property secure Ограничить снимки экрана на время показа формы и дочерних шагов.
- * @property fullScreen Развернуть длинный редактор или поиск на всю доступную высоту.
  * @property scrollContent Прокручивать форму целиком. Списки с собственным поиском управляют прокруткой сами.
  * @property compact Показать короткий вопрос или сообщение в центре окна.
  * @property commit Проверка и сохранение, возвращает true для закрытия формы.
@@ -54,12 +55,12 @@ internal class Sheet(
     val accept: String?,
     val cancel: Boolean,
     val secure: Boolean,
-    val fullScreen: Boolean,
     val scrollContent: Boolean,
     val compact: Boolean,
     val commit: suspend () -> Boolean,
     val content: @Composable ColumnScope.() -> Unit,
 ) {
+    val fullScreen get() = !compact
     val result = CompletableDeferred<Boolean>()
     var error by mutableStateOf("")
     var submitting by mutableStateOf(false)
@@ -77,6 +78,9 @@ internal class Sheets(private val scope: CoroutineScope) {
     val current
         get() = stack.lastOrNull()
 
+    val screen
+        get() = stack.lastOrNull { it.fullScreen }
+
     val openKeys
         get() = stack.map { it.stateKey }
 
@@ -90,7 +94,7 @@ internal class Sheets(private val scope: CoroutineScope) {
     val feedback = SnackbarHostState()
 
     /**
-     * Показать форму до принятия или отмены. Отмена вызывающей корутины закрывает дочерние панели.
+     * Показать форму до принятия или отмены. Отмена вызывающей корутины закрывает дочерние шаги.
      */
     suspend fun show(
         title: String,
@@ -98,13 +102,12 @@ internal class Sheets(private val scope: CoroutineScope) {
         cancel: Boolean = false,
         secure: Boolean = false,
         commit: suspend () -> Boolean = { true },
-        fullScreen: Boolean = false,
-        scrollContent: Boolean = !fullScreen,
+        scrollContent: Boolean = true,
         compact: Boolean = false,
         content: @Composable ColumnScope.() -> Unit,
     ): Boolean {
         val sheet =
-            Sheet(title, accept, cancel, secure, fullScreen, scrollContent, compact, commit, content)
+            Sheet(title, accept, cancel, secure, scrollContent, compact, commit, content)
         stack += sheet
         return try {
             sheet.result.await()
@@ -124,7 +127,7 @@ internal class Sheets(private val scope: CoroutineScope) {
         }
     }
 
-    /** Запустить одну проверку и закрыть только исходную панель после успешного подтверждения. */
+    /** Запустить одну проверку и закрыть только исходную форму после успешного подтверждения. */
     fun accept(sheet: Sheet) {
         if (current !== sheet || sheet.submitting || writing) return
         sheet.error = ""
@@ -170,7 +173,7 @@ internal class Sheets(private val scope: CoroutineScope) {
         var query by mutableStateOf("")
         var answer: T? = null
         val searchable = options.size > 7
-        show(title, "Закрыть", fullScreen = searchable) {
+        show(title, "Закрыть", scrollContent = !searchable, compact = !searchable) {
             if (searchable) SearchInput(query, "Поиск") { query = it }
             val filtered =
                 remember(query) { options.filter { it.second.contains(query.trim(), true) } }
@@ -252,8 +255,7 @@ internal fun Exception.forUser() =
     if (this is DisplayIssue) message.orEmpty()
     else "Не удалось выполнить действие. Проверьте данные и повторите."
 
-/** Отображать текущую форму поверх раздела. Заголовок и действия не прокручиваются с полями. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Сохранять текущий экран под коротким диалогом, чтобы за ним не появлялась основная вкладка. */
 @Composable
 internal fun SheetHost(host: Sheets) {
     val sheet = host.current ?: return
@@ -264,73 +266,50 @@ internal fun SheetHost(host: Sheets) {
     SideEffect {
         for (closed in tracked - keys.toSet()) states.removeState(closed)
         tracked.retainAll(keys)
-        tracked.add(sheet.stateKey)
+        tracked.addAll(keys)
     }
+    host.screen?.let { SheetWindow(host, it, states) }
+    if (sheet.compact) SheetWindow(host, sheet, states)
+}
+
+/** Окно диалога забирает ввод. Предыдущий шаг скрыт и от экранного диктора. */
+@Composable
+private fun SheetWindow(host: Sheets, sheet: Sheet, states: SaveableStateHolder) {
+    val active = host.current === sheet
     val policy = if (host.sensitive) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
-    if (sheet.fullScreen || sheet.compact) {
-        Dialog(
-            onDismissRequest = { host.dismiss(sheet) },
-            properties =
-                DialogProperties(
-                    dismissOnBackPress = !host.writing,
-                    dismissOnClickOutside = !host.writing && !sheet.fullScreen,
-                    securePolicy = policy,
-                    usePlatformDefaultWidth = false,
-                    decorFitsSystemWindows = false,
-                ),
-        ) {
-            val full = sheet.fullScreen
-            Box(
-                Modifier.fillMaxSize()
-                    .then(if (full) Modifier.background(Ink) else Modifier.padding(18.dp))
-                    .safeDrawingPadding(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    modifier = Modifier.widthIn(max = if (full) 640.dp else 410.dp).fillMaxWidth(),
-                    shape = RoundedCornerShape(if (full) 0.dp else 22.dp),
-                    color = if (full) Ink else Panel,
-                    contentColor = Fore,
-                ) {
-                    states.SaveableStateProvider(sheet.stateKey) { SheetBody(host, sheet) }
-                }
-                Feedback(host, Modifier.align(Alignment.BottomCenter))
-            }
-        }
-        return
-    }
-    val state =
-        rememberModalBottomSheetState(
-            skipPartiallyExpanded = true,
-            confirmValueChange = { !host.writing },
-        )
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(sheet) {
-        keyboard?.hide()
-        if (!state.isVisible) state.show()
-    }
-    ModalBottomSheet(
-        onDismissRequest = { host.dismiss(sheet) },
-        sheetState = state,
-        containerColor = Color(0xFF131E2E),
-        contentColor = Fore,
-        scrimColor = Color(0xAD030914),
-        shape = RoundedCornerShape(topStart = 23.dp, topEnd = 23.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle(Modifier.padding(0.dp), color = Hint) },
+    Dialog(
+        onDismissRequest = { if (host.current === sheet) host.dismiss(sheet) },
         properties =
-            ModalBottomSheetProperties(
+            DialogProperties(
+                dismissOnBackPress = active && !host.writing,
+                dismissOnClickOutside = active && !host.writing && sheet.compact,
                 securePolicy = policy,
-                shouldDismissOnBackPress = !host.writing,
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
             ),
     ) {
-        Box {
-            states.SaveableStateProvider(sheet.stateKey) { SheetBody(host, sheet) }
-            Feedback(host, Modifier.align(Alignment.TopCenter))
+        val full = sheet.fullScreen
+        val frame =
+            if (full) Modifier.fillMaxSize().background(Ink)
+            else Modifier.padding(18.dp).widthIn(max = 410.dp)
+        Box(
+            frame.safeDrawingPadding().then(if (active) Modifier else Modifier.clearAndSetSemantics {}),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(if (full) 0.dp else 22.dp),
+                color = if (full) Ink else Panel,
+                contentColor = Fore,
+            ) {
+                states.SaveableStateProvider(sheet.stateKey) { SheetBody(host, sheet) }
+            }
+            if (active) Feedback(host, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
 
-/** Одна форма для панели, диалога и полного экрана. Черновики принадлежат стеку Sheets. */
+/** Заголовок и действия закреплены. Черновики принадлежат стеку Sheets. */
 @Composable
 private fun SheetBody(host: Sheets, sheet: Sheet) {
     key(sheet) {
@@ -342,15 +321,18 @@ private fun SheetBody(host: Sheets, sheet: Sheet) {
         Column(frame.fillMaxWidth().imePadding().navigationBarsPadding()) {
             Row(
                 Modifier.fillMaxWidth()
-                    .padding(start = if (back) 5.dp else 18.dp, end = 10.dp),
+                    .heightIn(min = if (full) 56.dp else 48.dp)
+                    .padding(start = if (back) 4.dp else 18.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (back)
+                if (back) {
                     Box(Modifier.rotate(180f)) {
                         IconAction(R.drawable.ic_arrow, "Назад", enabled = !host.writing) {
                             host.dismiss(sheet)
                         }
                     }
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(
                     sheet.title,
                     Modifier.weight(1f).then(
@@ -367,11 +349,10 @@ private fun SheetBody(host: Sheets, sheet: Sheet) {
                     overflow = TextOverflow.Ellipsis,
                     onTextLayout = { showFullTitle = it.hasVisualOverflow },
                 )
-                if (!full)
+                if (!back && !sheet.cancel)
                     IconAction(R.drawable.ic_close, "Закрыть", enabled = !host.writing) {
                         host.dismiss(sheet)
                     }
-                else Spacer(Modifier.size(44.dp))
             }
             Column(
                 Modifier.weight(1f, fill = full)

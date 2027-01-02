@@ -26,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,14 +102,14 @@ class JournalActivity : ComponentActivity() {
                 }
             }
         }
-        val counters = labels.mapIndexed { i, label ->
-            label + " · " + if (i == 0) records.size else records.count { it.level == levels[i] }
-        }
+        val rows =
+            if (selected == 0) records else records.filter { it.level == levels[selected] }
+        val count = if (selected == 0) records.size.toString() else "${rows.size} из ${records.size}"
 
         /** При повороте сохранять позицию, при выборе другого фильтра показать начало списка. */
         fun chooseLevel() {
             scope.launch {
-                val options = counters.mapIndexed { i, text -> i to text }
+                val options = labels.mapIndexed { i, text -> i to text }
                 val level = host.choose("Уровень", options, selected) ?: return@launch
                 if (selected != level) {
                     selected = level
@@ -122,44 +124,58 @@ class JournalActivity : ComponentActivity() {
         ) {
             val compact = maxHeight < 500.dp * LocalDensity.current.fontScale
             val noteHeight = maxHeight * .28f
+            val content = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
             Column(
                 Modifier.widthIn(max = 650.dp)
                     .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 16.dp),
+                    .padding(vertical = if (compact) 6.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Box(Modifier.rotate(180f)) {
-                        IconAction(R.drawable.ic_chev, "Назад") { finish() }
+                        IconAction(R.drawable.ic_arrow, "Назад") { finish() }
                     }
-                    if (compact) {
-                        Surface(
-                            onClick = ::chooseLevel,
-                            modifier = Modifier.weight(1f),
-                            shape = Corners,
-                            color = Field,
-                        ) {
-                            Row(
-                                Modifier.padding(12.dp, 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Caption("Журнал · Уровень событий", size = 12, lines = 1)
-                                    Title(counters[selected], size = 14)
-                                }
-                                Box(Modifier.rotate(90f)) { Symbol(R.drawable.ic_chev, Hint, 17) }
-                            }
-                        }
+                    Spacer(Modifier.width(16.dp))
+                    Title("Журнал подключений", Modifier.weight(1f), if (compact) 16 else 20)
+                    if (compact)
                         IconAction(R.drawable.ic_doc, "Сохранить журнал", Mint, !exporting) {
                             saveJournal()
                         }
-                    } else Title("Журнал подключений", Modifier.weight(1f), 20)
                 }
-                if (!compact) Picker("Уровень событий", counters[selected], action = ::chooseLevel)
-                val rows =
-                    if (selected == 0) records else records.filter { it.level == levels[selected] }
+                Row(
+                    content,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Title("События", size = if (compact) 14 else 16)
+                    Caption(count, Modifier.weight(1f), size = 14)
+                    // В альбомной ориентации оставляем высоту для самих записей.
+                    if (compact) {
+                        Surface(
+                            onClick = ::chooseLevel,
+                            shape = Corners,
+                            color = Field,
+                            modifier = Modifier.semantics { contentDescription = "Уровень событий" },
+                        ) {
+                            Row(
+                                Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Title(labels[selected], size = 14)
+                                Box(Modifier.rotate(90f)) { Symbol(R.drawable.ic_chev, Hint, 17) }
+                            }
+                        }
+                    }
+                }
+                if (!compact) Box(content) {
+                    Picker("Уровень событий", labels[selected], action = ::chooseLevel)
+                }
                 LazyColumn(
-                    Modifier.fillMaxWidth().weight(1f).clip(Corners).background(Panel),
+                    content.weight(1f).clip(Corners).background(Panel),
                     state = list,
                 ) {
                     if (rows.isEmpty())
@@ -192,7 +208,7 @@ class JournalActivity : ComponentActivity() {
                     }
                 }
                 Column(
-                    Modifier.heightIn(max = noteHeight).verticalScroll(rememberScrollState()),
+                    content.heightIn(max = noteHeight).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     if (failed)
@@ -209,7 +225,7 @@ class JournalActivity : ComponentActivity() {
                 if (!compact)
                     Action(
                         "Сохранить журнал",
-                        Modifier.fillMaxWidth(),
+                        content,
                         R.drawable.ic_doc,
                         primary = true,
                         enabled = !exporting,

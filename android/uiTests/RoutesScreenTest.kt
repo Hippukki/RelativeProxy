@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,7 +22,7 @@ import org.junit.runner.RunWith
 class RoutesScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    /** В пустом разделе есть только добавление. Для каждого набора открывается свой редактор. */
+    /** Заголовок поясняет короткую команду, после создания наборов она остаётся под списком. */
     @Test
     fun poolListAndCreation() {
         val settings = mutableStateOf(ClientSettings())
@@ -34,9 +35,9 @@ class RoutesScreenTest {
                 LazyColumn { serverPoolRows(data) { opened.add(it) } }
             }
         }
-        val add = compose.onNodeWithText("Добавить группу серверов")
-        compose.onNodeWithText("Группы серверов").assertDoesNotExist()
-        add.assertIsDisplayed().performClick()
+        val add = compose.onNodeWithContentDescription("Добавить группу серверов")
+        compose.onNodeWithText("Группы серверов").assertIsDisplayed()
+        add.assertTextEquals("Добавить группу").assertIsDisplayed().performClick()
         compose.runOnIdle {
             check(opened == listOf(null))
             settings.value = ClientSettings(pools = listOf(first, second))
@@ -97,5 +98,31 @@ class RoutesScreenTest {
             group.sections(catalog, emptyMap())[ConditionKind.Domains] ==
                 listOf("example.org", "full:www.example.org")
         )
+    }
+}
+
+/** Оба плюса проверяются на настоящем экране, без сохранения созданных черновиков. */
+@RunWith(AndroidJUnit4::class)
+class RouteCreationTest {
+    @get:Rule val compose = createAndroidComposeRule<Main>()
+
+    @Test
+    fun openServiceGroupAndServerPoolSeparately() {
+        lateinit var client: Client
+        compose.activityRule.scenario.onActivity { client = it.client }
+        compose.waitUntil(30_000) { client.loaded && client.savedPlan != null }
+        val before = client.data
+        compose.onNodeWithContentDescription("Маршруты").performClick()
+        compose.onNodeWithContentDescription("Добавить группу сервисов").performClick()
+        compose.waitUntil(20_000) { client.sheets.current?.title == "Новая группа" }
+        compose.onNodeWithContentDescription("Название группы").assertIsDisplayed()
+        compose.onNodeWithText("Отмена").performClick()
+
+        val addPool = hasContentDescription("Добавить группу серверов") and hasClickAction()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(addPool)
+        compose.onNode(addPool).performClick()
+        compose.onNodeWithContentDescription("Название группы серверов").assertIsDisplayed()
+        compose.onNodeWithText("Отмена").performClick()
+        compose.runOnIdle { check(client.data == before && client.sheets.current == null) }
     }
 }

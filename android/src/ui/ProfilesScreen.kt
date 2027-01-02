@@ -3,6 +3,7 @@
 
 package app.relativeproxy
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,7 +17,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,7 +102,7 @@ private fun ProfileActions(client: Client, records: List<ConnectionRecord>, onCo
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            Action("Подписки", icon = R.drawable.ic_layers.takeIf { icons }, flat = true) {
+            Action("Подписки", icon = R.drawable.ic_layers.takeIf { icons }, flat = true, tone = Soft) {
                 client.launch { client.sources() }
             }
             Action(
@@ -106,6 +110,7 @@ private fun ProfileActions(client: Client, records: List<ConnectionRecord>, onCo
                 icon = R.drawable.ic_signal.takeIf { icons },
                 flat = true,
                 enabled = records.isNotEmpty(),
+                tone = Soft,
             ) {
                 client.launch {
                     if (running)
@@ -116,18 +121,28 @@ private fun ProfileActions(client: Client, records: List<ConnectionRecord>, onCo
                     else if (client.measure(records)) onCompared()
                 }
             }
-            Action("QR с ПК", icon = R.drawable.ic_qr.takeIf { icons }, flat = true) {
+            Action("QR с ПК", icon = R.drawable.ic_qr.takeIf { icons }, flat = true, tone = Soft) {
                 client.system(DeviceAction.Scan)
             }
         }
     }
 }
 
-/** Поиск и команды остаются на месте при прокрутке любой подписки. */
+/** Пока поле в фокусе, освобождаем место для списка. Выход из ввода сохраняет выборку для сравнения. */
 @Composable
-internal fun ProfilesScreen(client: Client) {
+internal fun ProfilesScreen(
+    client: Client,
+    searching: Boolean,
+    onSearchingChange: (Boolean) -> Unit,
+) {
     val data = client.data
     val large = LocalDensity.current.fontScale > 1.22f
+    val focus = LocalFocusManager.current
+    fun finishSearch() = focus.clearFocus()
+    BackHandler(
+        enabled = searching && client.page == Section.Profiles && client.sheets.current == null,
+        onBack = ::finishSearch,
+    )
     var query by rememberSaveable { mutableStateOf("") }
     var favorites by rememberSaveable { mutableStateOf(false) }
     val sources = remember(data.revision) { data.subscriptions.associateBy { it.id } }
@@ -163,8 +178,16 @@ internal fun ProfilesScreen(client: Client) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            Box(Modifier.weight(1f)) {
-                SearchInput(query, if (large) "Найти сервер" else "Название, страна или источник") {
+            if (searching)
+                Box(Modifier.rotate(180f)) {
+                    IconAction(R.drawable.ic_arrow, "Вернуться к подключениям", action = ::finishSearch)
+                }
+            Box(Modifier.weight(1f).onFocusChanged { onSearchingChange(it.hasFocus) }) {
+                SearchInput(
+                    query,
+                    if (large) "Найти сервер" else "Название, страна или источник",
+                    onSearch = ::finishSearch,
+                ) {
                     query = it
                     list.requestScrollToItem(0)
                 }
@@ -178,14 +201,14 @@ internal fun ProfilesScreen(client: Client) {
                 list.requestScrollToItem(0)
             }
         }
-        ProfileActions(client, records) { sortByDelay() }
+        if (!searching) ProfileActions(client, records) { sortByDelay() }
         LazyColumn(
             Modifier.fillMaxWidth().weight(1f),
             state = list,
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
-            if (client.pending) item { PendingChanges(client) }
-            else if (running)
+            if (!searching && client.pending) item { PendingChanges(client) }
+            else if (!searching && running)
                 item {
                     Caption(
                         "Для правки реквизитов отключите VPN.",
@@ -202,7 +225,7 @@ internal fun ProfilesScreen(client: Client) {
                             "Добавьте подписку, ручной прокси или перенесите подключения с ПК."
                         else "Совпадений нет. Измените поиск или фильтр избранного."
                     )
-                    if (data.connections.isEmpty())
+                    if (data.connections.isEmpty() && !searching)
                         Action(
                             "Добавить подключение",
                             Modifier.fillMaxWidth().padding(top = 12.dp),
@@ -253,7 +276,10 @@ internal fun ProfilesScreen(client: Client) {
                         ) {
                             Row(
                                 Modifier.weight(1f)
-                                    .clickable { client.launch { client.serverInfo(server.id) } }
+                                    .clickable {
+                                        if (searching) finishSearch()
+                                        client.launch { client.serverInfo(server.id) }
+                                    }
                                     .padding(start = 13.dp, top = 12.dp, bottom = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -514,6 +540,7 @@ private suspend fun Client.removeProfile(item: ConnectionRecord): Boolean {
         "Удалить",
         cancel = true,
         secure = true,
+        compact = affected.isEmpty(),
         commit = {
             save(before.removeConnection(item.id, replacement.ifEmpty { null }))
             true
@@ -573,7 +600,7 @@ private suspend fun Client.measure(records: List<ConnectionRecord>): Boolean {
                 finished = true
             }
         try {
-            sheets.show("Проверка выходов", "Закрыть", secure = true) {
+            sheets.show("Проверка выходов", "Закрыть", secure = true, compact = true) {
                 if (!finished && completed < rows.size) {
                     Title(rows[completed].name, size = 16)
                     LinearProgressIndicator(

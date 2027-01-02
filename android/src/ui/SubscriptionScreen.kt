@@ -101,7 +101,7 @@ internal suspend fun Client.sources() {
 
 /** Показать последнюю проверку, расписание и действия с источником. */
 internal suspend fun Client.sourceInfo(original: SubscriptionRecord) {
-    sheets.show(original.name, "Закрыть", secure = true, fullScreen = true, scrollContent = true) {
+    sheets.show(original.name, "Закрыть", secure = true) {
         val source = data.subscriptions.find { it.id == original.id } ?: return@show
         val count = remember(data.revision) { data.connections.count { it.source == source.id } }
         SubscriptionSummary(source, count)
@@ -135,6 +135,7 @@ internal suspend fun Client.sourceInfo(original: SubscriptionRecord) {
                             "Проверить",
                             cancel = true,
                             secure = true,
+                            compact = true,
                             commit = { updateSubscription(source) },
                         ) {
                             Caption(
@@ -193,8 +194,6 @@ internal suspend fun Client.subscription(existing: SubscriptionRecord? = null) {
         "Проверить",
         cancel = true,
         secure = true,
-        fullScreen = true,
-        scrollContent = true,
         commit = {
             requireIdle()
             if (before.revision != data.revision)
@@ -382,7 +381,7 @@ internal suspend fun Client.reviewSubscription(
         if (allowed) "Применить" else "Закрыть",
         cancel = allowed,
         secure = true,
-        fullScreen = true,
+        scrollContent = false,
         commit = {
             if (allowed) save(change.resolve(replacements.toMap()))
             true

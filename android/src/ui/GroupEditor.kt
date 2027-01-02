@@ -34,8 +34,6 @@ internal suspend fun Client.editGroup(
         "Проверить изменения",
         cancel = true,
         secure = true,
-        fullScreen = true,
-        scrollContent = true,
         commit = {
             val title = conditions?.name?.trim() ?: requireNotNull(original).name
             if (

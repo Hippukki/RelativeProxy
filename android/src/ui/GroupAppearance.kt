@@ -117,8 +117,6 @@ private suspend fun Client.chooseStyle(auto: GroupStyle, initial: GroupChoice): 
             "Оформление группы",
             cancel = true,
             secure = true,
-            fullScreen = true,
-            scrollContent = true,
         ) {
             val style = groupStyles.resolve(auto, draft)
             Row(

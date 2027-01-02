@@ -15,6 +15,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,7 +79,7 @@ internal fun RoutesScreen(client: Client) {
             }
             Spacer(Modifier.height(8.dp))
             if (groups.isEmpty())
-                Caption("Нажмите «Добавить», чтобы выбрать сервисы с общим выходом.")
+                Caption("Нажмите «+» вверху, чтобы выбрать сервисы с общим выходом.")
         }
         savedRoutes(groups)
         if (exceptions.isNotEmpty()) {
@@ -200,7 +203,7 @@ private fun Client.SavedRoute(
     }
 }
 
-/** Прямой вход в редактор конкретного набора. При пустом списке остаётся одна кнопка. */
+/** В пустом разделе заголовок поясняет, какую группу создаёт кнопка. */
 internal fun LazyListScope.serverPoolRows(data: ClientSettings, edit: (ServerPool?) -> Unit) {
     if (data.pools.isNotEmpty()) {
         block("pools/title") { Heading("Группы серверов") }
@@ -240,10 +243,23 @@ internal fun LazyListScope.serverPoolRows(data: ClientSettings, edit: (ServerPoo
         }
     }
     block("pools/new") {
-        Action("Добавить группу серверов", Modifier.fillMaxWidth(), R.drawable.ic_plus) {
-            edit(null)
-        }
+        if (data.pools.isEmpty()) Heading("Группы серверов") { AddServerPool { edit(null) } }
+        else AddServerPool { edit(null) }
     }
+}
+
+@Composable
+private fun AddServerPool(onAdd: () -> Unit) {
+    Action(
+        "Добавить группу",
+        Modifier.semantics {
+            contentDescription = "Добавить группу серверов"
+            role = Role.Button
+        },
+        icon = R.drawable.ic_plus,
+        flat = true,
+        action = onAdd,
+    )
 }
 
 /** Определить подпись выхода по снимку действующего сеанса. */
@@ -283,7 +299,7 @@ private suspend fun Client.routeMenu(group: RouteGroup, catalog: ServiceCatalog)
         val next = old.copy(groups = old.groups.map { if (it.id == group.id) updated else it })
         if (reviewRoutes(next, group.id)) sheets.dismiss()
     }
-    sheets.show(group.name, secure = true, fullScreen = true, scrollContent = true) {
+    sheets.show(group.name, secure = true) {
         val active = plan?.takeIf { it.settings.revision == snapshot?.revision }
         val saved = savedPlan?.takeIf { it.settings.revision == old.revision }
         val same = remember(active, saved) { saved != null && active?.sameConditions(saved, group.id) == true }

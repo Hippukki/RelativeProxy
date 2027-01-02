@@ -53,7 +53,7 @@ private fun Client.TransferMapping(
                 val draft = mapping.toList().toMutableStateMap()
                 val position = LazyListState()
                 val accepted =
-                    sheets.show(title, "Готово", cancel = true, secure = true, fullScreen = true) {
+                    sheets.show(title, "Готово", cancel = true, secure = true, scrollContent = false) {
                         SearchInput(query, "Поиск") {
                             query = it
                             position.requestScrollToItem(0)
@@ -89,7 +89,7 @@ private suspend fun Client.transferProfiles(settings: ClientSettings) {
     val limits = settings.limits.associateBy { it.profile }
     var query by mutableStateOf("")
     val position = LazyListState()
-    sheets.show("Подключения с ПК", "Готово", secure = true, fullScreen = true) {
+    sheets.show("Подключения с ПК", "Готово", secure = true, scrollContent = false) {
         SearchInput(query, "Сервер, страна или источник") {
             query = it
             position.requestScrollToItem(0)
@@ -129,7 +129,7 @@ private suspend fun Client.transferProfiles(settings: ClientSettings) {
 /** До назначения замен показывать именно присланные маршруты. Итоговые решения появятся позже. */
 private suspend fun Client.transferRoutes(settings: ClientSettings) {
     val original = settings.bindSavedRoutes()
-    sheets.show("Маршруты с ПК", "Готово", secure = true, fullScreen = true) {
+    sheets.show("Маршруты с ПК", "Готово", secure = true, scrollContent = false) {
         LazyColumn(
             Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -162,8 +162,6 @@ internal suspend fun Client.reviewTransfer(incoming: TransferBundle) {
             "Проверить",
             cancel = true,
             secure = true,
-            fullScreen = true,
-            scrollContent = true,
             commit = {
                 requireIdle()
                 if (settings.connections.isEmpty() && !rules)
@@ -353,7 +351,7 @@ private suspend fun Client.finishTransfer(draft: TransferDraft, next: ClientSett
             "Сохранить",
             cancel = true,
             secure = true,
-            fullScreen = true,
+            scrollContent = false,
         ) {
             LazyColumn(
                 Modifier.fillMaxSize(),

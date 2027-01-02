@@ -45,7 +45,7 @@ internal suspend fun Client.choosePoolMembers(
             "Готово",
             cancel = true,
             secure = true,
-            fullScreen = true,
+            scrollContent = false,
             commit = {
                 if (selected.isEmpty()) throw DisplayIssue("Выберите хотя бы один сервер.")
                 true

@@ -68,7 +68,7 @@ internal suspend fun Client.reviewRoutes(change: ClientSettings, focus: String? 
             action,
             cancel = true,
             secure = true,
-            fullScreen = true,
+            scrollContent = false,
             commit = {
                 if (!validate(plan))
                     throw DisplayIssue(
