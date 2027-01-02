@@ -3,11 +3,10 @@
 
 package app.relativeproxy
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
@@ -55,48 +54,71 @@ internal suspend fun Client.editProfile(record: ConnectionRecord? = null): Boole
             "Сохранить",
             cancel = true,
             secure = true,
+            fullScreen = true,
+            scrollContent = true,
             commit = {
                 val title = name.trim()
+                if (
+                    title.isEmpty() || host.isBlank() || port.isEmpty() ||
+                        login.isBlank() || password.isEmpty()
+                )
+                    throw DisplayIssue("Заполните все поля.")
                 if (before.nameTaken(title, index)) throw DisplayIssue("Это название уже занято.")
+                val number = port.toIntOrNull()?.takeIf { it in 1..65535 }
+                    ?: throw DisplayIssue("Укажите порт от 1 до 65535.")
+                if (':' in login) throw DisplayIssue("Уберите двоеточие из логина.")
+                val address =
+                    try {
+                        server(host)
+                    } catch (_: Exception) {
+                        throw DisplayIssue("Введите IP-адрес или имя сервера без протокола и порта.")
+                    }
                 val value =
                     try {
                         Profile(
                             title,
                             if (tls) "https" else "http",
-                            server(host),
-                            port.toInt(),
+                            address,
+                            number,
                             login,
                             password,
                         )
-                    } catch (_: Exception) {
-                        throw DisplayIssue(
-                            "Заполните все поля. Адрес без схемы, порт от 1 до 65535, логин без двоеточия."
-                        )
+                    } catch (_: IllegalArgumentException) {
+                        throw DisplayIssue("Проверьте символы в названии, логине и пароле.")
                     }
                 save(before.withProfile(index, value))
                 true
             },
         ) {
-            if (profile == null) Caption("После сохранения назначьте прокси в разделе «Маршруты».")
             Input("Название", name, "Рабочий профиль", limit = Profile.NAME_LIMIT) { name = it }
             Segments(listOf("HTTP", "HTTPS"), if (tls) 1 else 0) { tls = it == 1 }
             if (tls) Caption("Нужны TLS и действительный сертификат сервера.")
             else Notice("HTTP передаёт логин и пароль прокси без шифрования.", Rose)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.weight(1f)) {
-                    Input(
-                        "Адрес сервера",
-                        host,
-                        "proxy.example.com",
-                        limit = 253,
-                        type = KeyboardType.Uri,
-                    ) {
-                        host = it
+            val addressField: @Composable () -> Unit = {
+                Input(
+                    "Адрес сервера",
+                    host,
+                    "proxy.example.com",
+                    limit = 253,
+                    type = KeyboardType.Uri,
+                ) {
+                    host = it
+                }
+            }
+            val portField: @Composable () -> Unit = {
+                Input("Порт", port, "8080", limit = 5, type = KeyboardType.Number) { port = it }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (maxWidth < 300.dp * LocalDensity.current.fontScale)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        addressField()
+                        portField()
                     }
-                }
-                Box(Modifier.width(100.dp)) {
-                    Input("Порт", port, "8080", limit = 5, type = KeyboardType.Number) { port = it }
-                }
+                else
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.weight(1f)) { addressField() }
+                        Box(Modifier.width(100.dp)) { portField() }
+                    }
             }
             Input("Логин", login, "Имя пользователя", secret = true, limit = 256) { login = it }
             Input(
@@ -109,6 +131,7 @@ internal suspend fun Client.editProfile(record: ConnectionRecord? = null): Boole
             ) {
                 password = it
             }
+            if (profile == null) Caption("После сохранения назначьте прокси в разделе «Маршруты».")
         }
     password = ""
     login = ""

@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,29 +74,86 @@ internal fun matchingServers(
     }
 }
 
-/** Один запрос на всю подписку. LazyColumn создаёт элементы только для видимой части результата. */
+/**
+ * Выбранный порядок зависит от снимка замеров на момент команды. В пределах источника при
+ * одинаковой задержке сначала идёт избранное, затем исходная последовательность поставщика.
+ */
+internal fun List<ConnectionRecord>.profileOrder(delays: Map<String, Int>?): List<ConnectionRecord> =
+    sortedWith(
+        compareBy<ConnectionRecord> { it.source.orEmpty() }
+            .thenBy { delays?.get(it.id) ?: Int.MAX_VALUE }
+            .thenByDescending { it.favorite }
+    )
+
+/** Закрепить команды рядом с поиском, не дублируя их в конце каждого источника. */
+@Composable
+private fun ProfileActions(client: Client, records: List<ConnectionRecord>, onCompared: () -> Unit) {
+    val running by remember(client) { derivedStateOf { client.status.running } }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val icons = maxWidth >= 300.dp * LocalDensity.current.fontScale
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            Action("Подписки", icon = R.drawable.ic_layers.takeIf { icons }, flat = true) {
+                client.launch { client.sources() }
+            }
+            Action(
+                "Сравнить",
+                icon = R.drawable.ic_signal.takeIf { icons },
+                flat = true,
+                enabled = records.isNotEmpty(),
+            ) {
+                client.launch {
+                    if (running)
+                        client.sheets.info(
+                            "Сравнить задержку",
+                            "Для новой проверки отключите VPN. Последние замеры видны в карточках серверов.",
+                        )
+                    else if (client.measure(records)) onCompared()
+                }
+            }
+            Action("QR с ПК", icon = R.drawable.ic_qr.takeIf { icons }, flat = true) {
+                client.system(DeviceAction.Scan)
+            }
+        }
+    }
+}
+
+/** Поиск и команды остаются на месте при прокрутке любой подписки. */
 @Composable
 internal fun ProfilesScreen(client: Client) {
     val data = client.data
-    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.22f
+    val large = LocalDensity.current.fontScale > 1.22f
     var query by rememberSaveable { mutableStateOf("") }
     var favorites by rememberSaveable { mutableStateOf(false) }
     val sources = remember(data.revision) { data.subscriptions.associateBy { it.id } }
-    val ordered =
-        remember(data.revision, client.checks.toMap()) {
-            data.connections.sortedWith(
-                compareBy<ConnectionRecord> { it.source.orEmpty() }
-                    .thenByDescending { it.favorite }
-                    .thenBy {
-                        client.checks[it.id]?.takeIf { read -> read.available }?.milliseconds
-                            ?: Int.MAX_VALUE
-                    }
-            )
+    val running by remember(client) { derivedStateOf { client.status.running } }
+    val active =
+        remember(client.snapshot?.revision) {
+            client.snapshot?.connections.orEmpty().associateBy { it.id }
         }
+    var delays by remember(data.revision, running) { mutableStateOf<Map<String, Int>?>(null) }
+    val ordered = remember(data.revision, delays) { data.connections.profileOrder(delays) }
     val matches = matchingServers(data, ordered, query, favorites)
     val records = matches.orEmpty()
     val groups = remember(records) { records.groupBy { it.source } }
     val list = rememberLazyListState()
+    /** Пропуски, ограничения и истёкшие подписки не должны давать приоритет по старому замеру. */
+    fun sortByDelay() {
+        val latest = buildMap<String, Int> {
+            for (record in data.eligible()) {
+                val reading = client.reading(record, active)
+                if (reading?.available == true) put(record.id, reading.milliseconds)
+            }
+        }
+        if (latest.isEmpty()) {
+            client.say("Нет успешных замеров. Проверьте подключения.")
+            return
+        }
+        delays = latest
+        list.requestScrollToItem(0)
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 17.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(vertical = 5.dp),
@@ -117,13 +175,14 @@ internal fun ProfilesScreen(client: Client) {
                 list.requestScrollToItem(0)
             }
         }
+        ProfileActions(client, records) { sortByDelay() }
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxWidth().weight(1f),
             state = list,
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             if (client.pending) item { PendingChanges(client) }
-            else if (client.status.running)
+            else if (running)
                 item {
                     Caption(
                         "Для правки реквизитов отключите VPN.",
@@ -154,14 +213,15 @@ internal fun ProfilesScreen(client: Client) {
                 val source = sources[id]
                 item(key = "header/${id.orEmpty()}") {
                     Spacer(Modifier.height(7.dp))
-                    Heading(source?.name ?: "Свои подключения") {
-                        if (source != null)
-                            Action("Управление", icon = R.drawable.ic_settings, flat = true) {
-                                client.launch { client.sourceInfo(source) }
-                            }
-                        else
-                            Action("Сканировать QR", icon = R.drawable.ic_qr, flat = true) {
-                                client.system(DeviceAction.Scan)
+                    val title = source?.name ?: "Свои подключения"
+                    Heading("$title · ${items.size}") {
+                        if (items.size > 1)
+                            Action(if (delays == null) "По задержке" else "По умолчанию", flat = true) {
+                                if (delays == null) sortByDelay()
+                                else {
+                                    delays = null
+                                    list.requestScrollToItem(0)
+                                }
                             }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -169,7 +229,7 @@ internal fun ProfilesScreen(client: Client) {
                 itemsIndexed(items, key = { _, server -> "server/" + server.id }) { index, server ->
                     val first = if (index == 0) 16.dp else 0.dp
                     val last = if (index == items.lastIndex) 16.dp else 0.dp
-                    val reading = client.reading(server)
+                    val reading = client.reading(server, active)
                     val issue =
                         client.status.restriction(server.id)
                             ?: when {
@@ -232,24 +292,6 @@ internal fun ProfilesScreen(client: Client) {
                     }
                 }
             }
-            item {
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    Action("Подписки", icon = R.drawable.ic_layers, flat = true) {
-                        client.launch { client.sources() }
-                    }
-                    if (!client.status.running && records.isNotEmpty())
-                        Action("Сравнить задержку", icon = R.drawable.ic_signal, flat = true) {
-                            client.launch { client.measure(records) }
-                        }
-                    if (null !in groups)
-                        Action("Сканировать QR", icon = R.drawable.ic_qr, flat = true) {
-                            client.system(DeviceAction.Scan)
-                        }
-                }
-            }
         }
     }
 }
@@ -270,10 +312,15 @@ internal fun CountryFlag(code: String?) {
 }
 
 /** Обновлённая запись с тем же ключом не наследует адрес и задержку прежнего сервера. */
-internal fun Client.reading(server: ConnectionRecord): ExitReading? {
+internal fun Client.reading(
+    server: ConnectionRecord,
+    index: Map<String, ConnectionRecord>? = null,
+): ExitReading? {
     if (!status.running) return checks[server.id]
-    val active = snapshot?.connections?.find { it.id == server.id } ?: return null
-    if (active.server != server.server || status.restriction(server.id) != null) return null
+    val active =
+        if (index == null) snapshot?.connections?.find { it.id == server.id }
+        else index[server.id]
+    if (active?.server != server.server || status.restriction(server.id) != null) return null
     return status.checks[server.id]
 }
 
@@ -293,6 +340,44 @@ internal fun ReadingProperties(reading: ExitReading) {
         DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
             .format(Date(reading.time * 1000)),
     )
+}
+
+/** Отделить результат последней попытки от адреса и свойств профиля. */
+@Composable
+private fun ServerMeasurement(reading: ExitReading) {
+    val instant = Date(reading.time * 1000)
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(instant)
+    val day = DateFormat.getDateInstance(DateFormat.SHORT).format(instant)
+    if (LocalDensity.current.fontScale > 1.22f) {
+        CardGroup(background = Field) { ReadingProperties(reading) }
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CardGroup(Modifier.weight(1f).fillMaxHeight(), Field) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Caption("Задержка")
+                if (reading.available) Title("${reading.milliseconds} мс", color = Mint)
+                else Title("Нет ответа", size = 16, color = Amber)
+            }
+        }
+        CardGroup(Modifier.weight(1f).fillMaxHeight(), Field) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Caption("Проверено")
+                Title(time)
+                Caption(day, size = 12)
+            }
+        }
+    }
+    if (!reading.available) reading.failure?.let { Notice(it, Amber) }
+    else
+        CardGroup(background = Field) {
+            Property("Внешний IP", reading.ip ?: "Не определён")
+            DividerLine()
+            Property("Страна", Status(countryCode = reading.country).countryWithFlag)
+        }
 }
 
 /** Сохранить только отметку избранного, не переключая активный VPN. */
@@ -318,14 +403,23 @@ private suspend fun Client.serverInfo(id: String) {
     ) {
         val item = data.connections.find { it.id == id } ?: return@show
         val source = data.subscriptions.find { it.id == item.source }
-        val reading = reading(item)
+        val expired = source?.expired(System.currentTimeMillis() / 1000) == true
+        val reading = if (expired) null else reading(item)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             CountryFlag(item.country)
-            Title(item.server.description, Modifier.weight(1f), 16)
-            if (reading?.available == true) DelayLabel(reading.milliseconds)
+            Title(
+                listOfNotNull(countryName(item.country), item.server.description).joinToString(" · "),
+                Modifier.weight(1f),
+                16,
+            )
+        }
+        when {
+            expired -> Notice("Срок подписки истёк. Обновите список серверов.", Amber)
+            reading != null -> ServerMeasurement(reading)
+            else -> Caption(status.restriction(id) ?: "Пока нет измерений.")
         }
         CardGroup(background = Field) {
             Property("Источник", source?.name ?: "Свой профиль")
@@ -334,19 +428,14 @@ private suspend fun Client.serverInfo(id: String) {
                 "Группы",
                 data.affected(setOf(id)).joinToString { it.name }.ifEmpty { "Нет групп" },
             )
-            DividerLine()
-            if (reading != null) ReadingProperties(reading)
-            else Property("Проверка", status.restriction(id) ?: "Нет измерений")
         }
-        if (source?.expired(System.currentTimeMillis() / 1000) == true)
-            Notice("Срок подписки истёк.", Amber)
         CardGroup(background = Field) {
             Entry(
                 "Проверить выход",
-                "Контрольный запрос",
+                if (status.running) "Отключите VPN для новой проверки" else "Измерить задержку и узнать IP",
                 R.drawable.ic_signal,
                 Sky,
-                enabled = !status.running,
+                enabled = !status.running && !expired,
             ) {
                 launch { measure(listOf(item)) }
             }
@@ -430,7 +519,7 @@ private suspend fun Client.removeProfile(item: ConnectionRecord): Boolean {
 }
 
 /** В один момент проверяется только один сервер. Выход из панели отменяет оставшиеся пробы. */
-private suspend fun Client.measure(records: List<ConnectionRecord>) {
+private suspend fun Client.measure(records: List<ConnectionRecord>): Boolean {
     requireIdle()
     val before = data
     val blocked = withContext(Dispatchers.IO) { Vault.traffic(context).restrictions(before).closed }
@@ -446,16 +535,16 @@ private suspend fun Client.measure(records: List<ConnectionRecord>) {
                 "Проверить",
             )
     )
-        return
-    var progress by mutableStateOf("Начинаем проверку…")
+        return false
+    var completed by mutableIntStateOf(0)
+    var succeeded by mutableIntStateOf(0)
     var finished by mutableStateOf(false)
     coroutineScope {
         val probing =
             this.launch {
-                for ((index, server) in rows.withIndex()) {
+                for (server in rows) {
                     if (Tunnel.state.running || data.revision != before.revision) break
-                    progress = "Сервер ${index + 1} из ${rows.size} · ${server.name}"
-                    val result = suspendCancellableCoroutine { continuation ->
+                    val result = suspendCancellableCoroutine<ExitReading> { continuation ->
                         val task =
                             Tunnel.test(context, server.server) { value ->
                                 if (continuation.isActive) continuation.resume(value)
@@ -464,23 +553,41 @@ private suspend fun Client.measure(records: List<ConnectionRecord>) {
                     }
                     if (Tunnel.state.running || data.revision != before.revision) break
                     checks[server.id] = result
+                    if (result.available) succeeded++
+                    completed++
                 }
                 finished = true
-                progress =
-                    if (rows.size == 1)
-                        checks[rows[0].id]?.let {
-                            if (it.available) "${it.milliseconds} мс"
-                            else it.failure ?: "Нет ответа"
-                        } ?: "Проверка остановлена"
-                    else "Проверено · " + rows.count { it.id in checks }
             }
         try {
             sheets.show("Проверка выходов", "Закрыть", secure = true) {
-                if (!finished) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Caption(progress, tone = Fore)
+                if (!finished && completed < rows.size) {
+                    Title(rows[completed].name, size = 16)
+                    LinearProgressIndicator(
+                        progress = { completed.toFloat() / rows.size },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Mint,
+                    )
+                    Caption("Проверяем сервер ${completed + 1} из ${rows.size}")
+                    Caption("Если закрыть окно, проверка остановится.")
+                } else if (completed == 1 && rows.size == 1) {
+                    checks[rows.single().id]?.let { ServerMeasurement(it) }
+                } else {
+                    if (completed < rows.size) Notice("Проверка остановлена.", Amber)
+                    CardGroup(background = Field) {
+                        Property("Проверено", "$completed из ${rows.size}")
+                        DividerLine()
+                        Property("Доступно", succeeded.toString(), Mint)
+                        DividerLine()
+                        Property("Нет ответа", (completed - succeeded).toString())
+                    }
+                }
+                if (records.size > rows.size)
+                    Caption("Пропущено из-за ограничений или срока подписки · ${records.size - rows.size}")
             }
         } finally {
             probing.cancel()
         }
     }
+    return completed == rows.size && succeeded > 0 && rows.size > 1 &&
+        data.revision == before.revision && !Tunnel.state.running
 }
