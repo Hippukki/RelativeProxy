@@ -3,11 +3,9 @@
 
 package app.relativeproxy
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.*
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,36 +16,63 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Показать период и объёмы поставщика с явными пропусками. */
-internal fun SubscriptionRecord.summary(): String {
-    /** Форматировать время поставщика с явной отметкой об отсутствии данных. */
-    fun date(seconds: Long?) =
-        if (seconds == null || seconds <= 0) "Нет данных"
-        else
-            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                .format(Date(seconds * 1000))
-    /** Показать объём в единицах устройства. */
-    fun bytes(value: Long?) = TrafficDates.format(value)
-    return "Провайдер · сведения на " +
-        date(lastSuccess) +
-        "\nСрок действия · " +
-        date(expires) +
-        "\nПолучено · " +
-        bytes(download) +
-        "     Отправлено · " +
-        bytes(upload) +
-        "\nЛимит · " +
-        bytes(total) +
-        "\nПоследняя попытка · " +
-        date(lastAttempt) +
-        "\n" +
-        (result ?: "Нет данных")
+/** Показать локальную дату и время по секундам Unix. Пропущенная дата не означает 1970 год. */
+private fun subscriptionDate(seconds: Long?): String =
+    if (seconds == null || seconds <= 0) "Нет данных"
+    else
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+            .format(Date(seconds * 1000))
+
+/** Сведения поставщика могут включать другие устройства и отличаться от счётчика телефона. */
+@Composable
+private fun SubscriptionSummary(source: SubscriptionRecord, count: Int) {
+    val now = System.currentTimeMillis() / 1000
+    val failed = source.lastAttempt > source.lastSuccess
+    val expired = source.expired(now)
+    CardGroup(background = Field) {
+        Property("Серверов в списке", count.toString())
+        DividerLine()
+        Property("Обновлено", subscriptionDate(source.lastSuccess))
+        if (failed) {
+            DividerLine()
+            Property("Последняя попытка", subscriptionDate(source.lastAttempt), Amber)
+        }
+        if (source.auto) {
+            DividerLine()
+            val next = source.lastAttempt + if (failed) 3600L else 86400L
+            Property(
+                "Проверка на обзоре без VPN",
+                if (SubscriptionClient.due(source, now)) "При открытии"
+                else "Не раньше ${subscriptionDate(next)}",
+            )
+        }
+    }
+    source.result?.let { Notice(it, if (failed || expired) Amber else Sky) }
+    Heading("По данным поставщика")
+    CardGroup(background = Field) {
+        Property("Срок действия", subscriptionDate(source.expires), if (expired) Amber else Fore)
+        DividerLine()
+        Property("Получено", TrafficDates.format(source.download))
+        DividerLine()
+        Property("Отправлено", TrafficDates.format(source.upload))
+        DividerLine()
+        Property("Лимит", TrafficDates.format(source.total))
+    }
+    Caption("Поставщик может учитывать и другие устройства. В «Трафике» показан только этот телефон.")
 }
 
 /** Открыть подписки независимо от результатов поиска серверов. */
 internal suspend fun Client.sources() {
     sheets.show("Подписки", secure = true) {
-        Action("Добавить подписку", Modifier.fillMaxWidth(), R.drawable.ic_plus, primary = true) {
+        val counts = remember(data.revision) { data.connections.groupingBy { it.source }.eachCount() }
+        if (status.running) Caption("Для добавления и изменения подписок отключите VPN.")
+        Action(
+            "Добавить подписку",
+            Modifier.fillMaxWidth(),
+            R.drawable.ic_plus,
+            primary = true,
+            enabled = !status.running,
+        ) {
             launch { subscription() }
         }
         if (data.subscriptions.isEmpty()) Caption("Подписок пока нет")
@@ -57,9 +82,13 @@ internal suspend fun Client.sources() {
                     if (index > 0) DividerLine()
                     Entry(
                         source.name,
-                        "Серверов · " +
-                            data.connections.count { it.source == source.id } +
-                            if (source.auto) "   Автообновление" else "   Вручную",
+                        "Серверов · ${counts[source.id] ?: 0} · " +
+                            when {
+                                source.expired(System.currentTimeMillis() / 1000) -> "Доступ истёк"
+                                source.auto -> "Автообновление"
+                                source.url == null -> "Без ссылки"
+                                else -> "Вручную"
+                            },
                         R.drawable.ic_layers,
                         Sky,
                     ) {
@@ -72,9 +101,12 @@ internal suspend fun Client.sources() {
 
 /** Показать последнюю проверку, расписание и действия с источником. */
 internal suspend fun Client.sourceInfo(original: SubscriptionRecord) {
-    sheets.show(original.name, "Закрыть", secure = true) {
+    sheets.show(original.name, "Закрыть", secure = true, fullScreen = true, scrollContent = true) {
         val source = data.subscriptions.find { it.id == original.id } ?: return@show
-        Caption(source.summary(), tone = Fore)
+        val count = remember(data.revision) { data.connections.count { it.source == source.id } }
+        SubscriptionSummary(source, count)
+        Heading("Управление")
+        if (status.running) Caption("Чтобы изменить подписку, отключите VPN.")
         if (source.url != null) {
             SwitchRow("Обновлять раз в сутки", source.auto, enabled = !status.running) { enabled ->
                 launch {
@@ -90,12 +122,12 @@ internal suspend fun Client.sourceInfo(original: SubscriptionRecord) {
             }
         }
         CardGroup(background = Field) {
-            Entry("Сведения и настройки", icon = R.drawable.ic_settings) {
+            Entry("Название и ссылка", icon = R.drawable.ic_settings, enabled = !status.running) {
                 launch { subscription(source) }
             }
             if (source.url != null) {
                 DividerLine()
-                Entry("Обновить список", icon = R.drawable.ic_refresh, tone = Sky) {
+                Entry("Обновить список", icon = R.drawable.ic_refresh, tone = Sky, enabled = !status.running) {
                     launch {
                         requireIdle()
                         sheets.show(
@@ -113,7 +145,7 @@ internal suspend fun Client.sourceInfo(original: SubscriptionRecord) {
                 }
             }
             DividerLine()
-            Entry("Удалить подписку", icon = R.drawable.ic_close, tone = Rose) {
+            Entry("Удалить подписку", icon = R.drawable.ic_close, tone = Rose, enabled = !status.running) {
                 launch {
                     requireIdle()
                     val before = data
@@ -123,7 +155,7 @@ internal suspend fun Client.sourceInfo(original: SubscriptionRecord) {
                     val text =
                         "Будут удалены серверы «${source.name}» (${ids.size})." +
                             if (affected.isEmpty()) ""
-                            else " Приостановятся группы «" + affected.joinToString("», «") + "»."
+                            else "\n\nПриостановятся группы «" + affected.joinToString("», «") { it.name } + "»."
                     if (sheets.confirm("Удалить подписку?", text, "Удалить")) {
                         save(
                             before
@@ -148,6 +180,7 @@ internal suspend fun Client.subscription(existing: SubscriptionRecord? = null) {
     var name by mutableStateOf(existing?.name.orEmpty())
     var address by mutableStateOf(existing?.url.orEmpty())
     var auto by mutableStateOf(existing?.auto ?: false)
+    /** Разрешить прежнее имя только у той подписки, которую обновляем. */
     fun title(except: String?): String {
         val value = name.trim()
         if (value.isBlank() || !isSafeText(value)) throw DisplayIssue("Укажите название подписки.")
@@ -160,6 +193,8 @@ internal suspend fun Client.subscription(existing: SubscriptionRecord? = null) {
         "Проверить",
         cancel = true,
         secure = true,
+        fullScreen = true,
+        scrollContent = true,
         commit = {
             requireIdle()
             if (before.revision != data.revision)
@@ -198,7 +233,6 @@ internal suspend fun Client.subscription(existing: SubscriptionRecord? = null) {
             "Проверка покажет состав и причины пропусков. Правила, DNS и лимиты останутся вашими."
         )
         if (existing != null) {
-            Caption(existing.summary())
             Action("Сохранить без обновления", Modifier.fillMaxWidth(), R.drawable.ic_check) {
                 launch {
                     if (address != existing.url.orEmpty())
@@ -235,10 +269,12 @@ internal suspend fun Client.updateSubscription(
     val before = data
     val now = System.currentTimeMillis() / 1000
     var source = original
+    /** Автообновление не должно прерывать работу на другом экране. */
     fun current() =
         before.revision == data.revision &&
             !Tunnel.state.running &&
             (!automatic || sheets.current == null && page == Section.Home)
+    /** Ответ по изменённой ссылке не обновляет сведения прежней подписки. */
     fun sameSource() = before.subscriptions.any { it.id == source.id && it.url == source.url }
     if (source.url == null || !current()) return false
     while (true) {
@@ -282,12 +318,7 @@ internal suspend fun Client.updateSubscription(
         if (change.error != null) {
             if (sameSource()) save(change.next)
             journal.warning("SubscriptionFailed")
-            if (!automatic)
-                sheets.info(
-                    "Состав подписки",
-                    preview.details(change) + "\nПоследний рабочий список не заменён.",
-                    true,
-                )
+            if (!automatic) reviewSubscription(change, preview, now)
             return sameSource()
         }
         if (automatic) {
@@ -301,23 +332,39 @@ internal suspend fun Client.updateSubscription(
     }
 }
 
-/** Показать изменения, пропуски и срок действия без ссылок и данных авторизации. */
-private fun SubscriptionPreview.details(change: SubscriptionChange): String = buildString {
-    appendLine(
-        "Совместимы $available из ${items.size} · Новых ${change.added} · Удалено ${change.removed.size}"
-    )
-    appendLine("Проверен формат. Доступность проверяется отдельно.")
-    if (change.error != null) appendLine("\n${change.error}")
-    if (items.any { it.damaged }) appendLine("\nОтвет неполный. Прежние серверы сохранятся.")
-    if (change.affected.isNotEmpty())
-        appendLine("\nПроверьте замену в группах «" + change.affected.joinToString("», «") + "».")
-    expires?.let { seconds ->
-        val date = DateFormat.getDateTimeInstance().format(Date(seconds * 1000))
-        appendLine("\nСрок действия · $date")
+/** Подписка меняет список серверов только после подтверждения совместимого ответа. */
+@Composable
+private fun SubscriptionChanges(preview: SubscriptionPreview, change: SubscriptionChange) {
+    val available = remember(preview) { preview.available }
+    val damaged = remember(preview) { preview.items.any { it.damaged } }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        change.error?.let { Notice("$it\nПоследний рабочий список не заменён.", Amber) }
+        CardGroup(background = Field) {
+            Property(
+                "Совместимо",
+                "$available из ${preview.items.size}",
+                if (available == preview.items.size && available > 0) Mint else Amber,
+            )
+            if (change.error == null) {
+                DividerLine()
+                Property("Новых серверов", change.added.toString())
+                DividerLine()
+                Property("Будет удалено", change.removed.size.toString())
+            }
+            preview.expires?.let {
+                DividerLine()
+                Property("Срок действия", subscriptionDate(it))
+            }
+        }
+        Caption("Проверен формат. Доступность серверов проверяется отдельно.")
+        if (damaged && change.error == null)
+            Notice("Ответ неполный. Прежние серверы сохранятся.", Amber)
+        if (change.affected.isNotEmpty())
+            Notice("Проверьте замену в группах «" + change.affected.joinToString("», «") + "».", Amber)
     }
 }
 
-/** Виртуальный список сохраняет порядок ответа и показывает причины пропуска каждой записи. */
+/** Один прокручиваемый список для замен и всех принятых или пропущенных строк ответа. */
 internal suspend fun Client.reviewSubscription(
     change: SubscriptionChange,
     preview: SubscriptionPreview,
@@ -326,25 +373,47 @@ internal suspend fun Client.reviewSubscription(
     val draft = change.next
     val replacements = mutableStateMapOf<String, String>()
     val alternatives =
-        listOf("" to "Без замены") + draft.eligible(now).map { it.id to draft.display(it) }
+        if (change.unresolved.isEmpty()) emptyList()
+        else listOf("" to "Без замены") + draft.eligible(now).map { it.id to draft.display(it) }
+    val labels = alternatives.toMap()
+    val allowed = change.error == null
     return sheets.show(
         "Состав подписки",
-        "Применить",
-        cancel = true,
+        if (allowed) "Применить" else "Закрыть",
+        cancel = allowed,
         secure = true,
+        fullScreen = true,
         commit = {
-            save(change.resolve(replacements.toMap()))
+            if (allowed) save(change.resolve(replacements.toMap()))
             true
         },
     ) {
-        Notice(
-            preview.details(change).trim(),
-            if (preview.available == preview.items.size) Mint else Amber,
-        )
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
-            itemsIndexed(preview.items) { _, item ->
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item { SubscriptionChanges(preview, change) }
+            if (change.unresolved.isNotEmpty()) {
+                item {
+                    Notice(
+                        "Замена затронет все связанные группы и может изменить расход платного пакета. Без замены останутся только ранее разрешённые серверы.",
+                        Amber,
+                    )
+                }
+                items(change.unresolved, key = { it.id }) { server ->
+                    val selected = replacements[server.id].orEmpty()
+                    Picker(server.name, labels.getValue(selected)) {
+                        launch {
+                            val key = sheets.choose(server.name, alternatives, selected) ?: return@launch
+                            if (key.isEmpty()) replacements.remove(server.id)
+                            else replacements[server.id] = key
+                        }
+                    }
+                }
+            }
+            items(preview.items) { item ->
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -353,7 +422,7 @@ internal suspend fun Client.reviewSubscription(
                         Title(item.name, size = 14)
                         Caption(
                             listOfNotNull(
-                                    Status(countryCode = item.country).country,
+                                    countryName(item.country),
                                     item.reason ?: item.server?.description,
                                 )
                                 .joinToString(" · "),
@@ -366,12 +435,5 @@ internal suspend fun Client.reviewSubscription(
                 DividerLine()
             }
         }
-        if (change.unresolved.isNotEmpty()) {
-            Notice(
-                "Выбор затронет все связанные группы и может изменить расход платного пакета. Без замены останутся только ранее разрешённые серверы.",
-                Amber,
-            )
-            Mapping(change.unresolved.associate { it.id to it.name }, alternatives, replacements)
-        }
-    }
+    } && allowed
 }
