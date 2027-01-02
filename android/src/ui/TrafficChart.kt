@@ -38,20 +38,22 @@ internal fun TrafficChart(title: String, points: List<DayUsage>, accent: Color, 
             mutableIntStateOf(-1)
         }
     val selectedDay = points.getOrNull(selected)
-    val reading = if (selectedDay == null) points.totals() else selectedDay.amount
-    val current =
-        selectedDay?.let { it.label() + " · " }.orEmpty() + TrafficDates.format(reading?.total)
+    val reading = remember(points, selected) {
+        if (selectedDay == null) points.totals() else selectedDay.amount
+    }
+    val current = remember(reading) { TrafficDates.format(reading?.total) }
+    val label = selectedDay?.label() ?: title
     CardGroup {
         Column(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    title,
+                    label,
                     Modifier.weight(1f),
                     fontSize = 14.sp,
                     lineHeight = 18.sp,
@@ -61,7 +63,7 @@ internal fun TrafficChart(title: String, points: List<DayUsage>, accent: Color, 
                 )
                 Title(
                     current,
-                    Modifier.widthIn(max = 170.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    Modifier.widthIn(max = 150.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     14,
                     accent,
                 )
@@ -85,9 +87,9 @@ internal fun TrafficChart(title: String, points: List<DayUsage>, accent: Color, 
                 val choose: (Int) -> Unit = { i -> selected = if (selected == i) -1 else i }
                 Canvas(
                     Modifier.fillMaxWidth()
-                        .height(144.dp)
+                        .height(104.dp)
                         .semantics {
-                            contentDescription = "Расход по дням. $current"
+                            contentDescription = "Расход по дням. $label · $current"
                             onClick("Следующий день") {
                                 selected = if (selected == points.lastIndex) -1 else selected + 1
                                 true
@@ -141,7 +143,12 @@ internal fun TrafficChart(title: String, points: List<DayUsage>, accent: Color, 
                     points.forEachIndexed { index, day ->
                         val x = step * (index + .5f)
                         val value = day.amount?.total
-                        val color = if (index == selected) accent else accent.copy(alpha = .72f)
+                        val color =
+                            when {
+                                index == selected -> accent
+                                selected >= 0 -> accent.copy(alpha = .34f)
+                                else -> accent.copy(alpha = .74f)
+                            }
                         if (value == null)
                             drawCircle(
                                 if (index == selected) accent else Hint,
@@ -184,5 +191,6 @@ internal fun TrafficChart(title: String, points: List<DayUsage>, accent: Color, 
 }
 
 /** Локализовать день и месяц для подписи оси и выбранного столбца. */
-private fun DayUsage.label() =
-    date.format(DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru-RU"))).trimEnd('.')
+private fun DayUsage.label() = date.format(dayLabel).trimEnd('.')
+
+private val dayLabel = DateTimeFormatter.ofPattern("d MMM", Locale.forLanguageTag("ru-RU"))

@@ -50,11 +50,65 @@ internal fun checkTraffic() {
     val leap = LocalDate.of(2028, 2, 29)
     checkTrafficDates(leap)
     val data = trafficSample()
+    checkTrafficBreakdowns(data)
     checkLegacyTrafficRules(data)
     checkForecast(data)
     checkTrafficStorage(data, leap)
     checkConcurrentTraffic(data, leap)
     println("Traffic periods, warning, warm and cold limits, recovery and privacy passed")
+}
+
+/** Проверить границы фильтров, доли и сортировку до округления, включая записи вне первой тройки. */
+private fun checkTrafficBreakdowns(data: ClientSettings) {
+    val start = LocalDate.of(2028, 2, 28)
+    val days = (0L..2L).map { TrafficDay(start.plusDays(it)) }
+
+    /** Распределить измерения по разным дням и профилям без обращения к архиву. */
+    fun add(
+        day: Int,
+        service: String?,
+        down: Long,
+        up: Long = 0,
+        app: String? = "org.example.browser",
+        profile: String = "paid",
+        direction: String = "proxy",
+    ) {
+        val key = TrafficKey(direction, profile, "work", "Старое имя", service, app)
+        days[day].rows[key] = TrafficRow(key, up = up, down = down)
+    }
+
+    add(0, "Бета", 1_000_000, 2)
+    add(0, "Альфа", 1_000_001)
+    add(0, "Гамма", 500_000)
+    add(2, "Гамма", 499_990, 10)
+    add(2, "Дельта", 500_000)
+    add(2, null, 499_997, app = null)
+    add(2, null, 1_000_000, profile = "old")
+    add(2, null, 25, profile = "a", direction = "vpn")
+    val names = mapOf("org.example.browser" to "Браузер")
+    val view = data.trafficSlice(days, "proxy", "paid", names)
+    check(view.overall?.total == 5_000_000L && view.total == Usage(3_999_988, 12))
+    check(view.points[1].amount == null && view.points.totals() == view.total)
+    check(view.profiles == listOf("paid", "old"))
+    val (groups, services, apps) = view.lists
+    check(groups.rows.single().key == "work" && groups.rows.single().title == "Работа")
+    check(apps.rows.map { it.title } == listOf("Браузер", "Без разбивки"))
+    for (list in view.lists) check(list.rows.sumOf { it.amount.total } == 4_000_000L)
+    val found = services.matches("  ДЕЛЬ  ", TrafficOrder.NAME).single()
+    check(found.title == "Дельта" && found.share == .125 && found.percentage() == "12,5%")
+    check(services.matches("Нет совпадения", TrafficOrder.MOST).isEmpty())
+    check(services.matches("", TrafficOrder.LEAST).last().title == "Бета")
+    check(services.matches("", TrafficOrder.NAME).first().title == "Альфа")
+    check(services.rows.take(3).map { it.title } == listOf("Бета", "Альфа", "Гамма"))
+    check(services.rows[2].amount == Usage(999_990, 10))
+    val empty = data.trafficSlice(days, "direct", null, names)
+    check(empty.overall == null && empty.total == null && empty.lists.all { it.rows.isEmpty() })
+    val missing = data.trafficSlice(days, "vpn", "b", names)
+    check(missing.overall?.total == 25L && missing.profile == "b" && missing.total == null)
+    add(1, null, 0, app = null, direction = "direct")
+    val zero = data.trafficSlice(days, "direct", null, names)
+    check(zero.total == Usage(0, 0) && zero.lists.first().rows.single().percentage() == "0%")
+    check(zero.lists.drop(1).all { it.rows.isEmpty() })
 }
 
 /** Нулевой день, отсутствие замера и сумма за период различимы и после фильтрации. */
