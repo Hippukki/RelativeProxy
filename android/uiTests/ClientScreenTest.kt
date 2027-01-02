@@ -206,6 +206,19 @@ class ClientScreenTest {
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
         click("Сегодня")
         compose.onNode(chart).assertDoesNotExist()
+        // Обе вкладки уже рассчитаны. Возврат к неделе должен снять выбор старого дня.
+        click("7 дней")
+        compose.onNode(chart).assertExists()
+        compose.onNodeWithText("За период").assertExists()
+        compose.onNode(hasScrollToIndexAction())
+            .performScrollToNode(hasText("Данные поставщика", substring = true))
+        click("Обзор")
+        awaitText("Потрачено ", partial = true)
+        compose.onNode(hasText("Потрачено ", substring = true) and hasClickAction())
+            .performScrollTo().performClick()
+        awaitText("Рабочий · HTTPS")
+        compose.onNodeWithText("Сегодня").assertIsDisplayed()
+        check(client.trafficRange == 2 && client.trafficProfile == "demo-work")
     }
 
     /**
