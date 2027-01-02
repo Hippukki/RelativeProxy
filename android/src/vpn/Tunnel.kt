@@ -163,10 +163,11 @@ class Tunnel : VpnService() {
     /**
      * Подготовить уведомление с командой отключения.
      *
+     * @param detail Подробности без имён серверов, групп и адресов.
      * @param text Текущее состояние подключения.
      * @return Уведомление работающей службы.
      */
-    private fun notification(text: String): Notification {
+    private fun notification(text: String, detail: String? = null): Notification {
         val content =
             PendingIntent.getActivity(
                 this,
@@ -185,6 +186,7 @@ class Tunnel : VpnService() {
             .setSmallIcon(R.drawable.mark)
             .setContentTitle("Relative Proxy")
             .setContentText(text)
+            .apply { if (detail != null) setStyle(Notification.BigTextStyle().bigText("$text\n$detail")) }
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOnlyAlertOnce(true)
@@ -207,7 +209,8 @@ class Tunnel : VpnService() {
             startedAt = if (status.running) android.os.SystemClock.elapsedRealtime() else 0L
         mutableStatus.value = status
         if (status.running)
-            getSystemService(NotificationManager::class.java).notify(7, notification(status.title))
+            getSystemService(NotificationManager::class.java)
+                .notify(7, notification(status.title, status.notificationDetail()))
         TileService.requestListeningState(this, ComponentName(this, Quick::class.java))
     }
 
@@ -373,6 +376,7 @@ class Tunnel : VpnService() {
     private fun warn(id: String) {
         val limit = snapshot?.limits?.find { it.profile == id } ?: return
         journal.warning("TrafficWarning", "code=" + limit.warn)
+        val message = limit.warningText()
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(
@@ -394,10 +398,9 @@ class Tunnel : VpnService() {
                 8,
                 Notification.Builder(this, "traffic")
                     .setSmallIcon(R.drawable.mark)
-                    .setContentTitle("Relative Proxy · Трафик")
-                    .setContentText(
-                        "Израсходовано не менее " + limit.warn + "% пакета. Откройте «Трафик»."
-                    )
+                    .setContentTitle("Расход пакета · ${limit.warn}%")
+                    .setContentText(message)
+                    .setStyle(Notification.BigTextStyle().bigText(message))
                     .setContentIntent(action)
                     .setAutoCancel(true)
                     .setVisibility(Notification.VISIBILITY_PRIVATE)

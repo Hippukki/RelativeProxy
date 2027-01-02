@@ -5,7 +5,6 @@ package app.relativeproxy
 
 import android.os.Bundle
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,7 +15,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,12 +25,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -37,6 +40,7 @@ import kotlinx.coroutines.withContext
 
 /** Просмотр событий и экспорт всех уровней. Если пользователь прокрутил список, он не смещается. */
 class JournalActivity : ComponentActivity() {
+    private val host by lazy { Sheets(lifecycleScope) }
     private var exporting by mutableStateOf(false)
     private val destination =
         registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
@@ -53,12 +57,17 @@ class JournalActivity : ComponentActivity() {
                             .isSuccess
                     }
                 exporting = false
-                Toast.makeText(
-                        this@JournalActivity,
-                        if (ok) "Журнал сохранён." else "Ошибка сохранения. Выберите другой файл.",
-                        Toast.LENGTH_LONG,
+                if (ok)
+                    host.feedback.showSnackbar(
+                        "Журнал сохранён.",
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Short,
                     )
-                    .show()
+                else
+                    host.info(
+                        "Журнал не сохранён",
+                        "Проверьте свободное место и выберите другой файл.",
+                    )
             }
         }
 
@@ -76,16 +85,15 @@ class JournalActivity : ComponentActivity() {
         var selected by rememberSaveable { mutableIntStateOf(0) }
         val list = rememberLazyListState()
         val scope = rememberCoroutineScope()
-        val host = remember { Sheets(scope) }
+        val zone = ZoneId.systemDefault()
         val levels = listOf(null, Severity.INFO, Severity.WARNING, Severity.ERROR)
         val labels = listOf("Все", "Инфо", "Внимание", "Ошибки")
         var records by remember { mutableStateOf(journal.entries()) }
         var failed by remember { mutableStateOf(journal.failed) }
-        LaunchedEffect(selected) {
-            list.scrollToItem(0)
+        LaunchedEffect(Unit) {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    if (list.firstVisibleItemIndex == 0 && host.current == null)
+                    if (!list.canScrollBackward && !list.isScrollInProgress && host.current == null)
                         records = journal.entries()
                     failed = journal.failed
                     delay(1200)
@@ -95,100 +103,140 @@ class JournalActivity : ComponentActivity() {
         val counters = labels.mapIndexed { i, label ->
             label + " · " + if (i == 0) records.size else records.count { it.level == levels[i] }
         }
-        Box(
+
+        /** При повороте сохранять позицию, при выборе другого фильтра показать начало списка. */
+        fun chooseLevel() {
+            scope.launch {
+                val options = counters.mapIndexed { i, text -> i to text }
+                val level = host.choose("Уровень", options, selected) ?: return@launch
+                if (selected != level) {
+                    selected = level
+                    list.requestScrollToItem(0)
+                }
+            }
+        }
+
+        BoxWithConstraints(
             Modifier.fillMaxSize().background(Ink).safeDrawingPadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
+            val compact = maxHeight < 500.dp * LocalDensity.current.fontScale
+            val noteHeight = maxHeight * .28f
             Column(
-                Modifier.widthIn(max = 650.dp).fillMaxHeight().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.widthIn(max = 650.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = if (compact) 6.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.rotate(180f)) {
                         IconAction(R.drawable.ic_chev, "Назад") { finish() }
                     }
-                    Title("Журнал подключений", Modifier.weight(1f), 20)
+                    if (compact) {
+                        Surface(
+                            onClick = ::chooseLevel,
+                            modifier = Modifier.weight(1f),
+                            shape = Corners,
+                            color = Field,
+                        ) {
+                            Row(
+                                Modifier.padding(12.dp, 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Caption("Журнал · Уровень событий", size = 12, lines = 1)
+                                    Title(counters[selected], size = 14)
+                                }
+                                Box(Modifier.rotate(90f)) { Symbol(R.drawable.ic_chev, Hint, 17) }
+                            }
+                        }
+                        IconAction(R.drawable.ic_doc, "Сохранить журнал", Mint, !exporting) {
+                            saveJournal()
+                        }
+                    } else Title("Журнал подключений", Modifier.weight(1f), 20)
                 }
-                Picker("Уровень событий", counters[selected]) {
-                    scope.launch {
-                        host
-                            .choose(
-                                "Уровень",
-                                counters.mapIndexed { i, text -> i to text },
-                                selected,
-                            )
-                            ?.let { selected = it }
-                    }
-                }
+                if (!compact) Picker("Уровень событий", counters[selected], action = ::chooseLevel)
                 val rows =
                     if (selected == 0) records else records.filter { it.level == levels[selected] }
-                if (rows.isEmpty()) Caption("Нет событий этого уровня")
-                LazyColumn(Modifier.weight(1f).clip(Corners).background(Panel), state = list) {
+                LazyColumn(
+                    Modifier.fillMaxWidth().weight(1f).clip(Corners).background(Panel),
+                    state = list,
+                ) {
+                    if (rows.isEmpty())
+                        item { Caption("Нет событий этого уровня", Modifier.padding(14.dp)) }
                     items(rows) { record ->
                         Column(
                             Modifier.fillMaxWidth()
                                 .clickable {
                                     scope.launch {
                                         host.show(record.title(), "Закрыть", secure = true) {
-                                            SelectionContainer {
-                                                Text(
-                                                    record.utc +
-                                                        "\n" +
-                                                        record.level +
-                                                        "\n" +
-                                                        record.event +
-                                                        "\n" +
-                                                        record.fields.replace(" ", "\n") +
-                                                        "\nsession=" +
-                                                        record.session,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 13.sp,
-                                                )
-                                            }
+                                            EventDetails(record, zone)
                                         }
                                     }
                                 }
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
+                            FlowRow(
                                 Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Caption(record.level.name, tone = record.level.accent, size = 12)
-                                Caption(record.utc, size = 12)
+                                Caption(record.level.label, tone = record.level.accent, size = 12)
+                                Caption(remember(record, zone) { record.localTime(zone) }, size = 12)
                             }
                             Title(record.title(), size = 15)
-                            Caption(record.detail(), lines = 2)
+                            val summary = remember(record) { record.summary() }
+                            if (summary.isNotBlank()) Caption(summary, lines = 2)
                         }
                         DividerLine()
                     }
                 }
-                Caption(
-                    if (failed) "Не все события записаны. Проверьте свободное место."
-                    else "Время UTC. Файл содержит домены и IP. Экспорт включает все уровни.",
-                    tone = if (failed) Rose else Soft,
-                )
-                Action(
-                    "Сохранить журнал",
-                    Modifier.fillMaxWidth(),
-                    R.drawable.ic_doc,
-                    primary = true,
-                    enabled = !exporting,
+                Column(
+                    Modifier.heightIn(max = noteHeight).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    runCatching { destination.launch("RelativeProxy-Android.txt") }
-                        .onFailure {
-                            Toast.makeText(
-                                    this@JournalActivity,
-                                    "Не удалось открыть выбор файла.",
-                                    Toast.LENGTH_SHORT,
-                                )
-                                .show()
-                        }
+                    if (failed)
+                        Caption(
+                            "Не все события записаны. Проверьте свободное место.",
+                            tone = Rose,
+                        )
+                    Caption(
+                        "Время на устройстве · ${zone.id}. " +
+                            "В файл попадут все уровни, время UTC, домены и IP.",
+                        size = 12,
+                    )
                 }
+                if (!compact)
+                    Action(
+                        "Сохранить журнал",
+                        Modifier.fillMaxWidth(),
+                        R.drawable.ic_doc,
+                        primary = true,
+                        enabled = !exporting,
+                        action = ::saveJournal,
+                    )
             }
+            if (host.current == null)
+                Feedback(
+                    host,
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = if (compact) 6.dp else 78.dp),
+                )
         }
         SheetHost(host)
+    }
+
+    /** Открыть один и тот же системный выбор файла из обеих компоновок журнала. */
+    private fun saveJournal() {
+        runCatching { destination.launch("RelativeProxy-Android.txt") }
+            .onFailure {
+                lifecycleScope.launch {
+                    host.info(
+                        "Не удалось выбрать файл",
+                        "Проверьте доступ к файловому менеджеру Android и повторите.",
+                    )
+                }
+            }
     }
 }
 
@@ -213,6 +261,9 @@ internal fun LogRow.title() =
         "GroupStopped" -> "Трафик группы остановлен"
         "TrafficWarning" -> "Достигнут порог расхода"
         "TrafficStopped" -> "Профиль остановлен по лимиту"
+        "TrafficReadFailed" -> "Ошибка чтения счётчиков"
+        "ControlFailed" -> "Нет связи с сетевым модулем"
+        "Cancelled" -> "Запрос отменён"
         "TrafficWriteFailed" -> "Статистика недоступна"
         "GroupChanged" -> "Выход группы изменён"
         "SubscriptionFailed" -> "Проверьте подписку"
@@ -230,7 +281,7 @@ internal fun LogRow.title() =
         "ProbeFailed" -> "Связь не подтверждена"
         "Traffic" -> "Статистика соединений"
         "Stopped" -> "Отключено"
-        "HttpStatus" -> "Ответ прокси  ·  " + field("code")
+        "HttpStatus" -> listOfNotNull("Ответ прокси", field("code")).joinToString(" · ")
         "Timeout" -> "Время ожидания истекло"
         "Reset",
         "Aborted" -> "Соединение прервано"
@@ -258,52 +309,38 @@ internal fun LogRow.title() =
         else -> event
     }
 
-/**
- * Составить пояснение к строке журнала.
- *
- * @return Данные соединения, показатели проверки или идентификатор сеанса.
- */
-private fun LogRow.detail(): String {
-    localDetail?.let {
-        return it
-    }
-    val endpoint = field("domain") ?: field("target")
-    val route =
-        when (field("route")) {
-            "proxy" -> "Прокси"
-            "vpn" -> "VPN"
-            "direct" -> "Напрямую"
-            else -> null
+/** Технические строки раскрываются по запросу и доступны для выделения. */
+@Composable
+private fun EventDetails(row: LogRow, zone: ZoneId) {
+    var expanded by remember(row) { mutableStateOf(false) }
+    val facts = remember(row) { row.properties() }
+    val summary = remember(row) { row.summary() }
+    if (summary.isNotEmpty() &&
+        (facts.isEmpty() || row.localDetail != null || row.event == "Traffic"))
+        Caption(summary, tone = Fore, size = 14)
+    CardGroup(background = Field) {
+        Property("Время", row.localTime(zone, precise = true))
+        DividerLine()
+        Property("Уровень", row.level.label, row.level.accent)
+        for ((key, value) in facts) {
+            DividerLine()
+            Property(key, value)
         }
-    return when (event) {
-        "AppStart" -> "Версия " + field("version") + "  ·  Android API " + field("api")
-        "VpnStart" -> "Сайтов " + field("domains") + "  ·  Приложений " + field("apps")
-        "Traffic" ->
-            field("vpnAttempts")?.let { "VPN " + it + "  ·  " }.orEmpty() +
-                "Прокси " +
-                field("proxyAttempts") +
-                "  ·  Напрямую " +
-                field("directAttempts") +
-                "  ·  Со сбоями " +
-                field("affectedFlows")
-        "NetworkChanged" -> field("type").orEmpty()
-        "ProbeOk",
-        "ProbeFailed" ->
-            field("ms") +
-                " мс  ·  Успешно " +
-                field("probesOk") +
-                "  ·  Сбоев " +
-                field("probesFailed")
-        else ->
-            listOfNotNull(
-                    endpoint,
-                    route,
-                    field("network")?.uppercase(),
-                    field("query"),
-                    field("age"),
-                    field("cause"),
-                )
-                .joinToString("  ·  ")
-                .ifEmpty { "Сеанс  ·  $session" }
+    }
+    Action(
+        if (expanded) "Скрыть подробности" else "Технические подробности",
+        Modifier.fillMaxWidth(),
+        icon = R.drawable.ic_doc,
+        flat = true,
+    ) { expanded = !expanded }
+    if (expanded) {
+        SelectionContainer {
+            Text(
+                row.line.replace(" event=", "\nevent=").replace(" session=", "\nsession="),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+        }
     }
 }
